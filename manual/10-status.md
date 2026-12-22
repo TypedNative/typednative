@@ -2,10 +2,9 @@
 
 TypedNative v0.0.1 is a developer preview for Windows x86-64 and
 Linux x86-64 with glibc. See the [SDK guide](../RELEASE_NOTES.md) or
-[build from source](tutorials/getting-started.md). The hosted
-[qualification run](https://github.com/TypedNative/typednative/actions/runs/51151900699)
-passed on the candidate tree. The [platform report](../docs/status/phase-64.md)
-describes earlier checks.
+[build from source](tutorials/getting-started.md). See the
+[release qualification procedure](../docs/status/phase-65.md) for this
+history. Earlier platform results describe pre-export builds.
 
 The source of truth for each phase is its implementation-status banner, indexed
 in [the phase registry](../docs/plans/README.md). Reproducible implementation gaps
@@ -15,7 +14,7 @@ survey labels in this manual.
 
 ## 10.1 Checked compiler cases
 
-The following checks used the Windows x86-64 compiler built from `be89890c`.
+The following checks used the pre-export Windows x86-64 compiler.
 They cover the specific examples linked below. The full probe suite has its
 own [inventory](../docs/ledger/probes.tsv) and review cycle.
 

@@ -10,10 +10,12 @@ versions. Pin the SDK version and rebuild native dependencies on upgrade.
 
 ## Choose your SDK
 
-Find the packages on [GitHub Releases for v0.0.1](https://github.com/TypedNative/typednative/releases/tag/v0.0.1).
+Once the preview is published, use [GitHub Releases](https://github.com/TypedNative/typednative/releases)
+and select the signed `v0.0.1` release. Until then, [build from source](README.md#run-your-first-program).
 Download the SDK for your machine, `SHA256SUMS`, `SHA256SUMS.minisig` and
 `verified.json`. The automatically generated source archives contain no SDK.
-The signed candidate comes from commit `b24eb4bd062955dea7548ab09c2b14c671141179`.
+Use the `revision` and `tree` in the authenticated build report to identify
+the candidate. The export starts a new Git history.
 
 | Host | Archive | Native build prerequisites |
 | --- | --- | --- |
@@ -38,8 +40,9 @@ key through a trusted channel independent of downloaded files.
 minisign -V -H -P RWSYgwgQdy+SgqLTDNKNcG7Vb0jjK+2w+peYeb+6sNrTev9CjVIhoa2A -m SHA256SUMS -x SHA256SUMS.minisig
 ```
 
-Stop on failure. Check that the SHA-256 below matches your archive's line
-in the verified file. These hashes are specific to v0.0.1. For both packages,
+Stop on failure. The following commands read the expected SHA-256 from
+the verified checksum file. Keep all files in a directory only you can
+modify. For both packages,
 the report and the SSH tag together, see [full verification](docs/status/phase-65.md#i5--local-signing-and-public-verification).
 
 ## Windows
@@ -48,7 +51,8 @@ Start in the download directory. Use an absent destination on a local drive.
 
 ```powershell
 $archive = "tn-0.0.1-x86_64-pc-windows-msvc.tar"
-if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "73ab0483126cffd2ba429f1aabf4810f3fdb11e7906034039d69cfafe1e5d98b") { throw "SDK checksum mismatch" }
+$entry = @(Get-Content -LiteralPath SHA256SUMS | Where-Object { $_ -cmatch ('^[a-f0-9]{64}  ' + [regex]::Escape($archive) + '$') })
+if ($entry.Count -ne 1 -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $entry[0].Substring(0,64)) { throw "SDK checksum mismatch" }
 $sdk = Join-Path $HOME "TypedNative SDK 0.0.1"
 New-Item -ItemType Directory -Path $sdk -ErrorAction Stop | Out-Null
 tar.exe -xf $archive -C $sdk
@@ -65,7 +69,9 @@ archive=tn-0.0.1-x86_64-unknown-linux-gnu.tar
 sdk="$HOME/TypedNative SDK 0.0.1"
 python3 -c 'import hashlib, pathlib, sys, tarfile
 p, dest = map(pathlib.Path, sys.argv[1:])
-if hashlib.sha256(p.read_bytes()).hexdigest() != "19932be2ce44cbe4125fb550d5c6ab7dff94d1316f2bd16be302447035d3d8e4":
+expected = [line[:64] for line in pathlib.Path("SHA256SUMS").read_text().splitlines()
+            if line[64:] == "  " + p.name]
+if expected != [hashlib.sha256(p.read_bytes()).hexdigest()]:
     sys.exit("SDK checksum mismatch")
 dest.mkdir()
 with tarfile.open(p) as t:

@@ -18,4 +18,5 @@ Each increment has an independent review and commit.
    and the installed candidate on both platforms.
 5. **Publication.** Authenticate checksums, sign, tag and publish approved assets.
 
-I1 and I2 do not authorize a visibility change or a release.
+The [migration plan](public-repository-migration.md) keeps the original
+repository private. I1 and I2 do not authorize a visibility change or a release.

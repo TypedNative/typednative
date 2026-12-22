@@ -1,5 +1,12 @@
 # Phase 65 — Launch evidence
 
+This repository starts at source snapshot `8eb83bb97628af13b73afb6ec501a87a703bb09b`.
+Earlier status reports, benchmarks and abbreviated commit IDs describe
+pre-export development. Those IDs are historical labels, not checkout
+instructions. Prior CI runs, releases and signatures do not qualify this
+history. Use the full revision from the new candidate report for each gate.
+See the [migration plan](../plans/public-repository-migration.md).
+
 ## I1 — Privacy
 
 Run `python -B scripts/phase65/privacy.py` after staging changes. Use
@@ -8,12 +15,9 @@ from HEAD. A finding prints a category and object ID. Inspect matching paths
 locally with `git ls-files -s` or `git rev-list --objects HEAD`. Never paste
 credentials into reports. Revoke confirmed credentials before cleanup.
 
-The audit at 70c5ce99 covered 2,059 commits and 23,397 distinct blobs.
-Previously tracked owner research and reports, author metadata and workstation
-paths remain in Git history by design. Removing a file today cannot make an
-older version private. The current tree uses relative paths in authored reports.
-The earlier engine header contains two keys also present in the current fixture.
-Historical local paths are reported as a count. Other detections require review.
+The source export retained the snapshot tree, licenses and attributions
+without importing ancestor objects, tags, CI refs or remote configuration.
+Audit the entire new history and review any newly introduced refs separately.
 The fixture list binds SHA-256 to repository paths for test keys, generators
 and upstream OpenSSL examples. Review changes individually. Never deploy these keys.
 
@@ -86,7 +90,7 @@ open_risks: [hosted qualification, release signing]
 ## I3 — Public documentation
 
 The README and manual share the compiled hello example. The Windows
-x86-64 source build at be89890c ran it through `tn run` and a separate
+x86-64 build before export ran it through `tn run` and a separate
 optimized no-GC executable. The manual suite executed 16 programs with GC
 and the marked hello program without GC at each of O0 and O2. The guided
 course also passed its Windows verification, including native tests and a
@@ -190,10 +194,10 @@ open_risks: [visibility, private security reporting, signed distribution]
 
 ## I5 — Local signing and public verification
 
-Local tag `v0.0.1` targets `b24eb4bd062955dea7548ab09c2b14c671141179`.
-The automation and public keys follow the candidate in a separate commit.
-Both SDKs and verified.json are covered by SHA256SUMS. Its Minisign signature
-is detached. The SSH tag binds the commit, tag name and SHA-256 of SHA256SUMS.
+The release target is `v0.0.1`. No tag was imported. Rebuild the SDKs and
+verified.json from the approved export commit, sign their SHA256SUMS with
+Minisign and bind its digest and the commit to a new SSH tag. Keep the
+release unpublished until the tag and all assets have been verified.
 No Authenticode signature is embedded. Publication is still pending.
 
 From a trusted checkout containing these scripts and the signed tag, install
@@ -205,10 +209,14 @@ channel before relying on the checkout.
 - SSH Ed25519 `SHA256:iWpsF2ysoop0IkwXs2GZM6EZUuLlUBjcJ1hEtMf7V8A`
 
 Place the two tar files, verified.json, SHA256SUMS and SHA256SUMS.minisig in
-one directory. Keep the original bytes. Run before installation.
+one directory. Keep the original bytes. After the new tag exists, compare
+its target with the full revision approved for this release and run the
+following from a trusted checkout before installation. The verifier checks
+both signatures, all three digests and the report revision and tree.
 
 ```sh
-python -B scripts/phase65/sign.py verify SDK_DIRECTORY v0.0.1 --revision b24eb4bd062955dea7548ab09c2b14c671141179
+revision=$(git rev-parse --verify 'refs/tags/v0.0.1^{commit}') || exit 1
+python3 -B scripts/phase65/sign.py verify SDK_DIRECTORY v0.0.1 --revision "$revision"
 ```
 
 For future candidates run [independent builds](../../scripts/phase64/README.md)
@@ -239,35 +247,15 @@ gh attestation verify FILE -R TypedNative/typednative --signer-workflow TypedNat
 Hosted issuance remains untested until the repository and assets are public.
 Review Actions history and artifacts before changing visibility.
 
-## Pre-publication review at 64a56600
+## Export qualification
 
-The two remote branches matched their local tracking refs. Gitleaks 8.30.1
-scanned all local refs with `git --log-opts="--all --full-history" --redact=100`
-and a separate first-parent diff pass over 109 merges. The history had
-2,068 reachable commits. Gitleaks reported 1,956 scanned commits on the first
-pass. A separate scan of all commit messages and the merge pass had no hits.
-Reports remained outside tracked files.
+For the initial snapshot, both the Git and working tree Gitleaks scans
+reported the same 129 matches. All matched previously reviewed lines.
+The privacy check found no unreviewed key. Re-run on the release revision.
+Never treat this baseline as an automatic exception list.
 
-Of 130 findings, 93 generic matches covered TLS manifest hashes, library
-identifiers, a WebSocket test nonce and documentation. The 37 private-key
-matches covered test fixtures, OpenSSL examples and fuzz inputs, generators
-and PEM markers. No operational credential was identified. The independent
-privacy check on main examined 2,064 commits and 23,504 blobs. Historical
-paths remain in 32 objects. Past research documents and personal author
-metadata remain accessible through Git, including the CI branch. Confirm
-acceptance of that exposure before switching visibility. Neither the history
-nor the remote was changed by this review.
-
-The Actions API returned 12 available archives. All ZIP digests matched.
-Gitleaks and the privacy checks inspected the decompressed contents in memory,
-including the four nested Pages tar archives (148 files per build) and eight
-JSON reports. No matches were found. These checks do not cover expired
-artifacts, deleted refs or every possible secret.
-
-The [release guide](../../RELEASE_NOTES.md) was exercised with the local
-signed SDKs in isolated directories with spaces, without project sources in
-the working directories. Minisign and SSH verification ran on the host before
-using the packages. Windows x64 with Clang 22 and Ubuntu 24.04 glibc under
-QEMU with Clang 18 each passed initialization, checking, the default run,
-an optimized no-GC build and a native test. Hosted downloads and public
-attestations still require publication.
+Run [independent builds and smoke checks](../../scripts/phase64/README.md)
+and retain the revision-specific report with the candidate. Native Linux and
+Windows-to-glibc builds are compared within each toolchain. Hosted evidence
+must come from the destination repository. Record the new run URLs only
+after they exist.
