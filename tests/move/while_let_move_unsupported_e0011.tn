@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0011
+// A28-04 (phase-28 §5.3.2): the `while (let move x = e)` form parses (the banner
+// lists it), but consuming patterns are not part of v1 — the checker refuses it with
+// **E0011** instead of binding `x` and silently moving out of the scrutinee.
+
+function next(): i32? {
+    return none;
+}
+
+function main(): void {
+    while (let move x = next()) {
+        print(x);
+    }
+    print(0);
+}

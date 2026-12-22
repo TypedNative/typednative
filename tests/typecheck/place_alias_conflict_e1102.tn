@@ -1,0 +1,46 @@
+//@ compile-fail
+// Risk fixture A (Phase 41 rev 13, BLK-3 slice 1): a second WRITE on the
+// receiver while the place is live - the reallocating `push` case.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Vec {
+    items: [H; 4],
+    len: usize,
+}
+
+extension Vec {
+    trusted function get_mut(write self, index: usize): write H {
+        return place(Ptr<H>.from_address(address_of(self.items[index])));
+    }
+
+    trusted function push(write self, move value: H): void {
+        self.items[self.len] = move value;
+        self.len = self.len + 1;
+    }
+
+    function len_of(read self): usize {
+        return self.len;
+    }
+}
+
+trusted function case_push(): void {
+    let v = Vec([H(1), H(2), H(3), H(4)], 2);
+    let write item = v.get_mut(0);
+    v.push(H(9)); //~ ERROR E1102
+    item.id = 7;
+    print(v.len_of());
+}
+
+function main(): void {
+    case_push();
+}

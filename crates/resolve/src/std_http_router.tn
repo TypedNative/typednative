@@ -1,0 +1,400 @@
+// Case-sensitive segment routes. Match the original path before '?' without
+// decoding escaped slashes or rewriting dot segments.
+@trusted_access
+export struct RouteStream { handle: usize }
+
+// The capability belongs to a borrowed RouteContext. Prevent copying
+// it out of a handler and reusing it after the connection has closed.
+RouteStream implements ops.Drop {
+    trusted function drop(read self): void {}
+}
+
+export struct RouteContext {
+    stream: RouteStream,
+    method: strings.String,
+    target: strings.String,
+    fields: HeaderFields,
+    token: cancel.CancelToken,
+    deadline: time.Deadline,
+    params: arrays.Array<RouteParam>,
+
+    function param(read self, name: string): strings.StringSlice? {
+        for i of 0..self.params.len() {
+            if (self.params.slice()[i].name.as_slice().equals(strings.string_view(name))) {
+                return self.params.slice()[i].value.as_slice();
+            }
+        }
+        return none;
+    }
+}
+
+export struct RouteReply {
+    status: i64,
+    headers: arrays.Array<Header>,
+    body: arrays.Array<u8>,
+
+    function head(status: i64): RouteReply {
+        return RouteReply(status, arrays.Array<Header>.new(), arrays.Array<u8>.new());
+    }
+
+    // Complete a response started through the HTTP/2 streaming API.
+    function streamed(): RouteReply {
+        return RouteReply.head(0);
+    }
+
+    function text(status: i64, value: string): RouteReply {
+        let bytes = arrays.Array<u8>.new();
+        append_literal(write bytes, value);
+        let headers = arrays.Array<Header>.new();
+        headers.push(Header("Content-Type", "text/plain; charset=utf-8"));
+        return RouteReply(status, move headers, move bytes);
+    }
+}
+
+export enum RouteMode { Blocking, Async, Stream, StreamAsync }
+
+@trusted_access
+export struct Route {
+    method: string,
+    path: string,
+    mode: RouteMode,
+    index: usize,
+
+    function asynchronous(read self): bool {
+        match (self.mode) {
+            .Async => { return true; },
+            .StreamAsync => { return true; },
+            _ => { return false; },
+        }
+    }
+
+    function streaming(read self): bool {
+        match (self.mode) {
+            .Stream => { return true; },
+            .StreamAsync => { return true; },
+            _ => { return false; },
+        }
+    }
+}
+
+@trusted_access
+export struct RouteHandler {
+    invoke: function(read RouteContext) -> RouteReply,
+}
+
+@trusted_access
+export struct AsyncRouteHandler {
+    invoke: function(read RouteContext) -> pool_task.Task<RouteReply>,
+}
+
+@trusted_access
+export struct Middleware {
+    before: function(read RouteContext) -> RouteReply?,
+}
+
+@trusted_access
+export struct AsyncMiddleware {
+    position: usize,
+    before: function(read RouteContext) -> pool_task.Task<RouteReply?>,
+}
+
+@trusted_access
+export struct RouteParam {
+    name: strings.String,
+    value: strings.String,
+}
+
+function segment_end(read path: Slice<u8>, start: usize): usize {
+    let i = start;
+    while (i < path.len() && path[i] != 47) { i = i + 1; }
+    return i;
+}
+
+function is_param(read part: Slice<u8>): bool {
+    return part.len() != 0 && (part[0] == 58 || part[0] == 123);
+}
+
+function param_name(read part: Slice<u8>): strings.StringSlice? {
+    if (!is_param(part)) { return none; }
+    let end = part.len();
+    if (part[0] == 123) {
+        if (part[end-1] != 125) { return none; }
+        end = end - 1;
+    }
+    if (end <= 1) { return none; }
+    for c of part[1..end] {
+        if (c != 95 && !(c >= 48 && c <= 57) && !(c >= 65 && c <= 90) && !(c >= 97 && c <= 122)) { return none; }
+    }
+    let name = try strings.StringSlice.from_utf8(part[1..end]) else { return none; };
+    return name;
+}
+
+function valid_pattern(read bytes: Slice<u8>): bool {
+    let names = arrays.Array<strings.String>.new();
+    let i: usize = 1;
+    while (i <= bytes.len()) {
+        let end = segment_end(bytes, i);
+        let part = bytes[i..end];
+        if (is_param(part)) {
+            let name = try param_name(part) else { return false; };
+            for prior of names.slice() { if (prior.as_slice().equals(name)) { return false; } }
+            names.push(name.to_string());
+        }
+        i = end + 1;
+    }
+    return true;
+}
+
+// Return the number of literal segments. With equal specificity the first
+// registration wins. Shape checks reject duplicate routes with renamed keys.
+function route_score(read pattern: Slice<u8>, read path: Slice<u8>, shape: bool): usize? {
+    if (path.len() == 0 || path[0] != 47) { return none; }
+    let p: usize = 1;
+    let i: usize = 1;
+    let score: usize = 0;
+    while (p <= pattern.len() && i <= path.len()) {
+        let next = segment_end(pattern, p);
+        let end = segment_end(path, i);
+        let param = is_param(pattern[p..next]);
+        if (shape && param != is_param(path[i..end])) { return none; }
+        if (param) {
+            if (end == i) { return none; }
+        } else {
+            if (next-p != end-i) { return none; }
+            let j: usize = 0;
+            while (j < next-p) {
+                if (pattern[p+j] != path[i+j]) { return none; }
+                j = j + 1;
+            }
+            score = score + 1;
+        }
+        p = next + 1;
+        i = end + 1;
+    }
+    if (p <= pattern.len() || i <= path.len()) { return none; }
+    return score;
+}
+
+function capture_params(read pattern: Slice<u8>, read path: Slice<u8>): arrays.Array<RouteParam> {
+    let params = arrays.Array<RouteParam>.new();
+    let i: usize = 1;
+    let p: usize = 1;
+    while (p <= pattern.len() && i <= path.len()) {
+        let next = segment_end(pattern, p);
+        let end = segment_end(path, i);
+        if (let some(name) = param_name(pattern[p..next])) {
+            let text = try strings.StringSlice.from_utf8(path[i..end]) else { break; };
+            params.push(RouteParam(name.to_string(), text.to_string()));
+        }
+        p = next + 1;
+        i = end + 1;
+    }
+    return move params;
+}
+
+@trusted_access
+export struct Router {
+    routes: arrays.Array<Route>,
+    handlers: arrays.Array<RouteHandler>,
+    async_handlers: arrays.Array<AsyncRouteHandler>,
+    filters: arrays.Array<Middleware>,
+    async_filters: arrays.Array<AsyncMiddleware>,
+
+    function new(): Router { return Router(arrays.Array<Route>.new(), arrays.Array<RouteHandler>.new(),
+        arrays.Array<AsyncRouteHandler>.new(), arrays.Array<Middleware>.new(), arrays.Array<AsyncMiddleware>.new()); }
+
+    function route(write self, method: string, path: string, move handler: function(read RouteContext) -> RouteReply): bool {
+        if (!self.available(method, path)) { return false; }
+        self.routes.push(Route(method, path, RouteMode.Blocking, self.handlers.len()));
+        self.handlers.push(RouteHandler(move handler));
+        return true;
+    }
+
+    function route_async(write self, method: string, path: string,
+            move handler: function(read RouteContext) -> pool_task.Task<RouteReply>): bool {
+        if (!self.available(method, path)) { return false; }
+        self.routes.push(Route(method, path, RouteMode.Async, self.async_handlers.len()));
+        self.async_handlers.push(AsyncRouteHandler(move handler));
+        return true;
+    }
+
+    function route_stream(write self, method: string, path: string, move handler: function(read RouteContext) -> RouteReply): bool {
+        if (!self.available(method, path)) { return false; }
+        self.routes.push(Route(method, path, RouteMode.Stream, self.handlers.len()));
+        self.handlers.push(RouteHandler(move handler));
+        return true;
+    }
+
+    function route_stream_async(write self, method: string, path: string,
+            move handler: function(read RouteContext) -> pool_task.Task<RouteReply>): bool {
+        if (!self.available(method, path)) { return false; }
+        self.routes.push(Route(method, path, RouteMode.StreamAsync, self.async_handlers.len()));
+        self.async_handlers.push(AsyncRouteHandler(move handler));
+        return true;
+    }
+
+    function streams(read self, read ctx: RouteContext): bool {
+        let selected = self.select_route(ctx);
+        return selected < self.routes.len() && self.routes.slice()[selected].streaming();
+    }
+
+    function available(read self, method: string, path: string): bool {
+        let verb = try MethodToken.parse(method) else { return false; };
+        let bytes = strings.string_view(path).as_bytes();
+        if (bytes.len() == 0 || bytes[0] != 47) { return false; }
+        for b of bytes { if (b == 63 || b == 35 || b <= 32 || b == 127) { return false; } }
+        if (!valid_pattern(bytes)) { return false; }
+        for entry of self.routes.slice() {
+            if (strings.string_view(entry.method).equals(verb.name())) {
+                if (let some(score) = route_score(strings.string_view(entry.path).as_bytes(), bytes, true)) { return false; }
+            }
+        }
+        return true;
+    }
+
+    function middleware(write self, move before: function(read RouteContext) -> RouteReply?): void {
+        self.filters.push(Middleware(move before));
+    }
+
+    function middleware_async(write self, move before: function(read RouteContext) -> pool_task.Task<RouteReply?>): void {
+        self.async_filters.push(AsyncMiddleware(self.filters.len(), move before));
+    }
+
+    function select_route(read self, read ctx: RouteContext): usize {
+        let wire = ctx.target.as_slice().as_bytes();
+        let end: usize = 0;
+        while (end < wire.len() && wire[end] != 63) { end = end + 1; }
+        let selected = self.routes.len();
+        let best: usize = 0;
+        for i of 0..self.routes.len() {
+            let read entry = self.routes.slice()[i];
+            if (!ctx.method.as_slice().equals(strings.string_view(entry.method))) { continue; }
+            let score = try route_score(strings.string_view(entry.path).as_bytes(), wire[0..end], false) else { continue; };
+            if (selected == self.routes.len() || score > best) {
+                selected = i;
+                best = score;
+            }
+        }
+        return selected;
+    }
+
+    function run_handler(read self, read ctx: RouteContext, selected: usize): Result<RouteReply, HttpError<u8>> {
+        let ready = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+        if (selected < self.routes.len()) {
+            let read route = self.routes.slice()[selected];
+            if (route.asynchronous()) { return Err(HttpError.InvalidState); }
+            let reply = self.handlers.slice()[route.index].invoke(ctx);
+            let done = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            return Ok(move reply);
+        }
+        let wire = ctx.target.as_slice().as_bytes();
+        let end: usize = 0;
+        while (end < wire.len() && wire[end] != 63) { end = end + 1; }
+        let denied = RouteReply.text(405, "Method Not Allowed");
+        for entry of self.routes.slice() {
+            if (let some(score) = route_score(strings.string_view(entry.path).as_bytes(), wire[0..end], false)) {
+                denied.headers.push(Header("Allow", entry.method));
+            }
+        }
+        if (denied.headers.len() > 1) { return Ok(move denied); }
+        return Ok(RouteReply.text(404, "Not Found"));
+    }
+
+    function dispatch(read self, read ctx: RouteContext): Result<RouteReply, HttpError<u8>> {
+        let active = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+        if (self.async_filters.len() > 0) { return Err(HttpError.InvalidState); }
+        let selected = self.select_route(ctx);
+        let matched = route_context(self, ctx, selected);
+        let i: usize = 0;
+        while (i < self.filters.len()) {
+            let live = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            let response = self.filters.slice()[i].before(matched);
+            i = i + 1;
+            let done = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            let reply = try response else { continue; };
+            return Ok(move reply);
+        }
+        return self.run_handler(matched, selected);
+    }
+
+    async function dispatch_async(read self, read ctx: RouteContext): Result<RouteReply, HttpError<u8>> {
+        let active = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+        let j: usize = 0;
+        let selected = self.select_route(ctx);
+        let matched = route_context(self, ctx, selected);
+        let i: usize = 0;
+        while (i < self.filters.len() || j < self.async_filters.len()) {
+            let live = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            if (j < self.async_filters.len() && self.async_filters.slice()[j].position == i) {
+                let pending = self.async_filters.slice()[j].before(matched);
+                let result = await pending;
+                j = j + 1;
+                let ok = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+                let reply = try result else { continue; };
+                return Ok(move reply);
+            }
+            let response = self.filters.slice()[i].before(matched);
+            i = i + 1;
+            let done = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            let reply = try response else { continue; };
+            return Ok(move reply);
+        }
+        if (selected < self.routes.len() && self.routes.slice()[selected].asynchronous()) {
+            let ready = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            let index = self.routes.slice()[selected].index;
+            let pending = self.async_handlers.slice()[index].invoke(matched);
+            let reply = await pending;
+            let done = try stopped<u8>(ctx.token, ctx.deadline) else (let err) { return Err(err); };
+            return Ok(move reply);
+        }
+        return self.run_handler(matched, selected);
+    }
+}
+
+function route_params(read router: Router, read ctx: RouteContext, selected: usize): arrays.Array<RouteParam> {
+    if (selected < router.routes.len()) {
+        let wire = ctx.target.as_slice().as_bytes();
+        let end: usize = 0;
+        while (end < wire.len() && wire[end] != 63) { end = end + 1; }
+        return capture_params(strings.string_view(router.routes.slice()[selected].path).as_bytes(), wire[0..end]);
+    }
+    return arrays.Array<RouteParam>.new();
+}
+
+function route_context(read router: Router, read ctx: RouteContext, selected: usize): RouteContext {
+    let params = route_params(router, ctx, selected);
+    return RouteContext(RouteStream(ctx.stream.handle), ctx.method.as_slice().to_string(), ctx.target.as_slice().to_string(), snapshot_fields(ctx.fields),
+        ctx.token.clone(), ctx.deadline, move params);
+}
+
+export function serve_route<T: net.Transport<E>, E>(read router: Router,
+        write request: Request<T, E>): Result<void, HttpError<E>> {
+    let ctx = RouteContext(RouteStream(0), request.method(), request.target(), request.headers(),
+        request.state.exchange.token.clone(), request.state.total_deadline, arrays.Array<RouteParam>.new());
+    let reply = try router.dispatch(ctx) else (let err) {
+        let active = try stopped<E>(ctx.token, ctx.deadline) else (let stop) { return Err(stop); };
+        return Err(HttpError.InvalidState);
+    };
+    let length = try try_cast<u64>(reply.body.len()) else { return Err(HttpError.ResourceLimit); };
+    let head = try request.begin_response(reply.status, reply.headers, BodyLength.Known(length)) else (let err) { return Err(err); };
+    if (length > 0 && !ctx.method.as_slice().equals(strings.string_view("HEAD"))) {
+        let sent = try request.write_body(reply.body.slice()) else (let err) { return Err(err); };
+    }
+    return request.finish_response();
+}
+
+export async function serve_route_async<T: net.AsyncTransport<E>, E>(read router: Router,
+        write request: AsyncRequest<T, E>): Result<void, HttpError<E>> {
+    let ctx = RouteContext(RouteStream(0), request.method(), request.target(), request.headers(),
+        request.state.exchange.token.clone(), request.state.total_deadline, arrays.Array<RouteParam>.new());
+    let reply = try await router.dispatch_async(ctx) else (let err) {
+        let active = try stopped<E>(ctx.token, ctx.deadline) else (let stop) { return Err(stop); };
+        return Err(HttpError.InvalidState);
+    };
+    let length = try try_cast<u64>(reply.body.len()) else { return Err(HttpError.ResourceLimit); };
+    let head = try await request.begin_response(reply.status, reply.headers, BodyLength.Known(length)) else (let err) { return Err(err); };
+    if (length > 0 && !ctx.method.as_slice().equals(strings.string_view("HEAD"))) {
+        let sent = try await request.write_body(reply.body.slice()) else (let err) { return Err(err); };
+    }
+    return await request.finish_response();
+}

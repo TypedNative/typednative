@@ -1,0 +1,7 @@
+// A01-18: `match` used as a name in an expression position (not only a declaration) never
+// terminates instead of reporting E0002 like the other reserved words. A01-17's probe covers
+// only `let match = 1;`.
+function main(): void {
+    let match = 1;
+    print(match);
+}

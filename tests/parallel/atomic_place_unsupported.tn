@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 47 §20 (increment F, rev 28): the receiver must be a place the lowering can
+// bind by reference — a binding or a field path from one (`obj.hits`, `self.hits`). A
+// *temporary* has no such place, and the operation would act on a copy of it, so it is
+// refused rather than miscompiled. (The field path itself is supported since rev 28;
+// `atomic_projected.tn` is that case, renamed from the rev-26 fixture this replaces.)
+import core.atomic.Atomic;
+
+function main(): void {
+    Atomic<i32>(0).fetch_add(1);
+}

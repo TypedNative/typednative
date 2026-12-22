@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 58 section 2.7 item 2: the wall clock is a run-time observation, never a compile-time constant.
+import std.date as dt;
+
+meta function stamp(): i64 {
+    let t = dt.now();
+    return dt.unix_seconds(t);
+}
+
+const AT_BUILD: i64 = stamp(); //~ ERROR E4213
+
+function main(): void {
+    print(AT_BUILD);
+}

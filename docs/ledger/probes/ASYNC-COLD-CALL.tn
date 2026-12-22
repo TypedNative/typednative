@@ -1,0 +1,8 @@
+let calls: i32 = 0;
+async function work(): i32 { calls += 1; return 42; }
+function main(): void {
+    let task = work();
+    print(calls);
+    print(await task);
+    print(calls);
+}

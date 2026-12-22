@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0202
+type A = B;
+type B = A;
+function main(): void { let x: A = 1; }

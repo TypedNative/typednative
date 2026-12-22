@@ -1,0 +1,24 @@
+//@ compile-fail
+// Phase 16 rev 11 (rule 1) with Phase 28 (E2510): a `read` binding does not own its value,
+// so storing it into a slice element moves a borrowed non-Copy value out of the caller.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function keep(read w: Handle, write s: [Handle]): void {
+    s[0] = w; //~ ERROR E2510
+}
+
+function main(): void {
+    let write s: [Handle] = [Handle(1)];
+    let h = Handle(2);
+    keep(h, s);
+    print(9);
+}

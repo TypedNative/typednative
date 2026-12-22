@@ -1,0 +1,68 @@
+//@ run-pass
+// Phase 50 I4 (50-R4, §5.1): the `alloc.allocator` capability surface — the
+// `Layout` descriptor (Phase 40 §3 shape), the `AllocError` enum, and the
+// object-safe `Allocator`/`ThreadSafeAllocator` interfaces used as stored,
+// non-owning capability values with `write self` methods.
+import alloc.allocator;
+
+struct Bump {
+    used: usize,
+}
+
+Bump implements allocator.Allocator {
+    function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.used = self.used + layout.size;
+        return Err(allocator.AllocError.OutOfMemory);
+    }
+
+    function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+    }
+
+    function reallocate(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        return Err(allocator.AllocError.SizeOverflow);
+    }
+}
+
+struct Arena {
+    used: usize,
+}
+
+Arena implements allocator.ThreadSafeAllocator {
+    function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.used = self.used + layout.size;
+        return Err(allocator.AllocError.InvalidLayout);
+    }
+
+    function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+    }
+
+    function reallocate(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        return Err(allocator.AllocError.SizeOverflow);
+    }
+}
+
+function zeroed(): allocator.AllocError {
+    return allocator.AllocError.InvalidLayout;
+}
+
+// Phase 40 §7 rev 9: `Layout` is `@trusted_access`, so ordinary code
+// constructs it through the validated `Layout.new` (the fallible form), not
+// the raw aggregate.
+function layout_of(size: usize, align: usize): allocator.Layout {
+    match (allocator.Layout.new(size, align)) {
+        Ok(l) => { return l; },
+        Err(_) => { return allocator.Layout.of<u8>(); },
+    }
+}
+
+function main(): void {
+    let layout = layout_of(16, 8);
+    let write a: allocator.Allocator = Bump(0);
+    let r = a.allocate(layout);
+    let write t: allocator.ThreadSafeAllocator = Arena(0);
+    let s = t.allocate(layout);
+    let d = allocator.DefaultAllocator();
+    let e = zeroed();
+    print(layout.size);
+    print(layout.align);
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 I2: move a non-`Copy` field out of a local aggregate and read
+// another field; the aggregate's drop is neutralized, so no double drop.
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+function main(): void {
+    let n = 7;
+    let user = User(`name=${n}`, 42);
+    let move name = user.name;
+    print(user.age);
+    print(name);
+}

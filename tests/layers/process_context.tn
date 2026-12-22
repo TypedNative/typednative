@@ -1,0 +1,21 @@
+//@ run-pass
+//@ check-only: entry main takes a ProcessContext parameter
+// Phase 51 51A (Design §3.1, freeze item 1): the bootstrap context reaches the
+// application entry point, and reusable code receives the *slice* it needs rather
+// than the whole context. The MVP runtime grants no capability yet, so the handles
+// carry no provider and no operation is reachable through them.
+import std.context;
+import std.context.ProcessContext;
+import std.fs;
+import std.fs.FileSystemAuthority;
+import std.env;
+import std.env.EnvironmentView;
+
+// A reusable API takes the smallest authority, never the whole context.
+function describe(fs: FileSystemAuthority, env: EnvironmentView): i32 {
+    return 7;
+}
+
+function main(ctx: ProcessContext): void {
+    print(describe(ctx.filesystem, ctx.environment));
+}

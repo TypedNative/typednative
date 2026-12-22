@@ -1,0 +1,35 @@
+//@ run-pass
+// Phase 55 (rev 8): the same rule for a domain that is a type parameter. The
+// loop is unrolled at monomorphization, and each expansion now lowers in its own
+// MIR block; before the fix the second expansion used a local after the first
+// expansion's `ScopeEnd`, which the drop verifier reports as E9001 (an internal
+// compiler error in a debug build).
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+struct Pair { left: i32, right: i32 }
+
+function visit<T>(read p: T): void {
+    for field f of T.Fields {
+        let h = Handle(next());
+        print(f.name);
+        print(".");
+    }
+    println("");
+}
+
+function main(): void {
+    visit(Pair(1, 2));
+}

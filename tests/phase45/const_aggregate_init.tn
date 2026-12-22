@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4213
+// Phase 45 increment 8 (G12): aggregate folding is a *storage* extension.
+// An aggregate value reaching a `const` declaration still reports E4213,
+// exactly as before (aggregate `const` materialization is a recorded
+// deferral to the Phase 42 const-model owner, G10).
+
+const AGG = (1, 2);
+
+function main(): void {
+    print(1);
+}

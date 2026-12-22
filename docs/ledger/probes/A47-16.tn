@@ -1,0 +1,16 @@
+// A47-16: calling a closure written inside the body of a `parallel for` is judged "an indirect or
+// dynamic call" that writes carried across iterations (E4701) when the loop iterates an array
+// (serial schedule), while the same body over a range (pooled schedule) is accepted. The closure
+// is local to the iteration and touches nothing outside it, so the two verdicts should agree
+// (`parallel_dispatch_parity` checks the verdict of every tests/parallel fixture both ways).
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    let xs: [i32] = [1, 2, 3];
+    parallel for x of xs {
+        let twice = (v: i32) => {
+            return v + v;
+        };
+        total += twice(x);
+    }
+    print(total);
+}

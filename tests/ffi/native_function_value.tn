@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4912
+// Phase 49 §2.6/§5.4 Critical fix: a function value is the closure fat pointer,
+// not a verifiable `extern(native)` function pointer, so it is rejected.
+
+extern(native) function f(read cb: function(i32) -> void): void;
+
+function main(): void {}

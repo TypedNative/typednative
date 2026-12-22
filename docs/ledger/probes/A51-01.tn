@@ -1,0 +1,14 @@
+// A call to a `trusted function` (IoWriteRegion.commit) is accepted in non-trusted code.
+import alloc.io;
+
+function main(): i32 {
+    let b = alloc.io.IoByteBuffer.with_capacity(8);
+    match (b) {
+        Ok(v) => {
+            let wr = v.spare_capacity();
+            wr.commit(0);
+        },
+        Err(_) => {},
+    }
+    return 0;
+}

@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 48 §5.3 step 8 / §5.5: receiver access is part of applicability, so an
+// access-incompatible extension candidate is excluded before the uniqueness
+// check. Here only the `read self` candidate survives the read-only call site,
+// so this resolves instead of reporting an E4805 ambiguity.
+
+struct Counter {
+    v: i32,
+}
+
+extension Counter {
+    function peek(read self): i32 { return 1; }
+}
+
+extension Counter {
+    function peek(write self): i32 { return 2; }
+}
+
+function inspect(read c: Counter): i32 {
+    return c.peek();
+}
+
+function main(): void {
+    let c = Counter(1);
+    print(inspect(c));
+}

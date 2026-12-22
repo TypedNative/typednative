@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): an annotated `let v: Slice<T> = xs` on a named
+// owned `[T]` is a read view with a loan; the owner is usable after the view's
+// last use.
+
+function main(): void {
+    let xs = [3, 1, 2];
+    let v: Slice<i32> = xs;
+    println(v[0]);
+    println(xs[1]);
+}

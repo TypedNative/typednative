@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4204
+type predicate A<T> = B<T>;
+type predicate B<T> = A<T>;
+
+function main(): void {}

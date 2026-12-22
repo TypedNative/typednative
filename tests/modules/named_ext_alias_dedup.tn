@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 48 I2: two aliases of the same explicit extension import contribute a
+// single declaration identity (no duplicate candidate / E4805). The alias also
+// works as a qualified-call qualifier.
+import named_ext_owner.Counter;
+import named_ext_owner.CounterMath as A;
+import named_ext_owner.CounterMath as B;
+
+function main(): void {
+    let c = Counter(41);
+    print(c.bumped());
+    print(A.bumped(c));
+    print(B.bumped(c));
+}

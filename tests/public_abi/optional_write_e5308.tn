@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a `write` (mutable) optional parameter is not a public type.
+
+@abi("demo.maybe", major = 1)
+extern(public) function f(write x: i32?): i32 { return 0; }
+
+function main(): void { }

@@ -1,0 +1,7 @@
+//@ compile-fail
+//@ error: E1001
+function replace(write target: Slice<f32>, read source: Slice<f32>): void {
+    target = source;
+    target[0] = 1.0;
+}
+function main(): void {}

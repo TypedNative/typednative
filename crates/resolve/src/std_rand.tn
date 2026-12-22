@@ -1,0 +1,104 @@
+// SplitMix64 for reproducible simulations and tests. Never use the seeded
+// stream for secrets, including when its initial seed came from the OS.
+@trusted_access
+export struct Rng {
+    state: u64,
+
+    trusted function next_u64(write self): u64 {
+        self.state = wrapping_add(self.state, 11400714819323198485);
+        let z = self.state;
+        z = wrapping_mul(z ^ (z >> 30), 13787848793156543929);
+        z = wrapping_mul(z ^ (z >> 27), 10723151780598845931);
+        return z ^ (z >> 31);
+    }
+
+    function next_u32(write self): u32 {
+        return wrapping_cast<u32>(self.next_u64() >> 32);
+    }
+
+    function next_f64(write self): f64 {
+        return round_cast<f64>(self.next_u64() >> 11) / 9007199254740992.0;
+    }
+
+    // Discard the short prefix so the number of accepted words is an
+    // exact multiple of the bound, including when the bound exceeds 2^63.
+    function below(write self, upper: u64): u64? {
+        if (upper == 0) { return none; }
+        let maximum: u64 = 18446744073709551615;
+        let threshold = (maximum - upper + 1) % upper;
+        let sample = self.next_u64();
+        while (sample < threshold) { sample = self.next_u64(); }
+        return sample % upper;
+    }
+
+    function range(write self, start: u64, end: u64): u64? {
+        if (start >= end) { return none; }
+        let offset = try self.below(end - start) else { return none; };
+        return start + offset;
+    }
+
+    // Each call consumes whole words, least significant byte first.
+    function fill(write self, write output: Slice<u8>): void {
+        let i: usize = 0;
+        while (i < output.len()) {
+            let word = self.next_u64();
+            let count = min(8, output.len() - i);
+            for j of 0..count {
+                output[i + j] = wrapping_cast<u8>(word);
+                word = word >> 8;
+            }
+            i = i + count;
+        }
+    }
+}
+
+export trusted function seeded(seed: u64): Rng {
+    return Rng(seed);
+}
+
+// OS entropy never falls back to the deterministic generator.
+export enum RandomError { Unavailable }
+
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_rand_fill(output: Ptr<u8>, len: usize): i32;
+
+// Construct the scratch array independently of any slice parameter. This
+// keeps its address distinct from the caller loan in no-GC retention analysis.
+function empty_block(): [u8; 1024] {
+    return [0; 1024];
+}
+
+// Only a local fixed array crosses the synchronous native boundary.
+trusted function read_block(write block: [u8; 1024], count: usize): bool {
+    if (count > block.len()) { return false; }
+    return tn_rand_fill(Ptr<u8>.from_address(address_of(block)), count) == 0;
+}
+
+export function system_fill(write output: Slice<u8>): Result<void, RandomError> {
+    let block = empty_block();
+    let at: usize = 0;
+    while (at < output.len()) {
+        let count = min(1024, output.len() - at);
+        if (!read_block(write block, count)) {
+            for i of 0..output.len() { output[i] = 0; }
+            return Err(RandomError.Unavailable);
+        }
+        for i of 0..count { output[at + i] = block[i]; }
+        at = at + count;
+    }
+    return Ok(());
+}
+
+export trusted function system_u64(): Result<u64, RandomError> {
+    let value: u64 = 0;
+    if (tn_rand_fill(Ptr<u8>.from_address(address_of(value)), 8) != 0) {
+        return Err(RandomError.Unavailable);
+    }
+    return Ok(value);
+}
+
+// Only the seed comes from the system. The result is the same Rng as seeded().
+export function from_system(): Result<Rng, RandomError> {
+    let seed = try system_u64() else (let e) { return Err(e); };
+    return Ok(seeded(seed));
+}

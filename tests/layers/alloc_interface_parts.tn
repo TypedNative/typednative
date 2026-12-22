@@ -1,0 +1,43 @@
+//@ run-pass
+import alloc.allocator;
+
+struct Counter { count: usize }
+Counter implements allocator.Allocator {
+    function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.count = self.count + layout.size;
+        return Err(allocator.AllocError.OutOfMemory);
+    }
+    function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {}
+    function reallocate(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        return Err(allocator.AllocError.OutOfMemory);
+    }
+}
+
+trusted function count_from_handle(parts: allocator.AllocatorHandle): usize {
+    let ptr = Ptr<Counter>.from_ptr(parts.data);
+    return ptr.raw_read().count;
+}
+
+trusted function restore(parts: allocator.AllocatorHandle): allocator.Allocator {
+    return allocator.Allocator.raw_read(address_of(parts));
+}
+
+// Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code uses the
+// validated `Layout.new`, not the raw aggregate.
+function layout_of(size: usize, align: usize): allocator.Layout {
+    match (allocator.Layout.new(size, align)) {
+        Ok(l) => { return l; },
+        Err(_) => { return allocator.Layout.of<u8>(); },
+    }
+}
+
+function main(): void {
+    let write counter = Counter(0);
+    let capability: allocator.Allocator = counter;
+    let parts = allocator.erase_allocator(capability);
+    let result = capability.allocate(layout_of(7, 8));
+    let write restored = restore(parts);
+    let result2 = restored.allocate(layout_of(3, 8));
+    print(count_from_handle(parts));
+    print(parts.itable.is_null());
+}

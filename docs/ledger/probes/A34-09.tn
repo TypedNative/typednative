@@ -1,0 +1,11 @@
+// A34-09 (impl-defect, media): `native_simd_lanes` never consults `--target-feature`.
+// `simd<f32, native>` stays 16 bytes (4 lanes) under `--target-feature=+avx2`
+// (expected 32/8). Defect outcome: `prints:16`.
+// CLOSED 2026-10-18 (link/lib.rs `native_simd_lanes`): the requested
+// `--target-feature` entries now refine the native width, so this probe is
+// `prints:32` (8 lanes) on both backends. The probes.tsv cell keeps the
+// defect-time `prints:16`.
+function main(): i32 {
+    print(size_of<simd<f32, native>>());
+    return 0;
+}

@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 55 §2.1 item 2 (rev 7): one generic body, two instantiations with
+// different field lists - the loop is expanded once per instance.
+struct Pair { left: i32, right: i32 }
+struct Single { only: string }
+
+function names<T>(read v: T): void {
+    for field f of T.Fields {
+        print(f.name);
+        print(" ");
+    }
+    println("|");
+}
+
+function main(): void {
+    names(Pair(1, 2));
+    names(Single("x"));
+}

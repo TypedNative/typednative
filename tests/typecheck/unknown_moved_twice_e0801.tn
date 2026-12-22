@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0801
+// A52-12: an `unknown` value owns its box and is not `Copyable` (Phase 52 rev 4), so passing it
+// to a `move` parameter twice is a use of a moved value.
+function take(move x: unknown): void { }
+
+function main(): void {
+    let a: unknown = 7;
+    take(a);
+    take(a);
+}

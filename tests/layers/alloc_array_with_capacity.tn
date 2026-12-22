@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 50 §5.1.8/§5.5/§9.1 (A50-owning-storage-04): the infallible
+// `Array<T>.with_capacity(n)` binds `DefaultAllocator` and reserves `n` element
+// slots without writing them (`len` stays 0); `try_with_capacity(n)` is the
+// fallible form. Both were absent from the stdlib (`E3506`).
+import alloc.array;
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.with_capacity(4);
+    print(a.capacity());
+    print(a.len());
+    a.push(7);
+    print(a.len());
+    print(a.slice()[0]);
+    print(a.capacity());
+
+    let write b = try alloc.array.Array<i32>.try_with_capacity(2) else {
+        print(9);
+        return;
+    };
+    print(b.capacity());
+    b.push(3);
+    print(b.slice()[0]);
+}

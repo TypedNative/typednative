@@ -1,0 +1,25 @@
+[package]
+name = "analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+span = { workspace = true }
+diag = { workspace = true }
+lexer = { workspace = true }
+ast = { workspace = true }
+parser = { workspace = true }
+pretty = { workspace = true }
+resolve = { workspace = true }
+symbol = { workspace = true }
+ty = { workspace = true }
+hir = { workspace = true }
+mir = { workspace = true }
+analyses = { workspace = true }
+pkg = { workspace = true }
+build = { workspace = true }
+
+[dev-dependencies]
+diag = { workspace = true, features = ["test-cancellation"] }
+test-support = { workspace = true }

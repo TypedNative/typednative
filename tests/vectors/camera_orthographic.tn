@@ -1,0 +1,39 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let dx = math.camera(math.GraphicsApi.DirectX);
+    let vk = math.camera(math.GraphicsApi.Vulkan);
+    let gl = math.camera(math.GraphicsApi.OpenGL);
+    let bounds = math.Orthographic.bounds(vec2(-2.0, 3.0), vec2(6.0, 7.0));
+    let p = bounds.planes(1.0, 9.0);
+    let d = math.orthographic(dx, p) ?? mat4(0.0);
+    let v = math.orthographic(vk, p) ?? mat4(0.0);
+    let g = math.orthographic(gl, p) ?? mat4(0.0);
+    println(d * vec4(-2.0, 3.0, 1.0, 1.0) == vec4(-1.0,-1.0,0.0,1.0));
+    println(d * vec4(6.0, 7.0, 9.0, 1.0) == vec4(1.0,1.0,1.0,1.0));
+    println(v * vec4(-2.0, 3.0,-1.0, 1.0) == vec4(-1.0,1.0,0.0,1.0));
+    println(v * vec4(6.0,7.0,-9.0,1.0) == vec4(1.0,-1.0,1.0,1.0));
+    println(g * vec4(-2.0,3.0,-1.0,1.0) == vec4(-1.0,-1.0,-1.0,1.0));
+    gl.depth_mode = math.DepthMode.Reverse;
+    let rev = math.orthographic(gl, p) ?? mat4(0.0);
+    println(rev * vec4(-2.0,3.0,-1.0,1.0) == vec4(-1.0,-1.0,1.0,1.0));
+    println(rev * vec4(6.0,7.0,-9.0,1.0) == vec4(1.0,1.0,-1.0,1.0));
+    dx.depth_range = math.DepthRange.NegativeOneToOne;
+    let custom = math.orthographic(dx, bounds.planes(-2.0, 2.0)) ?? mat4(0.0);
+    println(custom * vec4(2.0,5.0,-2.0,1.0) == vec4(0.0,0.0,-1.0,1.0));
+    println(missing(math.orthographic(gl, bounds.planes(1.0, 1.0))));
+    println(missing(math.orthographic(gl, math.Orthographic.bounds(vec2(1.0), vec2(1.0)))));
+    println(missing(math.orthographic(gl, bounds.planes(1.0, math.F32_MAX * 2.0))));
+    let huge = vec<f64, 2>(1.0e308, 1.0e308);
+    let wide = try math.orthographic(vk, math.Orthographic64.bounds(-huge, huge)) else { return; };
+    println(abs(wide[0].x * huge.x - 1.0) < 1.0e-13 && abs(wide[3].y) < 1.0e-13);
+}

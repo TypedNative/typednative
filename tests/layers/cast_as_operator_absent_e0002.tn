@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0002
+// A52-07 (design §3, P52.3.u1): there is **no general `as` operator** in v1. Casts are
+// the named builtins (`try_cast`, `wrapping_cast`, `saturating_cast`, `round_cast`),
+// each with a mode of its own, so `a as u8` is a syntax error (**E0002**) at the `as`
+// rather than a silent C-style cast with undefined semantics.
+
+function convert(a: i32): void {
+    let b = a as u8;
+}
+
+function main(): void { }

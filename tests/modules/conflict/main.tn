@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4304
+// Two different import targets bound to one local name conflict (design §49).
+import a.C;
+import b.C;

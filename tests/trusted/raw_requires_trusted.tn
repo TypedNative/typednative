@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4001
+function main(): void {
+    let x = 41;
+    print(i32.raw_read(address_of(x)));
+}

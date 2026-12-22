@@ -1,0 +1,21 @@
+// A42-11 probe: `when (A == B)` between two type names is accepted and is always false, even when
+// the two are the same type - the arm is silently never taken. A predicate that cannot be decided
+// must be a diagnostic (E4203), or the comparison must mean type identity; either way `compile_error`
+// inside it would then be able to reject a component written twice (BLK-3 slice 3, design 11.1.5).
+struct Query<...Ts> {}
+
+function check<...Ts>(q: Query<Ts>): void {
+    for type A of Ts.Elements {
+        for type B of Ts.Elements {
+            when (A == B) {
+                print(0);
+            } else {
+                print(1);
+            }
+        }
+    }
+}
+
+function main(): void {
+    check(Query<i32, i32>());
+}

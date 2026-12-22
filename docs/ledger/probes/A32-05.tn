@@ -1,0 +1,9 @@
+// `size_of` of a `vec<i8, N>` whose aligned size overflows the layout
+// arithmetic: it used to panic in `ty/layout.rs::align_up` (the defect: `crash`).
+// `N = 4294967280` fits the 32-bit limit, so the correct outcome is to print the
+// size (`prints:4294967280`); a genuine rounded overflow is E0314
+// (tests/vectors/vec_size_align_overflow.tn).
+function main(): i32 {
+    print(size_of<vec<i8, 4294967280>>());
+    return 0;
+}

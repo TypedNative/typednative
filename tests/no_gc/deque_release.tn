@@ -1,0 +1,47 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 50 rev 113: a `Deque` that grew, wrapped and was cleared returns every block it took (the
+// allocation counters pair), for a trivially copied and for a dropped element type.
+import alloc.collections;
+import core.mem;
+import core.ops;
+
+struct Mark {
+    id: i32,
+}
+
+Mark implements ops.Drop {
+    function drop(read self): void {
+    }
+}
+
+function churn(): void {
+    let write d = alloc.collections.Deque<i32>.new();
+    let i: i32 = 0;
+    while (i < 40) {
+        d.push_back(i);
+        d.push_front(i);
+        d.pop_back();
+        i = i + 1;
+    }
+    d.clear();
+    let write m = alloc.collections.Deque<Mark>.new();
+    i = 0;
+    while (i < 20) {
+        m.push_back(Mark(i));
+        m.push_front(Mark(i));
+        m.pop_front();
+        i = i + 1;
+    }
+}
+
+function main(): void {
+    let allocs = mem.alloc_count();
+    let frees = mem.free_count();
+    churn();
+    let delta_allocs = mem.alloc_count() - allocs;
+    let delta_frees = mem.free_count() - frees;
+    print(delta_allocs > 0);
+    print(` `);
+    print(delta_allocs == delta_frees);
+}

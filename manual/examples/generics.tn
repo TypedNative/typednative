@@ -1,0 +1,44 @@
+// generics, bounds, const generics, packs, when, meta.
+interface Tagged { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")  function tag(read self): i32; }
+struct Sprite { id: i32, }
+Sprite implements Tagged { function tag(read self): i32 { return self.id; } }
+
+function identity<T>(x: T): T { return x; }
+function tag_of<T: Tagged>(read x: T): i32 { return x.tag(); }
+
+struct Buf<const N: usize> { data: [i32; N], }
+
+function label<const N: usize>(): i32 {
+    when (N == 3) { return 30; }
+    else when (N == 4) { return 40; }
+    else { return 0; }
+}
+
+struct Query<...Ts> {}
+function count<...Ts>(q: Query<Ts>): i32 {
+    let n = 0;
+    for type T of Ts { n = n + 1; }
+    return n;
+}
+
+meta function double(x: i64): i64 { return x * 2; }
+const TWICE: i64 = double(21);
+
+function main(): void {
+    print(identity<i32>(7));                  // 7
+    print(" ");
+    print(tag_of(Sprite(9)));                 // 9
+    print(" ");
+    print(Buf<3>([1, 2, 3]).data.len());      // 3
+    print(" ");
+    print(label<3>()); print(","); print(label<4>()); print(","); print(label<9>());
+    print(" ");
+    print(count(Query<i32, f64, bool>()));    // 3
+    print(" ");
+    print(TWICE);                             // 42
+    print(" ");
+    print(Sprite.field_count());              // 1
+    print(" ");
+    print(Sprite.Size);                       // 4
+    print("\n");
+}

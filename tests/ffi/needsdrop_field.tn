@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E4907
+// Phase 49 §3.3: a `@repr(C)` record is `CReprEligible` only when every inline field is
+// trivially relocatable and needs no drop. `Inner` has a field that needs drop (a type
+// with a user destructor), so `Outer`'s inline `Inner` field is E4907. A slice field is
+// not used here: a slice is a non-owning view (Phase 54 §2.2 item 3), so it needs no
+// drop and is refused for another reason (E4905).
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+@repr(C)
+struct Inner { h: Handle }
+
+@repr(C)
+struct Outer { inner: Inner }
+
+function main(): void {}

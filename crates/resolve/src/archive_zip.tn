@@ -1,0 +1,98 @@
+// ZIP extraction is synchronous. The caller retains the input and directory.
+// A failure preserves the number of entries already published.
+export enum ZipError {
+    InvalidFormat, Truncated, Integrity, OutputLimit, MemoryLimit,
+    EntryLimit, EntrySizeLimit, InvalidPath, AlreadyExists, Unsupported, Io,
+}
+
+export struct ZipFailure {
+    reason: ZipError,
+    completed: u64,
+}
+
+extern(native) function tn_archive_zip_extract(dir: i64, src: usize, n: usize,
+    output: u64, memory: u64, entries: u64, entry_bytes: u64, completed: usize): i32;
+
+function zip_error(code: i32): ZipError {
+    if (code == 3) { return ZipError.Truncated; }
+    if (code == 4) { return ZipError.Integrity; }
+    if (code == 5) { return ZipError.OutputLimit; }
+    if (code == 6) { return ZipError.MemoryLimit; }
+    if (code == 7) { return ZipError.EntryLimit; }
+    if (code == 8) { return ZipError.EntrySizeLimit; }
+    if (code == 10) { return ZipError.InvalidPath; }
+    if (code == 11) { return ZipError.AlreadyExists; }
+    if (code == 12) { return ZipError.Io; }
+    if (code == 13) { return ZipError.Unsupported; }
+    return ZipError.InvalidFormat;
+}
+
+export trusted function extract_zip(read data: Slice<u8>, read dir: fs.Dir, read limits: Limits): Result<u64, ZipFailure> {
+    let src = zip_address(data);
+    let completed: u64 = 0;
+    let rc = tn_archive_zip_extract(dir.handle, src, data.len(), limits.output,
+        limits.memory, limits.entries, limits.entry_bytes, address_of(completed));
+    if (rc == 0) { return Ok(completed); }
+    return Err(ZipFailure(zip_error(rc), completed));
+}
+
+extern(native) function tn_archive_zip_writer(output: u64, memory: u64, entries: u64,
+    entry_bytes: u64, handle_out: usize): i32;
+extern(native) function tn_archive_zip_add(handle: usize, path: usize, path_len: usize,
+    data: usize, length: usize, method: i32): i32;
+extern(native) function tn_archive_zip_finish(handle: usize, data_out: usize, length_out: usize): i32;
+extern(native) function tn_archive_zip_close(handle: usize): void;
+
+export enum ZipMethod { Stored, Deflate }
+
+// Names are relative portable paths. A directory ends in / and has no data.
+export struct ZipEntry {
+    name: Slice<u8>,
+    data: Slice<u8>,
+    method: ZipMethod,
+}
+
+struct ZipWriter { handle: usize }
+ZipWriter implements ops.Drop {
+    trusted function drop(read self): void { tn_archive_zip_close(self.handle); }
+}
+
+trusted function zip_address(read bytes: Slice<u8>): usize {
+    if (bytes.len() == 0) { return 0; }
+    return address_of(bytes[0]);
+}
+
+// limits.output bounds the encoded archive including all headers.
+// The native writer owns its result until close. Copy it while the guard
+// is live. All returns after a successful open drop the guard exactly once.
+export trusted function create_zip(read entries: Slice<ZipEntry>, read limits: Limits): Result<array.Array<u8>, ZipError> {
+    let handle: usize = 0;
+    let opened = tn_archive_zip_writer(limits.output, limits.memory, limits.entries,
+        limits.entry_bytes, address_of(handle));
+    if (opened != 0) { return Err(zip_error(opened)); }
+    let writer = ZipWriter(handle);
+    for i of 0..entries.len() {
+        let read entry = entries[i];
+        let method: i32 = match (entry.method) {
+            .Stored => 0,
+            .Deflate => 8,
+        };
+        let added = tn_archive_zip_add(writer.handle, zip_address(entry.name), entry.name.len(),
+            zip_address(entry.data), entry.data.len(), method);
+        if (added != 0) { return Err(zip_error(added)); }
+    }
+    let data: usize = 0;
+    let length: usize = 0;
+    let finished = tn_archive_zip_finish(writer.handle, address_of(data), address_of(length));
+    if (finished != 0) { return Err(zip_error(finished)); }
+    if (data == 0 || length == 0) { return Err(ZipError.InvalidFormat); }
+    let view = from_raw_parts(Ptr<u8>.from_address(data), length);
+    let result = array.Array<u8>.new();
+    match (result.try_resize(length, 0)) {
+        Err(_) => { return Err(ZipError.MemoryLimit); },
+        Ok(_) => { },
+    }
+    let write dest = result.slice_mut();
+    for i of 0..length { dest[i] = view[i]; }
+    return Ok(result);
+}

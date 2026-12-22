@@ -1,0 +1,108 @@
+//@ run-pass
+// Phase 50 Â§6.3.1 (the owning codec adapters): the decoder's window is refilled
+// *and compacted*, so a codec whose single step spans more bytes than the tail
+// holds is served instead of stalling â€” here a two-byte step over a three-byte
+// window refilled one byte at a time (the old drain-only refill reported
+// `NeedInput` on the first call and never made progress).
+import core.encoding;
+import core.io;
+import alloc.encoding.Decoder;
+
+// One byte per call.
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<io.IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, io.IoError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// A two-byte step: `a + b` out. Needing two bytes at once is what forces the
+// window to be compacted rather than merely drained.
+struct Pairs {
+    pad: usize,
+}
+
+Pairs implements encoding.DecodeCodec<io.IoError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, io.IoError> {
+        if (input.len() < 2) {
+            if (final) {
+                return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.Finished));
+            }
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedOutput));
+        }
+        output[0] = input[0] + input[1];
+        return Ok(encoding.DecodeStep(2, 1, encoding.DecodeStatus.Continue));
+    }
+}
+
+function main(): void {
+    let __owner_data: [u8] = [1, 2, 3, 4]; let data: Slice<u8> = __owner_data;
+    let source = Drip(data, 0);
+    let __owner_out: [u8] = [0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+    match (alloc.encoding.Decoder<Drip, Pairs, io.IoError, encoding.Bytes>.new(source, Pairs(0), 3)) {
+        Ok(d) => {
+            let write dec = d;
+            match (dec.decode(out)) {
+                Ok(step) => {
+                    print(step.consumed);
+                    print(step.produced);
+                    print(out[0]);
+                    print(out[1]);
+                    match (step.status) {
+                        .Finished => {
+                            print(1);
+                        },
+                        .Continue => {
+                            print(2);
+                        },
+                        .NeedInput => {
+                            print(3);
+                        },
+                        .NeedOutput => {
+                            print(4);
+                        },
+                    }
+                },
+                Err(e) => {
+                    print(9);
+                },
+            }
+        },
+        Err(e) => {
+            print(99);
+        },
+    }
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+// A folded unsigned expression whose result exceeds the `i64` evaluator
+// representation but fits `u64` keeps the full range (G17 rev 13).
+
+const HIGH: u64 = 9223372036854775807 + 1;
+const SUM: u64 = 18446744073709551614 + 1;
+const DIFF: u64 = 18446744073709551615 - 1;
+
+let GLOBAL_HIGH: u64 = 9223372036854775807 + 1;
+
+function main(): void {
+    static let STATIC_HIGH: u64 = 9223372036854775807 + 1;
+    print(`${HIGH} ${SUM} ${DIFF} ${GLOBAL_HIGH} ${STATIC_HIGH}`);
+}

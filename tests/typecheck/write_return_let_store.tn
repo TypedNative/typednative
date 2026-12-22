@@ -1,0 +1,21 @@
+//@ compile-fail
+// Phase 41 rev 9 / E4110 (BLK-3): a `-> write T?` result (`Rc`/`Arc::get_mut`) is **not** a
+// place in slice 1 - it keeps the value ABI - so a `let write` bound to it holds a copy and a
+// store through that binding is refused instead of silently lost.
+struct B {
+    v: i32,
+}
+
+extension B {
+    function vref(write self): write i32? {
+        return self.v;
+    }
+}
+
+function main(): i32 {
+    let write b = B(1);
+    let write r = b.vref();
+    r = 5; //~ ERROR E4110
+    print(b.v);
+    return 0;
+}

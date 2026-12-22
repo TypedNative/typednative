@@ -1,0 +1,19 @@
+// RC-20 (crate-review hir P2, CR-hir-03): a `break` used to skip the
+// `for write ... of` store-back, so the mutation of the current element was lost.
+// Recorded corrigido (A13-02, fase 13 rev 4). While the gap was OPEN the output
+// was 120 (element 2 not stored back); after the fix it is 130.
+function main(): void {
+    let xs = [1, 2, 3, 4];
+    for write x of xs {
+        x = x + 10;
+        if (x == 12) {
+            break;
+        }
+        x = x + 100;
+    }
+    let total = 0;
+    for v of xs {
+        total = total + v;
+    }
+    print(total);
+}

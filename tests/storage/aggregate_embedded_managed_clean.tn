@@ -1,0 +1,24 @@
+//@ run-pass
+// Control for A14-02 (P14.5.1g): the managed aggregate is embedded in a `Box`
+// that never escapes its frame, so the embedded managed value does not escape
+// either, no lifetime inversion exists, and the program still compiles.
+
+struct H {
+    s: Slice<i32>,
+}
+
+struct Box {
+    h: H,
+}
+
+function f(): void {
+    let a = [1, 2, 3];
+    let v = a[0..2];
+    let managed m = H(v);
+    let b = Box(m);
+    print(b.h.s[0]);
+}
+
+function main(): void {
+    f();
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+
+function main(): void {
+    let a: u8 = 255;
+    let b: u16 = 65535;
+    let c: u32 = 4294967295;
+    let d: u64 = 18446744073709551615;
+    let i: i64 = -16777217;
+    println(abs(a));
+    println(abs(b));
+    println(abs(c));
+    println(abs(d));
+    println(abs(i));
+    println(abs(vec<u32, 2>(0, c))[1]);
+    println(abs(simd<u32, 2>(c, 1))[0]);
+}

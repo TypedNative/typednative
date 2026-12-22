@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 9 condition 7 (d): a view of `keep`'s local, captured through an enclosing closure, is stored
+// into a field of a parameter. The parameter outlives `keep`: E5410.
+struct H {
+    s: Slice<i32>,
+}
+function keep(write h: H): void {
+    let write base: Slice<i32> = [4, 5, 6, 7];
+    let read v = base[0..4];
+    let run = () => {
+        let inner = () => {
+            h.s = v;
+        };
+        inner();
+    };
+    run();
+}
+function main(): void {
+    let write h = H([1, 2]);
+    keep(h);
+}

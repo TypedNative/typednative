@@ -1,0 +1,39 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let dx = math.camera(math.GraphicsApi.DirectX);
+    let gl = math.camera(math.GraphicsApi.OpenGL);
+    let vk = math.camera(math.GraphicsApi.Vulkan);
+    let eye = vec3(2.0, 3.0, 4.0);
+    let target = eye + vec3(0.0, 0.0, 5.0);
+    let up = vec3(0.0, 2.0, 0.0);
+    let a = math.look_at(dx, eye, target, up) ?? mat4(0.0);
+    let b = math.look_at(gl, eye, target, up) ?? mat4(0.0);
+    println(math.transform_point(a, eye) == vec3(0.0) && a[3].w == 1.0);
+    println(math.transform_point(a, target) == vec3(0.0, 0.0, 5.0));
+    println(math.transform_point(b, target) == vec3(0.0, 0.0, -5.0));
+    println(a[0].x == 1.0 && b[0].x == -1.0);
+    let v = math.look_at(vk, eye, vec3(0.0), up) ?? mat4(0.0);
+    let tol = math.tolerance().absolute(0.00001);
+    println(math.approx_equal(math.transform_point(v, eye), vec3(0.0), tol));
+    println(math.approx_equal(v[3].xyz, vec3(0.0, 0.0, -length(eye)), tol));
+    println(missing(math.look_at(dx, eye, eye, up)));
+    println(missing(math.look_at(dx, eye, target, target - eye)));
+    println(missing(math.look_at(dx, eye, target, vec3(0.0))));
+    println(missing(math.look_at(gl, vec3(math.F32_MAX * 2.0), target, up)));
+    vk.handedness = math.Handedness.Left;
+    println((math.look_at(vk, eye, target, up) ?? mat4(0.0))[2].z == 1.0);
+    let d = vec<f64, 3>(1.0, 2.0, 3.0);
+    let du = vec<f64, 3>(0.0, 1.0, 0.0);
+    let wide = try math.look_at(gl, d, -d, du) else { return; };
+    println(abs(math.transform_point(wide, -d).z + 2.0 * length(d)) < 1.0e-13);
+}

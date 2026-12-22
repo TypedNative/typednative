@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4502
+// Phase 45 increment 2: a global initializer that requires runtime execution
+// (a call to a non-`meta function`) is rejected. It is no longer E4314.
+
+struct Database { n: i32 }
+
+function connect(): Database {
+    return Database(1);
+}
+
+let database: Database = connect();
+
+function main(): void {}

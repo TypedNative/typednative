@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 53 §2.15: a read-only `Slice<scalar>` parameter crosses the boundary
+// as the pair (ptr, len); the thunk (crates/driver/tests/public_abi.rs)
+// rejects a null pointer with a non-zero length. Internal calls are unaffected.
+
+@abi("demo.data", major = 1)
+extern(public) function total(read xs: Slice<i32>): i32 {
+    let sum: i32 = 0;
+    for x of xs {
+        sum = sum + x;
+    }
+    return sum;
+}
+
+function main(): void {
+    let values: [i32] = [1, 2, 3, 4];
+    print(total(values));
+}

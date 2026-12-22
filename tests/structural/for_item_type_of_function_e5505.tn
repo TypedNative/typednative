@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 55 §2.3 item 6: `c.Type` of a member that is not a type is E5505.
+build input parts = items_with_attribute(@part);
+
+@part
+function beta(): void { print(1); }
+
+function main(): void {
+    for item c of parts {
+        let n = c.Type.Size; //~ ERROR E5505
+        print(n);
+    }
+}

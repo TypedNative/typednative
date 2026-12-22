@@ -1,0 +1,21 @@
+//@ run-pass
+// Initializers may reference a `const`, global, or `meta function` declared
+// later in the module (evaluation is order-independent).
+
+let a: i64 = BASE;
+const BASE: i64 = 10;
+
+let count: i32 = start;
+let start: i32 = 5;
+
+let x: i64 = twice(5);
+
+meta function twice(n: i64): i64 {
+    return n * 2;
+}
+
+function main(): void {
+    print(a);
+    print(count);
+    print(x);
+}

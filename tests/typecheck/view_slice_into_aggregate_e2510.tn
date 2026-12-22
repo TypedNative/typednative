@@ -1,0 +1,30 @@
+//@ compile-fail
+//~ ERROR E2510
+// A41-13 (interim rule until the 54-B1 owned/view split): the `Slice<T>` that `Array.slice()`
+// returns borrows the array's buffer, so composing it into an aggregate that is returned as an
+// owner would destroy each element twice (the aggregate and the array).
+import alloc.array;
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+struct Holder { s: [H] }
+
+function mk(read a: array.Array<H>): Holder {
+    return Holder(a.slice());
+}
+
+function main(): void {
+    let a = array.Array<H>.with_capacity(1);
+    a.push(H(1));
+    let h = mk(a);
+    print(h.s.len());
+}

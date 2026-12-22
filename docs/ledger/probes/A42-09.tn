@@ -1,0 +1,29 @@
+// A42-09: a `meta function` builds a [u32; 256] table and a `const` holds it (Phase 42 §4). It was E4213: an
+// aggregate `const` was refused, the evaluator could not build or store into an array, and a fixed-array
+// storage initializer was E4502.
+meta function make_crc_table(): [u32; 256] {
+    let t: [u32; 256] = [0; 256];
+    let i = 0;
+    while (i < 256) {
+        let c: u32 = i;
+        let k = 0;
+        while (k < 8) {
+            if ((c & 1) == 1) {
+                c = 3988292384 ^ (c >> 1);
+            } else {
+                c = c >> 1;
+            }
+            k = k + 1;
+        }
+        t[i] = c;
+        i = i + 1;
+    }
+    return t;
+}
+
+const CRC_TABLE: [u32; 256] = make_crc_table();
+
+function main(): void {
+    print(CRC_TABLE[1]);
+    print(CRC_TABLE[255]);
+}

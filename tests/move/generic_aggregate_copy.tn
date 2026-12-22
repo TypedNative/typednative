@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 09 §5.3 / CR-ty-07: a generic aggregate instantiated at a `Copy`
+// payload is `Copy`, so an implicit copy leaves the source usable. Before the
+// fix the declared field/payload (`T`, a parameter) made `Wrap<i32>`/`Box<i32>`
+// non-`Copy` while the structural `Copyable` said they were, so the copy
+// lowered as a move and the source read was E0801.
+
+struct Wrap<T> {
+    v: T,
+}
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+function main(): void {
+    let a = Wrap(1);
+    let b = a;
+    print(a.v);
+    print(b.v);
+
+    let e = Box.Full(2);
+    let f = e;
+    match (e) {
+        .Full(n) => { print(n); },
+        _ => { print(0); },
+    }
+    match (f) {
+        .Full(n) => { print(n); },
+        _ => { print(0); },
+    }
+}

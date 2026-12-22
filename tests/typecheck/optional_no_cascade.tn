@@ -1,0 +1,7 @@
+//@ compile-fail
+// Phase 03 §5.9, "one level only": `T` widens to `T?`, never to `T??` by cascade. The
+// expected type `i32??` is not reached from a plain `i32`.
+function main(): void {
+    let z: i32?? = 7; //~ ERROR E0301
+    print(1);
+}

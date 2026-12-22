@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1001
+struct Payload { code: i64 }
+Payload implements core.ops.Drop {
+    function drop(read self): void {}
+}
+enum Failure { Closed, Marker(Payload) }
+function mutate(read result: Result<i64, Failure>): void {
+    match (result) {
+        Err(.Closed) => {},
+        Err(.Marker(value)) => { value.code = 1; },
+        else => {},
+    }
+}
+function main(): void {}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3602
+@type_guid("same")
+struct A { v: i32 }
+
+@type_guid("same")
+struct B { v: i32 }
+
+function main(): void {}

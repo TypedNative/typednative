@@ -1,0 +1,1 @@
+p={ x: 1, y: 2 } t=(7, s, true) a=[1, 2, 3] c={ name: dan, p: { x: 3, y: 4 }, ok: false } n=((1, 2), [{ x: 5, y: 6 }]) e=[]

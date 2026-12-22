@@ -1,0 +1,11 @@
+// A36-01 probe (defect shape): `@fixed_address` is a type-only attribute, yet a
+// function declaration carrying it is accepted with no diagnostic.
+@fixed_address
+function f(): i32 {
+    return 1;
+}
+
+function main(): i32 {
+    print(f());
+    return 0;
+}

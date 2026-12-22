@@ -1,0 +1,18 @@
+//@ run-pass
+// E1501 control: a by-value scalar is copied into the managed object — no
+// frame address is retained, so an escaping `managed` aggregate over scalars
+// stays clean.
+
+struct Counter {
+    n: i32,
+}
+
+function f(): Counter {
+    let b = 41;
+    let managed m = Counter(b);
+    return m;
+}
+
+function main(): void {
+    print(f().n);
+}

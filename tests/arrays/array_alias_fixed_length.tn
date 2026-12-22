@@ -1,0 +1,30 @@
+//@ run-pass
+// A54-02 (Phase 54 rev 14): with `alloc.array.Array` imported, the two-argument spelling
+// `Array<T, N>` is the fixed-size array `[T; N]`. The length is a literal, a named `const`
+// or a const parameter, and the two spellings are one type.
+
+import alloc.array.Array;
+
+const COUNT: usize = 3;
+
+function sum(read a: Array<i32, 3>): i32 {
+    return a[0] + a[1] + a[2];
+}
+
+function first(read a: [i32; COUNT]): i32 {
+    return a[0];
+}
+
+function head<const N: usize>(read a: Array<i32, N>): i32 {
+    return a[0];
+}
+
+function main(): void {
+    let a: Array<i32, 3> = [1, 2, 3];
+    let b: [i32; 3] = a;
+    let c: Array<i32, COUNT> = [7, 8, 9];
+    print(sum(a));
+    print(first(b));
+    print(first(c));
+    print(head<3>(a));
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+//@ check-only: needs a native provider for `global_counter`; no linked artifact defines it (link fails E4904 on both backends by design)
+// Phase 49 §2.7: `extern(C) let` declares a foreign global with external
+// storage. The value type is validated against the §3 direct-value set; the
+// binding reads the external symbol and is not TypedNative-initialized.
+
+@symbol("global_counter")
+extern(C) let global_counter: i32;
+
+function read_counter(): i32 {
+    return global_counter;
+}
+
+function main(): void {
+    print(read_counter());
+}

@@ -1,0 +1,161 @@
+
+// The fixed digest IDs are shared with the KDF bridge.
+export enum Digest { Sha256, Sha384, Sha512, Sha3_224, Sha3_256, Sha3_384, Sha3_512 }
+
+function digest_id(read algorithm: Digest): i32 {
+    match (algorithm) {
+        .Sha256 => { return 1; },
+        .Sha384 => { return 2; },
+        .Sha512 => { return 3; },
+        .Sha3_224 => { return 4; },
+        .Sha3_256 => { return 5; },
+        .Sha3_384 => { return 6; },
+        .Sha3_512 => { return 7; },
+    }
+}
+
+export function digest_size(read algorithm: Digest): usize {
+    match (algorithm) {
+        .Sha256 => { return 32; },
+        .Sha384 => { return 48; },
+        .Sha512 => { return 64; },
+        .Sha3_224 => { return 28; },
+        .Sha3_256 => { return 32; },
+        .Sha3_384 => { return 48; },
+        .Sha3_512 => { return 64; },
+    }
+}
+
+extern(native) function tn_hash_open(id: i32, keyed: i32, key: usize, n: usize, size: usize, dest: usize): i32;
+extern(native) function tn_hash_update(handle: usize, data: usize, n: usize): i32;
+extern(native) function tn_hash_finish(handle: usize, dest: usize, size: usize): i32;
+extern(native) function tn_hash_verify(handle: usize, tag: usize, n: usize): i32;
+extern(native) function tn_hash_release(handle: usize): void;
+
+trusted function hash_update(handle: usize, read data: Slice<u8>): Result<void, CryptoError> {
+    let rc = tn_hash_update(handle, address(data), data.len());
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(());
+}
+
+trusted function hash_finish(handle: usize, size: usize): Result<array.Array<u8>, CryptoError> {
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(size, 0)) {
+        Err(_) => { return Err(CryptoError.ResourceLimit); },
+        Ok(_) => {},
+    }
+    let rc = tn_hash_finish(handle, address(bytes.slice_mut()), size);
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(bytes);
+}
+
+// Finalization is terminal. SHAKE output length is in bytes, capped at 1 MiB.
+@trusted_access
+export struct Hasher {
+    handle: usize,
+    size: usize,
+
+    function new(read algorithm: Digest): Result<Hasher, CryptoError> {
+        return new_hasher(digest_id(algorithm), digest_size(algorithm));
+    }
+
+    function shake128(size: usize): Result<Hasher, CryptoError> {
+        return new_hasher(8, size);
+    }
+
+    function shake256(size: usize): Result<Hasher, CryptoError> {
+        return new_hasher(9, size);
+    }
+
+    function update(write self, read data: Slice<u8>): Result<void, CryptoError> {
+        return hash_update(self.handle, data);
+    }
+
+    function finish(write self): Result<array.Array<u8>, CryptoError> {
+        return hash_finish(self.handle, self.size);
+    }
+}
+
+trusted function new_hasher(id: i32, size: usize): Result<Hasher, CryptoError> {
+    let handle: usize = 0;
+    let rc = tn_hash_open(id, 0, 0, 0, size, address_of(handle));
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(Hasher(handle, size));
+}
+
+Hasher implements ops.Drop {
+    trusted function drop(read self): void { tn_hash_release(self.handle); }
+}
+
+@trusted_access
+export struct Hmac {
+    handle: usize,
+    size: usize,
+
+    trusted function new(read algorithm: Digest, read key: Slice<u8>): Result<Hmac, CryptoError> {
+        let handle: usize = 0;
+        let size = digest_size(algorithm);
+        let rc = tn_hash_open(digest_id(algorithm), 1, address(key), key.len(), size, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Hmac(handle, size));
+    }
+
+    function update(write self, read data: Slice<u8>): Result<void, CryptoError> {
+        return hash_update(self.handle, data);
+    }
+
+    function finish(write self): Result<array.Array<u8>, CryptoError> {
+        return hash_finish(self.handle, self.size);
+    }
+
+    // A truncated or mismatched tag returns AuthenticationFailed.
+    trusted function verify(write self, read tag: Slice<u8>): Result<void, CryptoError> {
+        let rc = tn_hash_verify(self.handle, address(tag), tag.len());
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(());
+    }
+}
+
+Hmac implements ops.Drop {
+    trusted function drop(read self): void { tn_hash_release(self.handle); }
+}
+
+export function digest(read algorithm: Digest, read data: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+    let write state = try Hasher.new(algorithm) else (let e) { return Err(e); };
+    match (state.update(data)) {
+        Err(e) => { return Err(e); },
+        Ok(_) => { return state.finish(); },
+    }
+}
+
+export function shake128(read data: Slice<u8>, size: usize): Result<array.Array<u8>, CryptoError> {
+    let write state = try Hasher.shake128(size) else (let e) { return Err(e); };
+    match (state.update(data)) {
+        Err(e) => { return Err(e); },
+        Ok(_) => { return state.finish(); },
+    }
+}
+
+export function shake256(read data: Slice<u8>, size: usize): Result<array.Array<u8>, CryptoError> {
+    let write state = try Hasher.shake256(size) else (let e) { return Err(e); };
+    match (state.update(data)) {
+        Err(e) => { return Err(e); },
+        Ok(_) => { return state.finish(); },
+    }
+}
+
+export function hmac(read algorithm: Digest, read key: Slice<u8>, read data: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+    let write state = try Hmac.new(algorithm, key) else (let e) { return Err(e); };
+    match (state.update(data)) {
+        Err(e) => { return Err(e); },
+        Ok(_) => { return state.finish(); },
+    }
+}
+
+export function hmac_verify(read algorithm: Digest, read key: Slice<u8>, read data: Slice<u8>, read tag: Slice<u8>): Result<void, CryptoError> {
+    let write state = try Hmac.new(algorithm, key) else (let e) { return Err(e); };
+    match (state.update(data)) {
+        Err(e) => { return Err(e); },
+        Ok(_) => { return state.verify(tag); },
+    }
+}

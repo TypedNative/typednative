@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 43 rev: `import a.b.{X, Y as Z};` is one import per name.
+// Phase 48 rev 15 (S20): each group item is an import of the target module, so
+// `Library`'s own pack is activated by the same line; the alias is what this
+// fixture still has to prove - a group item binds its name.
+import std.dynlib.{Library, LibraryMethods as LM};
+
+function main(): void {
+    let l: Library = Library(0);
+    print(LM.symbol(l, 0, 0));
+}

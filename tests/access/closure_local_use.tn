@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 rev 9 condition 7 (d): a closure that captures a view and is only called in the same function is not an escape. Output: `1`.
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    let read v = x[0..2];
+    let f = () => {
+        print(v[0]);
+    };
+    f();
+}

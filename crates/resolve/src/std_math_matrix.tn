@@ -1,0 +1,205 @@
+// Private work matrices hold at most four columns in binary64. The public
+// overloads embed the active square at the top left with zero padding.
+function matrix_finite(v: vec<f64, 4>): bool {
+    return is_finite(v.x) && is_finite(v.y) && is_finite(v.z) && is_finite(v.w);
+}
+
+function matrix_peak(v: vec<f64, 4>): f64 {
+    return max(max(abs(v.x), abs(v.y)), max(abs(v.z), abs(v.w)));
+}
+
+// Keep the pivoting operations contiguous by exchanging columns instead of rows.
+function matrix_pivot(a: mat<f64, 4, 4>, k: i32, n: i32): i32 {
+    let best = k;
+    let j = k + 1;
+    while (j < n) {
+        if (abs(a[j][k]) > abs(a[best][k])) { best = j; }
+        j += 1;
+    }
+    return best;
+}
+
+// Scale extreme columns by exact powers of two. Keep the combined exponent
+// separate so reciprocal scales can cancel before the final conversion.
+function matrix_exponent(x: f64): f64 {
+    if (x == 0.0 || (x >= 1.0e-60 && x <= 1.0e60)) { return 0.0; }
+    return min(1023.0, floor(log2_f64(x)));
+}
+
+function matrix_rescale(x: f64, exponent: f64): f64 {
+    let value = x;
+    let power = exponent;
+    while (power > 1023.0) {
+        value *= exp2_f64(1023.0);
+        power -= 1023.0;
+    }
+    while (power < -1022.0) {
+        value *= F64_MIN_POSITIVE;
+        power += 1022.0;
+    }
+    if (power == 0.0) { return value; }
+    return value * exp2_f64(power);
+}
+
+function matrix_det(input: mat<f64, 4, 4>, n: i32): f64 {
+    let a = input;
+    let power: f64 = 0.0;
+    let i: i32 = 0;
+    while (i < n) {
+        if (!matrix_finite(a[i])) { return sqrt(-1.0); }
+        let exponent = matrix_exponent(matrix_peak(a[i]));
+        if (exponent != 0.0) {
+            a[i] /= exp2_f64(exponent);
+            power += exponent;
+        }
+        i += 1;
+    }
+    let determinant_value: f64 = 1.0;
+    let k: i32 = 0;
+    while (k < n) {
+        let p = matrix_pivot(a, k, n);
+        let pivot = a[p][k];
+        if (pivot == 0.0) { return 0.0; }
+        if (p != k) {
+            let previous = a[k];
+            a[k] = a[p];
+            a[p] = previous;
+            determinant_value = -determinant_value;
+        }
+        let exponent = matrix_exponent(abs(pivot));
+        if (exponent == 0.0) {
+            determinant_value *= pivot;
+        } else {
+            determinant_value *= pivot / exp2_f64(exponent);
+            power += exponent;
+        }
+        let j = k + 1;
+        while (j < n) {
+            a[j] -= a[k] * (a[j][k] / pivot);
+            j += 1;
+        }
+        k += 1;
+    }
+    return matrix_rescale(determinant_value, power);
+}
+
+// Gauss-Jordan with column pivoting. A = B * diag(scales), so undo
+// equilibration by dividing each row of B^-1 by its corresponding scale.
+function matrix_inverse(input: mat<f64, 4, 4>, n: i32): mat<f64, 4, 4>? {
+    let a = input;
+    let scales = vec<f64, 4>(1.0, 1.0, 1.0, 1.0);
+    let inv = mat<f64, 4, 4>(
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);
+    let j: i32 = 0;
+    while (j < n) {
+        let peak = matrix_peak(a[j]);
+        if (!matrix_finite(a[j]) || peak == 0.0) { return none; }
+        scales[j] = exp2_f64(min(1023.0, floor(log2_f64(peak))));
+        a[j] /= scales[j];
+        j += 1;
+    }
+    // Exclude the translation column from the affine row scales.
+    let row_peak = abs(a[0]);
+    j = 1;
+    while (j < n) {
+        row_peak = max(row_peak, abs(a[j]));
+        j += 1;
+    }
+    let k: i32 = 0;
+    while (k < n) {
+        let p = matrix_pivot(a, k, n);
+        let pivot = a[p][k];
+        // SPEC-GAP: docs/status/phase-30.md#spec_gaps_found
+        // Compare against the active row's original scale, never against
+        // an absolute determinant cutoff or unrelated units in another row.
+        if (abs(pivot) <= 16.0 * F64_EPSILON * row_peak[k]) { return none; }
+        if (p != k) {
+            let old = a[k];
+            let old_inv = inv[k];
+            a[k] = a[p];
+            inv[k] = inv[p];
+            a[p] = old;
+            inv[p] = old_inv;
+        }
+        a[k] /= pivot;
+        inv[k] /= pivot;
+        j = 0;
+        while (j < n) {
+            if (j != k) {
+                let factor = a[j][k];
+                a[j] -= a[k] * factor;
+                inv[j] -= inv[k] * factor;
+            }
+            j += 1;
+        }
+        k += 1;
+    }
+    j = 0;
+    while (j < n) {
+        inv[j] /= scales;
+        if (!matrix_finite(inv[j])) { return none; }
+        j += 1;
+    }
+    return inv;
+}
+
+// [L t; 0 1]^-1 = [L^-1 -L^-1*t; 0 1]. Keep translation out of
+// pivot selection, including for very large world coordinates.
+function matrix_affine_inverse(input: mat<f64, 4, 4>, n: i32): mat<f64, 4, 4>? {
+    let last = n - 1;
+    let j: i32 = 0;
+    while (j < last) {
+        if (input[j][last] != 0.0) { return none; }
+        j += 1;
+    }
+    let shift = input[last];
+    if (shift[last] != 1.0 || !matrix_finite(shift)) { return none; }
+    let linear = try matrix_inverse(input, last) else { return none; };
+    shift[last] = 0.0;
+    let offset = -(linear * shift);
+    if (!matrix_finite(offset)) { return none; }
+    offset[last] = 1.0;
+    linear[last] = offset;
+    return linear;
+}
+
+// Modified Gram-Schmidt with reorthogonalization. Pre-normalize each
+// input for a scale-independent rank test and to avoid large dot products.
+function matrix_orthonormalize(input: mat<f64, 4, 4>, n: i32): mat<f64, 4, 4>? {
+    let basis = input;
+    let i: i32 = 0;
+    while (i < n) {
+        let column = normalize_or_zero(basis[i]);
+        let sweep: i32 = 0;
+        while (sweep < 2) {
+            let j: i32 = 0;
+            while (j < i) {
+                let axis = basis[j];
+                column -= axis * dot(axis, column);
+                j += 1;
+            }
+            sweep += 1;
+        }
+        if (length(column) <= 16.0 * F64_EPSILON) { return none; }
+        basis[i] = normalize_or_zero(column);
+        i += 1;
+    }
+    return basis;
+}
+
+// Only the linear block is embedded. Dotting the inverse's columns with
+// the normal computes L^-T * normal without forming a second matrix.
+// SPEC-GAP: docs/status/phase-30.md#spec_gaps_found
+function matrix_normal(linear: mat<f64, 4, 4>, normal: vec<f64, 4>, n: i32): vec<f64, 4>? {
+    if (!matrix_finite(normal)) { return none; }
+    let inv = try matrix_inverse(linear, n) else { return none; };
+    let result = vec<f64, 4>(0.0, 0.0, 0.0, 0.0);
+    let i: i32 = 0;
+    while (i < n) {
+        result[i] = dot(inv[i], normal);
+        i += 1;
+    }
+    if (!matrix_finite(result)) { return none; }
+    return result;
+}

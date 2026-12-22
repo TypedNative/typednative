@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 47 increment D.2: a `parallel for` body that writes a place carried from
+// before the region is E4701, exactly like a global write.
+//~ ERROR E4701
+struct P { v: i32, w: i32, }
+
+function main(): void {
+    let p = P(0, 0);
+    let write view = p;
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        view.v = item;
+    }
+}
+

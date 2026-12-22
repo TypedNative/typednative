@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+function f(): void {
+    let age = 30;
+    age = "30";
+}

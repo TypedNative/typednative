@@ -1,0 +1,7 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 3: an explicit `managed` binding is Heap + Traced.
+function main(): void {
+    let managed x = 1; //~ ERROR E2004
+    print(x);
+}

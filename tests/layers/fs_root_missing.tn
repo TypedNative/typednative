@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 51 rev 24 (section 2.14): opening a root that does not exist reports `NotFound`; an empty
+// host path is `InvalidPath`. No file is touched.
+import std.context;
+import std.fs;
+import std.fs.OsError;
+import std.path.Path;
+
+function name(read e: OsError): i32 {
+    match (e) {
+        .NotFound => { return 1; },
+        .InvalidPath => { return 2; },
+        .Unsupported => { return 3; },
+        _ => { return 9; },
+    }
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let fs = ctx.filesystem;
+    match (fs.open_root(Path.from_str("no_such_directory_here").as_slice())) {
+        Ok(_) => { println(0); },
+        Err(e) => { println(name(e)); },
+    }
+    match (fs.open_root(Path.from_str("").as_slice())) {
+        Ok(_) => { println(0); },
+        Err(e) => { println(name(e)); },
+    }
+}

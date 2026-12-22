@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 6 (A54-13) is part of the deferred `Copyable` view
+// model (G12-G14). With the move-only view of 54-B1, a `read` binding of a view
+// captured by reference is extended across the closure, and the indirect call's
+// effects are unknown: the call conservatively conflicts with the live access
+// (E1101). The fixture pins that conservative rule.
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let read buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer; //~ ERROR E1101
+    let run = () => {
+        print(c[0]);
+        print(c[1]);
+    };
+    run();
+}

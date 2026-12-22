@@ -1,0 +1,384 @@
+// Constants without a width suffix are binary64.
+export const PI: f64 = 3.141592653589793;
+export const TAU: f64 = 6.283185307179586;
+export const E: f64 = 2.718281828459045;
+export const PI_F32: f32 = 3.141592653589793;
+export const TAU_F32: f32 = 6.283185307179586;
+export const E_F32: f32 = 2.718281828459045;
+
+export const EPSILON: f64 = 2.220446049250313e-16;
+export const F64_EPSILON: f64 = 2.220446049250313e-16;
+export const F32_EPSILON: f32 = 1.1920928955078125e-7;
+
+// MIN is the most negative finite value. MIN_POSITIVE is the smallest
+// positive normal value. Subnormal values can be smaller.
+export const F64_MIN: f64 = -1.7976931348623157e308;
+export const F64_MAX: f64 = 1.7976931348623157e308;
+export const F64_MIN_POSITIVE: f64 = 2.2250738585072014e-308;
+export const F32_MIN: f32 = -3.4028234663852886e38;
+export const F32_MAX: f32 = 3.4028234663852886e38;
+export const F32_MIN_POSITIVE: f32 = 1.1754943508222875e-38;
+
+// Widening binary32 to binary64 preserves the class and sign, including -0.
+@effect_ceiling("none")
+extern(native) function tn_math_flags(value: f64): i32;
+
+export trusted function is_nan(value: f64): bool {
+    return (tn_math_flags(value) & 1) != 0;
+}
+
+export trusted function is_infinite(value: f64): bool {
+    return (tn_math_flags(value) & 2) != 0;
+}
+
+export trusted function is_finite(value: f64): bool {
+    return (tn_math_flags(value) & 3) == 0;
+}
+
+export trusted function signbit(value: f64): bool {
+    return (tn_math_flags(value) & 4) != 0;
+}
+
+export enum Easing { Linear, Quad, Cubic, Quart, Quint, Sine, Expo, Circ, Back, Elastic, Bounce }
+export enum EaseMode { In, Out, InOut }
+
+export enum RoundingMode { HalfEven, HalfAwayFromZero, Floor, Ceil, Trunc }
+
+function rounding_code(mode: RoundingMode): i32 {
+    match (mode) {
+        .HalfEven => { return 0; },
+        .HalfAwayFromZero => { return 1; },
+        .Floor => { return 2; },
+        .Ceil => { return 3; },
+        .Trunc => { return 4; },
+    }
+}
+
+@effect_ceiling("none")
+extern(native) function tn_math_round64(value: f64, places: usize, mode: i32): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_round32(value: f32, places: usize, mode: i32): f32;
+
+export trusted function round_to_f64(value: f64, places: usize, mode: RoundingMode): f64 {
+    return tn_math_round64(value, places, rounding_code(mode));
+}
+
+export trusted function round_to_f32(value: f32, places: usize, mode: RoundingMode): f32 {
+    return tn_math_round32(value, places, rounding_code(mode));
+}
+
+export function round_to = overload { round_to_f64, round_to_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_pow_f64(base: f64, exponent: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_pow_f32(base: f32, exponent: f32): f32;
+
+export trusted function pow_f64(base: f64, exponent: f64): f64 {
+    return tn_math_pow_f64(base, exponent);
+}
+export trusted function pow_f32(base: f32, exponent: f32): f32 {
+    return tn_math_pow_f32(base, exponent);
+}
+export function pow = overload { pow_f64, pow_f32 };
+
+// All i32 exponents are exact in binary64. In particular a binary32
+// conversion would lose the parity of odd integers above 2^24.
+export function powi_f64(base: f64, exponent: i32): f64 {
+    return pow_f64(base, round_cast<f64>(exponent));
+}
+export function powi_f32(base: f32, exponent: i32): f32 {
+    return round_cast<f32>(powi_f64(base, exponent));
+}
+export function powi = overload { powi_f64, powi_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_cbrt_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_cbrt_f32(value: f32): f32;
+
+export trusted function cbrt_f64(value: f64): f64 {
+    return tn_math_cbrt_f64(value);
+}
+export trusted function cbrt_f32(value: f32): f32 {
+    return tn_math_cbrt_f32(value);
+}
+export function cbrt = overload { cbrt_f64, cbrt_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_exp_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_exp_f32(value: f32): f32;
+
+export trusted function exp_f64(value: f64): f64 {
+    return tn_math_exp_f64(value);
+}
+export trusted function exp_f32(value: f32): f32 {
+    return tn_math_exp_f32(value);
+}
+export function exp = overload { exp_f64, exp_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_exp2_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_exp2_f32(value: f32): f32;
+
+export trusted function exp2_f64(value: f64): f64 {
+    return tn_math_exp2_f64(value);
+}
+export trusted function exp2_f32(value: f32): f32 {
+    return tn_math_exp2_f32(value);
+}
+export function exp2 = overload { exp2_f64, exp2_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_ln_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_ln_f32(value: f32): f32;
+
+export trusted function ln_f64(value: f64): f64 {
+    return tn_math_ln_f64(value);
+}
+export trusted function ln_f32(value: f32): f32 {
+    return tn_math_ln_f32(value);
+}
+export function ln = overload { ln_f64, ln_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_log2_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_log2_f32(value: f32): f32;
+
+export trusted function log2_f64(value: f64): f64 {
+    return tn_math_log2_f64(value);
+}
+export trusted function log2_f32(value: f32): f32 {
+    return tn_math_log2_f32(value);
+}
+export function log2 = overload { log2_f64, log2_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_log10_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_log10_f32(value: f32): f32;
+
+export trusted function log10_f64(value: f64): f64 {
+    return tn_math_log10_f64(value);
+}
+export trusted function log10_f32(value: f32): f32 {
+    return tn_math_log10_f32(value);
+}
+export function log10 = overload { log10_f64, log10_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_asin_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_asin_f32(value: f32): f32;
+
+export trusted function asin_f64(value: f64): f64 {
+    return tn_math_asin_f64(value);
+}
+export trusted function asin_f32(value: f32): f32 {
+    return tn_math_asin_f32(value);
+}
+export function asin = overload { asin_f64, asin_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_acos_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_acos_f32(value: f32): f32;
+
+export trusted function acos_f64(value: f64): f64 {
+    return tn_math_acos_f64(value);
+}
+export trusted function acos_f32(value: f32): f32 {
+    return tn_math_acos_f32(value);
+}
+export function acos = overload { acos_f64, acos_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_atan_f64(value: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_atan_f32(value: f32): f32;
+
+export trusted function atan_f64(value: f64): f64 {
+    return tn_math_atan_f64(value);
+}
+export trusted function atan_f32(value: f32): f32 {
+    return tn_math_atan_f32(value);
+}
+export function atan = overload { atan_f64, atan_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_atan2_f64(y: f64, x: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_atan2_f32(y: f32, x: f32): f32;
+
+export trusted function atan2_f64(y: f64, x: f64): f64 {
+    return tn_math_atan2_f64(y, x);
+}
+export trusted function atan2_f32(y: f32, x: f32): f32 {
+    return tn_math_atan2_f32(y, x);
+}
+export function atan2 = overload { atan2_f64, atan2_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_hypot_f64(x: f64, y: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_hypot_f32(x: f32, y: f32): f32;
+
+export trusted function hypot_f64(x: f64, y: f64): f64 {
+    return tn_math_hypot_f64(x, y);
+}
+export trusted function hypot_f32(x: f32, y: f32): f32 {
+    return tn_math_hypot_f32(x, y);
+}
+export function hypot = overload { hypot_f64, hypot_f32 };
+
+export function degrees_f64(radians_value: f64): f64 {
+    return radians_value * (180.0 / PI);
+}
+export function degrees_f32(radians_value: f32): f32 {
+    return round_cast<f32>(degrees_f64(radians_value));
+}
+
+export function radians_f64(degrees_value: f64): f64 {
+    return degrees_value * (PI / 180.0);
+}
+export function radians_f32(degrees_value: f32): f32 {
+    return round_cast<f32>(radians_f64(degrees_value));
+}
+
+export function signum_f64(value: f64): f64 {
+    if (is_nan(value)) { return value; }
+    if (signbit(value)) { return -1.0; }
+    return 1.0;
+}
+export function signum_f32(value: f32): f32 {
+    if (is_nan(value)) { return value; }
+    if (signbit(value)) { return -1.0; }
+    return 1.0;
+}
+export function signum = overload { signum_f64, signum_f32 };
+
+@effect_ceiling("none")
+extern(native) function tn_math_copysign_f64(magnitude: f64, sign: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_copysign_f32(magnitude: f32, sign: f32): f32;
+
+export trusted function copysign_f64(magnitude: f64, sign: f64): f64 {
+    return tn_math_copysign_f64(magnitude, sign);
+}
+export trusted function copysign_f32(magnitude: f32, sign: f32): f32 {
+    return tn_math_copysign_f32(magnitude, sign);
+}
+export function copysign = overload { copysign_f64, copysign_f32 };
+
+export function fract_f64(value: f64): f64 {
+    return copysign_f64(value - trunc(value), value);
+}
+export function fract_f32(value: f32): f32 {
+    return copysign_f32(value - trunc(value), value);
+}
+
+@effect_ceiling("none")
+extern(native) function tn_math_fma_f64(x: f64, y: f64, addend: f64): f64;
+@effect_ceiling("none")
+extern(native) function tn_math_fma_f32(x: f32, y: f32, addend: f32): f32;
+
+export trusted function fma_f64(x: f64, y: f64, addend: f64): f64 {
+    return tn_math_fma_f64(x, y, addend);
+}
+export trusted function fma_f32(x: f32, y: f32, addend: f32): f32 {
+    return tn_math_fma_f32(x, y, addend);
+}
+
+export function lerp_f64(start: f64, end: f64, t: f64): f64 {
+    let one: f64 = 1.0;
+    if (t == 0.0) { return start; }
+    if (t == one) { return end; }
+    // Opposite signs can overflow end - start even for a finite midpoint.
+    if ((start <= 0.0 && end >= 0.0) || (start >= 0.0 && end <= 0.0)
+        || !is_finite(start) || !is_finite(end)) {
+        return fma_f64(t, end, (one - t) * start);
+    }
+    if (t <= 0.5) { return fma_f64(t, end - start, start); }
+    return fma_f64(one - t, start - end, end);
+}
+export function lerp_f32(start: f32, end: f32, t: f32): f32 {
+    let one: f32 = 1.0;
+    if (t == 0.0) { return start; }
+    if (t == one) { return end; }
+    // Opposite signs can overflow end - start even for a finite midpoint.
+    if ((start <= 0.0 && end >= 0.0) || (start >= 0.0 && end <= 0.0)
+        || !is_finite(start) || !is_finite(end)) {
+        return fma_f32(t, end, (one - t) * start);
+    }
+    if (t <= 0.5) { return fma_f32(t, end - start, start); }
+    return fma_f32(one - t, start - end, end);
+}
+
+// A custom tolerance starts at exact equality. Each builder sets one bound.
+export struct Tolerance {
+    absolute_limit: f64,
+    relative_limit: f64,
+
+    function absolute(read self, limit: f64): Tolerance {
+        return Tolerance(limit, self.relative_limit);
+    }
+
+    function relative(read self, limit: f64): Tolerance {
+        return Tolerance(self.absolute_limit, limit);
+    }
+}
+
+export function tolerance(): Tolerance {
+    return Tolerance(0.0, 0.0);
+}
+
+export function approx_equal_with_f64(a: f64, b: f64, read limits: Tolerance): bool {
+    let absolute = limits.absolute_limit;
+    let relative = limits.relative_limit;
+    if (absolute < 0.0 || relative < 0.0 || !is_finite(absolute) || !is_finite(relative)) {
+        return false;
+    }
+    if (a == b) { return true; }
+    if (!is_finite(a) || !is_finite(b)) { return false; }
+    let difference = abs(a - b);
+    if (difference <= absolute) { return true; }
+    if (relative == 0.0) { return false; }
+    let scale = max(abs(a), abs(b));
+    // Division keeps subnormal differences meaningful. If a - b overflowed,
+    // normalize the operands separately. Equal zeros returned above.
+    if (is_finite(difference)) { return difference / scale <= relative; }
+    return abs(a / scale - b / scale) <= relative;
+}
+
+export function approx_equal_with_f32(a: f32, b: f32, read limits: Tolerance): bool {
+    return approx_equal_with_f64(a, b, limits);
+}
+
+export function approx_equal_f64(a: f64, b: f64): bool {
+    let limit = 4.0 * F64_EPSILON;
+    return approx_equal_with_f64(a, b, Tolerance(limit, limit));
+}
+
+export function approx_equal_f32(a: f32, b: f32): bool {
+    let limit: f64 = F32_EPSILON;
+    limit = 4.0 * limit;
+    return approx_equal_with_f64(a, b, Tolerance(limit, limit));
+}
+
+// Native bit operations take an unsigned, zero-extended bit pattern.
+@effect_ceiling("none")
+extern(native) function tn_math_popcount(bits: u64): u32;
+@effect_ceiling("none")
+extern(native) function tn_math_clz(bits: u64): u32;
+@effect_ceiling("none")
+extern(native) function tn_math_ctz(bits: u64): u32;
+@effect_ceiling("none")
+extern(native) function tn_math_reverse(bits: u64, width: u32): u64;
+@effect_ceiling("none")
+extern(native) function tn_math_swap(bits: u64, width: u32): u64;
+@effect_ceiling("none")
+extern(native) function tn_math_rotate(bits: u64, width: u32, count: u32): u64;

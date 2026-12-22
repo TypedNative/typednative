@@ -1,0 +1,47 @@
+//@ run-pass
+// An interface-typed `write` local initialized from a concrete-typed named
+// local coerces through the single MIR coercion point (Phase 27 §5.6): the
+// binding references the coerced `{data, itable}` fat pointer instead of
+// aliasing the source place, so dynamic calls dispatch. Covers struct and
+// class implementers, direct calls and use through a helper taking the
+// interface value. Runtime agreement is asserted by
+// `interface_value_write_local_differential` in crates/driver/tests/codegen.rs.
+
+interface R {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): usize;
+}
+
+struct S {
+    v: i32,
+}
+
+class C {
+    v: i32,
+}
+
+S implements R {
+    function get(read self): usize {
+        return 7;
+    }
+}
+
+C implements R {
+    function get(read self): usize {
+        return 105;
+    }
+}
+
+function use_it(read r: R): usize {
+    return r.get();
+}
+
+function main(): void {
+    let s = S(6);
+    let write r: R = s;
+    print(r.get());
+    print(use_it(r));
+    let c = C(5);
+    let write q: R = c;
+    print(q.get());
+    print(use_it(q));
+}

@@ -1,0 +1,61 @@
+//@ run-pass
+// Phase 50 §6.3.1: the `alloc.io` owning byte buffer, the opaque
+// `IoWriteRegion` token, and the `write_buf` owned-buffer completion.
+import alloc.io;
+import core.io.Writer;
+import core.io.IoError;
+
+struct Sink {
+    seen: usize,
+}
+
+Sink implements Writer<IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, IoError> {
+        self.seen = self.seen + data.len();
+        return Ok(data.len());
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+// The provider boundary: the only place the token's bytes are touched. It
+// writes `count` bytes and commits exactly that many.
+trusted function fill(write b: alloc.io.IoByteBuffer, count: usize, v: u8): void {
+    let wr = b.spare_capacity();
+    let (raw, spare) = wr.as_raw_parts();
+    let write at = raw;
+    let write n = 0;
+    while (n < count && n < spare) {
+        at.raw_write(v);
+        at = at.raw_offset(1);
+        n = n + 1;
+    }
+    wr.commit(n);
+}
+
+function main(): void {
+    // The buffer is taken by `try … else` (Phase 03 §5.4): the success payload is moved out
+    // of the temporary and owned here. A `match` binding would be a borrow, which cannot be
+    // moved into `write_buf` (E2510).
+    let v = try alloc.io.IoByteBuffer.with_capacity(8) else {
+        print(8);
+        return;
+    };
+    print(v.capacity());
+    print(v.len());
+    fill(v, 3, 7);
+    print(v.len());
+    print(v.bytes()[2]);
+    let write sink = Sink(0);
+    match (alloc.io.write_buf<Sink, IoError, alloc.io.IoByteBuffer>(sink, v)) {
+        Ok(w) => {
+            print(w.count);
+            print(sink.seen);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

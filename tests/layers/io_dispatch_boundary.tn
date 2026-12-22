@@ -1,0 +1,51 @@
+//@ run-pass
+// Phase 51 §2.8 (51C-R6, P51-19 CLOSED): the dispatch boundary. The non-generic
+// `Reader` contract dispatches dynamically through an interface value: the
+// value below is a `Reader<IoError>` and the call reaches the concrete
+// `read_bytes` body (3 bytes copied from the source).
+import core.io.Reader;
+import core.io.IoError;
+
+struct Source {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Source implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.at < self.data.len()) {
+            buffer[n] = self.data[self.at];
+            n = n + 1;
+            self.at = self.at + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    let write r: Reader<IoError> = Source([7, 8, 9], 0);
+    let __owner_buf: [u8] = [0, 0, 0, 0]; let write buf: Slice<u8> = __owner_buf;
+    match (r.read_bytes(buf)) {
+        Ok(n) => {
+            print(n);
+            print(buf[0]);
+            print(buf[2]);
+        },
+        Err(_) => {
+            print(9);
+        },
+    }
+}
+
+// Refused (verified by probe: E2506 at the value formation): an interface that
+// declares a generic method is not object-safe, so no dynamic value of it can
+// form and no generic method ever rides the vtable. The generic owned-buffer
+// surface (`read_buf`/`write_at_buf`/...) therefore stays static-only in
+// `alloc.io` (Phase 50 §6.3.1) and needs no erasure for MVP dynamic use.
+//   interface G { function get<T>(read self, x: T): usize; ... }
+//   let g: G = S(3);  // E2506: `G` cannot be used as a value: it is not object-safe

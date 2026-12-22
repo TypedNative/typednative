@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4908
+// Phase 49 §3.7: an `@opaque`/incomplete record cannot be used by value.
+
+@opaque
+@repr(C)
+struct Opaque { }
+
+extern(C) function take(read value: Opaque): void;
+
+function main(): void {}

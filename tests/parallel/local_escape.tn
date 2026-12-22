@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4707
+// Phase 47 §23 (increment E, rev 24): a slot-local is one private instance per
+// execution slot of its region, and "its lifetime ends at the parallel join, and
+// references to it cannot escape". Taking its address inside the region is exactly
+// that escape: the address is a bare `usize` that survives the join while the slot's
+// storage does not, so it is refused rather than handed out.
+function main(): void {
+    let write vals: Slice<i32> = [1, 2, 3];
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    parallel {
+        let local scratch: Slice<i32> = [0, 0, 0];
+        parallel for i in lo..hi {
+            scratch[i] = vals[i] * 2;
+        }
+        print(address_of(scratch[0]));
+    }
+}

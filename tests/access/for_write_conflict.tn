@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E1101
+// A `for write` over a collection conflicts with a live read of that collection.
+
+struct User {
+    age: i32,
+}
+
+function f(users: [User]): void {
+    let read view = users;
+
+    for write user of users {
+        user.age = 1;
+    }
+
+    print(view);
+}

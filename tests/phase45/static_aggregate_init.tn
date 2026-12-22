@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 45 increment 8 (G12): aggregate local-static contents. A local
+// `static let` keeps the frozen `ConstEligible` gate (§7, E4510), so its
+// aggregate contents are scalar-only structs/tuples — no `string` or slice
+// (both `NeedsDrop`) — but they fold and persist exactly like globals.
+
+struct Point { x: i32, y: i32, }
+
+function origin(): Point {
+    static let home = Point(3, 4);
+    static let bounds = (10, 20);
+    return Point(home.x + bounds.0, home.y + bounds.1);
+}
+
+function main(): void {
+    let p: Point = origin();
+    print(p.x);
+    print(p.y);
+}

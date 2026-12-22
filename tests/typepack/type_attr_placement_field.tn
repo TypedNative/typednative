@@ -1,0 +1,10 @@
+//@ compile-fail
+struct Holder {
+    //~ ERROR E3606
+    @reflect
+    v: i32,
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,38 @@
+//@ run-pass
+// A38-04 (phase-38 §2.19): `TypeInfo`/`typeinfo()` works for the shapes that are
+// not a plain named struct — a **generic instance** (`Box<i32>`, a distinct
+// descriptor per instantiation), an **enum**, and a **pack element** (`for type T
+// of [...]`, where `T` is bound per element). Each descriptor's size/align slots
+// agree with the compile-time `T.Size`/`T.Align`, which is what a shared or
+// declaration-level descriptor would get wrong.
+
+struct Box<T> {
+    item: T,
+}
+
+struct P {
+    v: i32,
+}
+
+enum Color {
+    Red,
+    Green,
+}
+
+trusted function field(p: Ptr<i64>, i: i64): i64 {
+    return p.raw_offset(i).raw_read();
+}
+
+function main(): void {
+    let boxed = Box<i32>.typeinfo();
+    print(field(boxed, 1) == Box<i32>.Size);
+
+    let color = Color.typeinfo();
+    print(field(color, 1) == Color.Size);
+
+    for type T of [P, Color, i64] {
+        let info = T.typeinfo();
+        print(field(info, 1) == T.Size);
+        print(field(info, 2) == T.Align);
+    }
+}

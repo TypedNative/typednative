@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 01 §5.2.3 / Phase 03 §5.4n: `a ?? b ?? c` is right-associative and
+// evaluates left to right, entering the right operand only on `none`.
+// `rhs_some` / `rhs_none` print their argument, so the `2`/`23` marks show
+// exactly which alternatives ran.
+function rhs_some(n: i32): i32? {
+    print(n);
+    return n;
+}
+
+function rhs_none(n: i32): i32? {
+    print(n);
+    return none;
+}
+
+function rhs_value(n: i32): i32 {
+    print(n);
+    return n;
+}
+
+function main(): void {
+    let a: i32? = 1;
+    print(a ?? rhs_some(2) ?? rhs_value(3));
+    print("|");
+    let b: i32? = none;
+    print(b ?? rhs_some(2) ?? rhs_value(3));
+    print("|");
+    let c: i32? = none;
+    print(c ?? rhs_none(2) ?? rhs_value(3));
+    print("|");
+}

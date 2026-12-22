@@ -1,0 +1,27 @@
+//@ compile-fail
+// Phase 03 §5.4n (rev 21): a nested/non-local projection on the left of `??`
+// follows the phase 28 §13 boundary and reports E2509 (accepted narrowing).
+// (S17: `nickname` is `Name?`; a `string?` field is `Copyable` now, so `??` on
+// it would not be a move.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct Inner {
+    nickname: Name?,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+function main(): void {
+    let u = Outer(Inner(Name("bob")));
+    //~ ERROR E2509
+    let n = u.inner.nickname ?? Name("Anonymous");
+    print(n.text);
+}

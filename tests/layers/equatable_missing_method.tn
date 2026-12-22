@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E2501
+// Phase 50 I2 §3.2/§9.2: a type that claims `implements Equatable` must supply
+// the required `equals` method. The comparison protocols reuse Phase 24's
+// conformance diagnostics.
+
+import core.cmp;
+
+struct K {
+    x: i32,
+}
+
+K implements cmp.Equatable {
+}
+
+function main(): void {
+}

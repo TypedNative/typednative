@@ -1,0 +1,23 @@
+//@ compile-fail
+// Native token integers are an implementation detail, never an ordinary-code API.
+import std.net;
+import std.time;
+function tcp_read(write stream: std.net.TcpStream, write bytes: Slice<u8>): void {
+    stream.read_with(write bytes, -1, 1); //~ ERROR E4009
+}
+function tcp_write(write stream: std.net.TcpStream, read bytes: Slice<u8>): void {
+    stream.write_with(bytes, -1, 1); //~ ERROR E4009
+}
+function accept(write listener: std.net.TcpListener): void {
+    listener.accept_with(-1, 1); //~ ERROR E4009
+}
+function udp_send(write socket: std.net.UdpSocket, read bytes: Slice<u8>, addr: std.net.SocketAddr): void {
+    socket.send_with(bytes, addr, -1, 1); //~ ERROR E4009
+}
+function udp_recv(write socket: std.net.UdpSocket, write bytes: Slice<u8>): void {
+    socket.recv_with(write bytes, -1, 1); //~ ERROR E4009
+}
+function graceful(move stream: std.net.TcpStream): void {
+    stream.close_gracefully_with(std.time.Deadline.never(), 1); //~ ERROR E4009
+}
+function main(): void { }

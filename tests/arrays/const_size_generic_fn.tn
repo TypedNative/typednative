@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 §2.3 item 1 / 1b: a generic function's `[u8; T.Size]` parameter and
+// return type materialize at the instantiation and at the call site.
+
+function id<T>(a: [u8; T.Size]): [u8; T.Size] {
+    return a;
+}
+
+function main(): void {
+    let x: [u8; 4] = [1, 2, 3, 4];
+    let y: [u8; 4] = id<i32>(x);
+    let z: [u8; 1] = id<u8>([5]);
+    print(y.len() + z.len());
+}

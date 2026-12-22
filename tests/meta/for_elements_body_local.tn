@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 55 (rev 8): the same rule for `for type E of T.Elements`, which is
+// unrolled per element type and now gives each expansion its own scope.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+function visit(): void {
+    for type E of (i32, string).Elements {
+        let h = Handle(next());
+        print(size_of<E>());
+        print(".");
+    }
+    println("");
+}
+
+function main(): void {
+    visit();
+}

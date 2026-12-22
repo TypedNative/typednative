@@ -1,0 +1,12 @@
+// A03-21: `x ?? y` with `x: i32??` and `y: i32?` type-checked and then failed to
+// build: the lowering took "the result is an optional" to mean "wrap the payload
+// again", which is the `T? ?? T?` form, but with `T = i32?` the plain `T? ?? T`
+// result is an optional too. Defect outcome: clang rejects the IR (`rejects:E0803`).
+// Fixed: a present-and-empty `x` yields its payload `none`, so this prints -5.
+function main(): void {
+    let empty: i32? = none;
+    let seven: i32? = 7;
+    let present_empty: i32?? = empty;
+    let r = present_empty ?? seven;
+    if (let q = r) { print(q); } else { print(-5); }
+}

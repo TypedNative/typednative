@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a call that returns an owned `[T]` produces a
+// temporary owner; returning its view (`return make()`) would return a view of
+// the block the callee's temporary releases. A call-result owner is a temporary,
+// not a named owner.
+function make(): [i32] { return [10, 20]; }
+
+function f(): Slice<i32> { return make(); }
+
+function main(): void {
+    println(f()[0]);
+}

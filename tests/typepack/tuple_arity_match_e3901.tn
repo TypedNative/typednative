@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3901
+// A tuple pattern in a `match` arm must have the scrutinee's arity (A39-07).
+function main(): void {
+    let t = (1, 2);
+    match (t) {
+        (a, b, c) => print(a),
+    }
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): binding a view of a call-result owner is the same
+// temporary escape as binding a literal: the owner is released at the end of
+// the statement. Bind the owned `[T]` first (`let h = make();`).
+function make(): [i32] { return [10, 20]; }
+
+function main(): void {
+    let v: Slice<i32> = make();
+    println(v[0]);
+}

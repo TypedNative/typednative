@@ -1,0 +1,31 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 5: the default-allocator constructors are legal in the
+// mode; `DefaultAllocator` is the facade and under `TN_NO_GC` the runtime serves
+// it from the system allocator. The owning values release their buffers at
+// their drop point.
+import alloc.array;
+
+import alloc.string as text;
+
+import alloc.unique;
+
+import alloc.rc;
+
+trusted function main(): void {
+    let xs = array.Array<u32>.new();
+    xs.push(1);
+    xs.push(2);
+    println(xs.len());
+    // Phase 54 design ?8: a `Slice` view argument is E2005 under no-GC, so the
+    // empty-string path pins the constructor/release without `push_str`.
+    let write s = text.String.new();
+    println(s.len());
+
+    let u = unique.UniquePtr<i32>.new(41);
+    println(u.deref());
+
+    let r = rc.Rc<i32>.new(7);
+    println(r.strong_count());
+    println(r.deref());
+}

@@ -1,0 +1,13 @@
+[package]
+name = "link"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mir = { workspace = true }
+diag = { workspace = true }
+span = { workspace = true }
+
+[dev-dependencies]
+test-support = { workspace = true }

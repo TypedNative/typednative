@@ -1,0 +1,64 @@
+import lzav;
+import alloc.array;
+import core.result;
+
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    for i of 0..a.len() { if (a[i] != b[i]) { return false; } }
+    return true;
+}
+
+function check_block(read raw: Slice<u8>): i32 {
+    let n = raw.len();
+    let packed = try lzav.compress(raw, 2097152) else { return 1; };
+    let size = packed.len();
+    if (size == 0 || packed.slice()[0] >> 4 != 4) { return 2; }
+    if (n >= 4096 && size >= n) { return 3; }
+    let exact = try lzav.compress(raw, size) else { return 4; };
+    if (!same(exact.slice(), packed.slice())) { return 5; }
+    let decoded = try lzav.decompress(packed.slice(), n, n) else { return 6; };
+    if (!same(raw, decoded.slice())) { return 7; }
+    match (lzav.compress(raw, size - 1)) {
+        Ok(_) => { return 8; },
+        Err(e) => { match (e) { .OutputLimit => { }, _ => { return 9; }, } },
+    }
+    match (lzav.decompress(packed.slice(), n, n - 1)) {
+        Ok(_) => { return 10; },
+        Err(e) => { match (e) { .OutputLimit => { }, _ => { return 11; }, } },
+    }
+    match (lzav.decompress(packed.slice(), n - 1, n)) {
+        Ok(_) => { return 12; }, Err(_) => { },
+    }
+    match (lzav.decompress(packed.slice()[0..size-1], n, n)) {
+        Ok(_) => { return 13; }, Err(_) => { },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let data = array.Array<u8>.new();
+    for i of 0..1048577 { data.push(wrapping_cast<u8>((i * 31 + i / 127) % 251)); }
+    let empty = try lzav.compress(data.slice()[0..0], 0) else { return 14; };
+    let decoded = try lzav.decompress(empty.slice(), 0, 0) else { return 15; };
+    if (decoded.len() != 0 || empty.len() != 0) { return 16; }
+    let sizes: [usize; 9] = [1, 7, 31, 32, 33, 4096, 65535, 65536, 1048576];
+    for i of 0..9 {
+        let status = check_block(data.slice()[0..sizes[i]]);
+        if (status != 0) { return status; }
+    }
+    match (lzav.compress(data.slice(), 2097152)) {
+        Ok(_) => { return 17; },
+        Err(e) => { match (e) { .InputLimit => { }, _ => { return 18; }, } },
+    }
+    let invalid: [u8; 4] = [255, 0, 0, 0];
+    match (lzav.decompress(invalid[..], 12, 12)) {
+        Ok(_) => { return 19; },
+        Err(e) => { match (e) { .InvalidBlock => { }, _ => { return 20; }, } },
+    }
+    match (lzav.decompress(invalid[..], 1048577, 1048577)) {
+        Ok(_) => { return 21; },
+        Err(e) => { match (e) { .OutputLimit => { }, _ => { return 22; }, } },
+    }
+    print("ok");
+    return 0;
+}

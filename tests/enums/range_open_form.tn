@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0002
+// Phase 46 rev 19: open range forms (`lo..`) are not range patterns.
+
+function probe(read x: i32): void {
+    match (x) {
+        1.. => { print(1); },
+        _ => { print(0); },
+    }
+}
+
+function main(): void {
+    probe(1);
+}

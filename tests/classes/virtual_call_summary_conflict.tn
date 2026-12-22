@@ -1,0 +1,32 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 23 §5.3.2 (P23.5.3.2, A23-01): a virtual call's receiver contributes
+// the dispatch contract's declared receiver access to the callee's summary.
+// `bump`'s body writes the receiver (`scale` is `write self`), so `bump(x)`
+// conflicts with the live `read` borrow `r` of the same handle. Before the
+// summary recorded the modify, this call was silently accepted.
+
+class Base {
+    n: i32,
+
+    virtual function scale(write self): void {
+        self.n = 1;
+    }
+}
+
+class Derived extends Base {
+    override function scale(write self): void {
+        self.n = 2;
+    }
+}
+
+function bump(write c: Base): void {
+    c.scale();
+}
+
+function main(): void {
+    let x = Base(0);
+    let read r = x;
+    bump(x);
+    print(r.n);
+}

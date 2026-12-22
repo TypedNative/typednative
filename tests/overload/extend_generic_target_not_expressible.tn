@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 24 rev 8 (G08): `extension` has no generic parameter list, so a generic
+// `extension` target (`extension Box<T> { … }`) cannot bind `T` — the target `T`
+// resolves out of scope. Generic methods/extensions are Phase 48 / G14; until
+// then no generic member is expressible for the `extension` method-overload
+// resolver to rank. This fixture locks the boundary.
+
+struct Box<T> {
+    v: T,
+}
+
+extension Box<T> {
+    function get(read self, x: T): i32 { return 1; }
+}
+
+function main(): void {
+    let b = Box(3);
+    print(b.get(4));
+}
+//~ ERROR E0202

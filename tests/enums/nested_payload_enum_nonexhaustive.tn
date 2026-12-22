@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E0311
+// Phase 46 A46-11: a nested enum sub-pattern covers only its own variants.
+// `.Move(.Up, let n)` misses `Move(.Down, _)`, so `Move` is not covered.
+
+enum Dir {
+    Up,
+    Down,
+}
+
+enum Cmd {
+    Move(Dir, i32),
+    Stop,
+}
+
+function f(read c: Cmd): i32 {
+    match (c) {
+        .Move(.Up, let n) => { return n; },
+        .Stop => { return 0; },
+    }
+}
+
+function main(): void {
+    print(f(Cmd.Move(Dir.Up, 4)));
+}

@@ -1,0 +1,392 @@
+//@ run-pass
+import std.context;
+
+import std.net;
+
+import std.time;
+
+import core.cancellation;
+
+import alloc.array;
+
+function main(ctx: std.context.ProcessContext): void {
+    let token = core.cancellation.CancelToken.signaled();
+    let never = std.time.Deadline.never();
+    let expired = std.time.Deadline.after(std.time.Duration(0));
+    let v4 = try ctx.net.resolve_dns("127.0.0.1", 43210) else {
+        println("v4-error");
+        return;
+    };
+    println(v4.len() == 1);
+    for addr of v4.slice() {
+        println(addr.port == 43210 && addr.is_loopback());
+    }
+    let v6 = try ctx.net.resolve_dns_until("::1", 65535, never) else {
+        println("v6-error");
+        return;
+    };
+    println(v6.len() == 1);
+    for addr of v6.slice() {
+        println(addr.port == 65535 && addr.is_loopback());
+    }
+    let c = try ctx.net.resolve_dns_cancellable("127.0.0.1", 0, token, never) else {
+        println("c-error");
+        return;
+    };
+    println(c.len() == 1);
+    let a = try await ctx.net.resolve_dns_async("127.0.0.1", 43210) else {
+        println("async-error");
+        return;
+    };
+    println(a.len() == 1);
+    for addr of a.slice() {
+        println(addr.port == 43210 && addr.is_loopback());
+    }
+    let b = try await ctx.net.resolve_dns_async_until("::1", 65535, never) else {
+        println("async-v6-error");
+        return;
+    };
+    println(b.len() == 1);
+    for addr of b.slice() {
+        println(addr.port == 65535 && addr.is_loopback());
+    }
+    let d = try await ctx.net.resolve_dns_async_cancellable("::1", 0, token, never) else {
+        println("async-c-error");
+        return;
+    };
+    println(d.len() == 1);
+    match (ctx.net.resolve_dns("", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("bad name", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("bad name", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("bad_name.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("bad_name.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("-bad.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("-bad.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("bad-.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("bad-.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("a..test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("a..test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns(".test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async(".test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("bad.test..", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("bad.test..", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("fe80::1%1", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("fe80::1%1", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("[::1]", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("[::1]", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("é.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("é.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-invalid");
+        },
+    }
+    match (ctx.net.resolve_dns("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1)) {
+        Err(.InvalidInput) => {
+            println("invalid");
+        },
+        _ => {
+            println("wrong-long");
+        },
+    }
+    match (ctx.net.resolve_dns_until("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.test", 1, expired)) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-valid-boundary");
+        },
+    }
+    match (ctx.net.resolve_dns_until("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1, expired)) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-valid-boundary");
+        },
+    }
+    match (ctx.net.resolve_dns_until("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.", 1, expired)) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-valid-boundary");
+        },
+    }
+    match (ctx.net.resolve_dns_until("XN--bcher-kva.test.", 1, expired)) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-valid-boundary");
+        },
+    }
+    match (ctx.net.resolve_dns_until("example.test.", 1, expired)) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-timeout");
+        },
+    }
+    match (await ctx.net.resolve_dns_async_until("example.test", 1, expired)) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-timeout");
+        },
+    }
+    token.cancel();
+    match (ctx.net.resolve_dns_cancellable("example.test", 1, token, expired)) {
+        Err(.Cancelled) => {
+            println("cancelled");
+        },
+        _ => {
+            println("wrong-stop");
+        },
+    }
+    match (await ctx.net.resolve_dns_async_cancellable("example.test.", 1, token, expired)) {
+        Err(.Cancelled) => {
+            println("cancelled");
+        },
+        _ => {
+            println("wrong-stop");
+        },
+    }
+    let rules = std.net.NetRestrictions.new();
+    let denied = try ctx.net.restrict(rules) else {
+        println("restrict-error");
+        return;
+    };
+    match (denied.resolve_dns("127.0.0.1", 1)) {
+        Err(.PermissionDenied) => {
+            println("denied");
+        },
+        _ => {
+            println("wrong-authority");
+        },
+    }
+    match (denied.resolve_dns_until("127.0.0.1", 1, expired)) {
+        Err(.PermissionDenied) => {
+            println("denied");
+        },
+        _ => {
+            println("wrong-authority");
+        },
+    }
+    match (denied.resolve_dns_cancellable("127.0.0.1", 1, token, expired)) {
+        Err(.PermissionDenied) => {
+            println("denied");
+        },
+        _ => {
+            println("wrong-authority");
+        },
+    }
+    match (await denied.resolve_dns_async("127.0.0.1", 1)) {
+        Err(.PermissionDenied) => {
+            println("denied");
+        },
+        _ => {
+            println("wrong-authority");
+        },
+    }
+    match (await denied.resolve_dns_async_until("127.0.0.1", 1, expired)) {
+        Err(.PermissionDenied) => {
+            println("denied");
+        },
+        _ => {
+            println("wrong-authority");
+        },
+    }
+    match (await denied.resolve_dns_async_cancellable("127.0.0.1", 1, token, expired)) {
+        Err(.PermissionDenied) => {
+            println("denied");
+        },
+        _ => {
+            println("wrong-authority");
+        },
+    }
+}

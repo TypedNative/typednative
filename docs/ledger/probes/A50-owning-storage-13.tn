@@ -1,0 +1,25 @@
+// A50-owning-storage-13 probe: a call of an *inherited* method through an interface value of a
+// generic interface keeps the super-interface's own parameter. `ops.DerefWrite<i32>` extends
+// `ops.Deref<T>`, and `d.deref()` is typed `T` instead of `i32` (E0301 "expected `i32`, found
+// `T`"); the direct (non-inherited) method of a generic interface is substituted.
+import core.ops;
+
+struct Cell {
+    value: i32,
+}
+
+Cell implements ops.DerefWrite<i32> {
+    function deref(read self): i32 {
+        return self.value;
+    }
+
+    trusted function deref_write(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+}
+
+function main(): void {
+    let d: ops.DerefWrite<i32> = Cell(5);
+    let n: i32 = d.deref();
+    print(n);
+}

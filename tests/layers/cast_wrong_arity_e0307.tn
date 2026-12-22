@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0307
+// A52-07 (phase-03 §7 / design §19): the cast builtins take exactly one argument, and
+// a wrong arity is **E0307** at the call, not a silently ignored extra operand (which
+// would also drop its side effects).
+
+function convert(x: i64): void {
+    let n = try_cast<i32>(x, x);
+}
+
+function main(): void { }

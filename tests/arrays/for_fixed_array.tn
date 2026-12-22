@@ -1,0 +1,28 @@
+//@ run-pass
+// D4: iterating a fixed array directly (`for v of a`) emitted `extractvalue ..., 1` of the
+// array for its length, which is invalid IR, so the program never built. The length of
+// `[T; N]` is the constant `N`. A `for write` over a fixed array also stored back into the
+// loop's private copy, so nothing changed; it now stores into the array it iterates.
+struct P { a: i32, b: i32, }
+
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    for v of a { print(v); }
+    print(" ");
+    let ps: [P; 2] = [P(1, 2), P(3, 4)];
+    for p of ps { print(p.a + p.b); }
+    print(" ");
+    let names: [string; 2] = ["x", "y"];
+    for n of names { print(n); }
+    print(" ");
+    let w: [i32; 3] = [1, 2, 3];
+    for write e of w { e = e * 10; }
+    print(w[0]);
+    print(w[2]);
+    print(" ");
+    for r of a {
+        if (r == 2) { continue; }
+        print(r);
+    }
+    print("\n");
+}

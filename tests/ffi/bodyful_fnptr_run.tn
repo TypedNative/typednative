@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 49 rev 19 (A49-17): a function-pointer value taken from a bodyful extern(C)
+// definition calls the same linker symbol, and the program runs.
+extern(C) function twice(x: i32): i32 { return x + x; }
+
+function main(): void {
+    let f: extern(C) function(i32) -> i32 = twice;
+    print(f(21));
+}

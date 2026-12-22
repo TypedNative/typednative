@@ -1,0 +1,96 @@
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// npm run test:host uses installed Code and existing debug binaries; it downloads
+// nothing. --prepare-only writes the launch manifest without starting Code.
+// Keep each run's isolated profile, fixture, results and logs under target for
+// investigation. VSCODE_EXECUTABLE overrides the discovered installed executable.
+const extension = fileURLToPath(new URL("../", import.meta.url));
+const entry = path.join(extension, "out/host-test", process.env.TN_VSCODE_HOST_ENTRY ?? "index.js");
+const repo = path.resolve(extension, "../..");
+const executable = process.env.VSCODE_EXECUTABLE ?? [
+  path.join(process.env.ProgramFiles ?? "C:/Program Files", "Microsoft VS Code/Code.exe"),
+  path.join(process.env.LOCALAPPDATA ?? "", "Programs/Microsoft VS Code/Code.exe"),
+].find(existsSync);
+if (!executable || !existsSync(executable)) {
+  throw new Error("Set VSCODE_EXECUTABLE to the installed VS Code executable (not code.cmd).");
+}
+const server = process.env.TYPEDNATIVE_LSP ?? process.env.TYPENATIVE_LSP ?? path.join(repo, "tools/target/debug/typednative-lsp.exe");
+const compiler = process.env.TYPEDNATIVE_TN ?? process.env.TYPENATIVE_TN ?? path.join(repo, "target/debug/tn.exe");
+for (const file of [server, compiler, entry]) {
+  if (!existsSync(file)) throw new Error(`Missing prerequisite: ${file}`);
+}
+const root = process.env.TN_VSCODE_HOST_ROOT ?? path.join(repo, "target/vscode-host-tests");
+mkdirSync(root, { recursive: true });
+const run = mkdtempSync(path.join(root, "run-"));
+const workspace = path.join(run, "workspace");
+const workspaceFile = path.join(run, "fixture.code-workspace");
+const userData = path.join(run, "user-data");
+const extensions = path.join(run, "extensions");
+for (const directory of [path.join(workspace, ".vscode"), path.join(userData, "User"), extensions]) {
+  mkdirSync(directory, { recursive: true });
+}
+const fixtureSettings = {
+  "typednative.server.path": server,
+  "typednative.tn.path": compiler,
+  "typednative.trace.server": process.env.TN_VSCODE_HOST_TRACE === "1" ? "verbose" : "off",
+};
+writeFileSync(path.join(workspace, ".vscode/settings.json"), JSON.stringify(fixtureSettings, null, 2));
+// Start in a saved workspace so adding a provider root does not first switch
+// the whole test window from single-folder mode into another workspace.
+writeFileSync(workspaceFile, JSON.stringify({ folders: [{ path: workspace }], settings: fixtureSettings }, null, 2));
+writeFileSync(path.join(userData, "User/settings.json"), JSON.stringify({
+  "security.workspace.trust.enabled": false,
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "extensions.autoUpdate": false,
+  "extensions.autoCheckUpdates": false,
+  "workbench.startupEditor": "none",
+  "window.restoreWindows": "none",
+}));
+const mainSource = "function main(): void {\n    let host_value: i32 = 42;\n    print(host_value);\n}\n";
+if (path.basename(entry) === "index.js") {
+  mkdirSync(path.join(workspace, "src"), { recursive: true });
+  writeFileSync(path.join(workspace, "src/main.tn"), mainSource);
+  writeFileSync(path.join(workspace, "package.tn.json"), JSON.stringify({ name: "app", version: "0.1.0" }));
+  writeFileSync(path.join(workspace, "mathx.h"), "int add(int a, int b);\n");
+} else writeFileSync(path.join(workspace, "main.tn"), mainSource);
+const result = path.join(run, "results.json");
+const args = [workspaceFile, "--new-window", "--skip-welcome", "--skip-release-notes",
+  "--disable-workspace-trust", "--disable-updates", "--disable-telemetry", "--disable-gpu",
+  "--user-data-dir", userData, "--extensions-dir", extensions,
+  `--extensionDevelopmentPath=${extension}`,
+  `--extensionTestsPath=${entry}`];
+writeFileSync(path.join(run, "launch.json"), JSON.stringify({ executable, args, server, compiler, result }, null, 2));
+console.log(`Extension Host artifacts: ${run}`);
+if (process.argv.includes("--prepare-only")) process.exit(0);
+const env = { ...process.env, TN_VSCODE_HOST_RESULT: result };
+delete env.ELECTRON_RUN_AS_NODE;
+const child = spawn(executable, args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+let log = "";
+for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => {
+  log += data;
+  process.stdout.write(data);
+});
+let timedOut = false;
+const timeout = setTimeout(() => {
+  timedOut = true;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+  } else child.kill();
+}, 180_000);
+child.on("error", (error) => {
+  clearTimeout(timeout);
+  writeFileSync(path.join(run, "host.log"), `${log}\n${error.stack}`);
+  console.error(error);
+  process.exitCode = 1;
+});
+child.on("close", (code) => {
+  clearTimeout(timeout);
+  writeFileSync(path.join(run, "host.log"), log);
+  const report = existsSync(result) ? JSON.parse(readFileSync(result, "utf8")) : undefined;
+  console.log(JSON.stringify({ exitCode: code, timedOut, result: report ?? "No host report produced", artifacts: run }, null, 2));
+  process.exitCode = !timedOut && code === 0 && report?.passed === true ? 0 : 1;
+});

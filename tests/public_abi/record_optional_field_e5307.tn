@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 §2.15: an optional field has no record projection yet.
+
+@repr(public)
+struct R { a: i32? }
+
+function main(): void { }

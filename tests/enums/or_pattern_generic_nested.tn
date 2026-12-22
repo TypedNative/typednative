@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 46 rev 12: a nested or-pattern through a generic payload. `.Hold`
+// substitutes `T = Inner`; the nested `.A() | .B()` resolves and lowers against
+// the substituted payload type.
+
+enum Inner {
+    A,
+    B,
+}
+
+enum Box<T> {
+    Hold(T),
+    Nothing,
+}
+
+function f(read b: Box<Inner>): i32 {
+    match (b) {
+        .Hold(.A() | .B()) => { return 1; },
+        .Nothing() => { return 2; },
+    }
+}
+
+function main(): void {
+    print(f(Box.Hold(Inner.A)));
+    print(f(Box.Hold(Inner.B)));
+    print(f(Box.Nothing));
+}

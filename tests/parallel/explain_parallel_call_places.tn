@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 47 H2b (limit 2b): a call is ordered by the places its callee touches on its arguments.
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+function incr(write n: i32): void {
+    n = n + 1;
+}
+
+function bump_a(write p: Pair): void {
+    p.a = p.a + 1;
+}
+
+function main(): void {
+    let x = 0;
+    let y = 0;
+    parallel {
+        incr(write x);
+        incr(write y);
+    }
+    let z = 0;
+    parallel {
+        incr(write z);
+        incr(write z);
+    }
+    let p = Pair(0, 0);
+    parallel {
+        bump_a(write p);
+        p.b = 5;
+    }
+    print(x + y + z + p.a + p.b);
+}

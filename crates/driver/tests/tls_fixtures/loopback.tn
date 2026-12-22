@@ -1,0 +1,87 @@
+// No raw socket extraction: every ciphertext read/write is capped at one byte.
+// A one-slot owner lets consuming close use Array.pop without partial field moves.
+struct OneByte { inner: alloc.array.Array<std.net.TcpStream> }
+function one_byte(move stream: std.net.TcpStream): OneByte {
+    let owner = alloc.array.Array<std.net.TcpStream>.new(); owner.push(stream);
+    return OneByte(owner);
+}
+OneByte implements std.net.Transport<std.net.NetError>, core.io.Reader<std.net.NetError>, core.io.Writer<std.net.NetError>, core.io.Flush<std.net.NetError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, std.net.NetError> {
+        let token = core.cancellation.CancelToken.new();
+        return self.read_cancellable(write buffer, token, std.time.Deadline.never());
+    }
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, std.net.NetError> {
+        let token = core.cancellation.CancelToken.new();
+        return self.write_cancellable(data, token, std.time.Deadline.never());
+    }
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, std.net.NetError> {
+        if (buffers.len() == 0) { return Ok(0); }
+        return self.read_bytes(write buffers[0]);
+    }
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, std.net.NetError> {
+        if (buffers.len() == 0) { return Ok(0); }
+        return self.write_bytes(buffers[0]);
+    }
+    function flush(write self): Result<void, std.net.NetError> { return self.inner.slice_mut()[0].flush(); }
+    function read_cancellable(write self, write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, std.net.NetError> {
+        if (buffer.len() == 0) { return Ok(0); }
+        let one = alloc.array.Array<u8>.new(); one.push(0);
+        let n = try self.inner.slice_mut()[0].read_cancellable(write one.slice_mut(), token, deadline) else (let e) { return Err(e); };
+        if (n == 1) { buffer[0] = one.slice()[0]; }
+        return Ok(n);
+    }
+    function write_cancellable(write self, read data: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, std.net.NetError> {
+        if (data.len() == 0) { return Ok(0); }
+        let one = alloc.array.Array<u8>.new(); one.push(data[0]);
+        return self.inner.slice_mut()[0].write_cancellable(one.slice(), token, deadline);
+    }
+    function flush_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, std.net.NetError> { return self.inner.slice_mut()[0].flush_cancellable(token, deadline); }
+    function shutdown_write_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, std.net.NetError> { return self.inner.slice_mut()[0].shutdown_write_cancellable(token, deadline); }
+    function close(move self): Result<void, std.net.NetError> {
+        let stream = try self.inner.pop() else { return Err(std.net.NetError.InvalidState); };
+        return stream.close();
+    }
+}
+function send<T: std.net.Transport<E>, E>(write stream: T, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): bool {
+    let data = alloc.array.Array<u8>.new(); data.push(17); data.push(0); data.push(255);
+    // The plaintext count must be three even though the ciphertext transport only writes one.
+    let n = try stream.write_cancellable(data.slice(), token, deadline) else { return false; };
+    let flushed = try stream.flush_cancellable(token, deadline) else { return false; };
+    return n == 3;
+}
+function receive<T: std.net.Transport<E>, E>(write stream: T, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): bool {
+    let bytes = alloc.array.Array<u8>.new(); bytes.push(0);
+    let index: usize = 0;
+    while (index < 3) {
+        let n = try stream.read_cancellable(write bytes.slice_mut(), token, deadline) else { return false; };
+        if (n != 1) { return false; }
+        let expected: u8 = 17;
+        if (index == 1) { expected = 0; }
+        if (index == 2) { expected = 255; }
+        if (bytes.slice()[0] != expected) { return false; }
+        index = index + 1;
+    }
+    return true;
+}
+function selected(read stream: tls.TlsStream<OneByte, std.net.NetError>): bool {
+    if (stream.session_reused()) { return false; }
+    let selection: alloc.array.Array<u8>? = stream.negotiated_alpn();
+    match (move selection) {
+        some(protocol) => { return protocol.len() == 2 && protocol.slice()[0] == 104 && protocol.slice()[1] == 50; },
+        none => { return false; },
+    }
+}
+// The local configuration dies on return: the established stream must own its snapshot.
+function establish(move raw: OneByte, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<tls.TlsStream<OneByte, std.net.NetError>, tls.TlsError<std.net.NetError>> {
+    let h2 = owned("h2"); let one = owned("one");
+    @ALPN_SETUP@
+    @CONFIG_SETUP@
+    return tls.@HANDSHAKE@<OneByte, std.net.NetError>(raw, config, token, deadline);
+}
+function main(ctx: std.context.ProcessContext): void {
+    let token = core.cancellation.CancelToken.signaled();
+    let deadline = std.time.Deadline.after(std.time.Duration(15000000000));
+    @SOCKET_SETUP@
+    let nodelay = try tcp.set_nodelay(true) else { println("nodelay-error"); return; };
+    @HANDSHAKE_RESULT@
+}

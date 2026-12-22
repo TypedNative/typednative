@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 51 section 2.9 item 3: the clock is a run-time observation, never a compile-time constant.
+import std.time;
+
+meta function stamp(): i64 {
+    let t = time.Instant.now();
+    return t.nanos;
+}
+
+const AT_BUILD: i64 = stamp(); //~ ERROR E4213
+
+function main(): void {
+    print(AT_BUILD);
+}

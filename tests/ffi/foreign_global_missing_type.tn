@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.1/§2.7: the foreign-global grammar requires a type annotation
+// (`extern(C) let NAME: T;`).
+
+extern(C) let no_type;
+
+function main(): void {}

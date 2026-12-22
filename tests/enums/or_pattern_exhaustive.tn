@@ -1,0 +1,22 @@
+//@ run-pass
+// An exhaustive `match` whose or-patterns cover every variant, with no
+// wildcard fallback.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        .Red() | .Blue() => { return 1; },
+        .Green() => { return 2; },
+    }
+}
+
+function main(): void {
+    print(name(Color.Red));
+    print(name(Color.Green));
+    print(name(Color.Blue));
+}

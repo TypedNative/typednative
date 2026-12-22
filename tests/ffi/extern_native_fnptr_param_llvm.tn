@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: emission-only: checks the --emit-llvm declaration of an extern(native) function-pointer parameter; the main is empty, so there is no runtime output to assert
+//@ compile-flags: --emit-llvm
+// Phase 49 §2.6/§5.4: the LLVM backend lowers an `extern(native)` function-
+// pointer parameter to a plain `ptr` in the import declaration.
+
+extern(native) function f(read cb: extern(native) function(i32) -> void): void;
+
+function main(): void {}

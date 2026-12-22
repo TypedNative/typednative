@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0006
+function f() {
+    let xs = 0..1..2;
+}

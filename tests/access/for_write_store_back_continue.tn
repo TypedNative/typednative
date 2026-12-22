@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 13 §5.4b (rev 4, A13-02): a `continue` writes the current
+// `for write ... of` element back before it leaves the body.
+
+function main(): void {
+    let xs = [1, 2, 3, 4];
+    for write x of xs {
+        x = x + 10;
+        if (x == 12) {
+            continue;
+        }
+        x = x + 100;
+    }
+    for v of xs {
+        print(v);
+    }
+}

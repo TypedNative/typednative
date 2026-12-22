@@ -1,0 +1,14 @@
+//@ compile-fail
+//@ compile-flags: --trusted-budget 1
+//~ ERROR E4014
+trusted function f(): i32 {
+    return 1;
+}
+
+trusted function g(): i32 {
+    return 2;
+}
+
+function main(): void {
+    print(f() + g());
+}

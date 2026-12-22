@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 47 increment I: the pooled range form chunks a range by its *length* and binds the
+// iteration *index*, exactly as the serial `for i in lo..hi` does (`in` is the index form;
+// `of` is the element form). The bounds' own integer width is therefore irrelevant — an
+// `i32` range pools like an `i64` one, which is what the language's default literals produce
+// — and a non-zero lower bound makes the binding observable: a pooled `lo + index` would
+// index past the slice and trap.
+function main(): void {
+    let __owner_picked: [i32] = [0, 0, 0]; let write picked: Slice<i32> = __owner_picked;
+    let write lo: i32 = 3;
+    let write hi: i32 = 6;
+    parallel for i in lo..hi {
+        picked[i] = i + 1;
+    }
+    print(picked[0]);
+    print(picked[1]);
+    print(picked[2]);
+
+    // A slot-local in a pooled body is a per-slot view whose lifetime ends at the join, so
+    // the binding keeps the value it had when the region opened (§23) and not the 3 a serial
+    // schedule would leave in its single instance. An `i32` range reaching that value is what
+    // shows the width does not decide the schedule.
+    let local seen: i32 = 0;
+    let write three: i32 = 3;
+    parallel for i in 0..three {
+        seen += 1;
+    }
+    print(seen);
+}

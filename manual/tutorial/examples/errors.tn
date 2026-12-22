@@ -1,0 +1,31 @@
+// Lesson 8 — errors and diagnostics.
+enum TemperatureError { TooCold(i32), TooHot(i32) }
+
+function check(read c: i32): Result<i32, TemperatureError> {
+    if (c < -50) { return Err(TemperatureError.TooCold(c)); }
+    if (c > 60) { return Err(TemperatureError.TooHot(c)); }
+    return Ok(c);
+}
+
+function main(): void {
+    let samples: [i32; 3] = [-100, 20, 100];
+    for c of samples {
+        match (check(c)) {
+            Ok(v) => { println(`ok ${v}`); },
+            Err(e) => {
+                // A nested qualified pattern is matched in an inner `match`.
+                match (e) {
+                    .TooCold(t) => { println(`too cold: ${t}`); },
+                    .TooHot(t) => { println(`too hot: ${t}`); },
+                }
+            },
+        }
+    }
+
+    // An optional is for absence; `??` supplies a fallback.
+    let missing: i32? = none;
+    println(missing ?? -1);                 // -1
+
+    // `try ... else` is the error-propagating form; here it recovers.
+    println(try check(20) else -1);         // 20
+}

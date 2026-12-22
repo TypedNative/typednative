@@ -1,0 +1,3 @@
+// A41-15: a library owner containing views loses the source loan through push.
+// Check only: do not execute the invalid access. Also accepted by the pre-I1/I2 compiler.
+import alloc.array; function pack(read a: [i64]): array.Array<Slice<i64>> { let v=array.Array<Slice<i64>>.new(); let s=a[..]; v.push(s); return v; } function main(): void { let a: [i64]=[7]; let v=pack(a); let b=a; println(b[0]); if (let s=v.get(0)) { println(s[0]); } }

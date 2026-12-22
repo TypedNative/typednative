@@ -1,0 +1,301 @@
+import std.toml as toml;
+import alloc.array as arrays;
+import alloc.string as strings;
+
+function key_is(read entry: toml.TomlEntry, key: string): bool {
+    return entry.key.as_slice().equals(strings.string_view(key));
+}
+
+function integer_is(read value: toml.TomlValue, expected: i64): bool {
+    match (value) {
+        .Integer(actual) => { return actual == expected; },
+        _ => { return false; },
+    }
+}
+
+function string_is(read value: toml.TomlValue, expected: string): bool {
+    match (value) {
+        .String(actual) => { return actual.as_slice().equals(strings.string_view(expected)); },
+        _ => { return false; },
+    }
+}
+
+function tables(read value: toml.TomlValue): i32 {
+    match (value) {
+        .Table(entries) => {
+            let fields = entries.slice();
+            if (fields.len() != 3 || !key_is(fields[0], "root") || !key_is(fields[1], "server")
+                || !key_is(fields[2], "jobs")) { return 2; }
+            match (fields[0].value) {
+                .Table(root) => {
+                    if (root.len() != 1 || !key_is(root.slice()[0], "answer")
+                        || !integer_is(root.slice()[0].value, 42)) { return 3; }
+                },
+                _ => { return 4; },
+            }
+            match (fields[1].value) {
+                .Table(server) => {
+                    if (server.len() != 1 || !key_is(server.slice()[0], "tls")) { return 5; }
+                    match (server.slice()[0].value) {
+                        .Table(tls) => {
+                            if (tls.len() != 1 || !key_is(tls.slice()[0], "enabled")) { return 6; }
+                            match (tls.slice()[0].value) {
+                                .Bool(enabled) => { if (!enabled) { return 7; } },
+                                _ => { return 8; },
+                            }
+                        },
+                        _ => { return 9; },
+                    }
+                },
+                _ => { return 10; },
+            }
+            match (fields[2].value) {
+                .Array(jobs) => {
+                    if (jobs.len() != 2) { return 11; }
+                    match (jobs.slice()[0]) {
+                        .Table(job) => {
+                            let members = job.slice();
+                            if (members.len() != 2 || !key_is(members[0], "name")
+                                || !string_is(members[0].value, "first") || !key_is(members[1], "config")) { return 12; }
+                            match (members[1].value) {
+                                .Table(config) => {
+                                    if (config.len() != 1 || !key_is(config.slice()[0], "limit")
+                                        || !integer_is(config.slice()[0].value, 16)) { return 13; }
+                                },
+                                _ => { return 14; },
+                            }
+                        },
+                        _ => { return 15; },
+                    }
+                    match (jobs.slice()[1]) {
+                        .Table(job) => {
+                            if (job.len() != 1 || !string_is(job.slice()[0].value, "second")) { return 16; }
+                        },
+                        _ => { return 17; },
+                    }
+                },
+                _ => { return 18; },
+            }
+        },
+        _ => { return 19; },
+    }
+    return 0;
+}
+
+function scalar_types(read value: toml.TomlValue): i32 {
+    match (value) {
+        .Table(entries) => {
+            let fields = entries.slice();
+            if (fields.len() != 7) { return 20; }
+            match (fields[0].value) {
+                .LocalDate(d) => { if (d.year != 2024 || d.month != 2 || d.day != 29) { return 21; } },
+                _ => { return 22; },
+            }
+            match (fields[1].value) {
+                .LocalTime(t) => {
+                    if (t.hour != 12 || t.minute != 34 || t.second != 56 || t.microsecond != 123456 || t.submicro_nanos != 900) { return 23; }
+                },
+                _ => { return 24; },
+            }
+            match (fields[2].value) {
+                .LocalDateTime(dt) => { if (dt.date.day != 29 || dt.time.hour != 12) { return 25; } },
+                _ => { return 26; },
+            }
+            match (fields[3].value) {
+                .OffsetDateTime(dt) => {
+                    if (dt.local.date.day != 29 || dt.local.time.hour != 12 || dt.offset_minutes != -330) { return 27; }
+                },
+                _ => { return 28; },
+            }
+            match (fields[4].value) {
+                .Float(n) => { if (n != -12.5) { return 29; } },
+                _ => { return 30; },
+            }
+            match (fields[5].value) {
+                .Array(items) => {
+                    if (items.len() != 3 || !integer_is(items.slice()[0], 2)
+                        || !string_is(items.slice()[1], "x")) { return 31; }
+                    match (items.slice()[2]) {
+                        .Bool(flag) => { if (flag) { return 32; } },
+                        _ => { return 33; },
+                    }
+                },
+                _ => { return 34; },
+            }
+            if (!key_is(fields[6], "quoted.dot")) { return 35; }
+            match (fields[6].value) {
+                .Table(inner) => {
+                    if (inner.len() != 1 || !key_is(inner.slice()[0], "child")
+                        || !string_is(inner.slice()[0].value, "A\nB")) { return 36; }
+                },
+                _ => { return 37; },
+            }
+        },
+        _ => { return 38; },
+    }
+    return 0;
+}
+
+function invalid(source: string, line: usize, column: usize): bool {
+    match (toml.parse(source)) {
+        Err(e) => {
+            if (e.line == line && e.column == column && !e.message.is_empty()) { return true; }
+            println(e.line);
+            println(e.column);
+        },
+        _ => {},
+    }
+    return false;
+}
+
+function errors(): i32 {
+    // Equivalent padding is exact, but discarding a nonzero tenth digit isn't.
+    match (toml.parse("time=12:34:56.1234567891")) {
+        Err(_) => {},
+        Ok(_) => { return 77; },
+    }
+    match (toml.parse("at=2024-03-01T00:00:00.0000000001-07:00")) {
+        Err(_) => {},
+        Ok(_) => { return 78; },
+    }
+    let padded = try toml.parse("time=00:00:00.0000000010") else { return 79; };
+    let exact = try toml.stringify(padded) else { return 80; };
+    if (!exact.as_slice().equals(strings.string_view("\"time\" = 00:00:00.000000001\n"))) { return 81; }
+    if (!invalid("x.y = 1\r\n  x.y = 2", 2, 3)) { return 41; }
+    if (!invalid("name=1\n  \"name\"=2", 2, 3)) { return 42; }
+    if (!invalid("[config]\n[config]", 2, 2)) { return 43; }
+    if (!invalid("x = {}\n x.y = 1", 2, 2)) { return 44; }
+    if (!invalid("jobs = []\n[[jobs]]", 2, 3)) { return 45; }
+    if (!invalid("valid=1\n  oops `", 2, 8)) { return 46; }
+    let bytes = arrays.Array<u8>.new();
+    bytes.push(10);
+    bytes.push(32);
+    bytes.push(255);
+    match (toml.parse_bytes(bytes)) {
+        Err(e) => { if (e.line != 2 || e.column != 2) { return 47; } },
+        _ => { return 48; },
+    }
+    return 0;
+}
+
+trusted function float_bits(value: f64): u64 {
+    return Ptr<u64>.from_address(address_of(value)).raw_read();
+}
+
+function float_is(read value: toml.TomlValue, expected: f64): bool {
+    match (value) {
+        .Float(actual) => { return float_bits(actual) == float_bits(expected); },
+        _ => { return false; },
+    }
+}
+
+function round_trip_escaped(): i32 {
+    let source = "\"a\\\"b\\\\c\\t\\u007f\" = \"first\\nsecond\\u007F\"\n\"\" = -9223372036854775808\nz = -0.0\nf = 1.0\nprecise = 1.2345678901234567\nnan = nan\ninf = -inf\nutc = 2000-01-01T00:00:01Z\n";
+    let original = try toml.parse(source) else { return 53; };
+    let text = try toml.stringify(original) else { return 54; };
+    let parsed = try toml.parse_slice(text.as_slice()) else { return 55; };
+    match (parsed) {
+        .Table(table) => {
+            let fields = table.slice();
+            if (fields.len() != 8 || !key_is(fields[0], "a\"b\\c\t\u{7F}")
+                || !string_is(fields[0].value, "first\nsecond\u{7F}")) { return 56; }
+            if (!key_is(fields[1], "") || !integer_is(fields[1].value, -9223372036854775807 - 1)) { return 57; }
+            if (!float_is(fields[2].value, -0.0) || !float_is(fields[3].value, 1.0)
+                || !float_is(fields[4].value, 1.2345678901234567)) { return 58; }
+            match (fields[5].value) {
+                .Float(n) => { if (n == n) { return 59; } },
+                _ => { return 60; },
+            }
+            match (fields[6].value) {
+                .Float(n) => { if (float_bits(n) != 0xFFF0000000000000) { return 61; } },
+                _ => { return 62; },
+            }
+            match (fields[7].value) {
+                .OffsetDateTime(dt) => {
+                    if (dt.offset_minutes != 0 || dt.local.date.year != 2000 || dt.local.time.second != 1) { return 63; }
+                },
+                _ => { return 64; },
+            }
+        },
+        _ => { return 65; },
+    }
+    let normalized = try toml.stringify(parsed) else { return 66; };
+    if (!text.equals(normalized)) { return 67; }
+    return 0;
+}
+
+function write_errors(): i32 {
+    let times = arrays.Array<toml.TomlEntry>.new();
+    let time_key: strings.String = "time";
+    times.push(toml.TomlEntry(time_key, toml.TomlValue.LocalTime(toml.TomlTime(1, 2, 3, 4, 1000))));
+    let invalid_time = toml.TomlValue.Table(times);
+    match (toml.stringify(invalid_time)) {
+        Err(.InvalidDateTime) => {},
+        _ => { return 82; },
+    }
+    let scalar = toml.TomlValue.Bool(true);
+    match (toml.stringify(scalar)) {
+        Err(.ExpectedTable) => {},
+        _ => { return 70; },
+    }
+    let duplicates = arrays.Array<toml.TomlEntry>.new();
+    let a: strings.String = "same";
+    let b: strings.String = "same";
+    duplicates.push(toml.TomlEntry(a, toml.TomlValue.Bool(true)));
+    duplicates.push(toml.TomlEntry(b, toml.TomlValue.Bool(false)));
+    let duplicate_doc = toml.TomlValue.Table(duplicates);
+    match (toml.stringify(duplicate_doc)) {
+        Err(.DuplicateKey) => {},
+        _ => { return 71; },
+    }
+    let dates = arrays.Array<toml.TomlEntry>.new();
+    let key: strings.String = "bad";
+    dates.push(toml.TomlEntry(key, toml.TomlValue.LocalDate(toml.TomlDate(2023, 2, 29))));
+    let invalid_doc = toml.TomlValue.Table(dates);
+    match (toml.stringify(invalid_doc)) {
+        Err(.InvalidDateTime) => {},
+        _ => { return 72; },
+    }
+    let empty = try toml.parse("") else { return 73; };
+    let written = try toml.stringify(empty) else { return 74; };
+    if (!written.is_empty()) { return 75; }
+
+    let value = toml.TomlValue.Bool(true);
+    for depth of 0..31 {
+        let items = arrays.Array<toml.TomlValue>.with_capacity(1);
+        items.push(value);
+        value = toml.TomlValue.Array(items);
+    }
+    let fields = arrays.Array<toml.TomlEntry>.new();
+    let nested_key: strings.String = "nested";
+    fields.push(toml.TomlEntry(nested_key, value));
+    let deep = toml.TomlValue.Table(fields);
+    match (toml.stringify(deep)) {
+        Err(.DepthLimit) => {},
+        _ => { return 76; },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let parsed = try toml.parse("root.answer = 42\n[server.tls]\nenabled = true\n[[jobs]]\nname = 'first'\n[jobs.config]\nlimit = 0x10\n[[jobs]]\nname = \"second\"\n") else { return 1; };
+    let written = try toml.stringify(parsed) else { return 49; };
+    let decoded = try toml.parse_slice(written.as_slice()) else { return 50; };
+    let result = tables(decoded);
+    if (result != 0) { return result; }
+    let all: strings.String = "date=2024-02-29\ntime=12:34:56.1234569\nlocal=2024-02-29T12:34:56\noffset=2024-02-29 12:34:56-05:30\nfloat=-1.25e1\narray=[0b10, 'x', false,]\n\"quoted.dot\".child=\"\"\"\nA\nB\"\"\"";
+    let typed = try toml.parse_slice(all.as_slice()) else (let e) {
+        println(e.line);
+        println(e.column);
+        return 39;
+    };
+    let written_types = try toml.stringify(typed) else { return 51; };
+    let decoded_types = try toml.parse_slice(written_types.as_slice()) else { return 52; };
+    let scalar = scalar_types(decoded_types);
+    if (scalar != 0) { return scalar; }
+    let parser_errors = errors();
+    if (parser_errors != 0) { return parser_errors; }
+    let escaped = round_trip_escaped();
+    if (escaped != 0) { return escaped; }
+    return write_errors();
+}

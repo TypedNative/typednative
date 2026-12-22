@@ -1,0 +1,850 @@
+import std.sync as waits;
+import alloc.arc as arc;
+import alloc.allocator as pool_alloc;
+import core.atomic as pool_atomic;
+import core.task as pool_task;
+
+@effect_ceiling("none")
+trusted function tn_pool_wait_queue_new(limit: usize): usize { return waits.wait_queue_new(limit); }
+@effect_ceiling("none")
+extern(native) function tn_pool_wait_queue_clone(handle: usize): usize;
+@effect_ceiling("none")
+trusted function tn_pool_wait_queue_free(handle: usize): void { waits.wait_queue_free(handle); }
+@effect_ceiling("none")
+trusted function tn_pool_wait_notify(handle: usize): void { waits.wait_notify(handle); }
+trusted function tn_pool_wait_join(handle: usize, out: Ptr<usize>): i64 { return waits.wait_join(handle, out); }
+extern(native) function tn_pool_wait_join_other(handle: usize, first: usize, out: Ptr<usize>): i64;
+trusted function tn_pool_wait_leave(handle: usize): void { waits.wait_leave(handle); }
+trusted function tn_pool_wait_task(handle: usize, deadline: i64, token: i64): usize {
+    return waits.wait_task(handle, deadline, token);
+}
+trusted function tn_pool_wait_sync(handle: usize, deadline: i64, token: i64): i64 { return waits.wait_sync(handle, deadline, token); }
+
+@trusted_access
+export struct PoolWaitQueue {
+    handle: usize,
+}
+
+PoolWaitQueue implements ops.Drop {
+    trusted function drop(read self): void { tn_pool_wait_queue_free(self.handle); }
+}
+
+@trusted_access
+export struct PoolWake {
+    queue: PoolWaitQueue,
+}
+
+PoolWake implements ops.Drop {
+    trusted function drop(read self): void { tn_pool_wait_notify(self.queue.handle); }
+}
+
+struct PoolWaitRegistration { local: usize, shared: usize, }
+
+PoolWaitRegistration implements ops.Drop {
+    trusted function drop(read self): void {
+        if (self.shared != 0) { tn_pool_wait_leave(self.shared); }
+        if (self.local != 0) { tn_pool_wait_leave(self.local); }
+    }
+}
+
+struct PoolWaitOutcome { value: i64, code: i64, }
+
+trusted function tn_mutex_lock(read word: Ptr<i32>): void { waits.mutex_lock(word); }
+trusted function tn_mutex_unlock(read word: Ptr<i32>): void { waits.mutex_unlock(word); }
+trusted function tn_mutex_try_lock_step(read word: Ptr<i32>): i64 { return waits.mutex_try_lock_step(word); }
+
+// TypedNative's trusted aggregates still permit field reads. Only the
+// raw pointer is visible to callers; reading its target is a trusted operation.
+@trusted_access
+@thread_follows
+export struct PoolPrivate<T> {
+    ptr: NonNull<T>,
+}
+
+extension<T> PoolPrivate<T> {
+    @trusted_access
+    trusted function read_state(read self): read T { return self.ptr.raw_read(); }
+
+    @trusted_access
+    trusted function write_state(write self): write T { return place(Ptr<T>.from_ptr(self.ptr)); }
+}
+
+@trusted_access
+internal trusted function read_pool_private<T>(read storage: PoolPrivate<T>): read T {
+    return storage.read_state();
+}
+
+PoolPrivate<T> implements ops.Drop {
+    trusted function drop(read self): void {
+        T.drop_range(self.ptr.address(), 1);
+        let write allocator = pool_alloc.DefaultAllocator();
+        allocator.deallocate(NonNull<u8>.from_ptr(self.ptr), pool_alloc.Layout.of<T>());
+    }
+}
+
+@trusted_access
+internal trusted function pool_private<T, E>(move value: T): Result<PoolPrivate<T>, PoolError<E>> {
+    let write allocator = pool_alloc.DefaultAllocator();
+    let bytes = try allocator.allocate(pool_alloc.Layout.of<T>()) else { return Err(PoolError.ResourceLimit); };
+    let ptr = NonNull<T>.from_ptr(bytes);
+    ptr.raw_write(move value);
+    return Ok(PoolPrivate<T>(ptr));
+}
+
+export enum PoolBudgetError { InvalidCapacity, AllocationFailed }
+
+@trusted_access
+export struct PoolBudgetState {
+    used: usize,
+    limit: usize,
+    wait: PoolWaitQueue,
+}
+
+@trusted_access
+export struct PoolBudget {
+    storage: PoolPrivate<arc.Arc<PoolBudgetState>>,
+
+    function new(capacity: usize): Result<PoolBudget, PoolBudgetError> {
+        return PoolBudget.with_wait_queue(capacity, 0);
+    }
+
+    trusted function with_wait_queue(capacity: usize, waiters: usize): Result<PoolBudget, PoolBudgetError> {
+        if (capacity == 0 || waiters > 4096) { return Err(PoolBudgetError.InvalidCapacity); }
+        let queue = PoolWaitQueue(0);
+        if (waiters != 0) {
+            let handle = tn_pool_wait_queue_new(waiters);
+            if (handle == 0) { return Err(PoolBudgetError.AllocationFailed); }
+            queue = PoolWaitQueue(handle);
+        }
+        let shared = try arc.Arc<PoolBudgetState>.try_new(PoolBudgetState(0, capacity, move queue))
+            else { return Err(PoolBudgetError.AllocationFailed); };
+        let storage = try pool_private<arc.Arc<PoolBudgetState>, u8>(move shared)
+            else { return Err(PoolBudgetError.AllocationFailed); };
+        return Ok(PoolBudget(move storage));
+    }
+
+    trusted function in_use(read self): usize {
+        return pool_atomic.load_usize(budget_word(self.storage.read_state()));
+    }
+}
+
+trusted function budget_word(read budget: arc.Arc<PoolBudgetState>): Ptr<usize> {
+    // The first field of the native record is the atomic word. Project
+    // from the Arc allocation without loading the shared word by value.
+    let state = budget.as_ptr();
+    return Ptr<usize>.from_address(state.address());
+}
+
+@trusted_access
+export struct PoolPermit {
+    budget: arc.Arc<PoolBudgetState>,
+}
+
+PoolPermit implements ops.Drop {
+    trusted function drop(read self): void {
+        let previous = pool_atomic.fetch_sub_usize(budget_word(self.budget), 1);
+        tn_pool_wait_notify(self.budget.deref().wait.handle);
+    }
+}
+
+function acquire_pool_permit<E>(read budget: arc.Arc<PoolBudgetState>, write permits: arrays.Array<PoolPermit>): Result<void, PoolError<E>> {
+    let word = budget_word(budget);
+    let limit = budget.deref().limit;
+    let previous = pool_atomic.load_usize(word);
+    while (previous < limit) {
+        if (pool_atomic.cas_usize(word, previous, previous + 1)) {
+            let shared = budget.clone();
+            let permit = PoolPermit(move shared);
+            let added = try permits.try_push(move permit) else { return Err(PoolError.ResourceLimit); };
+            return Ok(());
+        }
+        previous = pool_atomic.load_usize(word);
+    }
+    return Err(PoolError.GlobalBusy);
+}
+
+export struct PoolOptions {
+    connections: usize,
+    header_limit: usize,
+    max_idle: time.Duration,
+    max_age: time.Duration,
+}
+
+export enum PoolError<E> {
+    InvalidOptions,
+    WrongOrigin,
+    WrongPool,
+    Busy,
+    GlobalBusy,
+    WaitQueueFull,
+    GlobalWaitQueueFull,
+    WaitUnavailable,
+    InvalidLease,
+    Cancelled,
+    TimedOut,
+    ResourceLimit,
+    Network(net.NetError),
+    RequestFailed(E),
+}
+
+export struct PoolStats {
+    slots: usize,
+    leased: usize,
+    cached: usize,
+    cache_checkouts: u64,
+    empty_checkouts: u64,
+    expired_at_reserve: u64,
+}
+
+@trusted_access
+export struct PoolSlot<R> {
+    ticket: arc.Arc<u8>,
+    permits: arrays.Array<PoolPermit>,
+    cache: arrays.Array<R>,
+    born: time.Instant,
+    released: time.Instant,
+}
+
+@trusted_access
+export struct PoolLeaseState<R> {
+    wake: PoolWake,
+    ticket: arrays.Array<arc.Arc<u8>>,
+    permits: arrays.Array<PoolPermit>,
+    payload: arrays.Array<R>,
+    index: usize,
+    born: time.Instant,
+    released: time.Instant,
+    started: bool,
+
+}
+
+@trusted_access
+export struct ClientPoolState<R> {
+    lock: i32,
+    authority: net.NetAuthority,
+    origin: Origin,
+    options: PoolOptions,
+    admission: PoolPrivate<PoolAdmission<R>>,
+}
+
+@trusted_access
+export struct PoolAdmission<R> {
+    wait: PoolWaitQueue,
+    slots: arrays.Array<PoolSlot<R>>,
+    budget: arrays.Array<arc.Arc<PoolBudgetState>>,
+    cache_checkouts: u64,
+    empty_checkouts: u64,
+    expired_at_reserve: u64,
+
+
+}
+
+@trusted_access
+export struct PoolLease<R> {
+    storage: PoolPrivate<PoolLeaseState<R>>,
+}
+
+@trusted_access
+export struct ClientPool<R> {
+    storage: PoolPrivate<ClientPoolState<R>>,
+
+    trusted function enable_wait_queue(write self, limit: usize): bool {
+        if (limit == 0 || limit > 4096) { return false; }
+        {
+            let read state = self.storage.read_state().admission.read_state();
+            if (state.slots.len() != 0 || state.wait.handle != 0) { return false; }
+        }
+        let handle = tn_pool_wait_queue_new(limit);
+        if (handle == 0) { return false; }
+        let write storage = self.storage.write_state();
+        let write state = storage.admission.write_state();
+        let queue = Ptr<PoolWaitQueue>.from_address(address_of(state.wait));
+        queue.raw_write(PoolWaitQueue(handle));
+        return true;
+    }
+
+    trusted function bind_budget(write self, read budget: PoolBudget): bool {
+        let write storage = self.storage.write_state();
+        let write state = storage.admission.write_state();
+        if (state.slots.len() != 0 || state.budget.len() != 0) { return false; }
+        match (state.budget.try_push(budget.storage.read_state().clone())) {
+            Ok(_) => { return true; },
+            Err(_) => { return false; },
+        }
+    }
+
+    trusted function evict_idle(write self): usize {
+        let write storage = self.storage.write_state();
+        let write state = storage.admission.write_state();
+        let count: usize = 0;
+        let slots = state.slots.slice_mut();
+        for i of 0..slots.len() {
+            let location = Ptr<PoolSlot<R>>.from_address(address_of(slots[i]));
+            let write slot = place(location);
+            if (slot.ticket.strong_count() == 1 && slot.cache.len() != 0) {
+                slot.cache.clear();
+                slot.permits.clear();
+                count = count + 1;
+            }
+        }
+        return count;
+    }
+
+    trusted function stats(read self): PoolStats {
+        let guard = lock_pool(self);
+        let read state = self.storage.read_state().admission.read_state();
+        let leased: usize = 0;
+        let cached: usize = 0;
+        let slots = state.slots.slice();
+        for i of 0..slots.len() {
+            if (slots[i].ticket.strong_count() > 1) { leased = leased + 1; }
+            else if (slots[i].cache.len() != 0) { cached = cached + 1; }
+        }
+        return PoolStats(state.slots.len(), leased, cached, state.cache_checkouts,
+            state.empty_checkouts, state.expired_at_reserve);
+    }
+}
+
+struct PoolGuard {
+    word: Ptr<i32>,
+}
+
+PoolGuard implements ops.Drop {
+    trusted function drop(read self): void {
+        tn_mutex_unlock(self.word);
+    }
+}
+
+trusted function pool_lock_word<R>(read pool: ClientPool<R>): Ptr<i32> {
+    // The mutex is the first field of the stable pool allocation.
+    return Ptr<i32>.from_address(pool.storage.ptr.address());
+}
+
+trusted function lock_pool<R>(read pool: ClientPool<R>): PoolGuard {
+    let word = pool_lock_word(pool);
+    tn_mutex_lock(word);
+    return PoolGuard(word);
+}
+
+trusted function lock_pool_until<R, E>(read pool: ClientPool<R>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolGuard, PoolError<E>> {
+    let word = pool_lock_word(pool);
+    while (true) {
+        let active = try pool_stopped<E>(token, deadline) else (let err) { return Err(err); };
+        if (tn_mutex_try_lock_step(word) != 0) { return Ok(PoolGuard(word)); }
+    }
+}
+
+struct PoolRetiredWake { queue: usize, }
+
+PoolRetiredWake implements ops.Drop {
+    trusted function drop(read self): void { tn_pool_wait_notify(self.queue); }
+}
+
+struct PoolRetired<R> {
+    wake: PoolRetiredWake,
+    claim: arrays.Array<arc.Arc<u8>>,
+    permits: arrays.Array<PoolPermit>,
+    cache: arrays.Array<R>,
+}
+
+trusted function swap_pool_array<R>(write a: arrays.Array<R>, write b: arrays.Array<R>): void {
+    // These are distinct exclusive places. Each raw read relocates an owner
+    // into a local, then each raw write restores ownership to one place.
+    let left = Ptr<arrays.Array<R>>.from_address(address_of(a));
+    let right = Ptr<arrays.Array<R>>.from_address(address_of(b));
+    let previous_left = left.raw_read();
+    let previous_right = right.raw_read();
+    left.raw_write(move previous_right);
+    right.raw_write(move previous_left);
+}
+
+function pool_increment(value: u64): u64 {
+    if (value == 18446744073709551615) { return value; }
+    return value + 1;
+}
+
+function pool_stopped<E>(read token: cancel.CancelToken, deadline: time.Deadline): Result<void, PoolError<E>> {
+    if (token.is_cancelled()) { return Err(PoolError.Cancelled); }
+    if (deadline.expired()) { return Err(PoolError.TimedOut); }
+    return Ok(());
+}
+
+internal trusted function new_bound_pool<R, E>(read authority: net.NetAuthority, read url: Url,
+        read options: PoolOptions): Result<ClientPool<R>, PoolError<E>> {
+    if (options.connections == 0 || options.connections > 1024 ||
+        options.header_limit < 16 || options.header_limit > 1048576 ||
+        options.max_idle.as_nanos() == 0 || options.max_age.as_nanos() == 0) {
+        return Err(PoolError.InvalidOptions);
+    }
+    let policy = try authority.clone() else (let err) { return Err(PoolError.Network(err)); };
+    let admission_state = PoolAdmission<R>(PoolWaitQueue(0),
+        arrays.Array<PoolSlot<R>>.new(), arrays.Array<arc.Arc<PoolBudgetState>>.new(), 0, 0, 0);
+    let admission = try pool_private<PoolAdmission<R>, E>(move admission_state) else (let err) { return Err(err); };
+    let state = ClientPoolState<R>(0, move policy, copy_url_origin(url), options, move admission);
+    let storage = try pool_private<ClientPoolState<R>, E>(move state) else (let err) { return Err(err); };
+    return Ok(ClientPool<R>(move storage));
+}
+
+trusted function pool_owned_by<R>(read pool_state: PoolAdmission<R>, read lease: PoolLease<R>): bool {
+    let read lease_state = lease.storage.read_state();
+    if (lease_state.ticket.len() != 1 || lease_state.index >= pool_state.slots.len()) { return false; }
+    return pool_state.slots.slice()[lease_state.index].ticket.as_ptr().address() == lease_state.ticket.slice()[0].as_ptr().address();
+}
+
+internal trusted function reserve_pool<R, E>(read pool: ClientPool<R>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<R>, PoolError<E>> {
+    let read state = pool.storage.read_state();
+    while (true) {
+        // The guard drops first. Keep the slot claim and permit until after
+        // the detached transport closes, even if another task reserves now.
+        let retired = PoolRetired<R>(PoolRetiredWake(0), arrays.Array<arc.Arc<u8>>.new(), arrays.Array<PoolPermit>.new(), arrays.Array<R>.new());
+        let guard = try lock_pool_until<R, E>(pool, token, deadline) else (let err) { return Err(err); };
+        let active = try pool_stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let write pool_state = place(Ptr<PoolAdmission<R>>.from_ptr(state.admission.ptr));
+        let now = time.Instant.now();
+        let empty = pool_state.slots.len();
+        let cached = empty;
+        for i of 0..pool_state.slots.len() {
+            let slots = pool_state.slots.slice_mut();
+            let slot_ptr = Ptr<PoolSlot<R>>.from_address(address_of(slots[i]));
+            let write slot = place(slot_ptr);
+            if (slot.ticket.strong_count() > 1) { continue; }
+            if (slot.cache.len() != 0 && (now.since(slot.released).as_nanos() >= state.options.max_idle.as_nanos() ||
+                    now.since(slot.born).as_nanos() >= state.options.max_age.as_nanos())) {
+                let retired_claim = try retired.claim.try_push(slot.ticket.clone()) else { return Err(PoolError.ResourceLimit); };
+                // reserve_pool borrows the owner until after retirement.
+                let wake = Ptr<PoolRetiredWake>.from_address(address_of(retired.wake));
+                wake.raw_write(PoolRetiredWake(pool_state.wait.handle));
+                swap_pool_array<R>(write retired.cache, write slot.cache);
+                swap_pool_array<PoolPermit>(write retired.permits, write slot.permits);
+                pool_state.expired_at_reserve = pool_increment(pool_state.expired_at_reserve);
+                break;
+            }
+            if (slot.cache.len() == 0) { empty = i; }
+            else { cached = i; }
+        }
+        if (retired.cache.len() != 0) { continue; }
+        let index = empty;
+        if (cached < pool_state.slots.len()) { index = cached; }
+        if (index == state.options.connections) { return Err(PoolError.Busy); }
+        let permits = arrays.Array<PoolPermit>.new();
+        if (cached == pool_state.slots.len() && pool_state.budget.len() != 0) {
+            let acquired = try acquire_pool_permit<E>(pool_state.budget.slice()[0], write permits)
+                else (let err) { return Err(err); };
+        }
+        if (index == pool_state.slots.len()) {
+            let ticket = try arc.Arc<u8>.try_new(0) else { return Err(PoolError.ResourceLimit); };
+            let added = try pool_state.slots.try_push(PoolSlot<R>(move ticket, arrays.Array<PoolPermit>.new(), arrays.Array<R>.new(), now, now))
+                else { return Err(PoolError.ResourceLimit); };
+        }
+        let slots = pool_state.slots.slice_mut();
+        let slot_ptr = Ptr<PoolSlot<R>>.from_address(address_of(slots[index]));
+        let write slot = place(slot_ptr);
+        let claim = arrays.Array<arc.Arc<u8>>.new();
+        let count = try claim.try_push(slot.ticket.clone()) else { return Err(PoolError.ResourceLimit); };
+        let wake = PoolWake(PoolWaitQueue(tn_pool_wait_queue_clone(pool_state.wait.handle)));
+        let state = PoolLeaseState<R>(move wake, move claim, move permits, arrays.Array<R>.new(), index, slot.born, slot.released, false);
+        let storage = try pool_private<PoolLeaseState<R>, E>(move state) else (let err) { return Err(err); };
+        if (slot.cache.len() != 0) {
+            let write lease_state = storage.write_state();
+            swap_pool_array<R>(write lease_state.payload, write slot.cache);
+            swap_pool_array<PoolPermit>(write lease_state.permits, write slot.permits);
+            pool_state.cache_checkouts = pool_increment(pool_state.cache_checkouts);
+        } else {
+            pool_state.empty_checkouts = pool_increment(pool_state.empty_checkouts);
+        }
+        return Ok(PoolLease<R>(move storage));
+    }
+}
+
+function pool_can_wait<E>(read error: PoolError<E>): bool {
+    match (error) {
+        .Busy => { return true; },
+        .GlobalBusy => { return true; },
+        _ => { return false; },
+    }
+}
+
+trusted function register_pool_wait<R, E>(read pool: ClientPool<R>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolWaitRegistration, PoolError<E>> {
+    let guard = try lock_pool_until<R, E>(pool, token, deadline) else (let err) { return Err(err); };
+    let active = try pool_stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let read state = pool.storage.read_state().admission.read_state();
+    let local_queue = state.wait.handle;
+    if (local_queue == 0) { return Err(PoolError.WaitUnavailable); }
+    let shared_queue: usize = 0;
+    if (state.budget.len() != 0) { shared_queue = state.budget.slice()[0].deref().wait.handle; }
+    // The pool keeps both queue handles alive beyond the short read lock.
+    { let locked = move guard; }
+    let local: usize = 0;
+    let registered = tn_pool_wait_join(local_queue, Ptr<usize>.from_address(address_of(local)));
+    if (registered == 0) { return Err(PoolError.WaitQueueFull); }
+    if (registered < 0) { return Err(PoolError.ResourceLimit); }
+    let shared: usize = 0;
+    if (shared_queue != 0) {
+        let both = tn_pool_wait_join_other(shared_queue, local, Ptr<usize>.from_address(address_of(shared)));
+        if (both <= 0) {
+            tn_pool_wait_leave(local);
+            if (both == 0) { return Err(PoolError.GlobalWaitQueueFull); }
+            return Err(PoolError.ResourceLimit);
+        }
+    }
+    return Ok(PoolWaitRegistration(local, shared));
+}
+
+function pool_wait_outcome<E>(value: i64): Result<void, PoolError<E>> {
+    if (value == 1) { return Ok(()); }
+    if (value == 0 - 10) { return Err(PoolError.Cancelled); }
+    if (value == 0 - 9) { return Err(PoolError.TimedOut); }
+    return Err(PoolError.WaitUnavailable);
+}
+
+internal trusted function wait_reserve_pool<R, E>(read pool: ClientPool<R>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<R>, PoolError<E>> {
+    let immediate = try reserve_pool<R, E>(pool, token, deadline) else (let err) {
+        if (!pool_can_wait<E>(err)) { return Err(err); }
+        while (true) {
+            let registration = try register_pool_wait<R, E>(pool, token, deadline) else (let failed) { return Err(failed); };
+            let lease = try reserve_pool<R, E>(pool, token, deadline) else (let busy) {
+                if (!pool_can_wait<E>(busy)) { return Err(busy); }
+                // A global quota without notifications cannot make progress
+                // across origins. Its immediate error remains observable.
+                if (registration.shared == 0) {
+                    match (busy) { .GlobalBusy => { return Err(busy); }, _ => {}, }
+                }
+                let ready = tn_pool_wait_sync(registration.local, deadline.nanos, token.handle);
+                let waited = try pool_wait_outcome<E>(ready) else (let failed) { return Err(failed); };
+                continue;
+            };
+            return Ok(move lease);
+        }
+    };
+    return Ok(move immediate);
+}
+
+internal trusted async function wait_reserve_pool_async<R, E>(read pool: ClientPool<R>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<R>, PoolError<E>> {
+    let immediate = try reserve_pool<R, E>(pool, token, deadline) else (let err) {
+        if (!pool_can_wait<E>(err)) { return Err(err); }
+        while (true) {
+            let registration = try register_pool_wait<R, E>(pool, token, deadline) else (let failed) { return Err(failed); };
+            let lease = try reserve_pool<R, E>(pool, token, deadline) else (let busy) {
+                if (!pool_can_wait<E>(busy)) { return Err(busy); }
+                if (registration.shared == 0) {
+                    match (busy) { .GlobalBusy => { return Err(busy); }, _ => {}, }
+                }
+                let handle = tn_pool_wait_task(registration.local, deadline.nanos, token.handle);
+                if (handle == 0) { return Err(PoolError.ResourceLimit); }
+                let pending = pool_task.Task<PoolWaitOutcome>(Ptr<u8>.from_address(handle));
+                let result = await pending;
+                let waited = try pool_wait_outcome<E>(result.value) else (let failed) { return Err(failed); };
+                continue;
+            };
+            return Ok(move lease);
+        }
+    };
+    return Ok(move immediate);
+}
+
+internal trusted function check_pool_request<R, E>(read pool: ClientPool<R>, read lease: PoolLease<R>, read url: Url,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<void, PoolError<E>> {
+    let guard = try lock_pool_until<R, E>(pool, token, deadline) else (let err) { return Err(err); };
+    let read pool_state = pool.storage.read_state();
+    if (!pool_owned_by<R>(pool_state.admission.read_state(), lease)) { return Err(PoolError.WrongPool); }
+    let read lease_state = lease.storage.read_state();
+    if (lease_state.started) { return Err(PoolError.InvalidLease); }
+    if (!pool_state.origin.equals(url.origin())) { return Err(PoolError.WrongOrigin); }
+    return pool_stopped<E>(token, deadline);
+}
+
+internal trusted function bound_pool_authority<R>(read pool: ClientPool<R>): read net.NetAuthority {
+    return pool.storage.read_state().authority;
+}
+
+internal trusted function bound_pool_limit<R>(read pool: ClientPool<R>): usize {
+    return pool.storage.read_state().options.header_limit;
+}
+
+internal trusted function start_pool_lease<R>(write lease: PoolLease<R>): void {
+    let write lease_state = lease.storage.write_state();
+    lease_state.started = true;
+}
+
+internal trusted function new_lease_stream<R>(write lease: PoolLease<R>): void {
+    let write lease_state = lease.storage.write_state();
+    lease_state.payload.clear();
+    lease_state.born = time.Instant.now();
+}
+
+internal trusted function install_lease_stream<R>(write lease: PoolLease<R>, move response: R): bool {
+    let write lease_state = lease.storage.write_state();
+    match (lease_state.payload.try_push(move response)) {
+        Ok(_) => { return true; },
+        Err(_) => { return false; },
+    }
+}
+
+internal trusted function pool_cached_unexpired<R>(read pool: ClientPool<R>, read lease: PoolLease<R>): bool {
+    let read pool_state = pool.storage.read_state();
+    let read lease_state = lease.storage.read_state();
+    let now = time.Instant.now();
+    return now.since(lease_state.born).as_nanos() < pool_state.options.max_age.as_nanos() &&
+        now.since(lease_state.released).as_nanos() < pool_state.options.max_idle.as_nanos();
+}
+
+internal trusted function release_pool<R, E>(read pool: ClientPool<R>, move lease: PoolLease<R>,
+        reusable: bool): Result<bool, PoolError<E>> {
+    return restore_pool<R, E>(pool, write lease, reusable);
+}
+
+internal trusted function restore_pool<R, E>(read pool: ClientPool<R>, write lease: PoolLease<R>,
+        reusable: bool): Result<bool, PoolError<E>> {
+    let guard = lock_pool(pool);
+    let read state = pool.storage.read_state();
+    let write pool_state = place(Ptr<PoolAdmission<R>>.from_ptr(state.admission.ptr));
+    if (!pool_owned_by<R>(pool_state, lease)) { return Err(PoolError.WrongPool); }
+    let write lease_state = lease.storage.write_state();
+    let now = time.Instant.now();
+    if (!reusable || !lease_state.started || now.since(lease_state.born).as_nanos() >= state.options.max_age.as_nanos()) {
+        // The consumed lease is destroyed after the local guard, so closing
+        // the transport cannot hold the pool mutex.
+        return Ok(false);
+    }
+    let index = lease_state.index;
+    let slots = pool_state.slots.slice_mut();
+    let slot_ptr = Ptr<PoolSlot<R>>.from_address(address_of(slots[index]));
+    let write slot = place(slot_ptr);
+    swap_pool_array<R>(write slot.cache, write lease_state.payload);
+    swap_pool_array<PoolPermit>(write slot.permits, write lease_state.permits);
+    slot.born = lease_state.born;
+    slot.released = now;
+    lease_state.ticket.clear();
+    return Ok(true);
+}
+
+
+internal trusted function try_lease_reuse<T: net.Transport<E>, E>(
+        read pool: ClientPool<Response<T, E>>, write lease: PoolLease<Response<T, E>>,
+        read url: Url, method: Method, read headers: arrays.Array<Header>, read body: BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<bool, HttpError<E>> {
+    if (!pool_cached_unexpired(pool, lease)) { return Ok(false); }
+    let write lease_state = lease.storage.write_state();
+    if (lease_state.payload.len() == 0 || !lease_state.payload.slice()[0].can_request_next()) {
+        return Ok(false);
+    }
+    let sent = try lease_state.payload.slice_mut()[0].next_request_token(url, method, headers, body, token, deadline, wire)
+        else (let err) { lease_state.payload.clear(); return Err(err); };
+    return Ok(true);
+}
+
+export function new_client_pool(read authority: net.NetAuthority, read url: Url,
+        read options: PoolOptions): Result<ClientPool<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    if (url_scheme_id(url.scheme()) != 1) { return Err(PoolError.WrongOrigin); }
+    return new_bound_pool<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>>(authority, url, options);
+}
+
+export function reserve_client(write pool: ClientPool<Response<net.TcpStream, net.NetError>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    return try_reserve_client(pool, token, deadline);
+}
+
+export function try_reserve_client(read pool: ClientPool<Response<net.TcpStream, net.NetError>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    return reserve_pool<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, token, deadline);
+}
+
+export function reserve_client_wait(read pool: ClientPool<Response<net.TcpStream, net.NetError>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    return wait_reserve_pool<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, token, deadline);
+}
+
+export trusted function request_on_lease(read pool: ClientPool<Response<net.TcpStream, net.NetError>>,
+        write lease: PoolLease<Response<net.TcpStream, net.NetError>>, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<void, PoolError<HttpError<net.NetError>>> {
+    return request_on_lease_token(pool, write lease, url, method, headers, body, token, deadline, none);
+}
+
+trusted function request_on_lease_token(read pool: ClientPool<Response<net.TcpStream, net.NetError>>,
+        write lease: PoolLease<Response<net.TcpStream, net.NetError>>, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, read token: cancel.CancelToken,
+        deadline: time.Deadline, read wire: Slice<u8>?): Result<void, PoolError<HttpError<net.NetError>>> {
+    let valid = try check_pool_request<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, lease, url, token, deadline)
+        else (let err) { return Err(err); };
+    start_pool_lease(write lease);
+    let reused = try try_lease_reuse<net.TcpStream, net.NetError>(pool, write lease, url, method, headers, body, token, deadline, wire)
+        else (let err) { return Err(PoolError.RequestFailed(err)); };
+    if (reused) { return Ok(()); }
+    new_lease_stream(write lease);
+    let response = try request_persistent_url_token(bound_pool_authority(pool), url, method, headers, body,
+        bound_pool_limit(pool), token, deadline, wire) else (let err) { return Err(PoolError.RequestFailed(err)); };
+    if (!install_lease_stream(write lease, move response)) { return Err(PoolError.ResourceLimit); }
+    return Ok(());
+}
+
+export trusted function release_client(write pool: ClientPool<Response<net.TcpStream, net.NetError>>,
+        move lease: PoolLease<Response<net.TcpStream, net.NetError>>): Result<bool, PoolError<HttpError<net.NetError>>> {
+    return return_client(pool, move lease);
+}
+
+export trusted function return_client(read pool: ClientPool<Response<net.TcpStream, net.NetError>>,
+        move lease: PoolLease<Response<net.TcpStream, net.NetError>>): Result<bool, PoolError<HttpError<net.NetError>>> {
+    let reusable = pooled_reusable(lease);
+    return release_pool<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, move lease, reusable);
+}
+
+export trusted function pooled_status<T: net.Transport<E>, E>(read lease: PoolLease<Response<T, E>>): i64 {
+    let read lease_state = lease.storage.read_state();
+    if (lease_state.payload.len() == 0 || !lease_state.started) { return 0; }
+    return lease_state.payload.slice()[0].status();
+}
+
+export trusted function pooled_headers<T: net.Transport<E>, E>(read lease: PoolLease<Response<T, E>>): HeaderFields? {
+    let read lease_state = lease.storage.read_state();
+    if (lease_state.payload.len() == 0 || !lease_state.started) { return none; }
+    return lease_state.payload.slice()[0].headers();
+}
+
+internal trusted function pooled_reusable<T: net.Transport<E>, E>(read lease: PoolLease<Response<T, E>>): bool {
+    let read lease_state = lease.storage.read_state();
+    return lease_state.payload.len() != 0 && lease_state.started && lease_state.payload.slice()[0].can_request_next();
+}
+
+export trusted function pooled_wait_for_peer_close<T: net.Transport<E>, E>(
+        write lease: PoolLease<Response<T, E>>): Result<void, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return lease_state.payload.slice_mut()[0].wait_for_peer_close();
+}
+
+export trusted function pooled_read_body<T: net.Transport<E>, E>(write lease: PoolLease<Response<T, E>>, write output: Slice<u8>): Result<usize, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return lease_state.payload.slice_mut()[0].read_body(write output);
+}
+
+export trusted function pooled_write_body<T: net.Transport<E>, E>(write lease: PoolLease<Response<T, E>>, read input: Slice<u8>): Result<void, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return lease_state.payload.slice_mut()[0].write_body(input);
+}
+
+export trusted function pooled_finish_upload<T: net.Transport<E>, E>(write lease: PoolLease<Response<T, E>>): Result<void, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return lease_state.payload.slice_mut()[0].finish_upload();
+}
+
+
+internal trusted async function try_lease_reuse_async<T: net.AsyncTransport<E>, E>(
+        read pool: ClientPool<AsyncResponse<T, E>>, write lease: PoolLease<AsyncResponse<T, E>>,
+        read url: Url, method: Method, read headers: arrays.Array<Header>, read body: BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<bool, HttpError<E>> {
+    if (!pool_cached_unexpired(pool, lease)) { return Ok(false); }
+    let write lease_state = lease.storage.write_state();
+    if (lease_state.payload.len() == 0 || !lease_state.payload.slice()[0].can_request_next()) {
+        return Ok(false);
+    }
+    let sent = try await lease_state.payload.slice_mut()[0].next_request_token(url, method, headers, body, token, deadline, wire)
+        else (let err) { lease_state.payload.clear(); return Err(err); };
+    return Ok(true);
+}
+
+export function new_client_pool_async(read authority: net.NetAuthority, read url: Url,
+        read options: PoolOptions): Result<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    if (url_scheme_id(url.scheme()) != 1) { return Err(PoolError.WrongOrigin); }
+    return new_bound_pool<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>>(authority, url, options);
+}
+
+export function reserve_client_async(write pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    return try_reserve_client_async(pool, token, deadline);
+}
+
+export function try_reserve_client_async(read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    return reserve_pool<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, token, deadline);
+}
+
+export async function reserve_client_wait_async(read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    return await wait_reserve_pool_async<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, token, deadline);
+}
+
+export trusted async function request_on_lease_async(read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>,
+        write lease: PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<void, PoolError<HttpError<net.NetError>>> {
+    return await request_on_lease_async_token(pool, write lease, url, method, headers, body, token, deadline, none);
+}
+
+trusted async function request_on_lease_async_token(read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>,
+        write lease: PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, read token: cancel.CancelToken,
+        deadline: time.Deadline, read wire: Slice<u8>?): Result<void, PoolError<HttpError<net.NetError>>> {
+    let valid = try check_pool_request<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, lease, url, token, deadline)
+        else (let err) { return Err(err); };
+    start_pool_lease(write lease);
+    let reused = try await try_lease_reuse_async<net.TcpStream, net.NetError>(pool, write lease, url, method, headers, body, token, deadline, wire)
+        else (let err) { return Err(PoolError.RequestFailed(err)); };
+    if (reused) { return Ok(()); }
+    new_lease_stream(write lease);
+    let response = try await request_persistent_url_async_token(bound_pool_authority(pool), url, method, headers, body,
+        bound_pool_limit(pool), token, deadline, wire) else (let err) { return Err(PoolError.RequestFailed(err)); };
+    if (!install_lease_stream(write lease, move response)) { return Err(PoolError.ResourceLimit); }
+    return Ok(());
+}
+
+export trusted function release_client_async(write pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>,
+        move lease: PoolLease<AsyncResponse<net.TcpStream, net.NetError>>): Result<bool, PoolError<HttpError<net.NetError>>> {
+    return return_client_async(pool, move lease);
+}
+
+export trusted function return_client_async(read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>,
+        move lease: PoolLease<AsyncResponse<net.TcpStream, net.NetError>>): Result<bool, PoolError<HttpError<net.NetError>>> {
+    let reusable = pooled_reusable_async(lease);
+    return release_pool<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>>(pool, move lease, reusable);
+}
+
+export trusted function pooled_status_async<T: net.AsyncTransport<E>, E>(read lease: PoolLease<AsyncResponse<T, E>>): i64 {
+    let read lease_state = lease.storage.read_state();
+    if (lease_state.payload.len() == 0 || !lease_state.started) { return 0; }
+    return lease_state.payload.slice()[0].status();
+}
+
+export trusted function pooled_headers_async<T: net.AsyncTransport<E>, E>(read lease: PoolLease<AsyncResponse<T, E>>): HeaderFields? {
+    let read lease_state = lease.storage.read_state();
+    if (lease_state.payload.len() == 0 || !lease_state.started) { return none; }
+    return lease_state.payload.slice()[0].headers();
+}
+
+internal trusted function pooled_reusable_async<T: net.AsyncTransport<E>, E>(read lease: PoolLease<AsyncResponse<T, E>>): bool {
+    let read lease_state = lease.storage.read_state();
+    return lease_state.payload.len() != 0 && lease_state.started && lease_state.payload.slice()[0].can_request_next();
+}
+
+export trusted async function pooled_wait_for_peer_close_async<T: net.AsyncTransport<E>, E>(
+        write lease: PoolLease<AsyncResponse<T, E>>): Result<void, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return await lease_state.payload.slice_mut()[0].wait_for_peer_close();
+}
+
+export trusted async function pooled_read_body_async<T: net.AsyncTransport<E>, E>(write lease: PoolLease<AsyncResponse<T, E>>, write output: Slice<u8>): Result<usize, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return await lease_state.payload.slice_mut()[0].read_body(write output);
+}
+
+export trusted async function pooled_write_body_async<T: net.AsyncTransport<E>, E>(write lease: PoolLease<AsyncResponse<T, E>>, read input: Slice<u8>): Result<void, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return await lease_state.payload.slice_mut()[0].write_body(input);
+}
+
+export trusted async function pooled_finish_upload_async<T: net.AsyncTransport<E>, E>(write lease: PoolLease<AsyncResponse<T, E>>): Result<void, HttpError<E>> {
+    let write lease_state = lease.storage.write_state();
+    if (!lease_state.started || lease_state.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return await lease_state.payload.slice_mut()[0].finish_upload();
+}

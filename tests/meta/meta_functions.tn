@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 42 Layer B (part 2): `meta function` declarations evaluated at compile
+// time and feeding `const` declarations.
+
+meta function double(x: i64): i64 {
+    return x * 2;
+}
+
+meta function sum3(a: i64, b: i64, c: i64): i64 {
+    return a + b + c;
+}
+
+const TWICE: i64 = double(21);
+const TOTAL: i64 = sum3(TWICE, 1, 2);
+
+function main(): void {
+    print(TWICE);
+    print(TOTAL);
+}

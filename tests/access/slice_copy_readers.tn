@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 54 rev 9 condition 3, legitimate case: a read copy and two read copies coexist, and
+// an owned copy that is only read does not conflict with its source. Output: `37`.
+function main(): void {
+    let __owner_src: [u8] = [1, 2]; let read src: Slice<u8> = __owner_src;
+    let read a = src;
+    let read b = src;
+    let __owner_owned: [u8] = [3, 4]; let owned: Slice<u8> = __owner_owned;
+    let read copy = owned;
+    print(a[0] + a[1]);
+    print(owned[0] + copy[1]);
+}

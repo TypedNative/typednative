@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0314
+// Phase 30 rev 5 (D2/RC-11) / A54-01: an array whose total size does not fit the
+// 32-bit layout limit is rejected. `array_size_align` used `saturating_mul`, so
+// a length past `2^32` silently became a zero-size (or saturated) array.
+
+struct S {
+    a: [u8; 5000000000],
+}
+
+function main(): void {
+    print(1);
+}

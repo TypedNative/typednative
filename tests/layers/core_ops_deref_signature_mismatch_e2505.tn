@@ -1,0 +1,14 @@
+//@ compile-fail
+// A50-memory-04: an `implements` method whose signature does not match a standard-library
+// interface (`core.ops.Deref<T>`) is reported at the user's method; the interface's
+// requirement, which lives in the standard library, is the note. Before, the primary span
+// was `<stdlib:core.ops>:2:5`, a place the user cannot edit.
+import core.ops;
+
+struct Cell { value: i32 }
+
+Cell implements ops.Deref<i32> {
+    function deref(read self): u32 { return 1; } //~ ERROR E2505
+}
+
+function main(): void {}

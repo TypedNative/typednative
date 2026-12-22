@@ -1,0 +1,24 @@
+//@ run-pass
+// Rev82: CPU work records values; output runs after the join, preserving the oracle.
+// Phase 47 design §55 (increment J): `--explain-parallel` reports each region's static
+// DAG — its nodes, its edges, the maximum static width, the places a node owns, and its
+// dependencies. This program is the tool's fixture: the first region is the data
+// parallel form (its nodes are independent), and the second carries a `join;` phase
+// boundary, so its edges are the ones `depends:` shows.
+import core.atomic.Atomic;
+
+function main(): void {
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        let observed = item;
+    }
+    print(items[0]); print(items[1]); print(items[2]);
+    let __owner_counters: [Atomic<i32>] = [Atomic<i32>(0), Atomic<i32>(0)]; let write counters: Slice<Atomic<i32>> = __owner_counters;
+    parallel {
+        counters[0].fetch_add(1);
+        counters[1].fetch_add(1);
+        join;
+        counters[0].fetch_add(1);
+    }
+    print(counters[0].load());
+}

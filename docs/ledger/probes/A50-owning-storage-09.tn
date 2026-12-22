@@ -1,0 +1,13 @@
+// A50-owning-storage-09 probe: `UniquePtr<T>.deref_write` returns a **place** since Phase 41
+// rev 13 (BLK-3 slice 1), so the write through the `let write` binding reaches the allocation:
+// prints 5, as spec P50.5.2.2 requires. The defect shape returned a copy (`prints:1`, then,
+// from rev 9, the store was refused as E4110). LLVM only: the frozen C backend refuses a place.
+import alloc.unique;
+
+function main(): i32 {
+    let write u = alloc.unique.UniquePtr<i32>.new(1);
+    let write r = u.deref_write();
+    r = 5;
+    print(u.deref());
+    return 0;
+}

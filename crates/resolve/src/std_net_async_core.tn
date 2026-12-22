@@ -1,0 +1,19 @@
+import core.task as net_async_task;
+
+// Shared native event output ABI: two i64 fields, offsets0/8, size16, align8.
+struct AsyncNetResult { value: i64, code: i64, }
+export enum Interest { Readable, Writable, ReadWrite, }
+export struct Readiness { readable: bool, writable: bool, }
+
+@effect_ceiling("none", "may_suspend,opaque_io")
+trusted function native_async_result(handle: usize): net_async_task.Task<AsyncNetResult> {
+    return net_async_task.Task<AsyncNetResult>(Ptr<u8>.from_address(handle));
+}
+
+trusted function async_error(value: i64, code: i64): NetError {
+    if (value == 0 - 99) {
+        let native = try try_cast<i32>(code) else { return NetError.Other(0); };
+        return NetError.Other(native);
+    }
+    return net_error(value);
+}

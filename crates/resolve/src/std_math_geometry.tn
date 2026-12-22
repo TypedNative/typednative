@@ -1,0 +1,476 @@
+// Closed 3D primitives. Constructors validate finite inputs and store unit
+// directions. SPEC-GAP: docs/status/phase-30.md#geometry
+@trusted_access
+export struct Ray {
+    source: vec<f32, 3>,
+    unit: vec<f32, 3>,
+
+    function new(origin: vec<f32, 3>, direction: vec<f32, 3>): Ray? {
+        if (!camera_finite_f32(origin) || !camera_finite_f32(direction)) { return none; }
+        let axis = normalize_or_zero(direction);
+        if (length_squared(axis) == 0.0) { return none; }
+        return Ray(origin, axis);
+    }
+
+    function origin(read self): vec<f32, 3> { return self.source; }
+    function direction(read self): vec<f32, 3> { return self.unit; }
+
+    function at(read self, t: f32): vec<f32, 3> {
+        return fma(self.unit, t, self.source);
+    }
+
+    function closest_point(read self, point: vec<f32, 3>): vec<f32, 3> {
+        let t = dot(point - self.source, self.unit);
+        if (t <= 0.0) { return self.source; }
+        return self.at(t);
+    }
+
+    function distance_to(read self, point: vec<f32, 3>): f32 {
+        return length(point - self.closest_point(point));
+    }
+}
+
+@trusted_access
+export struct Plane {
+    unit: vec<f32, 3>,
+    offset: f32,
+
+    function from_point(point: vec<f32, 3>, normal: vec<f32, 3>): Plane? {
+        if (!camera_finite_f32(point) || !camera_finite_f32(normal)) { return none; }
+        let n = normalize_or_zero(normal);
+        let d = -dot(n, point);
+        if (length_squared(n) == 0.0 || !is_finite(d)) { return none; }
+        return Plane(n, d);
+    }
+
+    function from_points(a: vec<f32, 3>, b: vec<f32, 3>, c: vec<f32, 3>): Plane? {
+        let u = direction_to(a, b);
+        let v = direction_to(a, c);
+        return Plane.from_point(a, cross(u, v));
+    }
+
+    function normal(read self): vec<f32, 3> { return self.unit; }
+    function constant(read self): f32 { return self.offset; }
+
+    function intersects_plane(read self, read other: Plane): bool {
+        if (length(cross(self.unit, other.unit)) > 0.0) { return true; }
+        if (dot(self.unit, other.unit) < 0.0) { return self.offset == -other.offset; }
+        return self.offset == other.offset;
+    }
+
+    function signed_distance(read self, point: vec<f32, 3>): f32 {
+        return dot(self.unit, point) + self.offset;
+    }
+
+    function distance_to(read self, point: vec<f32, 3>): f32 {
+        return abs(self.signed_distance(point));
+    }
+
+    function closest_point(read self, point: vec<f32, 3>): vec<f32, 3> {
+        return fma(self.unit, -self.signed_distance(point), point);
+    }
+
+    function intersect_ray(read self, read ray: Ray): f32? {
+        let d = self.signed_distance(ray.origin());
+        if (d == 0.0) { return 0.0; }
+        let slope = dot(self.unit, ray.direction());
+        if (slope == 0.0) { return none; }
+        let t = -d / slope;
+        if (t < 0.0 || !is_finite(t)) { return none; }
+        return t;
+    }
+}
+
+// Clip the parameter interval against the three closed slabs. Handle zero
+// directions before division, including origins exactly on a slab boundary.
+function box_clip_f32(lo: vec<f32, 3>, hi: vec<f32, 3>, origin: vec<f32, 3>,
+                      direction: vec<f32, 3>, interval: vec<f32, 2>): vec<f32, 2>? {
+    let enter = interval.x;
+    let exit = interval.y;
+    let i: usize = 0;
+    while (i < 3) {
+        let x = origin[i];
+        let d = direction[i];
+        if (d == 0.0) {
+            if (x < lo[i] || x > hi[i]) { return none; }
+        } else {
+            let a = (lo[i] - x) / d;
+            let b = (hi[i] - x) / d;
+            enter = max(enter, min(a, b));
+            exit = min(exit, max(a, b));
+            if (enter > exit) { return none; }
+        }
+        i += 1;
+    }
+    return vec<f32, 2>(enter, exit);
+}
+
+@trusted_access
+export struct Aabb {
+    lo: vec<f32, 3>,
+    hi: vec<f32, 3>,
+
+    function from_corners(a: vec<f32, 3>, b: vec<f32, 3>): Aabb? {
+        if (!camera_finite_f32(a) || !camera_finite_f32(b)) { return none; }
+        return Aabb(min(a, b), max(a, b));
+    }
+
+    function minimum(read self): vec<f32, 3> { return self.lo; }
+    function maximum(read self): vec<f32, 3> { return self.hi; }
+
+    function contains(read self, point: vec<f32, 3>): bool {
+        return self.closest_point(point) == point;
+    }
+
+    function closest_point(read self, point: vec<f32, 3>): vec<f32, 3> {
+        return clamp(point, self.lo, self.hi);
+    }
+
+    function distance_to(read self, point: vec<f32, 3>): f32 {
+        return length(point - self.closest_point(point));
+    }
+
+    function intersect_ray(read self, read ray: Ray): f32? {
+        let span = try box_clip_f32(self.lo, self.hi, ray.origin(), ray.direction(),
+                                    vec<f32, 2>(0.0, F32_MAX)) else { return none; };
+        return span.x;
+    }
+
+    function intersects_aabb(read self, read other: Aabb): bool {
+        let lo = max(self.lo, other.lo);
+        let hi = min(self.hi, other.hi);
+        return lo.x <= hi.x && lo.y <= hi.y && lo.z <= hi.z;
+    }
+
+    function intersects_plane(read self, read plane: Plane): bool {
+        let n = plane.normal();
+        let a = self.lo * n;
+        let b = self.hi * n;
+        let low = min(a, b);
+        let high = max(a, b);
+        let d = plane.constant();
+        return low.x + low.y + low.z + d <= 0.0 && high.x + high.y + high.z + d >= 0.0;
+    }
+}
+
+@trusted_access
+export struct Sphere {
+    position: vec<f32, 3>,
+    size: f32,
+
+    function new(center: vec<f32, 3>, radius: f32): Sphere? {
+        if (!camera_finite_f32(center) || !is_finite(radius) || radius < 0.0) { return none; }
+        return Sphere(center, radius);
+    }
+
+    function center(read self): vec<f32, 3> { return self.position; }
+    function radius(read self): f32 { return self.size; }
+
+    function contains(read self, point: vec<f32, 3>): bool {
+        return length(point - self.position) <= self.size;
+    }
+
+    function closest_point(read self, point: vec<f32, 3>): vec<f32, 3> {
+        if (self.contains(point)) { return point; }
+        return fma(direction_to(self.position, point), self.size, self.position);
+    }
+
+    function distance_to(read self, point: vec<f32, 3>): f32 {
+        return max(0.0, length(point - self.position) - self.size);
+    }
+
+    function intersect_ray(read self, read ray: Ray): f32? {
+        let delta = self.position - ray.origin();
+        if (length(delta) <= self.size) { return 0.0; }
+        let axis = ray.direction();
+        let along = dot(delta, axis);
+        if (along <= 0.0 || !is_finite(along)) { return none; }
+        // Perpendicular distance avoids subtracting large squared lengths.
+        let across = length(cross(delta, axis));
+        if (across > self.size) { return none; }
+        if (across == self.size) { return along; }
+        let ratio = across / self.size;
+        let chord = self.size * sqrt((1.0 - ratio) * (1.0 + ratio));
+        return max(0.0, along - chord);
+    }
+
+    function intersects_sphere(read self, read other: Sphere): bool {
+        let sum = self.size + other.size;
+        if (is_finite(sum)) { return length(self.position - other.position) <= sum; }
+        return length(self.position * 0.5 - other.position * 0.5) <= self.size * 0.5 + other.size * 0.5;
+    }
+
+    function intersects_plane(read self, read plane: Plane): bool {
+        return plane.distance_to(self.position) <= self.size;
+    }
+
+    function intersects_aabb(read self, read bounds: Aabb): bool {
+        return bounds.distance_to(self.position) <= self.size;
+    }
+}
+
+// An inward half-space accepts dot(plane.xyz, point) + plane.w >= 0.
+// A constant positive inequality is the redundant infinite far plane.
+function clip_plane_f32(p: vec<f32, 4>): vec<f32, 4>? {
+    if (!camera_finite_f32(p.xyz) || !is_finite(p.w)) { return none; }
+    let scale = length(p.xyz);
+    if (scale == 0.0) {
+        if (p.w > 0.0) { return vec<f32, 4>(0.0, 0.0, 0.0, 1.0); }
+        return none;
+    }
+    if (!is_finite(scale) || !is_finite(p.w / scale)) { return none; }
+    return p / scale;
+}
+
+function plane_value_f32(p: vec<f32, 4>, point: vec<f32, 3>): f32 {
+    return dot(p.xyz, point) + p.w;
+}
+
+function clip_inside_f32(read planes: [vec<f32, 4>; 6], point: vec<f32, 3>, skip: usize): bool {
+    let i: usize = 0;
+    while (i < 6) {
+        if (i != skip && plane_value_f32(planes[i], point) < 0.0) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+// Skip the defining planes when clipping their intersection line.
+function clip_line_f32(read planes: [vec<f32, 4>; 6], origin: vec<f32, 3>, axis: vec<f32, 3>,
+                       span: vec<f32, 2>, first: usize, second: usize): vec<f32, 2>? {
+    let lo = span.x;
+    let hi = span.y;
+    let i: usize = 0;
+    while (i < 6) {
+        if (i != first && i != second) {
+            let p = planes[i];
+            let offset = plane_value_f32(p, origin);
+            let slope = dot(p.xyz, axis);
+            if (slope > 0.0) { lo = max(lo, -offset / slope); }
+            else if (slope < 0.0) { hi = min(hi, -offset / slope); }
+            else if (offset < 0.0) { return none; }
+            if (lo > hi) { return none; }
+        }
+        i += 1;
+    }
+    return vec<f32, 2>(lo, hi);
+}
+
+struct FrustumEdge {
+    origin: vec<f32, 3>,
+    axis: vec<f32, 3>,
+    span: vec<f32, 2>,
+}
+
+function clip_edge_f32(read planes: [vec<f32, 4>; 6], i: usize, j: usize): FrustumEdge? {
+    let a = planes[i];
+    let b = planes[j];
+    let axis = normalize_or_zero(cross(a.xyz, b.xyz));
+    let side = cross(axis, a.xyz);
+    let divisor = dot(b.xyz, side);
+    if (divisor == 0.0) { return none; }
+    let foot = a.xyz * (-a.w);
+    let base = fma(side, -plane_value_f32(b, foot) / divisor, foot);
+    if (!camera_finite_f32(base)) { return none; }
+    let span = try clip_line_f32(planes, base, axis, vec<f32, 2>(-F32_MAX, F32_MAX), i, j)
+        else { return none; };
+    return FrustumEdge(base, axis, span);
+}
+
+// A convex overlap can be wholly contained, so visit both sets of edges.
+function hull_edges_hit_f32(read source: [vec<f32, 4>; 6], read target: [vec<f32, 4>; 6]): bool {
+    let i: usize = 0;
+    while (i < 6) {
+        let j = i + 1;
+        while (j < 6) {
+            match (clip_edge_f32(source, i, j)) {
+                some(edge) => {
+                    match (clip_line_f32(target, edge.origin, edge.axis, edge.span, 6, 6)) {
+                        some(_) => { return true; },
+                        none => {},
+                    }
+                },
+                none => {},
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+@trusted_access
+export struct Frustum {
+    planes: [vec<f32, 4>; 6],
+
+    function from_matrix(read camera: Camera, read transform: mat<f32, 4, 4>): Frustum? {
+        let inverse = try try_inverse(transform) else { return none; };
+        let center = inverse * vec<f32, 4>(0.0, 0.0, 0.5, 1.0);
+        if (center.w <= 0.0 || !is_finite(center.w)) { return none; }
+        let x = transform.row(0);
+        let y = transform.row(1);
+        let z = transform.row(2);
+        let w = transform.row(3);
+        // Handedness, Y flip and reverse Z are in the matrix. Only the
+        // NDC lower depth bound depends on the selected clip convention.
+        let low = if (camera_zero_to_one(camera)) { z } else { w + z };
+        let left = try clip_plane_f32(w + x) else { return none; };
+        let right = try clip_plane_f32(w - x) else { return none; };
+        let bottom = try clip_plane_f32(w + y) else { return none; };
+        let top = try clip_plane_f32(w - y) else { return none; };
+        let lower = try clip_plane_f32(low) else { return none; };
+        let upper = try clip_plane_f32(w - z) else { return none; };
+        return Frustum([left, right, bottom, top, lower, upper]);
+    }
+
+    function contains(read self, point: vec<f32, 3>): bool {
+        return camera_finite_f32(point) && clip_inside_f32(self.planes, point, 6);
+    }
+
+    function intersect_ray(read self, read ray: Ray): f32? {
+        let span = try clip_line_f32(self.planes, ray.origin(), ray.direction(),
+                                     vec<f32, 2>(0.0, F32_MAX), 6, 6) else { return none; };
+        return span.x;
+    }
+
+    function closest_point(read self, point: vec<f32, 3>): vec<f32, 3> {
+        if (self.contains(point)) { return point; }
+        // A valid projection onto a violated face is already optimal.
+        // Otherwise the nearest point is on an edge or one of its ends.
+        let best = point;
+        let distance = F32_MAX;
+        let found = false;
+        let i: usize = 0;
+        while (i < 6) {
+            let plane = self.planes[i];
+            let d = plane_value_f32(plane, point);
+            if (d < 0.0) {
+                let foot = fma(plane.xyz, -d, point);
+                if (clip_inside_f32(self.planes, foot, i)) { return foot; }
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < 6) {
+            let j = i + 1;
+            while (j < 6) {
+                match (clip_edge_f32(self.planes, i, j)) {
+                    some(edge) => {
+                        let t = clamp(dot(point - edge.origin, edge.axis), edge.span.x, edge.span.y);
+                        let q = fma(edge.axis, t, edge.origin);
+                        let delta = length(q - point);
+                        if (!found || delta < distance) {
+                            distance = delta;
+                            best = q;
+                            found = true;
+                        }
+                    },
+                    none => {},
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        return best;
+    }
+
+    function distance_to(read self, point: vec<f32, 3>): f32 {
+        return length(point - self.closest_point(point));
+    }
+
+    function intersects_aabb(read self, read bounds: Aabb): bool {
+        let lo = bounds.minimum();
+        let hi = bounds.maximum();
+        // Reject separation by a frustum face before examining edges.
+        let i: usize = 0;
+        while (i < 6) {
+            let p = self.planes[i];
+            let support = max(lo * p.xyz, hi * p.xyz);
+            if (support.x + support.y + support.z + p.w < 0.0) { return false; }
+            i += 1;
+        }
+        if (self.contains(lo)) { return true; }
+        // In a partial overlap at least one edge of either volume crosses
+        // the other. Checking both directions also handles containment.
+        i = 0;
+        while (i < 3) {
+            let axis = vec<f32, 3>(0.0, 0.0, 0.0);
+            axis[i] = 1.0;
+            let k: usize = 0;
+            while (k < 4) {
+                let corner = lo;
+                let b = (i + 1) % 3;
+                let c = (i + 2) % 3;
+                if (k >= 2) { corner[b] = hi[b]; }
+                if (k % 2 == 1) { corner[c] = hi[c]; }
+                let span = vec<f32, 2>(0.0, hi[i] - lo[i]);
+                match (clip_line_f32(self.planes, corner, axis, span, 6, 6)) {
+                    some(_) => { return true; },
+                    none => {},
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < 6) {
+            let j = i + 1;
+            while (j < 6) {
+                match (clip_edge_f32(self.planes, i, j)) {
+                    some(edge) => {
+                        match (box_clip_f32(lo, hi, edge.origin, edge.axis, edge.span)) {
+                            some(_) => { return true; },
+                            none => {},
+                        }
+                    },
+                    none => {},
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        return false;
+    }
+
+    function intersects_sphere(read self, read sphere: Sphere): bool {
+        let center = sphere.center();
+        let radius = sphere.radius();
+        let i: usize = 0;
+        while (i < 6) {
+            if (plane_value_f32(self.planes[i], center) < -radius) { return false; }
+            i += 1;
+        }
+        // Passing six face tests alone gives false positives near corners.
+        return self.distance_to(center) <= radius;
+    }
+
+    function intersects_plane(read self, read plane: Plane): bool {
+        let i: usize = 0;
+        while (i < 6) {
+            let j = i + 1;
+            while (j < 6) {
+                match (clip_edge_f32(self.planes, i, j)) {
+                    some(edge) => {
+                        let slope = dot(plane.normal(), edge.axis);
+                        let d = plane.signed_distance(edge.origin);
+                        if (slope == 0.0) {
+                            if (d == 0.0) { return true; }
+                        } else {
+                            let t = -d / slope;
+                            if (t >= edge.span.x && t <= edge.span.y) { return true; }
+                        }
+                    },
+                    none => {},
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        return false;
+    }
+
+    function intersects_frustum(read self, read other: Frustum): bool {
+        return hull_edges_hit_f32(self.planes, other.planes)
+            || hull_edges_hit_f32(other.planes, self.planes);
+    }
+}

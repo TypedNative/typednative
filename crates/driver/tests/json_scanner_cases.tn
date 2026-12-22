@@ -1,0 +1,70 @@
+import std.json as json;
+import alloc.string as strings;
+
+function compare_valid(read input: strings.StringSlice, read expected: strings.StringSlice): bool {
+    let fast = json.token_reader_slice(input);
+    let slow = json.scalar_token_reader_slice(input);
+    let a = try json.next_token(write fast) else { return false; };
+    let b = try json.next_token(write slow) else { return false; };
+    let first = try json.token_string(fast, a) else { return false; };
+    let second = try json.token_string(slow, b) else { return false; };
+    try json.finish_tokens(write fast) else { return false; };
+    try json.finish_tokens(write slow) else { return false; };
+    let dom = try json.parse_slice(input) else { return false; };
+    match (dom) {
+        .String(value) => {
+            return value.equals(first) && first.equals(second)
+                && first.as_slice().equals(expected);
+        },
+        _ => { return false; },
+    }
+}
+
+function compare_error(read input: strings.StringSlice, offset: usize): bool {
+    let fast = json.token_reader_slice(input);
+    let slow = json.scalar_token_reader_slice(input);
+    match (json.next_token(write fast)) {
+        Ok(_) => { return false; },
+        Err(e) => {
+            match (json.next_token(write slow)) {
+                Ok(_) => { return false; },
+                Err(other) => {
+                    match (json.parse_slice(input)) {
+                        Ok(_) => { return false; },
+                        Err(dom) => {
+                            return e.offset == offset && e.offset == other.offset && e.offset == dom.offset
+                                && e.line == other.line && e.line == dom.line
+                                && e.column == other.column && e.column == dom.column;
+                        },
+                    }
+                },
+            }
+        },
+    }
+}
+
+function sample(n: usize, prefix: string, suffix: string): strings.String {
+    let out = strings.string_view(prefix).to_string();
+    for i of 0..n { out.push_str(strings.string_view("a")); }
+    out.push_str(strings.string_view(suffix));
+    return out;
+}
+
+function main(): i32 {
+    for i of 0..49 {
+        let n = wrapping_cast<usize>(i);
+        let plain = sample(n, "\"", "\"");
+        let text = sample(n, "", "");
+        if (!compare_valid(plain.as_slice(), text.as_slice())) { return 1; }
+        let escaped = sample(n, " \t\"", "\\nbbbbbbbbbbbbbbbbbbbbbbbbé🚀\"");
+        let decoded = sample(n, "", "\nbbbbbbbbbbbbbbbbbbbbbbbbé🚀");
+        if (!compare_valid(escaped.as_slice(), decoded.as_slice())) { return 2; }
+        let invalid = sample(n, "\"", "\\xbbbbbbbbbbbbbbbbbbbbbbbb\"");
+        if (!compare_error(invalid.as_slice(), n + 2)) { return 3; }
+        let tab = sample(n, "\"", "\tbbbbbbbbbbbbbbbbbbbbbbbb\"");
+        if (!compare_error(tab.as_slice(), n + 1)) { return 4; }
+        let open = sample(n, "\"", "");
+        if (!compare_error(open.as_slice(), n + 1)) { return 5; }
+    }
+    return 0;
+}

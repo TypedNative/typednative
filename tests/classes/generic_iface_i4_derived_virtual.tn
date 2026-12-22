@@ -1,0 +1,35 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I4): a generic class instance that
+// derives from a generic base instance (C5a), overrides a virtual method (C5b),
+// and implements an interface (C5c) at the same time.
+
+interface Getter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): i32;
+}
+
+class B<T> {
+    a: T,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function describe(read self): i32 {
+        return 1;
+    }
+}
+
+class M<U> extends B<U> {
+    m: U,
+    override function describe(read self): i32 {
+        return 2;
+    }
+}
+
+M<U> implements Getter {
+    function get(read self): i32 {
+        return 40;
+    }
+}
+
+function main(): void {
+    let g: Getter = M<i32>(4, 5);
+    print(g.get());
+    let b: B<i32> = M<i32>(4, 5);
+    print(b.describe());
+}

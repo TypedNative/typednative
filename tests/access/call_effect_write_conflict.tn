@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E1102
+// Phase 23 rev 2 (G04): a call whose resolved effects modify a place with a
+// live `write` access is an E1102 conflict. (E1103 also fires here on the
+// by-value call argument: pre-existing move-during-access conservatism for
+// `Move` operands, independent of call-effect checking.)
+
+struct P { v: i32, w: i32, }
+
+function bump(p: P): void { p.v = 1; }
+
+function main(): void {
+    let p = P(0, 0);
+    let write x = p;
+    bump(p);
+    x.v = 2;
+}

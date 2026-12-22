@@ -1,0 +1,61 @@
+//@ run-pass
+// Phase 27 rev 5 / Phase 23 rev 3 (G08): dynamic dispatch lexically inside a
+// `for` body over the same collection is accepted when the dispatch contract
+// does not mutate iteration state. A `read self` method is read-only, so it
+// does not conflict with the collection's live `read` region; the blanket
+// unknown-effect fallback (rev 2) reported a spurious E1101 here. Covers
+// struct and class interface implementers over `for...of` and `for...in`, and
+// a virtual (class) dispatch with an overriding subclass. `s.area()` is a
+// direct dynamic call inside the loop here (the recorded follow-up).
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+class Circle {
+    r: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+class Base {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function label(read self): i32 { return 0; }
+}
+
+class Tagged extends Base {
+    n: i32,
+    override function label(read self): i32 { return self.n + 10; }
+}
+
+function main(): void {
+    let shapes: [Shape] = [Rect(2, 3), Circle(2), Rect(1, 1)];
+    let sum = 0;
+    for s of shapes {
+        sum = sum + s.area();
+    }
+    print(sum);
+    for i in shapes {
+        print(shapes[i].area());
+    }
+    let t0: Base = Tagged(1);
+    let t1: Base = Tagged(2);
+    let tags: [Base] = [t0, t1];
+    for t of tags {
+        print(t.label());
+    }
+}

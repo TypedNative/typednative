@@ -1,0 +1,18 @@
+// A14-02 (impl-defect, media; RC-05, P14.5.1g) -- CLOSED 2026-10-18.
+//
+// A value embedded in a constructed aggregate/view did not propagate escape:
+// `g` is embedded in the returned `Holder(g)`, so before the fix its escape was
+// not propagated, it kept `Stack + Local`, and the implicit traced fallback the
+// `--strict-memory` rule rejects was never reported.
+//
+// Defect outcome (while open): `accepts`; now `rejects:E2001` (the escaping
+// closure requires managed storage). Fixed by the P14.5.1g propagation in
+// analyses/mir_escape (see docs/ledger/closed.tsv).
+struct Holder { f: function() -> i32 }
+
+function make(): Holder {
+    let g = () => { return 1; };
+    return Holder(g);
+}
+
+function main(): void { print(make().f()); }

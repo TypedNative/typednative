@@ -1,0 +1,10 @@
+// CR-lexer-01 (crate-review lexer P2) — CLOSED 2026-10-17: `lex_escape`'s `\x`
+// arm used `hex_digit()?`, so a non-hex digit propagated `None` out without
+// pushing a diagnostic, and `lex_string` dropped it with `if let Some(ch)`.
+// While the gap was OPEN `"\xZZ"` lexed as `"ZZ"` and `tn check` accepted the
+// file; the arm now reports E0005 ("invalid escape sequence") and leaves `pos`
+// at the byte.
+function main(): void {
+    let s = "\xZZ";
+    print(s);
+}

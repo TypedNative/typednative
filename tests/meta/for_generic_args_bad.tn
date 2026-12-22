@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3501
+function main(): void {
+    for type A of i32.GenericArguments {
+        print(A.type_name());
+    }
+}

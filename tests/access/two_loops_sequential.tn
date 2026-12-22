@@ -1,0 +1,32 @@
+//@ run-pass
+// Two sequential loops over the same collection: a default `for...of` (read)
+// followed by a `for write ... of`, then a further use of the collection. The
+// first loop's read region ends at loop exit, so it must not conflict with the
+// second loop's write region (Phase 13 rev 2, G08). Previously the loop-carried
+// read region ran to the end of the function and reported a spurious E1101.
+
+struct User {
+    age: i32,
+}
+
+function f(write users: [User]): i32 {
+    let total = 0;
+    for user of users {
+        total += user.age;
+    }
+
+    for write w of users {
+        w.age = w.age + 10;
+    }
+
+    for user of users {
+        total += user.age;
+    }
+
+    return total;
+}
+
+function main(): void {
+    let users: [User] = [User(1), User(2), User(3)];
+    print(f(users));
+}

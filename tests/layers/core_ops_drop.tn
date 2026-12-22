@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 50 I4 (P50-07-R4): the compiler-known destructor protocol
+// (`core.ops.Drop`). A type that implements it is `NeedsDrop` and not
+// `Copyable`, and its `drop` method is the whole-object destructor: it runs
+// exactly once per owned value, a move transfers the obligation (the moved-from
+// value is not dropped), and drops run in reverse declaration order.
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a = Handle(1);
+    let b = Handle(2);
+    let c = b;
+    print(0);
+}

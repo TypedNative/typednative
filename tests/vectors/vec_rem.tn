@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 30 §2.14: a `vec` defines only `+ - * /` (and unary `-`), so `%` is not
+// defined for it. It used to be accepted and then fail in codegen (C `%` on a
+// float, invalid IR).
+
+function main(): void {
+    let a = vec<i32, 2>(4, 6);
+    let b = vec<i32, 2>(2, 2);
+    let c = a % b;
+    print(c[0]);
+}

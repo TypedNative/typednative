@@ -1,0 +1,66 @@
+@effect_ceiling("none") extern(native) function tn_tls_test_mark_shutdown(): void;
+@effect_ceiling("none") extern(native) function tn_tls_test_shutdown_entered(): i64;
+import core.task;
+// Exercise an application adapter, including a short read buffer owned by its
+// suspended frame. No raw pointer, detached worker, or synchronous socket call.
+struct YieldingTcp { inner: alloc.array.Array<std.net.TcpStream> }
+function yielding(move tcp: std.net.TcpStream): YieldingTcp {
+    let inner = alloc.array.Array<std.net.TcpStream>.new(); inner.push(tcp);
+    return YieldingTcp(inner);
+}
+YieldingTcp implements std.net.AsyncTransport<std.net.NetError> {
+    async function read_async_cancellable(write self, write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, std.net.NetError> {
+        if (buffer.len() == 0) { return Ok(0); }
+        await task.yield_now();
+        let one = alloc.array.Array<u8>.new(); one.push(0);
+        let n = try await self.inner.slice_mut()[0].read_async_cancellable(write one.slice_mut(), token, deadline) else (let e) { return Err(e); };
+        if (n == 1) { buffer[0] = one.slice()[0]; }
+        return Ok(n);
+    }
+    async function write_async_cancellable(write self, read buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, std.net.NetError> {
+        await task.yield_now();
+        return await self.inner.slice_mut()[0].write_async_cancellable(buffer, token, deadline);
+    }
+    async function shutdown_write_async_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, std.net.NetError> {
+        tn_tls_test_mark_shutdown(); await task.yield_now(); return await self.inner.slice_mut()[0].shutdown_write_async_cancellable(token, deadline);
+    }
+}
+
+extern(native) function tn_tls_test_step(handle: usize): i64;
+// Test-only observation of the canonical Task handle. This never constructs,
+// aliases, or releases a handle: source Task drop remains its sole owner.
+trusted function advance(read pending: task.Task<Result<void, tls.TlsError<std.net.NetError>>>): i64 {
+    return tn_tls_test_step(Ptr<usize>.from_address(address_of(pending)).raw_read());
+}
+trusted async function abandon_server(write listener: std.net.TcpListener, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): void {
+    let tcp = try await listener.accept_async_cancellable(token, deadline) else { println("accept-error"); return; };
+    let stream = try await tls.handshake_server_async_cancellable<YieldingTcp, std.net.NetError>(yielding(tcp), config, token, deadline) else { println("server-error"); return; };
+    let bytes = alloc.array.Array<u8>.new(); bytes.push(0);
+    {
+        let pending = stream.shutdown_write_async_cancellable(token, deadline);
+        let ready = advance(pending);
+        if (ready != 0) { println("not-pending"); return; }
+    }
+    println(tn_tls_test_shutdown_entered() != 0);
+    // Dropping a started operation cannot make partially advanced TLS reusable.
+    let empty = alloc.array.Array<u8>.new();
+    println(match (await stream.read_async(write empty.slice_mut())) { Err(.InvalidState) => true, else => false, });
+}
+async function abandon_client(read authority: std.net.NetAuthority, address: std.net.SocketAddr, read config: tls.TlsClientConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): void {
+    let tcp = try await authority.connect_async_cancellable(address, token, deadline) else { println("connect-error"); return; };
+    let stream = try await tls.handshake_client_async_cancellable<std.net.TcpStream, std.net.NetError>(tcp, config, token, deadline) else { println("client-error"); return; };
+    while (tn_tls_test_shutdown_entered() == 0) { await task.yield_now(); }
+}
+function main(ctx: std.context.ProcessContext): void {
+    let alpn = protocols();
+    let client = try client_config("localhost", 1735689600, false, alpn.slice()) else { println("config-error"); return; };
+    let server = try server_config(alpn.slice()) else { println("config-error"); return; };
+    let token = core.cancellation.CancelToken.new();
+    let deadline = std.time.Deadline.after(std.time.Duration(15000000000));
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 8) else { println("listen-error"); return; };
+    let address = try listener.local_addr() else { println("addr-error"); return; };
+    concurrent {
+        spawn abandon_server(write listener, server, token, deadline);
+        spawn abandon_client(ctx.net, address, client, token, deadline);
+    }
+}

@@ -1,0 +1,7 @@
+//@ run-pass
+// `internal` is visible from every module of the same package (Phase 44 §72).
+import util.helper;
+
+function main(): void {
+    print(helper());
+}

@@ -1,0 +1,7 @@
+// A02-03 (impl-defect, media): E0205 was declared and never emitted - a type name
+// used as a value was accepted. Defect outcome (while open): `accepts`; now
+// `rejects:E0205` (A02-01, 9cc31c0).
+function main(): i32 {
+    let x = i32;
+    return 0;
+}

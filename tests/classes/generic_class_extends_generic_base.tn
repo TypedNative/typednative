@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 22 class monomorphization C5d (A08-07): a class that extends a generic
+// class instance inherits the base's substituted field (E2205 is retired).
+
+class Base<T> {
+    value: T,
+}
+
+class Derived extends Base<i32> {
+    extra: i32,
+}
+
+function main(): void {
+    let d = Derived(7, 8);
+    print(d.value);
+    print(d.extra);
+}

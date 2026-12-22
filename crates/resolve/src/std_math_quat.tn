@@ -1,0 +1,108 @@
+// Unit Hamilton quaternion. The vector part is xyz, the scalar part w.
+// SPEC-GAP: docs/status/phase-30.md#spec_gaps_found
+@trusted_access
+export struct Quat {
+    components: vec<f32, 4>,
+
+    function identity(): Quat {
+        return Quat(vec<f32, 4>(0.0, 0.0, 0.0, 1.0));
+    }
+
+    function from_xyzw(value: vec<f32, 4>): Quat? {
+        let unit = normalize_or_zero(value);
+        if (length_squared(unit) == 0.0) { return none; }
+        return Quat(unit);
+    }
+
+    function xyzw(read self): vec<f32, 4> { return self.components; }
+
+    function normalized(read self): Quat {
+        return Quat(normalize_or_zero(self.components));
+    }
+
+    function from_axis_angle(axis: vec<f32, 3>, radians: f32): Quat? {
+        if (!is_finite(radians)) { return none; }
+        let unit = normalize_or_zero(axis);
+        if (length_squared(unit) == 0.0) { return none; }
+        let half = radians * 0.5;
+        // Make an exact half turn a tie when choosing the shortest arc.
+        let real = cos(half);
+        if (abs(radians) == PI_F32) { real = 0.0; }
+        return Quat.from_xyzw(vec<f32, 4>(unit * sin(half), real));
+    }
+
+    function from_to(start: vec<f32, 3>, end: vec<f32, 3>): Quat? {
+        let a = normalize_or_zero(start);
+        let b = normalize_or_zero(end);
+        if (length_squared(a) == 0.0 || length_squared(b) == 0.0) { return none; }
+        let cosine = dot(a, b);
+        // Near opposite directions, cancel the parallel component before
+        // taking the cross product to keep the tiny axis perpendicular.
+        let axis = if (cosine < -0.5) { cross(a, b + a) } else { cross(a, b) };
+        let sine = length(axis);
+        if (sine > 0.0) { return Quat.from_axis_angle(axis, atan2_f32(sine, cosine)); }
+        if (cosine >= 0.0) { return Quat.identity(); }
+        // Opposite directions admit infinitely many half turns. Cross
+        // with the least aligned basis vector for a stable, repeatable axis.
+        let basis = vec<f32, 3>(1.0, 0.0, 0.0);
+        if (abs(a.y) < abs(a.x)) { basis = vec<f32, 3>(0.0, 1.0, 0.0); }
+        if (abs(a.z) < min(abs(a.x), abs(a.y))) { basis = vec<f32, 3>(0.0, 0.0, 1.0); }
+        return Quat.from_xyzw(vec<f32, 4>(cross(a, basis), 0.0));
+    }
+
+    function conjugate(read self): Quat {
+        return Quat(vec<f32, 4>(-self.components.xyz, self.components.w));
+    }
+
+    function inverse(read self): Quat { return self.conjugate(); }
+
+    function rotate(read self, v: vec<f32, 3>): vec<f32, 3> {
+        let axis = self.components.xyz;
+        // The two cross products can overflow before their terms cancel.
+        let largest = max(abs(v.x), max(abs(v.y), abs(v.z)));
+        let scale: f32 = if (largest > F32_MAX / 8.0) { 8.0 } else { 1.0 };
+        let value = v / scale;
+        let twice = cross(axis, value) * 2.0;
+        return (value + twice * self.components.w + cross(axis, twice)) * scale;
+    }
+
+    // For column vectors, applying self first means multiplying next * self.
+    function then(read self, read next: Quat): Quat {
+        let a = self.components;
+        let b = next.components;
+        let imaginary = a.xyz * b.w + b.xyz * a.w + cross(b.xyz, a.xyz);
+        let real = b.w * a.w - dot(b.xyz, a.xyz);
+        return Quat(normalize_or_zero(vec<f32, 4>(imaginary, real)));
+    }
+
+    function slerp(read self, read target: Quat, t: f32): Quat {
+        if (is_nan(t) || t <= 0.0) { return self; }
+        if (t >= 1.0) { return target; }
+        let a = self.components;
+        let b = target.components;
+        // q and -q describe the same rotation. Choose the nearer endpoint.
+        if (dot(a, b) < 0.0) { b = -b; }
+        if (a == b) { return self; }
+        let delta = b - a;
+        if (length_squared(delta) <= 8.0 * F32_EPSILON) {
+            return Quat(normalize_or_zero(a + delta * t));
+        }
+        // Chord lengths keep the angle accurate near coincidence. The
+        // final normalization cancels the common denominator sin(angle).
+        let angle = 2.0 * atan2_f32(length(delta), length(a + b));
+        let left = sin((1.0 - t) * angle);
+        let right = sin(t * angle);
+        return Quat(normalize_or_zero(a * left + b * right));
+    }
+
+    function to_mat3(read self): mat<f32, 3, 3> {
+        return mat<f32, 3, 3>(
+            self.rotate(vec<f32, 3>(1.0, 0.0, 0.0)),
+            self.rotate(vec<f32, 3>(0.0, 1.0, 0.0)),
+            self.rotate(vec<f32, 3>(0.0, 0.0, 1.0)));
+    }
+}
+
+export function slerp_f32(read start: Quat, read target: Quat, t: f32): Quat {
+    return start.slerp(target, t);
+}

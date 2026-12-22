@@ -1,0 +1,53 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+//@ compile-flags: -O2
+// Phase 18 §5.4/§6.4 (A18-02, RC-07): a raw pointer field is a conservative GC
+// slot. `Holder.p` is the only reference to the array's element buffer (the
+// callee frame that built it is gone), and the class object is traced precisely
+// by its descriptor. With the buffer not traced through the `NonNull<i32>`
+// field, a collection during `churn` frees it and the C backend reads back the
+// reused block (42 instead of 41); the two backends disagree. Output: `4150`.
+
+import alloc.array;
+import core.ops;
+
+class Holder {
+    p: NonNull<i32>,
+}
+
+function make(): NonNull<i32> {
+    let write a = alloc.array.Array<i32>.new();
+    let k = 0;
+    while (k < 1000) {
+        a.push(41);
+        k = k + 1;
+    }
+    return a.ptr;
+}
+
+function churn(n: i32): i32 {
+    let total = 0;
+    let i = 0;
+    while (i < n) {
+        let write b = alloc.array.Array<i32>.new();
+        let j = 0;
+        while (j < 1000) {
+            b.push(42);
+            j = j + 1;
+        }
+        total = total + 1;
+        i = i + 1;
+    }
+    return total;
+}
+
+trusted function read_ptr(p: NonNull<i32>): i32 {
+    return p.raw_read();
+}
+
+function main(): void {
+    let h = Holder(make());
+    let x = churn(50);
+    print(read_ptr(h.p));
+    print(x);
+}

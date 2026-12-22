@@ -1,0 +1,16 @@
+//@ run-pass
+// Generic structs are monomorphized: each instantiation gets a concrete layout.
+
+struct Pair<T> {
+    first: T,
+    second: T,
+}
+
+function main(): void {
+    let nums = Pair(1, 2);
+    let words = Pair("a", "b");
+    print(nums.first);
+    print(nums.second);
+    print(words.first);
+    print(words.second);
+}

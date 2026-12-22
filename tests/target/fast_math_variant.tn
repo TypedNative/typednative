@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3303
+enum Choice {
+    @fast_math Yes,
+    No,
+}
+
+function main(): void {}

@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0201
+// The `else (let error)` binding is scoped to the handler body: it must not
+// leak into (or shadow a binding in) the enclosing block.
+function f(r: Result<i32, string>): Result<i32, string> {
+    let v = try r else (let error) {
+        return Err(error);
+    };
+    return Err(error);
+}

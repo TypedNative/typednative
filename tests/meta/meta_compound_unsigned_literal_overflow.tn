@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0314
+
+meta function increment(n: u64): u64 {
+    n += 1;
+    return n;
+}
+
+const BAD: u64 = increment(18446744073709551615);
+
+function main(): void {
+    print(BAD);
+}

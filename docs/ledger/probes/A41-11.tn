@@ -1,0 +1,22 @@
+// A41-11: a copied `read` result (`Array.get`'s `read i32?`) composed into an
+// owning aggregate was rejected as E2510 by the checker's broad view predicate.
+// The scalar is `Copyable` and pointer-free: it aliases nothing and owns nothing.
+import alloc.array;
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+    }
+}
+
+struct S { x: i32?, h: H }
+
+function make(acc: alloc.array.ArrayAccess<i32>): S {
+    let x = acc.get(0);
+    return S { x: x, h: H(1) };
+}
+
+function main(): void {}

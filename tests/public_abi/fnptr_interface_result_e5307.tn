@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 section 2.19 (rev 32): an interface may be a borrowed parameter of a public function pointer, but a returned interface is not projected yet.
+
+interface Counter { function peek(read self): i32; }
+
+@abi("demo.callbacks", major = 1)
+extern(public) function f(read g: extern(public) function(i32) -> Counter): i32 { return 0; }
+
+function main(): void { }

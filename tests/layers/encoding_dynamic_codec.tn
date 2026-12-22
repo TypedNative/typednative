@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 50 6.3 / Phase 51 51C: the landed step engine driven by a codec *value* -
+// a dynamic call through the codec contract whose by-reference output parameter
+// must arrive as the output region's address.
+import alloc.encoding.Base64Decoder;
+import core.encoding.Bytes;
+import core.encoding.DecodeCodec;
+import core.encoding.DecodeError;
+import core.encoding.decode_into;
+
+function main(): void {
+    let __owner_text: [u8] = [90, 109, 57, 118, 89, 109, 70, 121]; let text: Slice<u8> = __owner_text;
+    let write codec: DecodeCodec<DecodeError, Bytes> = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+    match (decode_into<DecodeCodec<DecodeError, Bytes>, DecodeError, Bytes>(codec, text, out)) {
+        Ok(step) => {
+            print(step.produced);
+            print(out[0]);
+            print(out[5]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

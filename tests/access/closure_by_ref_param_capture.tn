@@ -1,0 +1,16 @@
+//@ run-pass
+// A closure captures a by-reference `write` parameter that owns a string: the environment holds the parameter's
+// address, which is the storage the parameter was passed, not a copy of its value. Output: `hi`.
+struct Named {
+    s: string,
+}
+function show(write c: Named): void {
+    let run = () => {
+        print(c.s);
+    };
+    run();
+}
+function main(): void {
+    let write c = Named("hi");
+    show(c);
+}

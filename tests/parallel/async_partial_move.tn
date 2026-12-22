@@ -1,0 +1,9 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+import core.ops;
+import core.task.yield_now;
+struct Mark { id: i32 }
+Mark implements ops.Drop { trusted function drop(read self): void { println(self.id); } }
+struct Pair { a: Mark, b: Mark }
+async function work(move p: Pair): i32 { let move first = p.a; await yield_now(); return first.id; }
+function main(): void { println(await work(Pair(Mark(1),Mark(2)))); }

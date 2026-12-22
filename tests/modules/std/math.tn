@@ -1,0 +1,7 @@
+//@ run-pass
+//@ check-only: no main; helper module (cube only)
+// Checked standalone (its logical root is this directory, so it is `math`,
+// not `std.math`). It exists so `std_collision.tn` can trigger E4313.
+function cube(x: f32): f32 {
+    return x;
+}

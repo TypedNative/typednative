@@ -1,0 +1,199 @@
+
+// A short read consumes its prefix even if completion subsequently fails.
+export function read_u32<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<u32, ReadExactError<E>> {
+    let write bytes: [u8; 4] = [0, 0, 0, 0];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_u32(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function read_u16<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<u16, ReadExactError<E>> {
+    let write bytes: [u8; 2] = [0; 2];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_u16(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_u16<W: Writer<E>, E>(
+    write writer: W, value: u16, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_u16(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function read_i16<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<i16, ReadExactError<E>> {
+    let write bytes: [u8; 2] = [0; 2];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_i16(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_i16<W: Writer<E>, E>(
+    write writer: W, value: i16, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_i16(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function write_u32<W: Writer<E>, E>(
+    write writer: W, value: u32, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_u32(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function read_i32<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<i32, ReadExactError<E>> {
+    let write bytes: [u8; 4] = [0; 4];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_i32(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_i32<W: Writer<E>, E>(
+    write writer: W, value: i32, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_i32(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function read_f32<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<f32, ReadExactError<E>> {
+    let write bytes: [u8; 4] = [0; 4];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_f32(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_f32<W: Writer<E>, E>(
+    write writer: W, value: f32, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_f32(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function read_u64<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<u64, ReadExactError<E>> {
+    let write bytes: [u8; 8] = [0; 8];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_u64(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_u64<W: Writer<E>, E>(
+    write writer: W, value: u64, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_u64(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function read_i64<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<i64, ReadExactError<E>> {
+    let write bytes: [u8; 8] = [0; 8];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_i64(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_i64<W: Writer<E>, E>(
+    write writer: W, value: i64, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_i64(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export function read_f64<R: Reader<E>, E>(
+    write reader: R, order: encoding.ByteOrder
+): Result<f64, ReadExactError<E>> {
+    let write bytes: [u8; 8] = [0; 8];
+    let write view: Slice<u8> = bytes[..];
+    match (read_exact<R, E>(write reader, write view)) {
+        Ok(done) => { return Ok(encoding.decode_f64(bytes, order)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_f64<W: Writer<E>, E>(
+    write writer: W, value: f64, order: encoding.ByteOrder
+): Result<void, WriteAllError<E>> {
+    let bytes = encoding.encode_f64(value, order);
+    return write_all<W, E>(write writer, bytes[..]);
+}
+
+export enum ReadVarintError<E> {
+    UnexpectedEof,
+    Source(E),
+    Invalid(encoding.VarintError),
+}
+
+// Read exactly one byte at a time so a following field stays in the reader.
+export function read_varuint<R: Reader<E>, E>(
+    write reader: R
+): Result<u64, ReadVarintError<E>> {
+    let write bytes: [u8; 10] = [0; 10];
+    let i: usize = 0;
+    while (i < 10) {
+        let write next: Slice<u8> = bytes[i..i + 1];
+        match (read_exact<R, E>(write reader, write next)) {
+            Ok(done) => {},
+            Err(e) => {
+                match (e) {
+                    .UnexpectedEof => { return Err(ReadVarintError.UnexpectedEof); },
+                    .Source(cause) => { return Err(ReadVarintError.Source(cause)); },
+                }
+            },
+        }
+        i = i + 1;
+        if (bytes[i - 1] < 128) { break; }
+    }
+    match (encoding.decode_varuint(bytes[..i])) {
+        Ok(word) => { return Ok(word.value); },
+        Err(e) => { return Err(ReadVarintError.Invalid(e)); },
+    }
+}
+
+export function read_varint<R: Reader<E>, E>(
+    write reader: R
+): Result<i64, ReadVarintError<E>> {
+    match (read_varuint<R, E>(write reader)) {
+        Ok(value) => { return Ok(encoding.unzigzag(value)); },
+        Err(e) => { return Err(e); },
+    }
+}
+
+export function write_varuint<W: Writer<E>, E>(
+    write writer: W, value: u64
+): Result<void, WriteAllError<E>> {
+    let word = encoding.encode_varuint(value);
+    return write_all<W, E>(write writer, word.bytes[..word.len]);
+}
+
+export function write_varint<W: Writer<E>, E>(
+    write writer: W, value: i64
+): Result<void, WriteAllError<E>> {
+    return write_varuint<W, E>(write writer, encoding.zigzag(value));
+}

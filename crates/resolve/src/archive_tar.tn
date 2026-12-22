@@ -1,0 +1,83 @@
+
+// POSIX ustar, portable ASCII names, regular files and directories only.
+// A trailing slash marks a directory. No ownership or mode restoration.
+// The USTAR checksum covers the header only.
+export enum TarError {
+    InvalidFormat, Truncated, Integrity, OutputLimit, MemoryLimit,
+    EntryLimit, EntrySizeLimit, InvalidPath, AlreadyExists, Unsupported, Io,
+}
+
+export struct TarFailure {
+    reason: TarError,
+    completed: u64,
+}
+
+export struct TarEntry {
+    name: Slice<u8>,
+    data: Slice<u8>,
+}
+
+extern(native) function tn_archive_tar_extract(dir: i64, src: usize, n: usize,
+    output: u64, memory: u64, entries: u64, entry_bytes: u64, completed: usize): i32;
+extern(native) function tn_archive_tar_budget(count: usize, memory: u64, entries: u64): i32;
+extern(native) function tn_archive_tar_add(dst: usize, capacity: usize, cursor: usize,
+    path: usize, namesz: usize, data: usize, length: usize, entry_bytes: u64): i32;
+extern(native) function tn_archive_tar_finish(dst: usize, capacity: usize, used: usize,
+    memory: u64, entries: u64, entry_bytes: u64): i32;
+
+function tar_error(code: i32): TarError {
+    if (code == 3) { return TarError.Truncated; }
+    if (code == 4) { return TarError.Integrity; }
+    if (code == 5) { return TarError.OutputLimit; }
+    if (code == 6) { return TarError.MemoryLimit; }
+    if (code == 7) { return TarError.EntryLimit; }
+    if (code == 8) { return TarError.EntrySizeLimit; }
+    if (code == 10) { return TarError.InvalidPath; }
+    if (code == 11) { return TarError.AlreadyExists; }
+    if (code == 12) { return TarError.Io; }
+    if (code == 13) { return TarError.Unsupported; }
+    return TarError.InvalidFormat;
+}
+
+// Validate all members before publication. Directories are published first.
+// A filesystem error leaves earlier publications intact.
+export trusted function extract_tar(read data: Slice<u8>, read dir: fs.Dir, read limits: Limits): Result<u64, TarFailure> {
+    let completed: u64 = 0;
+    let rc = tn_archive_tar_extract(dir.handle, zip_address(data), data.len(), limits.output,
+        limits.memory, limits.entries, limits.entry_bytes, address_of(completed));
+    if (rc != 0) { return Err(TarFailure(tar_error(rc), completed)); }
+    return Ok(completed);
+}
+
+trusted function tar_records(read entries: Slice<TarEntry>, dest: usize, capacity: usize,
+    entry_bytes: u64): Result<usize, TarError> {
+    let used: usize = 0;
+    for i of 0..entries.len() {
+        let read entry = entries[i];
+        let rc = tn_archive_tar_add(dest, capacity, address_of(used), zip_address(entry.name),
+            entry.name.len(), zip_address(entry.data), entry.data.len(), entry_bytes);
+        if (rc != 0) { return Err(tar_error(rc)); }
+    }
+    return Ok(used);
+}
+
+// Creation charges the encoded length, including padding and the two
+// terminating records. Extraction charges the sum of regular file sizes.
+export trusted function create_tar(read entries: Slice<TarEntry>, read limits: Limits): Result<array.Array<u8>, TarError> {
+    let budget = tn_archive_tar_budget(entries.len(), limits.memory, limits.entries);
+    if (budget != 0) { return Err(tar_error(budget)); }
+    if (limits.output < 1024) { return Err(TarError.OutputLimit); }
+    let measured = try tar_records(entries, 0, wrapping_cast<usize>(limits.output), limits.entry_bytes)
+        else (let e) { return Err(e); };
+    let length = measured + 1024;
+    let result = array.Array<u8>.new();
+    match (result.try_resize(length, 0)) {
+        Err(_) => { return Err(TarError.MemoryLimit); },
+        Ok(_) => {},
+    }
+    let dest = zip_address(result.slice_mut());
+    let used = try tar_records(entries, dest, length, limits.entry_bytes) else (let e) { return Err(e); };
+    let rc = tn_archive_tar_finish(dest, length, used, limits.memory, limits.entries, limits.entry_bytes);
+    if (rc != 0) { return Err(tar_error(rc)); }
+    return Ok(result);
+}

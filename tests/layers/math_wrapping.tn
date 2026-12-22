@@ -1,0 +1,24 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    let max: i8 = 127;
+    let low: i8 = -128;
+    println(math.wrapping_add(max, 1) == low && math.wrapping_sub(low, 1) == max);
+    println(math.wrapping_mul(max, 2) == -2 && math.wrapping_neg(low) == low);
+    println(math.wrapping_abs(low) == low && math.wrapping_abs(-42) == 42);
+    println(math.wrapping_div(low, -1) == low && math.wrapping_rem(low, -1) == 0);
+    let zero: u64 = 0;
+    let top: u64 = 18446744073709551615;
+    println(math.wrapping_sub(zero, 1) == top && math.wrapping_mul(top, top) == 1);
+    println(math.wrapping_neg(top) == 1 && math.wrapping_add(top, 1) == 0);
+    let min: i64 = -9223372036854775808;
+    println(math.wrapping_mul(min, -1) == min && math.wrapping_sub(min, 1) == 9223372036854775807);
+    let x: i16 = -5;
+    println(math.wrapping_add(6, x) == 1 && math.wrapping_sub(1, x) == 6);
+    let wide: u16 = 65535;
+    println(math.wrapping_mul(wide, wide) == 1 && math.wrapping_add(wide, 1) == 0);
+    let word: usize = 0;
+    println(math.wrapping_sub(word, 1) == ~word);
+    println(wrapping_add(max, 1) == low && wrapping_mul(max, 2) == -2);
+}

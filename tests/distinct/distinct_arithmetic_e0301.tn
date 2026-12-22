@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0301
+// A39-02 / P39.2.4: a `distinct` type is a strong type, so `+` is not defined on
+// it; the value is converted explicitly (`underlying()`) before computing.
+
+distinct Meters = i32;
+
+function main(): void {
+    let a = Meters.distinct(3);
+    let b = Meters.distinct(4);
+    let c = a + b;
+}

@@ -1,0 +1,61 @@
+//@ run-pass
+// Runtime `is`: class downcasts and interface checks compare the object's
+// dynamic class identity; struct/interface `is` is resolved statically.
+
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+interface Tagged {
+    function tag(read self): i32;
+}
+
+class Animal {
+    name: i32,
+
+    virtual function speak(read self): i32 {
+        return 0;
+    }
+}
+
+class Dog extends Animal {
+    override function speak(read self): i32 {
+        return 1;
+    }
+}
+
+class Cat extends Animal implements Pet {
+    function pet_id(read self): i32 {
+        return 9;
+    }
+}
+
+struct Box {
+    v: i32,
+}
+
+Box implements Tagged {
+    function tag(read self): i32 {
+        return self.v;
+    }
+}
+
+function describe(read a: Animal): void {
+    if (a is Dog) {
+        print("dog");
+    } else if (a is Pet) {
+        print("pet");
+    } else {
+        print("animal");
+    }
+}
+
+function main(): void {
+    describe(Animal(1));
+    describe(Dog(2));
+    describe(Cat(3));
+    let b = Box(5);
+    if (b is Tagged) {
+        print("y");
+    }
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3901
+// The same rule inside a `match` arm; the wildcard arm keeps the match exhaustive.
+function main(): void {
+    let x = 5;
+    match (x) {
+        (a, b) => print(a),
+        _ => print(0),
+    }
+}

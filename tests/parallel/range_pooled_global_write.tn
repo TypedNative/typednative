@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 47 §6.3 / Phase 45 §9 (A45-03): a pooled `parallel for` body that writes a
+// global is the same cross-iteration conflict the serial form reports. The pooled
+// body is outlined into a closure, so the serial `iteration_conflicts` walk (which
+// has no `ParallelEnter` to key on) never sees the global store. E4701.
+let total: i32 = 0; //~ ERROR E4701
+function main(): void {
+    parallel for i in 0..4 {
+        total = total + 1;
+    }
+    print(total);
+}

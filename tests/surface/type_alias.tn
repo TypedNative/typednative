@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 03 rev: `type Name = Type;` is another name for a type, local to its module.
+type Op = function(i32, i32) -> i32;
+type Ints = [i32];
+type Num = i32;
+
+function apply(f: Op, a: Num, b: Num): Num { return f(a, b); }
+
+function main(): void {
+    let add: Op = (x: i32, y: i32) => x + y;
+    print(apply(add, 2, 3));
+    let xs: Ints = [1, 2, 3];
+    print(xs.len());
+}

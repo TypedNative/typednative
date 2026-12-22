@@ -1,0 +1,14 @@
+//@ compile-fail
+// BLK-3 slice 1 (Phase 41 rev 13): a function that returns a place has no function-value type
+// (`function(..): T` says nothing about the pointer result), so naming one as a value is E4110.
+struct Cell {
+    id: i32,
+}
+
+trusted function view_of(write c: Cell): write i32 {
+    return place(Ptr<i32>.from_address(address_of(c.id)));
+}
+
+function main(): void {
+    let f = view_of; //~ ERROR E4110
+}

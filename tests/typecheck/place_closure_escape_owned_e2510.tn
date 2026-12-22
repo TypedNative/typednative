@@ -1,0 +1,36 @@
+//@ compile-fail
+// BLK-3 (A50-owning-storage-14): an escaping closure captures by value, and copying a place whose
+// payload owns state would make a second owner (E2510, the borrowed-binding rule). The
+// diagnostic is anchored at the closure literal (A50-owning-storage-15: it used to be 1:1).
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Slot {
+    h: H,
+}
+
+extension Slot {
+    trusted function target(write self): write H {
+        return place(Ptr<H>.from_address(address_of(self.h)));
+    }
+}
+
+function make(write s: Slot): function() -> void {
+    let write v = s.target();
+    return () => { print(v.id); }; //~ ERROR E2510
+}
+
+function main(): void {
+    let write s = Slot(H(1));
+    let f = make(write s);
+    f();
+}

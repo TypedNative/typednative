@@ -1,0 +1,23 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    println(math.inverse_lerp(2.0, 6.0, 3.0) == 0.25);
+    println(math.inverse_lerp(6.0, 2.0, 3.0) == 0.75);
+    println(math.inverse_lerp(-1.0, 1.0, vec3(-2.0, 0.0, 2.0)) == vec3(-0.5, 0.5, 1.5));
+    let v = math.inverse_lerp(vec2(1.0, 0.0), vec2(1.0, 4.0), 2.0);
+    println(math.is_nan(v.x) && v.y == 0.5);
+    let huge = math.F32_MAX;
+    println(math.inverse_lerp(huge, -huge, vec3(huge, 0.0, -huge)) == vec3(0.0, 0.5, 1.0));
+    let big = math.F64_MAX;
+    println(math.inverse_lerp(-big, 0.0, big) == 2.0);
+    let tiny = math.F64_MIN_POSITIVE / 2.0;
+    println(math.inverse_lerp(tiny, 2.0 * tiny, 1.5 * tiny) == 0.5);
+    let inf = big * 2.0;
+    println(math.is_nan(math.inverse_lerp(0.0, inf, 0.0)) && math.is_nan(math.inverse_lerp(0.0, 0.0, 0.0)));
+    let t = vec<f64, 4>(-1.0, 0.0, 0.75, 1.5);
+    let lo = vec<f64, 4>(1.0, 2.0, 3.0, 4.0);
+    let hi = vec<f64, 4>(5.0, -2.0, 7.0, 0.0);
+    println(math.inverse_lerp(lo, hi, math.lerp(lo, hi, t)) == t);
+}

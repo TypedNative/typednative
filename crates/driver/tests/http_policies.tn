@@ -1,0 +1,188 @@
+import core.mem;
+import core.task as task;
+import alloc.string as strings;
+import alloc.array;
+import std.stdio;
+import std.net as net;
+import std.context;
+import std.net.http as http;
+import core.cancellation as cancel;
+import std.time as time;
+
+function hello(read ctx: http.RouteContext): http.RouteReply {
+    return http.RouteReply.text(200, "hello");
+}
+function guard(read ctx: http.RouteContext): http.RouteReply? {
+    if (let some(index) = ctx.fields.find_from("X-Block", 0)) { return http.RouteReply.text(403, "blocked"); }
+    return none;
+}
+function user_reply(read ctx: http.RouteContext): http.RouteReply {
+    let id = try ctx.param("id") else { return http.RouteReply.text(500,"missing"); };
+    if (id.equals(strings.string_view("42"))) { return http.RouteReply.text(200, "user"); }
+    return http.RouteReply.text(400, "bad");
+}
+async function async_user(read ctx: http.RouteContext): http.RouteReply {
+    await task.yield_now();
+    if (let some(index) = ctx.fields.find_from("X-Cancel", 0)) { ctx.token.cancel(); }
+    return user_reply(ctx);
+}
+async function async_guard(read ctx: http.RouteContext): http.RouteReply? {
+    await task.yield_now();
+    if (let some(index) = ctx.fields.find_from("X-Async", 0)) { return http.RouteReply.text(401, "async"); }
+    return none;
+}
+function main(ctx: std.context.ProcessContext): i32 {
+    let token = cancel.CancelToken.new();
+    let stopped = cancel.CancelToken.new();
+    stopped.cancel();
+    let unsafe_proxy = http.Proxy.http("http://127.0.0.1:PORT").auth("Bearer bad\r\nInjected: x");
+    match (http.Client.builder(ctx.net).proxy(unsafe_proxy).build()) {
+        Err(.InvalidOptions) => {}, _ => { return 27; },
+    }
+    let proxy = http.Proxy.http("http://127.0.0.1:PORT").auth("Basic Zm9vOmJhcg==");
+    let rules = net.NetRestrictions.new();
+    let allowed = try rules.allow(net.NetOperation.Connect, net.SocketAddr.loopback_v4(1), 1, 65535) else { return 33; };
+    let limited = try ctx.net.restrict(rules) else { return 34; };
+    let restricted = try http.Client.builder(limited).proxy(proxy).build() else { return 35; };
+    match (restricted.get("http://192.0.2.1/").send(token)) {
+        Err(.Http(.Transport(.PermissionDenied))) => {}, _ => { return 36; },
+    }
+    match (await restricted.get("http://example.test/").send_async(token)) {
+        Err(.Http(.Transport(.PermissionDenied))) => {}, _ => { return 37; },
+    }
+    let client = try http.Client.builder(ctx.net).proxy(proxy).cache_size(2).timeout(time.Duration(5000000000)).build() else { return 1; };
+    match (client.get("http://example.test/").send(stopped)) { Err(.Cancelled) => {}, _ => { return 2; }, }
+    match (await client.get("http://example.test/").timeout(time.Duration(0)).send_async(token)) { Err(.TimedOut) => {}, _ => { return 3; }, }
+    match (client.get("http://example.test/").header("Proxy-Authorization", "bad").send(token)) {
+        Err(.InvalidRequest) => {}, _ => { return 4; },
+    }
+    {
+        let reply = try client.get("http://example.test:8080/test?q=1#skip").send(token) else { return 5; };
+        if (reply.status() != 204) { return 6; }
+    }
+    {
+        let reply = try await client.get("http://example.test:8080/test?q=1#skip").send_async(token) else { return 5; };
+        if (reply.status() != 204) { return 6; }
+    }
+    {
+        client.clear_cache();
+        let first = try http.cached_get(write client, "http://example.test/item", 32, token) else { return 7; };
+        if (first.revalidated() || first.body().len() != 3) { return 8; }
+        let second = try http.cached_get(write client, "http://example.test/item", 32, token) else { return 9; };
+        if (!second.revalidated() || second.status() != 200 || second.body()[1] != 98) { return 10; }
+        let last = try http.cached_get(write client, "http://example.test/item", 32, token) else { return 11; };
+        if (last.body()[0] != 120) { return 12; }
+    }
+    {
+        client.clear_cache();
+        let first = try await http.cached_get_async(write client, "http://example.test/item", 32, token) else { return 7; };
+        if (first.revalidated() || first.body().len() != 3) { return 8; }
+        let second = try await http.cached_get_async(write client, "http://example.test/item", 32, token) else { return 9; };
+        if (!second.revalidated() || second.status() != 200 || second.body()[1] != 98) { return 10; }
+        let last = try await http.cached_get_async(write client, "http://example.test/item", 32, token) else { return 11; };
+        if (last.body()[0] != 120) { return 12; }
+    }
+    let dated = try http.cached_get(write client, "http://example.test/date", 32, token) else { return 28; };
+    if (dated.body().len() != 1) { return 29; }
+    match (http.cached_get(write client, "http://example.test/date", 32, stopped)) {
+        Err(.Cancelled) => {}, _ => { return 30; },
+    }
+    let updated = try await http.cached_get_async(write client, "http://example.test/date", 32, token) else { return 31; };
+    if (!updated.revalidated() || updated.body()[0] != 121) { return 32; }
+    let deferred = http.Proxy.http("http://127.0.0.1:PORT").challenge("Basic YTpi");
+    let challenged = try http.Client.builder(ctx.net).proxy(deferred).build() else { return 40; };
+    let granted = try challenged.get("http://example.test/guarded").send(token) else { return 41; };
+    if (granted.status() != 204) { return 42; }
+    let headers = alloc.array.Array<http.Header>.new();
+    headers.push(http.Header("Accept-Language", "pt"));
+    let en = alloc.array.Array<http.Header>.new();
+    en.push(http.Header("accept-language", "en"));
+    let a = try http.cached_get_with(write client, "http://example.test/v", headers, 10, token) else { return 43; };
+    let b = try await http.cached_get_with_async(write client, "http://example.test/v", en, 10, token) else { return 44; };
+    let hit = try await http.cached_get_with_async(write client, "http://example.test/v", headers, 10, token) else { return 46; };
+    let saved = hit.headers();
+    match (http.cached_get_with(write client, "http://example.test/v", headers, 0, token)) {
+        Err(.Http(.BodyLimit)) => {}, _ => { return 73; },
+    }
+    let other = try http.cached_get(write client, "http://example.test/age", 10, token) else { return 45; };
+    if (a.from_cache() || b.from_cache() || !hit.from_cache() || hit.revalidated() || hit.body()[0] != 112 || b.body()[0] != 101) { return 47; }
+    let stale = try http.cached_get(write client, "http://example.test/age", 10, token) else { return 48; };
+    if (!stale.revalidated()) { return 49; }
+    let before_hit = core.mem.alloc_count();
+    let fresh = try http.cached_get(write client, "http://example.test/age", 10, token) else { return 50; };
+    if (core.mem.alloc_count() != before_hit) { return 83; }
+    if (!fresh.from_cache() || fresh.revalidated()) { return 51; }
+    let invalid = alloc.array.Array<http.Header>.new();
+    invalid.push(http.Header("Bad Name", "bad"));
+    match (http.cached_get_with(write client, "http://example.test/age", invalid, 10, token)) {
+        Err(_) => {}, _ => { return 58; },
+    }
+    match (await http.cached_get_async(write client, "http://example.test/age", 10, stopped)) {
+        Err(.Cancelled) => {}, _ => { return 59; },
+    }
+    let before_variant = core.mem.alloc_count();
+    let retained = try http.cached_get_with(write client, "http://example.test/v", headers, 10, token) else { return 60; };
+    if (core.mem.alloc_count() != before_variant) { return 84; }
+    if (!retained.from_cache() || retained.body()[0] != 112) { return 61; }
+    let evicted = try await http.cached_get_with_async(write client, "http://example.test/v", en, 10, token) else { return 62; };
+    if (evicted.from_cache() || evicted.body()[0] != 101) { return 63; }
+    // Evict the first member of a Vary group, then hit the surviving sibling.
+    let fr = alloc.array.Array<http.Header>.new();
+    fr.push(http.Header("Accept-Language", "fr"));
+    let third = try http.cached_get_with(write client, "http://example.test/v", fr, 10, token) else { return 69; };
+    if (third.from_cache() || third.body()[0] != 122) { return 70; }
+    let survivor = try http.cached_get_with(write client, "http://example.test/v", en, 10, token) else { return 71; };
+    if (!survivor.from_cache() || survivor.body()[0] != 101) { return 72; }
+    let changed = try client.put("http://example.test/v").text("x").send(token) else { return 52; };
+    let now = try http.cached_get_with(write client, "http://example.test/v", en, 10, token) else { return 53; };
+    if (changed.status() != 204 || now.from_cache() || now.body()[0] != 122) { return 54; }
+    // Saved snapshots survive eviction, invalidation and an explicit clear.
+    client.clear_cache();
+    if (hit.body()[0] != 112 || a.body()[0] != 112 || survivor.body()[0] != 101) { return 74; }
+    let vary = try saved.find_from("Vary", 0) else { return 75; };
+    let value = try saved.value_at(vary) else { return 76; };
+    if (value.len() != 15 || value[0] != 65) { return 77; }
+    let old_headers = other.headers();
+    let new_headers = fresh.headers();
+    let old_age = try old_headers.find_from("Age", 0) else { return 78; };
+    let new_age = try new_headers.find_from("Age", 0) else { return 79; };
+    let old_value = try old_headers.value_at(old_age) else { return 80; };
+    let new_value = try new_headers.value_at(new_age) else { return 81; };
+    if (old_value[0] != 57 || new_value[0] != 48 || fresh.body()[0] != other.body()[0]) { return 82; }
+    let router = http.Router.new();
+    router.middleware((ctx) => guard(ctx));
+    if (!router.route("GET", "/hello", (ctx) => hello(ctx)) || router.route("GET", "/hello", (ctx) => hello(ctx))) { return 20; }
+    if (!router.route("GET","/users/:id",(ctx)=>user_reply(ctx))) { return 55; }
+    if (router.route("GET","/users/{other}",(ctx)=>hello(ctx)) || router.route("GET","/a/:id/:id",(ctx)=>hello(ctx))) { return 56; }
+    if (!router.route("GET","/users/me",(ctx)=>hello(ctx))) { return 57; }
+    let listener = try ctx.net.listen(net.SocketAddr.loopback_v4(0), 8) else { return 21; };
+    let address = try listener.local_addr() else { return 22; };
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return 26; };
+    let deadline = time.Deadline.after(time.Duration(10000000000));
+    {
+        let i = 0;
+        while (i < 7) {
+            let request = try http.accept_request(write listener, 4096, token, deadline) else { return 23; };
+            let sent = try http.serve_route<net.TcpStream, net.NetError>(router, write request) else { return 24; };
+            i = i + 1;
+        }
+    }
+    if (!router.route_async("GET", "/async/{id}", (ctx) => async_user(ctx))) { return 64; }
+    if (router.route("GET", "/async/:name", (ctx) => hello(ctx))) { return 65; }
+    if (router.route_async("GET", "/hello", (ctx) => async_user(ctx))) { return 66; }
+    router.middleware_async((ctx) => async_guard(ctx));
+    {
+        let i = 0;
+        while (i < 9) {
+            let request = try await http.accept_request_async(write listener, 4096, token, deadline) else { return 23; };
+            let sent = try await http.serve_route_async<net.TcpStream, net.NetError>(router, write request) else { return 24; };
+            i = i + 1;
+        }
+    }
+    let last = try await http.accept_request_async(write listener, 4096, token, deadline) else { return 67; };
+    match (await http.serve_route_async<net.TcpStream, net.NetError>(router, write last)) {
+        Err(.Cancelled) => {}, _ => { return 68; },
+    }
+    return 0;
+}

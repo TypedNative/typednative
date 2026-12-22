@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (d): a closure that captures a view of a local and is returned escapes the local it views.
+function mk(): function() -> void {
+    let write x: Slice<u8> = [1, 2]; //~ ERROR E5410
+    let read v = x[0..2];
+    let f = () => {
+        print(v[0]);
+    };
+    return f;
+}
+function main(): void {
+    let g = mk();
+    g();
+}

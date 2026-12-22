@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 48 §5.1/§5.4: an extension-level `where T.Implements(I)` predicate is
+// the same predicate as a header bound and gates the block's applicability.
+// Here the predicate is satisfied, so the extension applies. Runtime output is
+// locked by the C/LLVM differential in `crates/driver/tests/codegen.rs`.
+
+interface Marker {
+    function mark(read self): i32;
+}
+
+struct Yes {
+    v: i32,
+}
+
+Yes implements Marker {
+    function mark(read self): i32 { return self.v; }
+}
+
+struct Wrap<T> {
+    value: T,
+}
+
+extension<T> Wrap<T> where T.Implements(Marker) {
+    function tag(read self): i32 { return 1; }
+}
+
+function main(): void {
+    let w = Wrap(Yes(1));
+    print(w.tag());
+}

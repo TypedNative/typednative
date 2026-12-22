@@ -1,0 +1,13 @@
+[package]
+name = "ffi-c"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ty = { workspace = true }
+resolve = { workspace = true }
+
+[dev-dependencies]
+parser = { workspace = true }
+span = { workspace = true }

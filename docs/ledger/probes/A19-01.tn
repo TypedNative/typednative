@@ -1,0 +1,25 @@
+// A19-01 (impl-defect, alta): `--strict-memory` accepted a GC-managed
+// allocation whose only binding is a borrow (`let read c = Counter(1)` — the
+// allocation site is the only place the obligation is visible). Defect
+// outcome (while open): `accepts`; now `rejects:E2001` (A19-01, analyses
+// `mir_storage` — the allocation-site dedup no longer treats a `read`/`write`
+// borrow as carrying the storage obligation, P19.6.1 / P27.5.4).
+//
+// The array literal below was the original probe target. It stays `accepts`
+// under `--strict-memory` and is **out of v1 scope** by spec: phase-20 §6.1
+// rev 2 puts runtime/standard-library allocations of `Heap + Owned`
+// values (`string`/`Format`, slices, `Array<T>`, `tn_default_alloc`) out of
+// scope, because their GC backing is the phase-16 deterministic-free debt
+// (`tn_dealloc` is a no-op) — another root cause, not a `mir_storage` defect
+// (A20-01, spec change `ff27b71`; the phase-16 free is not implemented here).
+class Counter {
+    n: i32,
+}
+
+function main(): i32 {
+    let read c = Counter(1);
+    print(c.n);
+    let xs = [1, 2, 3];
+    print(xs[0]);
+    return 0;
+}

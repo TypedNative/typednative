@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0314
+
+meta function ignore(n: i64): i64 {
+    return 0;
+}
+
+const BAD: i64 = ignore(18446744073709551615);
+
+function main(): void {
+    print(BAD);
+}

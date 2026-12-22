@@ -1,0 +1,37 @@
+//@ run-pass
+// Phase 32 §5.3 / P32.5.1 (RC-11 A32-01): a generic struct instance honors its
+// declaration's `@align(N)` and `@repr(packed)`, so `size_of`/`align_of`, the
+// element stride, and nested field offsets agree in C and LLVM. Before the fix
+// both backends ignored them while `size_of` honored them.
+@align(32)
+struct Aligned<T> {
+    v: T,
+}
+
+@repr(packed)
+struct Packed<T> {
+    a: i8,
+    b: T,
+}
+
+struct Holder {
+    a: Aligned<i32>,
+    b: Aligned<i32>,
+}
+
+function main(): void {
+    print(size_of<Aligned<i32>>());
+    print(align_of<Aligned<i32>>());
+    print(size_of<Packed<i32>>());
+    print(align_of<Packed<i32>>());
+    print(size_of<Holder>());
+    let h = Holder(Aligned(1), Aligned(2));
+    print(address_of(h.b) % 32 == 0);
+    print(h.b.v);
+    // The element stride of a heap slice of a packed instance is its packed
+    // size (5), not the natural 8.
+    let xs = [Packed(1, 2), Packed(3, 4)];
+    print(address_of(xs[1]) - address_of(xs[0]));
+    print(xs[1].b);
+    print("\n");
+}

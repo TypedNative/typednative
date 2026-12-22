@@ -1,0 +1,7 @@
+//@ compile-fail
+// Phase 33 §13 item 1: the set of facts is closed (`os`, `arch`, `abi`, `pointer_bits`,
+// `endian`); any other member of `target` is E0304, in an expression and in a predicate.
+function main(): void {
+    println(target.bogus); //~ ERROR E0304
+    when (target.cpu == "x") { println(1); } else { println(2); } //~ ERROR E0304
+}

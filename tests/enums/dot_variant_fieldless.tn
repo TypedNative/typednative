@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 46 rev 10: leading-`.` fieldless variant patterns, including an
+// or-pattern whose alternatives are both leading-`.` variants (union coverage
+// still exhausts the domain).
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function tag(read c: Color): i32 {
+    match (c) {
+        .Red => { return 0; },
+        .Green | .Blue => { return 1; },
+    }
+}
+
+function main(): void {
+    print(tag(Color.Red));
+    print(tag(Color.Green));
+    print(tag(Color.Blue));
+}

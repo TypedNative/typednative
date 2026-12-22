@@ -1,0 +1,6 @@
+// A45-09: `Atomic<T>` cannot be a global initializer: `eval_const_expr` has no constructor of a
+// library type with a constant layout, so E4502 "requires runtime execution" is reported, and the
+// design §19 remedy for a global counter (E4701 names `Atomic`) is not constructible as a global.
+import core.atomic.Atomic;
+let counter: Atomic<i64> = Atomic<i64>(0);
+function main(): void { print(1); }

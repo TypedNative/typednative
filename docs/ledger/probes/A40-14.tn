@@ -1,0 +1,18 @@
+// A40-14: E4005 checks only the value type's own `@fixed_address`, not the
+// structural `T.FixedAddress` property. `H` is structurally fixed-address
+// through `f`, so it can never become freely movable (P40.4.7), but `unpin`
+// accepts it. Defect-time outcome: prints `1`.
+@fixed_address
+struct F {
+    v: i32,
+}
+
+struct H {
+    f: F,
+}
+
+function main(): void {
+    let pinned = pin(H(F(1)));
+    let unpinned = unpin(pinned);
+    print(unpinned.f.v);
+}

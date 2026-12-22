@@ -1,0 +1,11 @@
+// RC-01 (crate-review ty P2, CR-ty-03): `TyCtx::unify` ignored a fixed array's
+// length, so `[i32; 4]` was accepted where `[i32; 3]` was expected (a soundness
+// bug: the callee's C/LLVM type disagreed with the argument's). Recorded open;
+// the same defect was fixed as A03-06 (E0301). While the gap is OPEN the program
+// was accepted; after the fix it is E0301.
+function takes3(xs: [i32; 3]): void { print(xs[0]); }
+
+function main(): void {
+    let a: [i32; 4] = [1, 2, 3, 4];
+    takes3(a);
+}

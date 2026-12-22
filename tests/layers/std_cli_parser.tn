@@ -1,0 +1,156 @@
+//@ run-pass
+// Phase 50 section 5.14 (rev 117): `std.cli` parses `--flag`, `--opt value`, `--opt=value`, short
+// groups, `--`, required positionals, and reports each error; a non-UTF-8 positional stays exact.
+import std.context;
+import std.cli;
+import std.cli.CliError;
+import std.cli.Matches;
+import std.cli.Parser;
+import std.cli.ValueError;
+import std.env;
+import std.env.VarError;
+import std.path.Path;
+import alloc.array;
+import alloc.string as text;
+
+function tool(): Parser {
+    return Parser.new("tool").flag("verbose", "v").flag("quiet", "q").option("jobs", "j").positional("input");
+}
+
+function argv(read words: [string]): array.Array<Path> {
+    let out = array.Array<Path>.new();
+    out.push(Path.from_str("tool"));
+    for w of words {
+        out.push(Path.from_str(w));
+    }
+    return out;
+}
+
+function is_named(read p: Path, name: string): bool {
+    let other = Path.from_str(name);
+    return p.as_slice().equals(other.as_slice());
+}
+
+function error_code(read e: CliError): i64 {
+    match (e) {
+        .BadDeclaration(_) => { return 1; },
+        .UnknownOption(_) => { return 2; },
+        .MissingValue(_) => { return 3; },
+        .UnexpectedValue(_) => { return 4; },
+        .MissingPositional(_) => { return 5; },
+        .ExtraPositional(_) => { return 6; },
+    }
+}
+
+function value_code(read e: ValueError): i64 {
+    match (e) {
+        .Undeclared => { return 11; },
+        .Absent => { return 12; },
+        .NotText => { return 13; },
+        .Parse(_) => { return 14; },
+    }
+}
+
+// Prints `verbose quiet jobs input-ok`, or the parse error code.
+function run(read words: [string]): void {
+    let args = argv(words);
+    match (tool().parse_from(args)) {
+        Ok(m) => {
+            print(m.flag("verbose"));
+            print(" ");
+            print(m.flag("quiet"));
+            print(" ");
+            match (cli.value_as<i64>(m, "jobs")) {
+                Ok(j) => { print(j); },
+                Err(e) => { print(value_code(e)); },
+            }
+            print(" ");
+            let input = m.positional_os("input");
+            if (input is Path) {
+                println(is_named(input, "in.txt"));
+            } else {
+                println("none");
+            }
+        },
+        Err(e) => { println(error_code(e)); },
+    }
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    run(["in.txt"]);
+    run(["--verbose", "--jobs", "4", "in.txt"]);
+    run(["--jobs=8", "-q", "in.txt"]);
+    run(["-vqj3", "in.txt"]);
+    run(["-vj", "5", "in.txt"]);
+    run(["--", "--jobs"]);
+    run(["--jobs", "x", "in.txt"]);
+    run(["--jobs", "1", "--jobs", "2", "in.txt"]);
+    run(["--nope", "in.txt"]);
+    run(["-z", "in.txt"]);
+    run(["in.txt", "--jobs"]);
+    run(["--verbose=yes", "in.txt"]);
+    run([]);
+    run(["in.txt", "extra"]);
+    run(["-", ]);
+
+    // A bad declaration is reported by the parse.
+    match (Parser.new("t").flag("--bad", "").parse_from(argv([]))) {
+        Ok(_) => { println(0); },
+        Err(e) => { println(error_code(e)); },
+    }
+    match (Parser.new("t").flag("a", "xy").parse_from(argv([]))) {
+        Ok(_) => { println(0); },
+        Err(e) => { println(error_code(e)); },
+    }
+    match (Parser.new("t").flag("a", "").option("a", "").parse_from(argv([]))) {
+        Ok(_) => { println(0); },
+        Err(e) => { println(error_code(e)); },
+    }
+
+    // A positional that is not UTF-8 is kept exact; its typed read is NotText.
+    let raw = array.Array<Path>.new();
+    raw.push(Path.from_str("t"));
+    let bytes = array.Array<u8>.new();
+    bytes.push(0xFF);
+    bytes.push(0x31);
+    raw.push(Path.from_bytes(bytes.slice()));
+    match (Parser.new("t").positional("n").parse_from(raw)) {
+        Ok(m) => {
+            let kept = m.positional_os("n");
+            if (kept is Path) {
+                println(kept.len());
+            }
+            match (cli.positional_as<i64>(m, "n")) {
+                Ok(_) => { println(0); },
+                Err(e) => { println(value_code(e)); },
+            }
+            match (cli.value_as<i64>(m, "jobs")) {
+                Ok(_) => { println(0); },
+                Err(e) => { println(value_code(e)); },
+            }
+        },
+        Err(e) => { println(error_code(e)); },
+    }
+
+    let usage = tool().usage();
+    let expected: text.String = "usage: tool [-v|--verbose] [-q|--quiet] [-j|--jobs <jobs>] <input>";
+    println(usage.as_slice().equals(expected.as_slice()));
+
+    // The process arguments: `tn run` passes none, so the required positional is missing.
+    match (tool().parse(ctx.environment)) {
+        Ok(_) => { println(0); },
+        Err(e) => { println(error_code(e)); },
+    }
+
+    // A typed variable: missing here (the runner sets no such variable).
+    match (env.var_as<i64>(ctx.environment, "TN_STD_CLI_FIXTURE_UNSET")) {
+        Ok(_) => { println(0); },
+        Err(e) => {
+            match (e) {
+                .Missing => { println(21); },
+                .NotText => { println(22); },
+                .Parse(_) => { println(23); },
+            }
+        },
+    }
+}

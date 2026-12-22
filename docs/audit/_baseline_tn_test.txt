@@ -1,0 +1,69 @@
+warning: tests\classes\handle_storage_traced.tn: test_runner ignores expect-stdout; use tests/ui.rs
+c:
+  type: class
+  access: owner
+  location: heap
+  lifetime: traced
+  reason: class/interface handle requires managed storage (GC-managed object)
+x:
+  type: class
+  access: owner
+  location: heap
+  lifetime: traced
+  reason: class/interface handle requires managed storage (GC-managed object)
+warning: tests\storage\explain_memory.tn: test_runner ignores expect-stdout; use tests/ui.rs
+u:
+  type: User
+  access: owner
+  location: heap
+  lifetime: owned
+  reason: escapes its frame (single owner)
+v:
+  type: User
+  access: owner
+  location: stack
+  lifetime: local
+  reason: frame-bounded
+warning: tests\storage\fallback_explained.tn: test_runner ignores expect-stdout; use tests/ui.rs
+count:
+  type: i32
+  access: owner
+  location: heap
+  lifetime: owned
+  reason: escapes its frame (single owner)
+$t:
+  type: function
+  access: owner
+  location: heap
+  lifetime: traced
+  reason: escaping closure requires managed storage
+warning: tests\storage\interface_value_traced.tn: test_runner ignores expect-stdout; use tests/ui.rs
+self:
+  type: class
+  access: read
+  location: stack
+  lifetime: local
+  reason: frame-bounded
+c:
+  type: class
+  access: owner
+  location: heap
+  lifetime: traced
+  reason: class/interface handle requires managed storage (GC-managed object)
+s:
+  type: interface
+  access: owner
+  location: heap
+  lifetime: traced
+  reason: class/interface handle requires managed storage (GC-managed object)
+x:
+  type: interface
+  access: owner
+  location: heap
+  lifetime: traced
+  reason: class/interface handle requires managed storage (GC-managed object)
+warning: tests\trusted\trusted_report.tn: test_runner ignores expect-stdout; use tests/ui.rs
+trusted f
+trusted g
+966 passed, 0 failed
+exit=0

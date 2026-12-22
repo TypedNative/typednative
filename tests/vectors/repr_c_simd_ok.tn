@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 32 control for E3203: the same SIMD field types are fine WITHOUT
+// `@repr(C)` — plain structs holding `vec`/`simd`/`mat`/`mask` check and lower
+// normally (both backends; see `repr_c_simd_without_repr` in codegen.rs).
+
+struct HoldsSimd {
+    v: vec<f32, 4>,
+    s: simd<i32, 4>,
+    m: mat<f32, 2, 2>,
+    k: mask<4>,
+}
+
+function main(): void {
+    let v = vec<f32, 4>(1.0, 2.0, 3.0, 4.0);
+    let s = simd<i32, 4>(1, 2, 3, 4);
+    let m = mat<f32, 2, 2>(1.0, 2.0, 3.0, 4.0);
+    let k = s > simd<i32, 4>(2, 2, 2, 2);
+    let h = HoldsSimd(v, s, m, k);
+    print(h.v.x);
+    print(h.s[0]);
+    print(reduce_add(h.s));
+    print(any(h.k));
+}

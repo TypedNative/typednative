@@ -1,0 +1,9 @@
+//@ compile-fail
+import alloc.allocator;
+import core.task.yield_now;
+struct Bad {}
+Bad implements allocator.Allocator {
+ function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> { await yield_now(); return Err(allocator.AllocError.OutOfMemory); } //~ ERROR E4722
+ function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {}
+}
+function main(): void { let write b=Bad(); let r=b.allocate(allocator.Layout.of<u8>()); }

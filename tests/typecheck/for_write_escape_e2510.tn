@@ -1,0 +1,24 @@
+//@ compile-fail
+// BLK-3 slice 2 (Phase 24 rev 27): the loop element is a place, so it cannot be returned as an
+// owned value when its payload owns state (E2510, the slice-1 rule).
+import alloc.array;
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function leak(write a: alloc.array.Array<H>): H {
+    for write v of a {
+        return v; //~ ERROR E2510
+    }
+    return H(0);
+}
+
+function main(): void {}

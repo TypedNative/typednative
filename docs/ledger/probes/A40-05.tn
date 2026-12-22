@@ -1,0 +1,15 @@
+// A40-05: the address of a frame local returned as a `usize` dangles after the call. Phase 40 rev 12:
+// E4012. It used to be accepted.
+function leak(): usize {
+    let x: i32 = 7;
+    return address_of(x);
+}
+function leak2(): usize {
+    let x: i32 = 7;
+    let a = address_of(x);
+    return a;
+}
+function main(): void {
+    print(leak());
+    print(leak2());
+}

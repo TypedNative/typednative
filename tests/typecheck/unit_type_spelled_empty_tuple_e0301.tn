@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 03 rev 35: `void` is the one unit type; `()` is its value. `()` in a type position (an empty tuple
+// type) is E0301 with a note naming `void`, instead of a second type that `Ok(())` does not fit.
+enum E {
+    Bad,
+}
+
+function main(): void {
+    let r: Result<(), E> = Ok(());
+    print(1);
+}

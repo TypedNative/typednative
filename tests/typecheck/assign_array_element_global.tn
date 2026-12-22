@@ -1,0 +1,18 @@
+//@ run-pass
+// RC-23 / A06-01: an indexed element store through a **global** base
+// (`g[i] = v`) has no indexed MIR *place*, so the lowering loads the global
+// array into a temporary, applies the bounds-checked `IndexSet` to the
+// temporary, and writes it back into the global. Before this it was refused
+// with E9002. The global is initialized by a whole-array assignment first
+// (element stores into an `undefined` global still read it, E4505).
+
+let g: [i32; 3] = undefined;
+
+function main(): void {
+    g = [1, 2, 3];
+    g[0] = 9;
+    print(g[0]); print(g[1]); print(g[2]);
+
+    for i in 0..3 { g[i] = i + 10; }
+    for i in 0..3 { print(g[i]); }
+}

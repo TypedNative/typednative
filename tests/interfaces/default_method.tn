@@ -1,0 +1,27 @@
+//@ run-pass
+// Interface default methods are instantiated per implementer: `show` runs the
+// interface body with `Self` bound to `User`, and its `self.display()` call
+// resolves to the concrete implementation.
+
+interface Display {
+    function display(read self): string;
+
+    function show(read self): void {
+        print(self.display());
+    }
+}
+
+struct User {
+    name: string,
+}
+
+User implements Display {
+    function display(read self): string {
+        return self.name.clone();
+    }
+}
+
+function main(): void {
+    let u = User("dan");
+    u.show();
+}

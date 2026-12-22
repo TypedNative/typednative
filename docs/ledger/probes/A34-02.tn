@@ -1,0 +1,23 @@
+// `mat3<f32>`/`vec<f32,12>` lay out 48/16 (not 80/48), and a class holding a
+// `mat3` is allocated/`sizeof`-ed consistently (the class-object half was
+// A34-01; the defect was a misaligned `movaps` -> `crash`). Both backends now
+// print `7 48 16 1`.
+class M {
+    m: mat3,
+    n: i32,
+}
+function main(): void {
+    let m = M(mat3(
+        vec3(1.0, 2.0, 3.0),
+        vec3(4.0, 5.0, 6.0),
+        vec3(7.0, 8.0, 9.0),
+    ), 7);
+    print(m.n);
+    print(" ");
+    print(size_of<mat3>());
+    print(" ");
+    print(align_of<mat3>());
+    print(" ");
+    let v = m.m * vec3(1.0, 0.0, 0.0);
+    print(v.x);
+}

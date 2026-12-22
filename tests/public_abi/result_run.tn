@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 53 §2.8/§2.15: failure is data. A `Result` result crosses the boundary
+// as `{ tag: u8, payload }` (tag 0 ok, 1 error) written through a leading
+// out-pointer; the C host in crates/driver/tests/public_abi.rs reads it.
+
+@abi("demo.fallible", major = 1)
+extern(public) function half(read x: i32): Result<i32, u8> {
+    if (x % 2 != 0) {
+        return Err(1);
+    }
+    return Ok(x / 2);
+}
+
+@abi("demo.fallible", major = 1)
+extern(public) function check(read x: i32): Result<void, i64> {
+    if (x < 0) {
+        return Err(-1);
+    }
+    return Ok(());
+}
+
+function main(): void {
+    let a = half(8);
+    match (a) {
+        Ok(v) => print(v),
+        Err(e) => print(e),
+    }
+    print("\n");
+    let b = half(7);
+    match (b) {
+        Ok(v) => print(v),
+        Err(e) => print(e),
+    }
+}

@@ -1,0 +1,26 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 §5.6 (rev 10): a field moved out of an aggregate gets its own drop
+// flag, so the aggregate's drop skips the neutralized slot. `O` has no declared
+// destructor; its field `r` does. `print(0)` prints 0 and `r`'s destructor
+// prints 7 — "07", not "070": before the fix the aggregate's glue ran `H::drop`
+// on the zeroed sub-place. The differential asserts byte-identical stdout on
+// both backends.
+
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct O { r: H }
+
+function main(): void {
+    let o = O(H(7));
+    let move r = o.r;
+    print(0);
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+// C3 (phase 55 §2.1 item 2): the domain must be a struct, a class or an
+// instantiated type parameter; an enum has no fields to iterate.
+enum Color { Red, Green }
+
+function main(): void {
+    for field f of Color.Fields { //~ ERROR E3501
+        println(f.name);
+    }
+}

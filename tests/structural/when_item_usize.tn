@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 55 \u00a72.2 (I2): an item-level `when` contributes the declarations of the
+// first arm whose predicate holds. The predicate is decided from declarations
+// written outside the blocks (here a builtin type).
+when (usize.Size == 8) {
+    function word_bits(): i32 {
+        return 64;
+    }
+} else {
+    function word_bits(): i32 {
+        return 32;
+    }
+}
+
+function main(): void {
+    println(word_bits());
+}

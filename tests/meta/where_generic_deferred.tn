@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 42 Layer A (**E4201**): a `where` on a still-generic operand is deferred
+// to the caller, which must guarantee the property itself (the same rule a method
+// gets, E4804). Without the recheck the deferral was accepted even when no caller
+// guaranteed it — `relay<T>` below has no `where T.Copyable`.
+function store<T>(value: T) where T.Copyable {
+    let keep = value;
+}
+
+function relay<T>(value: T) {
+    store(value); //~ ERROR E4201
+}
+
+struct Fixed {
+    v: i32,
+}
+
+function main(): void {
+    relay(Fixed(1));
+}

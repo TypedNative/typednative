@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 24 §5.5 (G08): a call through a generic bound whose call-site access
+// satisfies the contract method's declared receiver access dispatches to the
+// concrete implementation. A `write`-bound `T: Mover` receiver calls the
+// `write self` contract method and the mutation lands.
+
+interface Mover {
+    function bump(write self): i32;
+}
+
+struct Box2 {
+    v: i32,
+}
+
+Box2 implements Mover {
+    function bump(write self): i32 {
+        self.v = self.v + 1;
+        return self.v;
+    }
+}
+
+function poke<T: Mover>(write x: T): i32 {
+    return x.bump();
+}
+
+function main(): void {
+    let b = Box2(41);
+    print(poke(b));
+    print(b.v);
+}

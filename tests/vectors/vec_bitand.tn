@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 30 §2.14: the bitwise operators are not defined for a `vec` (only
+// `+ - * /` and unary `-`). `vec_f32 & vec_f32` used to be accepted and then
+// emit `and <N x float>` (invalid IR).
+
+function main(): void {
+    let a = vec<i32, 2>(1, 2);
+    let b = vec<i32, 2>(3, 4);
+    let c = a & b;
+    print(c[0]);
+}

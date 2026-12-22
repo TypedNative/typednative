@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E4602
+// A variant already covered by an earlier or-pattern arm can never be
+// selected: the second `B()` is unreachable (E4602). Every variant is still
+// covered, so there is no E0311.
+
+enum C {
+    A,
+    B,
+    D,
+}
+
+function f(read c: C): i32 {
+    match (c) {
+        .A() | .B() => { return 1; },
+        .B() => { return 2; },
+        .D() => { return 3; },
+    }
+}
+
+function main(): void {
+    print(f(C.A));
+}

@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+import std.math;
+function main(): void {
+    let q = math.Quat.identity().then(math.Quat64.identity());
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 5: a `with_allocator` form is accepted for any allocator
+// the program supplies; `println` of a scalar does not allocate.
+import alloc.array;
+
+import alloc.allocator;
+
+function main(): void {
+    println(7);
+    let write sys = allocator.SystemAllocator();
+    let xs = array.Array<u32>.with_allocator(write sys);
+
+    xs.push(1);
+    xs.push(2);
+    println(xs.len());
+}

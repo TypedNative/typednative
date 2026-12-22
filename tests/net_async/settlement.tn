@@ -1,0 +1,90 @@
+//@ run-pass
+import std.context;
+
+import std.net;
+
+import std.time;
+
+import core.cancellation;
+
+import alloc.array;
+
+function main(ctx: std.context.ProcessContext): void {
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 8) else {
+        return;
+    };
+    let addr = try listener.local_addr() else {
+        return;
+    };
+    // Merely constructing and dropping a cold task must not initiate a connection.
+    {
+        let cold = ctx.net.connect_async(addr);
+    }
+    match (await listener.accept_async_until(std.time.Deadline.after(std.time.Duration(1000000)))) {
+        Err(.TimedOut) => {
+            println("cold");
+        },
+        else => {
+            println("wrong");
+        },
+    }
+    let restrictions = std.net.NetRestrictions.new();
+    let denied = try ctx.net.restrict(restrictions) else {
+        return;
+    };
+    match (await denied.connect_async(addr)) {
+        Err(.PermissionDenied) => {
+            println("authority");
+        },
+        else => {
+            println("wrong");
+        },
+    }
+    let stopped = core.cancellation.CancelToken.signaled();
+    stopped.cancel();
+    match (await listener.accept_async_cancellable(stopped, std.time.Deadline.never())) {
+        Err(.Cancelled) => {
+            println("cancelled-accept");
+        },
+        else => {
+            println("wrong");
+        },
+    }
+    // Timed-out/cancelled accept leaves the same listener usable.
+    let client = try await ctx.net.connect_async_until(addr, std.time.Deadline.never()) else {
+        return;
+    };
+    let server = try await listener.accept_async() else {
+        return;
+    };
+    let bytes = alloc.array.Array<u8>.new();
+    let i: usize = 0;
+    while (i < 131072) {
+        bytes.push(42);
+        i += 1;
+    }
+    let put = try await client.write_async(bytes.slice()) else {
+        return;
+    };
+    println(put > 0 && put <= 65536);
+    let write buffer = alloc.array.Array<u8>.new();
+    buffer.push(0);
+    let got = try await server.read_async_until(write buffer.slice_mut(), std.time.Deadline.never()) else {
+        return;
+    };
+    println(buffer.slice()[0]);
+    let shut = try await client.shutdown_write_async() else {
+        return;
+    };
+    let again = try await client.shutdown_write_async_cancellable(stopped, std.time.Deadline.after(std.time.Duration(0))) else {
+        return;
+    };
+    match (await client.write_async(bytes.slice())) {
+        Err(.InvalidState) => {
+            println("closed-write");
+        },
+        else => {
+            println("wrong");
+        },
+    }
+}

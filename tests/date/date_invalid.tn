@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 58 section 2.2: construction never yields an invalid value.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateError;
+
+function show(move r: Result<Date, DateError>): void {
+    let d = try r else (let e) {
+        match (e) {
+            .OutOfRange => { println("OutOfRange"); },
+            .InvalidDate => { println("InvalidDate"); },
+            _ => { println("other"); },
+        }
+        return;
+    };
+    println(dt.day(d));
+}
+
+function main(): void {
+    show(dt.date(2026, 2, 29));
+    show(dt.date(2026, 13, 1));
+    show(dt.date(2026, 4, 31));
+    show(dt.date(2026, 0, 10));
+    show(dt.date(1000000, 1, 1));
+    show(dt.date(-999999, 1, 1));
+    show(dt.date(2024, 2, 29));
+}

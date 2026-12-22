@@ -1,0 +1,6 @@
+//@ compile-fail
+// Phase 35 rev 12: `.index` exists only on a `for type` variable.
+function main(): void {
+    let n = i32.index; //~ ERROR E3513
+    print(n);
+}

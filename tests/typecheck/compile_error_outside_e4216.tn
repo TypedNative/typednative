@@ -1,0 +1,5 @@
+//@ compile-fail
+// Phase 42 rev 25: `compile_error` outside a `when` arm or a structural loop body is E4216.
+function main(): void {
+    compile_error("nothing selects this"); //~ ERROR E4216
+}

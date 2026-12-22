@@ -1,0 +1,6 @@
+//@ run-pass
+import core.task.yield_now;
+let calls: i32 = 0;
+async function child(x: i32): i32 { calls += 1; await yield_now(); calls += 10; return x + 1; }
+async function parent(x: i32): i32 { let y = await child(x); await yield_now(); return y + 1; }
+function main(): void { let task = parent(40); println(calls); println(await task); println(calls); }

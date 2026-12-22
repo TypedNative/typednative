@@ -1,0 +1,174 @@
+import alloc.array;
+import alloc.string as s;
+import alloc.collections as c;
+import std.json as j;
+import std.toml as t;
+import core.mem;
+
+@derive(Json, Toml)
+struct Keys { table: c.Map<s.String, [i32; 1]> }
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Named { @serde(rename="a.b", alias="legacy") id: i32 }
+
+@derive(Json, Toml)
+struct Numbers<T> { values: [T; 2] }
+
+function j_parts(read parts: Slice<j.PathSegment>): i32 {
+    if (parts.len() != 3) { return 31; }
+    match (parts[1]) {
+        .Key(k) => { if (!k.as_slice().equals(s.string_view("a.b[1]"))) { return 32; } },
+        _ => { return 33; }
+    }
+    match (parts[2]) { .Index(i) => { if (i != 0) { return 34; } }, _ => { return 35; } }
+    return 0;
+}
+
+function t_parts(read parts: Slice<t.PathSegment>): i32 {
+    if (parts.len() != 3) { return 31; }
+    match (parts[1]) {
+        .Key(k) => { if (!k.as_slice().equals(s.string_view(""))) { return 32; } },
+        _ => { return 33; }
+    }
+    match (parts[2]) { .Index(i) => { if (i != 0) { return 34; } }, _ => { return 35; } }
+    return 0;
+}
+
+@derive(FromJson, FromToml)
+struct StrictWrapper { @serde(flatten) named: Named }
+
+function unknown_json(): j.JsonDecodeError {
+    let doc = try j.parse("{\"v.1[0]\":42}") else { return j.JsonDecodeError.InvalidValue; };
+    let x = try j.from_value<StrictWrapper>(doc) else (let err) { return err; };
+    return j.JsonDecodeError.InvalidValue;
+}
+
+function unknown_toml(): t.TomlDecodeError {
+    let doc = try t.parse("'v.1[0]'=42") else { return t.TomlDecodeError.InvalidValue; };
+    let x = try t.from_value<StrictWrapper>(doc) else (let err) { return err; };
+    return t.TomlDecodeError.InvalidValue;
+}
+
+function positions(): i32 {
+    match (j.decode<StrictWrapper>("{\r\n  \"leg\\u0061cy\": false}")) {
+        Err(.Conversion(e)) => {
+            let at = try e.position else { return 51; };
+            if (at.line != 2 || at.column != 18) { return 52; }
+        },
+        _ => { return 53; }
+    }
+    match (t.decode<StrictWrapper>("# alias\nlegacy = false")) {
+        Err(.Conversion(e)) => {
+            let at = try e.position else { return 54; };
+            if (at.line != 2 || at.column != 10) { return 55; }
+        },
+        _ => { return 56; }
+    }
+    match (j.decode<Numbers<i32>>("{\"values\":[1,\n false]}")) {
+        Err(.Conversion(e)) => {
+            let at = try e.position else { return 57; };
+            if (at.line != 2 || at.column != 2) { return 58; }
+        },
+        _ => { return 59; }
+    }
+    match (t.decode<Keys>("[table]\n'a.b'=[false]")) {
+        Err(.Conversion(e)) => {
+            let at = try e.position else { return 60; };
+            if (at.line != 2 || at.column != 8) { return 61; }
+        },
+        _ => { return 62; }
+    }
+    match (j.decode<Named>("{}")) {
+        Err(.Conversion(e)) => { if (e.position is j.SourcePosition) { return 63; } },
+        _ => { return 64; }
+    }
+    let doc = try t.parse("legacy=false") else { return 65; };
+    match (t.from_value_detailed<Named>(doc)) {
+        Err(e) => { if (e.position is t.SourcePosition) { return 66; } },
+        _ => { return 67; }
+    }
+    return 0;
+}
+
+function exercise(): i32 {
+    let pos = positions();
+    if (pos != 0) { return pos; }
+    // Both input trees have been dropped when their errors are inspected.
+    match (unknown_json()) {
+        .UnknownField(key) => { if (!key.as_slice().equals(s.string_view("v.1[0]"))) { return 41; } },
+        _ => { return 42; }
+    }
+    match (unknown_toml()) {
+        .UnknownField(key) => { if (!key.as_slice().equals(s.string_view("v.1[0]"))) { return 43; } },
+        _ => { return 44; }
+    }
+    match (j.decode<Numbers<i32>>("{\"values\":[1]}")) {
+        Err(.Conversion(e)) => {
+            let a = try e.expected_length else { return 23; };
+            let b = try e.actual_length else { return 24; };
+            if (a != 2 || b != 1 || e.segments.len() != 1) { return 25; }
+        },
+        _ => { return 26; }
+    }
+    match (t.decode<Numbers<i32>>("values=[1,2,3]")) {
+        Err(.Conversion(e)) => {
+            let a = try e.expected_length else { return 27; };
+            let b = try e.actual_length else { return 28; };
+            if (a != 2 || b != 3 || e.segments.len() != 1) { return 29; }
+        },
+        _ => { return 30; }
+    }
+    match (j.decode<Keys>("{\"table\":{\"a.b[1]\":[false]}}")) {
+        Err(.Conversion(e)) => {
+            if (!e.path.as_slice().equals(s.string_view("table[\"a.b[1]\"][0]"))) { return 1; }
+            let code = j_parts(e.segments.slice());
+            if (code != 0) { return code; }
+        },
+        _ => { return 2; }
+    }
+    match (t.decode<Keys>("[table]\n''=[false]")) {
+        Err(.Conversion(e)) => {
+            if (!e.path.as_slice().equals(s.string_view("table[\"\"][0]"))) { return 3; }
+            let code = t_parts(e.segments.slice());
+            if (code != 0) { return code; }
+        },
+        _ => { return 4; }
+    }
+    match (j.decode<Named>("{}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("[\"a.b\"]"))) { return 5; } },
+        _ => { return 6; }
+    }
+    match (t.decode<Named>("'x[0]'=4")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("[\"x[0]\"]"))) { return 7; } },
+        _ => { return 8; }
+    }
+    let ok = try j.decode<StrictWrapper>("{\"legacy\":3}") else { return 45; };
+    if (ok.named.id != 3) { return 46; }
+    let nan = sqrt(-1.0);
+    let bad = Numbers<f64>([1.0, nan]);
+    let normal = try j.encode<Numbers<f64>>(bad) else { return 9; };
+    let compat = try j.encode_with<Numbers<f64>>(bad, .Null) else { return 10; };
+    if (!normal.as_slice().equals(compat.as_slice())) { return 11; }
+    match (j.encode_with<Numbers<f64>>(bad, .Reject)) { Err(.NonFinite) => {}, _ => { return 12; } }
+    match (j.encode_with<f64>(nan, .Reject)) { Err(.NonFinite) => {}, _ => { return 13; } }
+    let inf = try t.decode<Numbers<f32>>("values=[+inf,-inf]") else { return 14; };
+    match (j.encode_with<Numbers<f32>>(inf, .Reject)) { Err(.NonFinite) => {}, _ => { return 15; } }
+    let exact = try j.decode<Numbers<f64>>("{\"values\":[9007199254740992,9007199254740993]}") else { return 16; };
+    if (exact.values[0] != exact.values[1] || exact.values[0] != 9007199254740992.0) { return 17; }
+    let rounded = try t.decode<Numbers<f32>>("values=[16777216.0,16777217.0]") else { return 18; };
+    if (rounded.values[0] != rounded.values[1]) { return 19; }
+    let safe = try j.encode_with<Numbers<f32>>(rounded, .Reject) else { return 20; };
+    let back = try j.decode_slice<Numbers<f32>>(safe.as_slice()) else { return 21; };
+    if (back.values[0] != rounded.values[0]) { return 22; }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

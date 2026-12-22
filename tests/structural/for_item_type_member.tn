@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 55 §2.3 item 5: `c.Type` is the member's type - in a type position, as
+// an explicit type argument and as a type receiver - and it differs per member.
+build input parts = items_with_attribute(@part);
+
+@part
+struct Alpha { a: i32, b: i32 }
+
+@part
+struct Beta { x: i32 }
+
+function main(): void {
+    for item c of parts {
+        when (c.IsType) {
+            print(c.name);
+            print("=");
+            print(size_of<c.Type>());
+            print("/");
+            println(c.Type.Size);
+        } else {
+            println(c.name);
+        }
+    }
+}

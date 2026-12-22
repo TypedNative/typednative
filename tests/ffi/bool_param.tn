@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 §3.4 (P49-10f): direct `bool` is rejected at the C v1 boundary.
+
+extern(C) function f(read b: bool): void;
+
+function main(): void {}

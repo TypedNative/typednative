@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4304
+// Phase 43 §5.6: a module declaration may not share a name with an `import`
+// binding. The module scope is consulted before `imports`, so the local `Foo`
+// used to silence the imported one with no diagnostic.
+import helper.Foo;
+
+struct Foo {
+    y: i32,
+}
+
+function main(): void {
+    print(1);
+}

@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 03 §5.12 item 2: both arms of a static `if` are type-checked, whatever the
+// condition folds to, so an error in the unselected arm is reported.
+const OFF: bool = false;
+function main(): void {
+    if (OFF) {
+        let x: i32 = "text"; //~ ERROR E0301
+        println(x);
+    } else {
+        println(1);
+    }
+    if (1 == 2) {
+        let y: i32 = "text"; //~ ERROR E0301
+        println(y);
+    }
+}

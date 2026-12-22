@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 01 §5.2.3: `??` is weaker than `||` and stronger than `..`.
+// `x ?? y..z` is `(x ?? y)..z`: the coalesce selects the range start, and the
+// range is the result. The alternative `x ?? (y..z)` would reject `i32` against
+// the `i32?` left operand.
+function main(): void {
+    let none_start: i32? = none;
+    let from_none = none_start ?? 0..2;
+    for i of from_none {
+        print(i);
+    }
+    print("|");
+
+    let some_start: i32? = 1;
+    let from_some = some_start ?? 0..2;
+    for i of from_some {
+        print(i);
+    }
+    print("|");
+}

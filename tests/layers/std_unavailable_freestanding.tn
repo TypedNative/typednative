@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5005
+//@ compile-flags: --target-triple=wasm32-unknown-unknown
+// Phase 50 I1 §2.6: a hosted `std` module requested on a freestanding target is
+// rejected with E5005; it is never silently satisfied by a hidden `core`
+// dependency.
+import std.io;
+
+function main(): void {
+    print(0);
+}

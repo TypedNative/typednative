@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2608
+// An `override` must be signature-compatible with the virtual it replaces.
+
+class Animal {
+    virtual function speak(read self): string {
+        return "a";
+    }
+}
+
+class Dog extends Animal {
+    override function speak(read self): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+}

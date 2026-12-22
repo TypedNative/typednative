@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 44 §24 item 2: the facade cannot forward to itself.
+import alloc.allocator;
+
+@global_allocator
+let A: allocator.DefaultAllocator = allocator.DefaultAllocator(); //~ ERROR E4439
+
+function main(): void {
+    print(1);
+}

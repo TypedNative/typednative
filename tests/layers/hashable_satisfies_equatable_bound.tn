@@ -1,0 +1,36 @@
+//@ run-pass
+// Phase 50 §3.5 (P50-08-R7): one `implements Hashable` block satisfies a
+// `T: Equatable` bound. `Hashable extends Equatable` flattens the contract, so
+// the single block establishes conformance to both interfaces and a value of
+// the implementing type instantiates a generic function bounded on
+// `cmp.Equatable`. `core.cmp` is imported directly because a stdlib
+// `implements` method is only visible from a module that imports its defining
+// module (`equals` is declared in `core.cmp`, `hash` in `core.hash`).
+import core.hash;
+import core.cmp;
+
+struct Q {
+    x: i32,
+}
+
+Q implements hash.Hashable {
+    function equals(read self, read other: Self): bool {
+        return self.x == other.x;
+    }
+
+    function hash(read self, write hasher: hash.Hasher): void {
+        hasher.write_i32(self.x);
+    }
+}
+
+function same<T: cmp.Equatable>(read a: T, read b: T): bool {
+    return a.equals(b);
+}
+
+function main(): void {
+    let a = Q(1);
+    let b = Q(1);
+    let c = Q(2);
+    print(same(a, b));
+    print(same(a, c));
+}

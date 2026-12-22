@@ -1,0 +1,25 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.ln(1.0) == 0.0 && math.log2(1.0) == 0.0 && math.log10(1.0) == 0.0);
+    println(abs(math.ln(math.E) - 1.0) < 1.0e-15);
+    println(abs(math.ln(0.5) + 0.6931471805599453) < 1.0e-15);
+    println(math.log2(1024.0) == 10.0 && math.log2(0.125) == -3.0);
+    println(abs(math.log10(1000.0) - 3.0) < 1.0e-14);
+    println(abs(math.log10(0.01) + 2.0) < 1.0e-14);
+    println(math.log2(math.F64_MIN_POSITIVE) == -1022.0);
+    println(math.log2(math.F64_MIN_POSITIVE / 4503599627370496.0) == -1074.0);
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.ln(0.0) == -inf && math.log2(-0.0) == -inf && math.log10(0.0) == -inf);
+    println(math.is_nan(math.ln(-1.0)) && math.is_nan(math.log2(-1.0)) && math.is_nan(math.log10(-1.0)));
+    println(math.ln(inf) == inf && math.log2(inf) == inf && math.log10(inf) == inf);
+    println(math.is_nan(math.ln(nan)) && math.is_nan(math.log2(nan)) && math.is_nan(math.log10(nan)));
+    let ten: f32 = 10.0;
+    let a: f32 = math.ln(ten);
+    let b: f32 = math.log2(math.F32_MIN_POSITIVE);
+    let c: f32 = math.log10(ten);
+    println(abs(a - 2.302585) < 1.0e-6 && b == -126.0 && c == 1.0);
+    println(abs(math.ln(math.exp(-3.125)) + 3.125) < 1.0e-14);
+}

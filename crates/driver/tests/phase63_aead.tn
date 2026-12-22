@@ -1,0 +1,79 @@
+import std.crypto;
+import alloc.array;
+import core.result;
+
+extern(native) function tn_crypto_live_keys(): u32;
+trusted function live(): u32 { return tn_crypto_live_keys(); }
+
+function rejects(read key: crypto.Key, read message: crypto.SealedMessage,
+                 read aad: Slice<u8>, malformed: bool): bool {
+    match (key.decrypt(message, aad)) {
+        Ok(_) => { return false; },
+        Err(e) => {
+            match (e) {
+                .InvalidInput => { return malformed; },
+                .AuthenticationFailed => { return !malformed; },
+                _ => { return false; },
+            }
+        },
+    }
+}
+
+function exercise(algorithm: crypto.Aead, suite: u8, other: crypto.Aead): i32 {
+    let key = try crypto.Key.generate_with(algorithm) else { return 1; };
+    let header: usize = 13;
+    if (suite == 5) { header = 25; }
+    let length = header + 3 + 16;
+    let abc: [u8; 3] = [97, 98, 99];
+    let aad: [u8; 2] = [4, 5];
+    let msg = try key.encrypt(abc[..], aad[..]) else { return 2; };
+    if (msg.bytes.len() != length || msg.bytes.slice()[0] != suite) { return 3; }
+    for i of 1..header { if (msg.bytes.slice()[i] != 0) { return 4; } }
+    let plain = try key.decrypt(msg, aad[..]) else { return 5; };
+    if (plain.len() != 3) { return 6; }
+    for i of 0..3 { if (plain.slice()[i] != abc[i]) { return 7; } }
+    if (!rejects(key, msg, abc[..], false)) { return 8; }
+    let wrong = try crypto.Key.generate_with(algorithm) else { return 9; };
+    if (!rejects(wrong, msg, aad[..], false)) { return 10; }
+    let incompatible = try crypto.Key.generate_with(other) else { return 11; };
+    if (!rejects(incompatible, msg, aad[..], true)) { return 12; }
+
+    // Mutate each part independently, including the suite selector.
+    let positions: [usize; 4] = [0, 1, header, length - 1];
+    for j of 0..4 {
+        let bytes = array.Array<u8>.new();
+        for i of 0..length {
+            let byte = msg.bytes.slice()[i];
+            if (i == positions[j]) { byte = byte ^ 1; }
+            bytes.push(byte);
+        }
+        let changed = crypto.SealedMessage(bytes);
+        if (!rejects(key, changed, aad[..], j == 0)) { return 13; }
+    }
+    let empty = try key.encrypt(abc[0..0], aad[0..0]) else { return 14; };
+    if (empty.bytes.len() != header + 16 || empty.bytes.slice()[header - 1] != 1) { return 15; }
+    let decoded = try key.decrypt(empty, aad[0..0]) else { return 16; };
+    if (decoded.len() != 0 || !rejects(key, empty, aad[..], false)) { return 17; }
+    if (live() != 3) { return 18; }
+    return 0;
+}
+
+function main(): i32 {
+    let code = exercise(crypto.Aead.Aes256Gcm, 1, crypto.Aead.Aes128Gcm);
+    if (code != 0) { return code; }
+    if (live() != 0) { return 19; }
+    code = exercise(crypto.Aead.Aes128Gcm, 2, crypto.Aead.ChaCha20Poly1305);
+    if (code != 0) { return 20 + code; }
+    if (live() != 0) { return 39; }
+    code = exercise(crypto.Aead.ChaCha20Poly1305, 3, crypto.Aead.Aes256Gcm);
+    if (code != 0) { return 40 + code; }
+    if (live() != 0) { return 59; }
+    code = exercise(crypto.Aead.Aes256GcmSiv, 4, crypto.Aead.XChaCha20Poly1305);
+    if (code != 0) { return 60 + code; }
+    if (live() != 0) { return 79; }
+    code = exercise(crypto.Aead.XChaCha20Poly1305, 5, crypto.Aead.Aes256GcmSiv);
+    if (code != 0) { return 80 + code; }
+    if (live() != 0) { return 99; }
+    print("ok");
+    return 0;
+}

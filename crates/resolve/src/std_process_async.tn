@@ -1,0 +1,262 @@
+import core.task as proc_task;
+
+extern(native) function tn_os_ready_task(kind: i64, handle: i64, until: i64, token: i64): usize;
+extern(native) function tn_os_spawn_error(result: i64, code: i64): i64;
+extern(native) function tn_os_stream_pipe(child: i64, which: i64): i64;
+
+struct ProcessWake { value: i64, code: i64 }
+
+extern(native) function tn_os_pipeline_task(input: i64, output: i64, errors: i64,
+    delay_ms: i64, until: i64, token: i64, children: usize, count: usize): usize;
+
+trusted async function pipeline_ready(input: i64, output: i64, errors: i64,
+        delay_ms: i64, until: time.Deadline, token: i64, read children: Slice<i64>): i64 {
+    // A launched capture always has at least one slot. Native code copies
+    // the live process handles before suspending, never the slice pointer.
+    let address = tn_os_pipeline_task(input, output, errors, delay_ms, until.nanos, token,
+        address_of(children[0]), children.len());
+    if (address == 0) { return -99; }
+    let pending = proc_task.Task<ProcessWake>(Ptr<u8>.from_address(address));
+    let result = await pending;
+    return result.value;
+}
+
+trusted async function process_ready(kind: i64, handle: i64, until: time.Deadline, token: i64): i64 {
+    let address = tn_os_ready_task(kind, handle, until.nanos, token);
+    if (address == 0) { return -99; }
+    let pending = proc_task.Task<ProcessWake>(Ptr<u8>.from_address(address));
+    let result = await pending;
+    return result.value;
+}
+
+trusted async function take_spawn(address: usize): i64 {
+    if (address == 0) { return tn_os_spawn_error(-99, 0); }
+    let pending = proc_task.Task<ProcessWake>(Ptr<u8>.from_address(address));
+    let result = await pending;
+    if (result.value < 0) { return tn_os_spawn_error(result.value, result.code); }
+    return result.value;
+}
+
+struct Launch {
+    flags: usize,
+    input: i64,
+    output: i64,
+    errors: i64,
+}
+
+trusted async function pipe_read_async(handle: i64, write buffer: Slice<u8>,
+        deadline: time.Deadline, token: i64): Result<usize, PipeError> {
+    if (handle < 0) { return Err(PipeError.InvalidState); }
+    while (true) {
+        match (pipe_read_timed(handle, write buffer, 0, token)) {
+            Ok(n) => { return Ok(n); },
+            Err(.TimedOut) => {},
+            Err(e) => { return Err(e); },
+        }
+        let wake = await process_ready(1, handle, deadline, token);
+        if (wake == -9) { return Err(PipeError.TimedOut); }
+        if (wake == -10) { return Err(PipeError.Cancelled); }
+        if (wake < 0) { return Err(PipeError.Os(fs.OsError.Other(0))); }
+    }
+}
+
+trusted async function pipe_write_async(source: i64, child_pipe: bool, read data: Slice<u8>,
+        deadline: time.Deadline, token: i64): Result<usize, PipeError> {
+    while (true) {
+        // close_stdin may have run during suspension. Never reuse the
+        // previously observed descriptor after that close.
+        let handle = source;
+        if (child_pipe) { handle = tn_os_stream_pipe(source, 0); }
+        if (handle < 0) { return Err(PipeError.InvalidState); }
+        match (pipe_write_timed(handle, data, 0, token)) {
+            Ok(n) => { return Ok(n); },
+            Err(.TimedOut) => {},
+            Err(e) => { return Err(e); },
+        }
+        let wake = await process_ready(2, handle, deadline, token);
+        if (wake == -9) { return Err(PipeError.TimedOut); }
+        if (wake == -10) { return Err(PipeError.Cancelled); }
+        if (wake < 0) { return Err(PipeError.Os(fs.OsError.Other(0))); }
+    }
+}
+
+trusted async function child_ready(h: i64, until: time.Deadline, token: i64): Result<void, WaitError> {
+    if (h < 0) { return Err(WaitError.Os(fs.OsError.InvalidMode)); }
+    while (true) {
+        let ready = tn_os_child_poll_c(h, 0, token);
+        if (ready == 1) { return Ok(()); }
+        if (ready == 2) { return Err(WaitError.Cancelled); }
+        if (ready < 0) { return Err(WaitError.Os(fs.error_of(ready))); }
+        let wake = await process_ready(3, h, until, token);
+        // Match poll_c: a completed child wins a simultaneous stop.
+        if (wake < 0 && tn_os_child_poll(h, 0) == 1) { return Ok(()); }
+        if (wake == -9) { return Err(WaitError.TimedOut); }
+        if (wake == -10) { return Err(WaitError.Cancelled); }
+        if (wake < 0) { return Err(WaitError.Os(fs.OsError.Other(0))); }
+    }
+}
+
+trusted async function wait_signal_async(h: i64, until: time.Deadline, token: i64): Result<Signal, SignalError> {
+    while (true) {
+        let r = tn_os_signal_wait(h, 0, token);
+        if (r >= 0) { return Ok(signal_of(r)); }
+        if (r != -100) { return Err(signal_error(r)); }
+        let wake = await process_ready(4, h, until, token);
+        if (wake < 0) {
+            let last = tn_os_signal_wait(h, 0, token);
+            if (last >= 0) { return Ok(signal_of(last)); }
+            if (wake == -10) { return Err(SignalError.Cancelled); }
+            if (wake == -9) { return Err(SignalError.TimedOut); }
+            return Err(SignalError.Os(fs.OsError.Other(0)));
+        }
+    }
+}
+
+extern(native) function tn_os_spawn_task(read prog: usize, read prog_len: usize, read args: usize, read args_len: usize, read env: usize, read env_len: usize, read cwd: usize, read cwd_len: usize, read flags: usize, read file_in: i64, read file_out: i64, read file_err: i64): usize;
+
+trusted function spawn_task_raw(read program: Slice<u8>, read args: Slice<u8>, read env: Slice<u8>, read cwd: Slice<u8>, flags: usize, file_in: i64, file_out: i64, file_err: i64): usize {
+    return tn_os_spawn_task(address_or_zero(program), program.len(), address_or_zero(args), args.len(), address_or_zero(env), env.len(), address_or_zero(cwd), cwd.len(), flags, file_in, file_out, file_err);
+}
+
+trusted function launch_task(read cmd: Command, spec: Launch): usize {
+    return spawn_task_raw(cmd.program.as_slice().as_bytes(), cmd.args.slice(), cmd.env.slice(), cmd.cwd.as_slice().as_bytes(), spec.flags, spec.input, spec.output, spec.errors);
+}
+
+function launch_options(read cmd: Command, in_mode: usize, out_mode: usize, err_mode: usize, use_files: bool, pipe_in: i64, pipe_out: i64, pipe_err: i64): Launch {
+    let write flags = in_mode + out_mode * 4 + err_mode * 16;
+    if (cmd.env_cleared) {
+        flags = flags + 64;
+    }
+    if (cmd.managed_group) {
+        flags = flags + 128;
+    }
+    let write file_in: i64 = -1;
+    let write file_out: i64 = -1;
+    let write file_err: i64 = -1;
+    if (use_files) {
+        file_in = file_handle(cmd.in_files.slice());
+        file_out = file_handle(cmd.out_files.slice());
+        file_err = file_handle(cmd.err_files.slice());
+    }
+    if (pipe_in >= 0) {
+        file_in = pipe_in;
+    }
+    if (pipe_out >= 0) {
+        file_out = pipe_out;
+    }
+    if (pipe_err >= 0) {
+        file_err = pipe_err;
+    }
+    return Launch(flags, file_in, file_out, file_err);
+}
+
+export struct Shutdown {
+    grace: time.Duration,
+    until: time.Deadline,
+    token: cancel.CancelToken,
+
+    function new(): Shutdown {
+        return Shutdown(time.Duration(2000000000), time.Deadline.never(), cancel.CancelToken.new());
+    }
+
+    function grace_period(move self, span: time.Duration): Shutdown {
+        self.grace = span;
+        return move self;
+    }
+
+    function deadline(move self, until: time.Deadline): Shutdown {
+        self.until = until;
+        return move self;
+    }
+
+    function cancellation(move self, read token: cancel.CancelToken): Shutdown {
+        self.token = token.clone();
+        return move self;
+    }
+
+    function end_time(read self): time.Deadline {
+        let local = time.Deadline.after(self.grace);
+        if (local.nanos < self.until.nanos) { return local; }
+        return self.until;
+    }
+}
+
+// Own the child even if the suspended caller abandons the operation.
+trusted function own_child(h: i64): RunGuard {
+    let guard = RunGuard(array.Array<i64>.with_capacity(1));
+    guard.handles.push(h);
+    tn_os_child_close_stdin(h);
+    return move guard;
+}
+
+trusted function begin_shutdown(write child: ChildProcess): Result<RunGuard, WaitError> {
+    if (child.finished) { return Err(WaitError.Os(fs.OsError.InvalidMode)); }
+    let h = child.handle;
+    child.finished = true;
+    child.handle = -1;
+    let guard = own_child(h);
+    if (tn_os_child_poll(h, 0) == 0) {
+        let r = tn_os_child_request_stop(h);
+        if (r < 0) {
+            let problem = fs.error_of(r);
+            let exited = tn_os_child_poll(h, 0) == 1;
+            match (problem) {
+                .Unsupported => {},
+                other => {
+                    if (!exited) { return Err(WaitError.Os(other)); }
+                },
+            }
+        }
+    }
+    return Ok(move guard);
+}
+
+trusted function reap_owned(write guard: RunGuard, force: bool): Result<ExitStatus, WaitError> {
+    let h = handle_at(guard.handles, 0);
+    let removed = guard.handles.pop();
+    let code: i64 = 0;
+    if (force) { code = tn_os_child_kill(h); }
+    else { code = tn_os_child_wait(h); }
+    if (code < 0) { return Err(WaitError.Os(fs.error_of(code))); }
+    return Ok(ExitStatus(code));
+}
+
+trusted function finish_shutdown(write guard: RunGuard, read options: Shutdown,
+        end: time.Deadline, ready: i64): Result<ExitStatus, WaitError> {
+    if (ready < 0) { return Err(WaitError.Os(fs.error_of(ready))); }
+    if (ready == 1) { return reap_owned(write guard, false); }
+    if (ready == 2 || options.token.is_cancelled()) { return Err(WaitError.Cancelled); }
+    if (end.nanos == options.until.nanos || options.until.expired()) { return Err(WaitError.TimedOut); }
+    return reap_owned(write guard, true);
+}
+
+trusted async function bind_async(read cmd: Command, move pipes: PipeBindings): Result<i64, WaitError> {
+    if ((cmd.stdout_mode == 1 && writer_handle(pipes.sink) < 0) ||
+        (cmd.stderr_mode == 1 && writer_handle(pipes.errors) < 0)) {
+        return Err(WaitError.Os(fs.OsError.InvalidOptions));
+    }
+    let spec = launch_options(cmd, cmd.stdin_mode, cmd.stdout_mode, cmd.stderr_mode, true,
+        reader_handle(pipes.source), writer_handle(pipes.sink), writer_handle(pipes.errors));
+    let h = await take_spawn(launch_task(cmd, spec));
+    if (h < 0) { return Err(WaitError.Os(fs.error_of(h))); }
+    return Ok(h);
+}
+
+trusted async function await_exit(write child: ChildProcess, until: time.Deadline, token: i64): Result<ExitStatus, WaitError> {
+    let done = try await child_ready(child.handle, until, token) else (let e) { return Err(e); };
+    let status = try child.reap_ready() else (let e) { return Err(WaitError.Os(e)); };
+    return Ok(status);
+}
+
+// A pointer-bearing read result participates in receiver loan tracking.
+// The native child is opaque and never dereferenced by TypedNative.
+trusted function child_pointer(handle: i64): Ptr<u8> {
+    let address = try try_cast<usize>(handle) else 0;
+    return Ptr<u8>.from_address(address);
+}
+
+trusted function child_address(handle: Ptr<u8>): i64 {
+    if (handle.address() == 0) { return -1; }
+    let h = try try_cast<i64>(handle.address()) else -1;
+    return h;
+}

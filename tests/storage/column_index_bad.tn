@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4102
+struct Position {
+    x: i32,
+}
+
+function main(): void {
+    let col = Position.allocate(2);
+    let p = col.get(-1);
+    print(p.x);
+}

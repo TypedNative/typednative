@@ -1,0 +1,15 @@
+//@ compile-fail
+// E4614 (phase 46 rev 27): `Result` is compiler-known too; `Ok(v)` / `Err(e)`
+// are its patterns and the leading dot is the user-enum spelling. `.Ok(v)`
+// never covered the `Ok` value (E0311).
+function half(read ok: bool): Result<i32, i32> {
+    if (ok) { return Ok(5); }
+    return Err(1);
+}
+
+function main(): void {
+    match (half(true)) {
+        .Ok(v) => { print(v); }, //~ ERROR E4614
+        Err(e) => { print(e); },
+    }
+}

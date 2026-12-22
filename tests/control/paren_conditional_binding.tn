@@ -1,0 +1,36 @@
+//@ run-pass
+// Phase 46 rev 20: the conditional binding is parenthesized in every statement
+// position: `if (let p = e)`, `else if (let p = e)` and `while (let p = e)`.
+
+function pick(n: i32): i32? {
+    if (n > 0) {
+        return n;
+    }
+    return none;
+}
+
+function main(): void {
+    let a = pick(3);
+    if (let x = a) {
+        print(x);
+    } else if (let y = pick(0)) {
+        print(y);
+    } else {
+        print(0);
+    }
+
+    let b = pick(0);
+    if (let z = b) {
+        print(z);
+    } else if (let w = a) {
+        print(w + 10);
+    } else {
+        print(-1);
+    }
+
+    let n = 3;
+    while (let k = pick(n)) {
+        print(k);
+        n = n - 1;
+    }
+}

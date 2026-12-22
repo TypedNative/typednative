@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 48 §5.5: repeated block generics in the receiver pattern express
+// structural equality. `extension<T> Pair<T, T>` matches only `Pair<X, X>`, not
+// `Pair<X, Y>` (the mismatch boundary is
+// `generic_extension_repeated_mismatch.tn`). Runtime output is locked by the
+// C/LLVM differential in `crates/driver/tests/codegen.rs`.
+
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+extension<T> Pair<T, T> {
+    function same(read self): T {
+        return self.first;
+    }
+}
+
+function main(): void {
+    let p = Pair(4, 5);
+    print(p.same());
+    print(":");
+    let q = Pair("a", "b");
+    print(q.same());
+}

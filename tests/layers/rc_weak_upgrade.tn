@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 50 I4 (§5.3): `Rc<T>`/`Weak<T>` — the value drops when the strong count
+// reaches zero, the block frees when the weak count also reaches zero, and
+// `Weak::upgrade` yields `Rc<T>?`. Consuming that *struct* payload in a
+// `some(rc)` pattern is what the payload-binding fix enables, so this also
+// exercises the pattern typing on a real library path.
+import alloc.rc;
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a = alloc.rc.Rc<Handle>.new(Handle(4));
+    print(a.strong_count());
+    let write w = a.downgrade();
+    print(w.weak_count());
+    match (w.upgrade()) {
+        some(rc) => {
+            print(rc.strong_count());
+            print(rc.is_unique());
+        },
+        none => { print(0); },
+    }
+}

@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 32 §5.5: `@global_allocator` is valid on a top-level `let` only.
+@global_allocator //~ ERROR E3207
+const N: i32 = 0;
+
+function main(): void {
+    print(N);
+}

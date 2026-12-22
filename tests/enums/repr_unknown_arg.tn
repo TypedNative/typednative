@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3202
+// Phase 46/Phase 49 §3.2: an unknown `@repr` argument is diagnosed, not
+// silently ignored. `u9` is not an integer representation.
+
+@repr(u9)
+enum E { A, B }
+
+function main(): void {}

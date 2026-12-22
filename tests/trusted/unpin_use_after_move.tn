@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0801
+// `unpin(move p)` consumes the `Pinned<T>` handle (Phase 40 P40.4.8): the
+// value has been moved back out, so using the handle afterwards is a
+// use-after-move.
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+function main(): i32 {
+    let p = pin(Res(7, "x"));
+    let r = unpin(p);
+    print(p.get().v);
+    return 0;
+}

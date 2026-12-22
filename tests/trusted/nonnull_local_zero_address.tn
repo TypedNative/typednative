@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4004
+trusted function invalid(): NonNull<i32> {
+    let zero: i64 = 0;
+    return NonNull<i32>.from_address(zero);
+}
+
+function main(): void {}

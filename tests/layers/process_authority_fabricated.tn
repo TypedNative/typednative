@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 51 P51.2.1.u8 (A51-02, L1 closed): a capability handle is `@trusted_access`,
+// so constructing one from user code is E4009; only a granted handle confers
+// authority.
+import std.fs.FileSystemAuthority;
+
+function main(): i32 {
+    let fs = FileSystemAuthority(); //~ ERROR E4009
+    return 0;
+}

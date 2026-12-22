@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: helper module of `re_export_chain`; the origin of the chain.
+export struct P {
+    v: i32,
+}
+
+export function make(read v: i32): P {
+    return P { v: v };
+}

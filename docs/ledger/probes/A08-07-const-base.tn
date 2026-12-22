@@ -1,0 +1,18 @@
+// A08-07 LLVM follow-up: inherited type/const arguments must agree in calls,
+// fields and upcasts. The original A08-07.tn retains its frozen C-backend guard.
+// Before the fix, the inherited call is rejected with E0301; now prints:7.
+class ConstBase<T, const N: usize> {
+    values: [T; N],
+    function values_copy(read self): [T; N] { return self.values; }
+}
+class ConstMiddle<const M: usize, U> extends ConstBase<U, M> {}
+class ConstLeaf extends ConstMiddle<4, i32> {}
+
+function main(): i32 {
+    let leaf = ConstLeaf([1, 2, 3, 4]);
+    let values: [i32; 4] = leaf.values_copy();
+    let base: ConstBase<i32, 4> = leaf;
+    if (values[3] != 4 || base.values_copy()[0] != 1) { return 1; }
+    print(7);
+    return 0;
+}

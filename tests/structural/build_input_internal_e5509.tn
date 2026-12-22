@@ -1,0 +1,13 @@
+//@ compile-fail
+// C30 (phase 55 §2.3 item 8, P55-04): package visibility is visibility, so
+// `internal build input` is E5509 as well - the set would be reachable from
+// another module of the package.
+@marker
+internal build input marks = items_with_attribute(@marker); //~ ERROR E5509
+
+@marker
+function tagged(): void {}
+
+function main(): void {
+    println(marks.count);
+}

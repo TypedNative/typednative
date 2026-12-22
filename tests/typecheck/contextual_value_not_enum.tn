@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0301
+// The expectation is not an enum, so no variant can be selected.
+enum Color { Red, Green, }
+
+function main(): void {
+    let n: i32 = .Red;
+    print(n);
+}

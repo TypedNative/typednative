@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E4906
+// Phase 49 §3.5: aggregate by value is rejected; use `Ptr<Vec2C>`.
+
+@repr(C)
+struct Vec2C { x: f32, y: f32 }
+
+extern(C) function process(read value: Vec2C): void;
+
+function main(): void {}

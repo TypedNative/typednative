@@ -1,0 +1,12 @@
+//@ run-pass
+// S02: `extend` is no longer a keyword. It is an ordinary identifier, so it can
+// name a function; only at the start of an item or statement, followed by a type
+// or `<`, does it denote the retired block spelling (E3514).
+function extend(n: i32): i32 {
+    return n + 1;
+}
+
+function main(): void {
+    let total = extend(41);
+    print(total);
+}

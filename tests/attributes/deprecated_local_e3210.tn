@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 32 rev 12: @deprecated marks a declaration that other code can name, so
+// a local binding is E3210.
+//~ ERROR E3210
+function main(): void {
+    @deprecated
+    let x = 1;
+    print(x);
+}

@@ -1,0 +1,675 @@
+// Bounded private cache. Entries use monotonic request start times.
+@trusted_access
+export struct CacheEntry {
+    key: strings.String,
+    fields: HeaderFields,
+    bytes: arc.Arc<arrays.Array<u8>>,
+    sent: arrays.Array<Header>,
+    epoch: usize,
+    started: time.Instant,
+    fresh: u64,
+}
+
+@trusted_access
+export struct CachedResponse {
+    code: i64,
+    fields: HeaderFields,
+    bytes: arc.Arc<arrays.Array<u8>>,
+    validated: bool,
+    hit: bool,
+
+    function from_cache(read self): bool { return self.hit; }
+
+    function status(read self): i64 { return self.code; }
+    function headers(read self): HeaderFields { return snapshot_fields(self.fields); }
+    function body(read self): Slice<u8> { return self.bytes.deref().slice(); }
+    function revalidated(read self): bool { return self.validated; }
+}
+
+function cache_field(read fields: HeaderFields, name: string): bool {
+    if (let some(index) = fields.find_from(name, 0)) { return true; }
+    return false;
+}
+
+function cache_forbidden(read fields: HeaderFields): bool {
+    if (cache_field(fields, "Set-Cookie") ||
+        cache_field(fields, "Content-Range") || cache_field(fields, "Content-Encoding")) { return true; }
+    let start: usize = 0;
+    while (start < fields.len()) {
+        let index = try fields.find_from("Cache-Control", start) else { break; };
+        let value = try fields.value_at(index) else { return true; };
+        let i: usize = 0;
+        while (i + 8 <= value.len()) {
+            if (header_name_equals(value[i..i+8], strings.string_view("no-store").as_bytes())) { return true; }
+            i = i + 1;
+        }
+        start = index + 1;
+    }
+    return false;
+}
+
+function cache_validator(read fields: HeaderFields, name: string): Slice<u8>? {
+    let index = try fields.find_from(name, 0) else { return none; };
+    if (let some(duplicate) = fields.find_from(name, index + 1)) { return none; }
+    let value = try fields.value_at(index) else { return none; };
+    if (value.len() == 0) { return none; }
+    if (strings.string_view(name).equals(strings.string_view("ETag"))) {
+        let start: usize = 0;
+        if (value.len() >= 2 && value[0] == 87 && value[1] == 47) { start = 2; }
+        if (value.len() < start + 2 || value[start] != 34 || value[value.len()-1] != 34) { return none; }
+        for b of value[start+1..value.len()-1] { if (b < 33 || b == 34 || b == 127) { return none; } }
+    }
+    return value;
+}
+
+@effect_ceiling("none")
+extern(native) function tn_http_fresh_seconds(data: usize, length: usize, kind: i64): i64;
+
+trusted function cache_seconds(read fields: HeaderFields, name: string, kind: i64, missing: i64): i64 {
+    let index = try fields.find_from(name, 0) else { return missing; };
+    if (let some(repeated) = fields.find_from(name, index+1)) { return 0 - 1; }
+    let value = try fields.value_at(index) else { return 0 - 1; };
+    if (value.len() == 0) { return 0 - 1; }
+    return tn_http_fresh_seconds(address_of(value[0]), value.len(), kind);
+}
+
+// No heuristic lifetime. Ambiguous directives force validation.
+trusted function cache_lifetime(read fields: HeaderFields): u64 {
+    let maximum: i64 = 0 - 1;
+    let offset: usize = 0;
+    while (offset < fields.len()) {
+        let index = try fields.find_from("Cache-Control", offset) else { break; };
+        offset = index + 1;
+        let bytes = try fields.value_at(index) else { return 0; };
+        let i: usize = 0;
+        while (i < bytes.len()) {
+            while (i < bytes.len() && (bytes[i] == 32 || bytes[i] == 9 || bytes[i] == 44)) { i = i + 1; }
+            let start = i;
+            while (i < bytes.len() && bytes[i] != 44 && bytes[i] != 61 && bytes[i] != 32 && bytes[i] != 9) { i = i + 1; }
+            let key = bytes[start..i];
+            if (header_name_equals(key, strings.string_view("no-cache").as_bytes())) { return 0; }
+            let age = header_name_equals(key, strings.string_view("max-age").as_bytes());
+            if (age && (maximum >= 0 || i == bytes.len() || bytes[i] != 61)) { return 0; }
+            if (age) { i = i + 1; }
+            let first = i;
+            while (i < bytes.len() && bytes[i] != 44) {
+                if (bytes[i] == 34) { return 0; }
+                i = i + 1;
+            }
+            if (age) {
+                if (i == first) { return 0; }
+                maximum = tn_http_fresh_seconds(address_of(bytes[first]), i-first, 3);
+                if (maximum < 0) { return 0; }
+            }
+        }
+    }
+    let age = cache_seconds(fields, "Age", 3, 0);
+    let apparent = cache_seconds(fields, "Date", 0, 0);
+    if (age < 0 || apparent < 0) { return 0; }
+    if (maximum < 0) {
+        let expires = cache_seconds(fields, "Expires", 1, 0);
+        let date = cache_seconds(fields, "Date", 1, tn_http_fresh_seconds(0, 0, 2));
+        if (date < 0 || expires <= date) { return 0; }
+        maximum = expires - date;
+    }
+    if (maximum > 2147483647) { maximum = 2147483647; }
+    if (apparent > age) { age = apparent; }
+    if (maximum <= age) { return 0; }
+    let seconds = try try_cast<u64>(maximum - age) else { return 0; };
+    return seconds * 1000000000;
+}
+
+internal function cache_candidate(read request: RequestBuilder): bool {
+    if (request.jar.handle != 0) { return false; }
+    for field of request.fields.slice() {
+        let name = strings.string_view(field.name).as_bytes();
+        if (header_name_equals(name, strings.string_view("Authorization").as_bytes()) ||
+            header_name_equals(name, strings.string_view("Cookie").as_bytes()) ||
+            header_name_equals(name, strings.string_view("Range").as_bytes()) ||
+            header_name_equals(name, strings.string_view("Cache-Control").as_bytes()) ||
+            header_name_equals(name, strings.string_view("Pragma").as_bytes()) ||
+            header_name_equals(name, strings.string_view("Proxy-Authorization").as_bytes()) ||
+            (name.len() >= 3 && header_name_equals(name[0..3], strings.string_view("If-").as_bytes()))) { return false; }
+    }
+    return true;
+}
+
+// Match repeated field values in order. Absence is distinct from an empty value.
+function same_variant_field(read name: Slice<u8>, read previous: arrays.Array<Header>, read current: arrays.Array<Header>): bool {
+    let index: usize = 0;
+    for field of previous.slice() {
+        if (!header_name_equals(strings.string_view(field.name).as_bytes(), name)) { continue; }
+        while (index < current.len() && !header_name_equals(strings.string_view(current.slice()[index].name).as_bytes(), name)) {
+            index = index + 1;
+        }
+        if (index == current.len() || !strings.string_view(field.value).equals(strings.string_view(current.slice()[index].value))) { return false; }
+        index = index + 1;
+    }
+    while (index < current.len()) {
+        if (header_name_equals(strings.string_view(current.slice()[index].name).as_bytes(), name)) { return false; }
+        index = index + 1;
+    }
+    return true;
+}
+
+function variant_matches(read fields: HeaderFields, read previous: arrays.Array<Header>, read current: arrays.Array<Header>): bool {
+    let at: usize = 0;
+    while (at < fields.len()) {
+        let index = try fields.find_from("Vary", at) else { break; };
+        at = index + 1;
+        let bytes = try fields.value_at(index) else { return false; };
+        let i: usize = 0;
+        while (i < bytes.len()) {
+            while (i < bytes.len() && (bytes[i] == 32 || bytes[i] == 9)) { i = i + 1; }
+            let start = i;
+            while (i < bytes.len() && bytes[i] != 44) { i = i + 1; }
+            let end = i;
+            while (end > start && (bytes[end-1] == 32 || bytes[end-1] == 9)) { end = end - 1; }
+            if (start == end || bytes[start] == 42 || !same_variant_field(bytes[start..end], previous, current)) { return false; }
+            i = i + 1;
+        }
+    }
+    return true;
+}
+
+internal trusted function cache_epoch(read epoch: arc.Arc<usize>): usize {
+    return pool_atomic.load_usize(epoch.as_ptr());
+}
+
+trusted function invalidate_mutation(read epoch: arc.Arc<usize>, method: string): void {
+    let verb = strings.string_view(method);
+    if (!verb.equals(strings.string_view("GET")) && !verb.equals(strings.string_view("HEAD")) &&
+        !verb.equals(strings.string_view("OPTIONS"))) {
+        let old = pool_atomic.fetch_add_usize(epoch.as_ptr(), 1);
+    }
+}
+
+// Index zero is the null link. Slots stay put while the LRU list changes.
+// The URL table links one representative per distinct Vary layout. Its
+// siblings share that layout. A second table indexes the actual variants.
+// Hash collisions always require a full key and header comparison.
+@trusted_access
+export struct CacheSlot {
+    item: arrays.Array<CacheEntry>,
+    older: usize,
+    newer: usize,
+    previous: usize,
+    sibling: usize,
+    group_prev: usize,
+    group_next: usize,
+    bucket_prev: usize,
+    bucket_next: usize,
+    url_bucket: usize,
+    variant_bucket: usize,
+    stamp: u64,
+}
+
+@trusted_access
+export struct CacheIndex {
+    slots: arrays.Array<CacheSlot>,
+    urls: arrays.Array<usize>,
+    variants: arrays.Array<usize>,
+    oldest: usize,
+    newest: usize,
+    free: usize,
+    clock: u64,
+    epoch: usize,
+
+    function new(): CacheIndex {
+        return CacheIndex(arrays.Array<CacheSlot>.new(), arrays.Array<usize>.new(),
+            arrays.Array<usize>.new(), 0, 0, 0, 0, 0);
+    }
+
+    function clear(write self): void {
+        self.slots.clear();
+        self.urls.clear();
+        self.variants.clear();
+        self.oldest = 0;
+        self.newest = 0;
+        self.free = 0;
+        self.clock = 0;
+    }
+
+    function unlink(write self, id: usize): void {
+        let write list = self.slots.slice_mut();
+        let older = list[id].older;
+        let newer = list[id].newer;
+        if (older == 0) { self.oldest = newer; }
+        else { list[older].newer = newer; }
+        if (newer == 0) { self.newest = older; }
+        else { list[newer].older = older; }
+    }
+
+    function touch(write self, id: usize): void {
+        if (self.newest == id) { return; }
+        if (self.slots.slice()[id].newer != 0) { self.unlink(id); }
+        let write list = self.slots.slice_mut();
+        let last = self.newest;
+        if (last == 0) { self.oldest = id; }
+        else { list[last].newer = id; }
+        self.clock = self.clock + 1;
+        list[id].stamp = self.clock;
+        list[id].older = last;
+        list[id].newer = 0;
+        self.newest = id;
+    }
+
+    function lookup(read self, read key: strings.StringSlice, read sent: arrays.Array<Header>): usize {
+        if (self.newest == 0) { return 0; }
+        let hash = cache_hash(2166136261, key.as_bytes());
+        let group = self.urls.slice()[hash % self.urls.len()];
+        let best: usize = 0;
+        while (group != 0) {
+            let read sample = self.slots.slice()[group].item.slice()[0];
+            if (sample.key.as_slice().equals(key)) {
+                let bucket = variant_hash(hash, sample.fields, sent) % self.variants.len();
+                let id = self.variants.slice()[bucket];
+                while (id != 0) {
+                    let read entry = self.slots.slice()[id].item.slice()[0];
+                    if (self.slots.slice()[id].stamp > self.slots.slice()[best].stamp &&
+                        entry.key.as_slice().equals(key) && variant_matches(entry.fields, entry.sent, sent)) {
+                        best = id;
+                    }
+                    id = self.slots.slice()[id].bucket_next;
+                }
+            }
+            group = self.slots.slice()[group].group_next;
+        }
+        return best;
+    }
+
+    function take(write self, id: usize): CacheEntry? {
+        if (id == 0) { return none; }
+        self.unlink(id);
+        let write slots = self.slots.slice_mut();
+        let before = slots[id].bucket_prev;
+        let next = slots[id].bucket_next;
+        if (before == 0) {
+            let write variants = self.variants.slice_mut();
+            variants[slots[id].variant_bucket] = next;
+        } else { slots[before].bucket_next = next; }
+        if (next != 0) { slots[next].bucket_prev = before; }
+        let previous = slots[id].previous;
+        let sibling = slots[id].sibling;
+        if (sibling != 0) { slots[sibling].previous = previous; }
+        if (previous != 0) { slots[previous].sibling = sibling; }
+        else {
+            // Promote a sibling in place of the departing representative.
+            let left = slots[id].group_prev;
+            let right = slots[id].group_next;
+            let replacement = right;
+            let predecessor = left;
+            if (sibling != 0) {
+                slots[sibling].group_prev = left;
+                slots[sibling].group_next = right;
+                replacement = sibling;
+                predecessor = sibling;
+            }
+            if (left == 0) {
+                let write urls = self.urls.slice_mut();
+                urls[slots[id].url_bucket] = replacement;
+            } else { slots[left].group_next = replacement; }
+            if (right != 0) { slots[right].group_prev = predecessor; }
+        }
+        slots[id].bucket_next = self.free;
+        self.free = id;
+        return slots[id].item.pop();
+    }
+
+    function store(write self, move value: CacheEntry, capacity: usize): void {
+        if (self.epoch != value.epoch) { self.clear(); self.epoch = value.epoch; }
+        if (self.slots.len() == 0) {
+            self.urls.resize(capacity * 2 + 1, 0);
+            self.variants.resize(capacity * 2 + 1, 0);
+            self.slots.push(empty_cache_slot());
+        }
+        if (self.free == 0 && self.slots.len() > capacity) {
+            let victim = self.oldest;
+            let removed = self.take(victim);
+        }
+        let id = self.free;
+        if (id != 0) { self.free = self.slots.slice()[id].bucket_next; }
+        else { id = self.slots.len(); self.slots.push(empty_cache_slot()); }
+        let hash = cache_hash(2166136261, value.key.as_slice().as_bytes());
+        let url = hash % self.urls.len();
+        let bucket = variant_hash(hash, value.fields, value.sent) % self.variants.len();
+        let group = self.urls.slice()[url];
+        while (group != 0) {
+            let read sample = self.slots.slice()[group].item.slice()[0];
+            if (sample.key.as_slice().equals(value.key.as_slice()) && same_vary(sample.fields, value.fields)) { break; }
+            group = self.slots.slice()[group].group_next;
+        }
+        let write slots = self.slots.slice_mut();
+        let write variants = self.variants.slice_mut();
+        let first = variants[bucket];
+        slots[id].newer = 0;
+        slots[id].url_bucket = url;
+        slots[id].variant_bucket = bucket;
+        slots[id].bucket_prev = 0;
+        slots[id].bucket_next = first;
+        if (first != 0) { slots[first].bucket_prev = id; }
+        variants[bucket] = id;
+        slots[id].previous = group;
+        if (group == 0) {
+            let write urls = self.urls.slice_mut();
+            let head = urls[url];
+            slots[id].sibling = 0;
+            slots[id].group_prev = 0;
+            slots[id].group_next = head;
+            if (head != 0) { slots[head].group_prev = id; }
+            urls[url] = id;
+        } else {
+            let sibling = slots[group].sibling;
+            slots[id].sibling = sibling;
+            slots[group].sibling = id;
+            if (sibling != 0) { slots[sibling].previous = id; }
+        }
+        slots[id].item.push(move value);
+        self.touch(id);
+    }
+}
+
+function empty_cache_slot(): CacheSlot {
+    return CacheSlot(arrays.Array<CacheEntry>.new(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+}
+
+function cache_hash(seed: usize, read bytes: Slice<u8>): usize {
+    let hash = seed;
+    for b of bytes { hash = wrapping_mul(hash ^ wrapping_cast<usize>(b), 16777619); }
+    return hash;
+}
+
+function same_vary(read a: HeaderFields, read b: HeaderFields): bool {
+    let i: usize = 0;
+    let j: usize = 0;
+    while (true) {
+        let left = try a.find_from("Vary", i) else {
+            if (let some(extra) = b.find_from("Vary", j)) { return false; }
+            return true;
+        };
+        let right = try b.find_from("Vary", j) else { return false; };
+        let x = try a.value_at(left) else { return false; };
+        let y = try b.value_at(right) else { return false; };
+        if (!header_name_equals(x, y)) { return false; }
+        i = left + 1;
+        j = right + 1;
+    }
+}
+
+function variant_hash(seed: usize, read fields: HeaderFields, read current: arrays.Array<Header>): usize {
+    let hash = seed;
+    let at: usize = 0;
+    while (at < fields.len()) {
+        let index = try fields.find_from("Vary", at) else { break; };
+        at = index + 1;
+        let bytes = try fields.value_at(index) else { return hash; };
+        let i: usize = 0;
+        while (i < bytes.len()) {
+            while (i < bytes.len() && (bytes[i] == 32 || bytes[i] == 9)) { i = i + 1; }
+            let start = i;
+            while (i < bytes.len() && bytes[i] != 44) { i = i + 1; }
+            let end = i;
+            while (end > start && (bytes[end-1] == 32 || bytes[end-1] == 9)) { end = end - 1; }
+            for field of current.slice() {
+                if (header_name_equals(bytes[start..end], strings.string_view(field.name).as_bytes())) {
+                    hash = cache_hash(hash, strings.string_view(field.value).as_bytes());
+                    hash = wrapping_mul(hash ^ 255, 16777619);
+                }
+            }
+            hash = wrapping_mul(hash ^ 254, 16777619);
+            i = i + 1;
+        }
+    }
+    return hash;
+}
+
+// An exact replay on this immutable client has already passed wire validation.
+// Vary alone cannot prove that extra request headers are valid. Differences
+// fall through to the ordinary builder and its full validation path.
+internal function cache_exact(read entries: CacheIndex, url: string, read headers: arrays.Array<Header>,
+        epoch: usize, read token: cancel.CancelToken, deadline: time.Deadline): usize {
+    if (token.is_cancelled() || deadline.expired()) { return 0; }
+    if (entries.epoch != epoch) { return 0; }
+    let index = entries.lookup(strings.string_view(url), headers);
+    if (index == 0) { return 0; }
+    let read entry = entries.slots.slice()[index].item.slice()[0];
+    if (entry.sent.len() != headers.len() || entry.started.elapsed().as_nanos() >= entry.fresh) { return 0; }
+    for i of 0..headers.len() {
+        let read saved = entry.sent.slice()[i];
+        let read field = headers.slice()[i];
+        if (!strings.string_view(saved.name).equals(strings.string_view(field.name)) ||
+            !strings.string_view(saved.value).equals(strings.string_view(field.value))) { return 0; }
+    }
+    return index;
+}
+
+internal function cache_replay<E>(write entries: CacheIndex, index: usize, limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<CachedResponse, SendError<E>> {
+    let live = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+    let read entry = entries.slots.slice()[index].item.slice()[0];
+    if (entry.bytes.deref().len() > limit) { return Err(SendError.Http(HttpError.BodyLimit)); }
+    let done = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+    entries.touch(index);
+    let read hit = entries.slots.slice()[index].item.slice()[0];
+    return Ok(CachedResponse(200, snapshot_fields(hit.fields), hit.bytes.clone(), false, true));
+}
+
+internal trusted function cache_prepare<E>(write request: RequestBuilder, write entries: CacheIndex,
+        epoch: usize, limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<CachedResponse?, SendError<E>> {
+    let live = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+    if (!cache_candidate(request)) { return Ok(none); }
+    if (entries.epoch != epoch) { return Ok(none); }
+    let index = entries.lookup(request.target.as_slice(), request.fields);
+    if (index != 0) {
+        let read entry = entries.slots.slice()[index].item.slice()[0];
+        if (entry.bytes.deref().len() > limit) { return Err(SendError.Http(HttpError.BodyLimit)); }
+        if (entry.started.elapsed().as_nanos() < entry.fresh) {
+            let head = try prepare_request(write request, token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+            let checked = try url_request_bytes<net.NetError>(head.url, response_method_for_token(head.method), request.fields,
+                head.length, request.max_headers, head.method.name().as_bytes()) else (let err) { return Err(client_http_error<E>(err)); };
+            let result: CachedResponse? = CachedResponse(200, snapshot_fields(entry.fields), entry.bytes.clone(), false, true);
+            let done = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+            entries.touch(index);
+            return Ok(move result);
+        }
+        if (let some(tag) = cache_validator(entry.fields, "ETag")) {
+            append_literal(write request.condition, "If-None-Match: ");
+            for b of tag { request.condition.push(b); }
+        } else if (let some(date) = cache_validator(entry.fields, "Last-Modified")) {
+            append_literal(write request.condition, "If-Modified-Since: ");
+            for b of date { request.condition.push(b); }
+        } else { return Ok(none); }
+        append_literal(write request.condition, "\r\n");
+        request.options.redirects = 0;
+    }
+    return Ok(none);
+}
+
+function replace_metadata(read fields: HeaderFields, read updated: HeaderFields): HeaderFields {
+    let bytes = arrays.Array<u8>.new();
+    append_literal(write bytes, "HTTP/1.1 200 OK\r\n");
+    let i: usize = 0;
+    while (i < fields.len()) {
+        let name = try fields.name_at(i) else { break; };
+        let value = try fields.value_at(i) else { break; };
+        let replaced = false;
+        let j: usize = 0;
+        while (j < updated.len()) {
+            let next = try updated.name_at(j) else { break; };
+            if (header_name_equals(name, next)) { replaced = true; break; }
+            j = j + 1;
+        }
+        if (!replaced) {
+            for b of name { bytes.push(b); }
+            append_literal(write bytes, ": ");
+            for b of value { bytes.push(b); }
+            append_literal(write bytes, "\r\n");
+        }
+        i = i + 1;
+    }
+    for field of updated.fields.deref().slice() {
+        for b of updated.bytes.deref().slice()[field.name_start..field.value_end] { bytes.push(b); }
+        append_literal(write bytes, "\r\n");
+    }
+    append_literal(write bytes, "\r\n");
+    return header_fields(move bytes, true);
+}
+
+trusted function cache_store(write entries: CacheIndex, key: string, read sent: arrays.Array<Header>,
+        read fields: HeaderFields, read body: arc.Arc<arrays.Array<u8>>, epoch: usize, started: time.Instant, capacity: usize): void {
+    if (cache_forbidden(fields) || !variant_matches(fields, sent, sent)) { return; }
+    let fresh = cache_lifetime(fields);
+    if (fresh == 0 && !cache_field(fields, "ETag") && !cache_field(fields, "Last-Modified")) { return; }
+    let saved = arrays.Array<Header>.new();
+    for field of sent.slice() { saved.push(Header(field.name, field.value)); }
+    entries.store(CacheEntry(strings.string_view(key).to_string(), snapshot_fields(fields), body.clone(),
+        move saved, epoch, started, fresh), capacity);
+}
+
+internal trusted function cache_finish<E>(write entries: CacheIndex, key: string, eligible: bool,
+        read sent: arrays.Array<Header>, read request: RequestBuilder, status: i64, move fields: HeaderFields,
+        move bytes: arrays.Array<u8>, read token: cancel.CancelToken, deadline: time.Deadline,
+        epoch: usize, started: time.Instant, capacity: usize): Result<CachedResponse, SendError<E>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+    let body = try arc.Arc<arrays.Array<u8>>.try_new(move bytes) else { return Err(SendError.ResourceLimit); };
+    if (!eligible || !request.target.as_slice().equals(strings.string_view(key))) {
+        return Ok(CachedResponse(status, move fields, move body, false, false));
+    }
+    if (status == 304 && request.condition.len() > 0) {
+        let index = entries.lookup(strings.string_view(key), sent);
+        let old = try entries.take(index) else { return Err(SendError.InvalidRequest); };
+        if (cache_field(fields, "ETag")) {
+            let tag = try cache_validator(fields, "ETag") else { return Err(SendError.InvalidRequest); };
+            if (let some(previous) = cache_validator(old.fields, "ETag")) {
+                if (tag.len() != previous.len()) { return Err(SendError.InvalidRequest); }
+                let i: usize = 0;
+                while (i < tag.len()) {
+                    if (tag[i] != previous[i]) { return Err(SendError.InvalidRequest); }
+                    i = i + 1;
+                }
+            }
+        }
+        let merged = replace_metadata(old.fields, fields);
+        if (merged.bytes.deref().len() <= request.max_headers) {
+            cache_store(write entries, key, sent, merged, old.bytes, epoch, started, capacity);
+        }
+        let result = CachedResponse(200, move merged, old.bytes.clone(), true, true);
+        let done = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+        return Ok(move result);
+    }
+    if (status == 200 || status == 404 || status == 410) {
+        let index = entries.lookup(strings.string_view(key), sent);
+        let discarded = entries.take(index);
+        if (status == 200) {
+            cache_store(write entries, key, sent, fields, body, epoch, started, capacity);
+        }
+    }
+    let done = try stopped<net.NetError>(token, deadline) else (let err) { return Err(client_http_error<E>(err)); };
+    return Ok(CachedResponse(status, move fields, move body, false, false));
+}
+
+export trusted function cached_get(write client: ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>,
+        url: string, limit: usize, read token: cancel.CancelToken): Result<CachedResponse, SendError<u8>> {
+    let started = time.Instant.now();
+    let deadline = time.Deadline.after(client.base.default_timeout);
+    let epoch = cache_epoch(client.epoch);
+    // With no per-call headers, the defaults are the entire request header list.
+    if (client.jar.handle == 0) {
+        let index = cache_exact(client.cache_entries, url, client.defaults, epoch, token, deadline);
+        if (index != 0) {
+            return cache_replay<u8>(write client.cache_entries, index, limit, token, deadline);
+        }
+    }
+    let headers = arrays.Array<Header>.new();
+    return cache_fetch(write client, url, headers, limit, token, started, deadline, epoch);
+}
+
+export trusted function cached_get_with(write client: ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>,
+        url: string, read headers: arrays.Array<Header>, limit: usize, read token: cancel.CancelToken): Result<CachedResponse, SendError<u8>> {
+    let started = time.Instant.now();
+    let deadline = time.Deadline.after(client.base.default_timeout);
+    let epoch = cache_epoch(client.epoch);
+    if (client.defaults.len() == 0 && client.jar.handle == 0) {
+        let index = cache_exact(client.cache_entries, url, headers, epoch, token, deadline);
+        if (index != 0) {
+            return cache_replay<u8>(write client.cache_entries, index, limit, token, deadline);
+        }
+    }
+    return cache_fetch(write client, url, headers, limit, token, started, deadline, epoch);
+}
+
+// Keep request and response temporaries off the exact-hit path.
+trusted function cache_fetch(write client: ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>,
+        url: string, read headers: arrays.Array<Header>, limit: usize, read token: cancel.CancelToken,
+        started: time.Instant, deadline: time.Deadline, epoch: usize): Result<CachedResponse, SendError<u8>> {
+    let call = client.get(url);
+    for field of headers.slice() { call.request.fields.push(Header(field.name, field.value)); }
+    let eligible = cache_candidate(call.request);
+    let hit = try cache_prepare<u8>(write call.request, write client.cache_entries, epoch, limit, token, deadline)
+        else (let err) { return Err(err); };
+    if (let some(_) = hit) {
+        let reply = try hit else { return Err(SendError.ResourceLimit); };
+        return Ok(move reply);
+    }
+    let sent = arrays.Array<Header>.new();
+    for field of call.request.fields.slice() { sent.push(Header(field.name, field.value)); }
+    let response = try call.backend.deref().send_request(write call.request, call.capacity, token, deadline)
+        else (let err) { return Err(err); };
+    let fields = response.headers();
+    let bytes = try response.read_all(limit) else (let err) { return Err(err); };
+    return cache_finish<u8>(write client.cache_entries, url, eligible, sent, call.request, response.status(),
+        move fields, move bytes, token, deadline, epoch, started, client.cache_capacity);
+}
+
+export trusted async function cached_get_async(write client: ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>,
+        url: string, limit: usize, read token: cancel.CancelToken): Result<CachedResponse, SendError<u8>> {
+    let started = time.Instant.now();
+    let deadline = time.Deadline.after(client.base.default_timeout);
+    let epoch = cache_epoch(client.epoch);
+    // With no per-call headers, the defaults are the entire request header list.
+    if (client.jar.handle == 0) {
+        let index = cache_exact(client.cache_entries, url, client.defaults, epoch, token, deadline);
+        if (index != 0) {
+            return cache_replay<u8>(write client.cache_entries, index, limit, token, deadline);
+        }
+    }
+    let headers = arrays.Array<Header>.new();
+    return await cache_fetch_async(write client, url, headers, limit, token, started, deadline, epoch);
+}
+
+export trusted async function cached_get_with_async(write client: ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>,
+        url: string, read headers: arrays.Array<Header>, limit: usize, read token: cancel.CancelToken): Result<CachedResponse, SendError<u8>> {
+    let started = time.Instant.now();
+    let deadline = time.Deadline.after(client.base.default_timeout);
+    let epoch = cache_epoch(client.epoch);
+    if (client.defaults.len() == 0 && client.jar.handle == 0) {
+        let index = cache_exact(client.cache_entries, url, headers, epoch, token, deadline);
+        if (index != 0) {
+            return cache_replay<u8>(write client.cache_entries, index, limit, token, deadline);
+        }
+    }
+    return await cache_fetch_async(write client, url, headers, limit, token, started, deadline, epoch);
+}
+
+// Keep request and response temporaries off the exact-hit path.
+trusted async function cache_fetch_async(write client: ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>,
+        url: string, read headers: arrays.Array<Header>, limit: usize, read token: cancel.CancelToken,
+        started: time.Instant, deadline: time.Deadline, epoch: usize): Result<CachedResponse, SendError<u8>> {
+    let call = client.get(url);
+    for field of headers.slice() { call.request.fields.push(Header(field.name, field.value)); }
+    let eligible = cache_candidate(call.request);
+    let hit = try cache_prepare<u8>(write call.request, write client.cache_entries, epoch, limit, token, deadline)
+        else (let err) { return Err(err); };
+    if (let some(_) = hit) {
+        let reply = try hit else { return Err(SendError.ResourceLimit); };
+        return Ok(move reply);
+    }
+    let sent = arrays.Array<Header>.new();
+    for field of call.request.fields.slice() { sent.push(Header(field.name, field.value)); }
+    let response = try await call.backend.deref().send_request_async(write call.request, call.capacity, token, deadline)
+        else (let err) { return Err(err); };
+    let fields = response.headers();
+    let bytes = try await response.read_all(limit) else (let err) { return Err(err); };
+    return cache_finish<u8>(write client.cache_entries, url, eligible, sent, call.request, response.status(),
+        move fields, move bytes, token, deadline, epoch, started, client.cache_capacity);
+}

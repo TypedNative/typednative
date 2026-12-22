@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 03 §5.4n (rev 20): a non-`Copy` aggregate payload (`Array<i32>`) is
+// moved out of the optional on both arms.
+import alloc.array;
+
+function main(): void {
+    let a = alloc.array.Array<i32>.new();
+    a.push(3);
+    a.push(4);
+    let x: alloc.array.Array<i32>? = a;
+    let y = x ?? alloc.array.Array<i32>.new();
+    print(y.len());
+    print(y.slice()[0]);
+    print(y.slice()[1]);
+    print("|");
+    let z: alloc.array.Array<i32>? = none;
+    let w = z ?? alloc.array.Array<i32>.new();
+    print(w.len());
+}

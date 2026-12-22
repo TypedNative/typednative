@@ -1,0 +1,24 @@
+//@ run-pass
+// A fully-exhaustive `match` needs no `_` fallback: covering every variant is
+// accepted. The final arm lowers as the fallback branch (no tag test needed).
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        .Red() => { return 1; },
+        .Green() => { return 2; },
+        .Blue() => { return 3; },
+    }
+    return 0;
+}
+
+function main(): void {
+    print(name(Color.Red));
+    print(name(Color.Green));
+    print(name(Color.Blue));
+}

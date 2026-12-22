@@ -1,0 +1,134 @@
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.net.http.tls.ClientSecurity;
+
+// Test-only bridge to the same hosted workers as the blocking H2 server.
+extern(native) function tn_blocking_worker_submit(slot: usize, entry: usize, env: usize, arg: usize): i32;
+extern(native) function tn_blocking_worker_join(handle: usize): void;
+
+trusted function run_sync(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken, dst: usize, until: i64): void {
+    let samples = Ptr<i64>.from_address(dst);
+    let i: i64 = 1;
+    while (!token.is_cancelled()) {
+        let t = std.time.Instant.now().nanos;
+        if (t >= until) { break; }
+        let reply = try client.get("https://127.0.0.1:H2_PORT/load").send(token) else (let err) {
+            match (err) {
+                .ResourceLimit => { println("capacity"); },
+                .TimedOut => { println("deadline"); },
+                .Cancelled => {},
+                _ => { println("send"); },
+            }
+            token.cancel(); return;
+        };
+        let body = try reply.read_all(2) else { println("body"); token.cancel(); return; };
+        if (!reply.is_http2() || reply.status() != 200 || body.len() != 2 || body.slice()[0] != 111 || body.slice()[1] != 107 || i >= 32768) { println("content"); token.cancel(); return; }
+        samples.raw_offset(i).raw_write(std.time.Instant.now().nanos - t);
+        i = i + 1;
+    }
+    samples.raw_write(i - 1);
+}
+
+trusted async function run_async(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken, dst: usize, until: i64): void {
+    let samples = Ptr<i64>.from_address(dst);
+    let i: i64 = 1;
+    while (!token.is_cancelled()) {
+        let t = std.time.Instant.now().nanos;
+        if (t >= until) { break; }
+        let reply = try await client.get("https://127.0.0.1:H2_PORT/load").send_async(token) else (let err) {
+            match (err) {
+                .ResourceLimit => { println("capacity"); },
+                .TimedOut => { println("deadline"); },
+                .Cancelled => {},
+                _ => { println("send"); },
+            }
+            token.cancel(); return;
+        };
+        let body = try await reply.read_all(2) else { println("body"); token.cancel(); return; };
+        if (!reply.is_http2() || reply.status() != 200 || body.len() != 2 || body.slice()[0] != 111 || body.slice()[1] != 107 || i >= 32768) { println("content"); token.cancel(); return; }
+        samples.raw_offset(i).raw_write(std.time.Instant.now().nanos - t);
+        i = i + 1;
+    }
+    samples.raw_write(i - 1);
+}
+
+trusted function lane(owner: usize, stop: usize, dst: usize, until: i64): void {
+    let clients = from_raw_parts(Ptr<http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>>.from_address(owner), 1);
+    let tokens = from_raw_parts(Ptr<core.cancellation.CancelToken>.from_address(stop), 1);
+    run_sync(clients[0], tokens[0], dst, until);
+}
+
+// Each lane has a disjoint, preallocated sample buffer. Keep the closure,
+// client, token and buffers alive until all workers have joined.
+trusted function run_threads(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken, base: usize, width: usize, until: i64): void {
+    let owner = address_of(client);
+    let stop = address_of(token);
+    let worker: function(usize) -> void = (dst) => lane(owner, stop, dst, until);
+    let pair = Ptr<usize>.from_address(address_of(worker));
+    let slots = alloc.array.Array<usize>.new();
+    slots.resize(width, 0);
+    let words = slots.slice_mut();
+    let slot = address_of(words[0]);
+    let i: usize = 0;
+    while (i < width) {
+        let dst = base + i * 32768 * 8;
+        if (tn_blocking_worker_submit(slot + i * 8, pair.raw_read(), pair.raw_offset(1).raw_read(), dst) == 0) { println("thread"); token.cancel(); break; }
+        i = i + 1;
+    }
+    while (i > 0) { i = i - 1; tn_blocking_worker_join(slots.slice()[i]); }
+    let keep = address_of(worker);
+}
+
+trusted function main(ctx: std.context.ProcessContext): i32 {
+    let pem = engine_ca_pem();
+    let trust = try tls.TrustStore.from_pem(pem.as_slice().as_bytes()) else { return 2; };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return 4; };
+    let client = try http.Client.builder(ctx.net).timeout(std.time.Duration(15000000000))
+        .decompress(true).tls(https.ClientTls.new(move trust, at, none, false)).build() else { return 5; };
+    let token = core.cancellation.CancelToken.new();
+    let mode = try std.env.var_as<u16>(ctx.environment, "ROLE") else { return 1; };
+    let width = try std.env.var_as<usize>(ctx.environment, "WIDTH") else { return 11; };
+    let data = alloc.array.Array<i64>.new();
+    data.resize(width * 32768, 0);
+    let space = data.slice_mut();
+    let base = address_of(space[0]);
+    let j: usize = 0;
+    while (j < 256) {
+        let warm = try client.get("https://127.0.0.1:H2_PORT/bench").send(token) else { return 12; };
+        let content = try warm.read_all(2) else { return 13; };
+        j = j + 1;
+    }
+    let before = core.mem.alloc_count();
+    let start = std.time.Instant.now().nanos;
+    let until = start + 5000000000;
+    if (mode == 0) {
+        run_threads(client, token, base, width, until);
+    } else {
+        concurrent {
+            let i: usize = 0;
+            while (i < width) {
+                let dst = base + i * 32768 * 8;
+                spawn run_async(client, token, dst, until);
+                i = i + 1;
+            }
+        }
+    }
+    let elapsed = std.time.Instant.now().nanos - start;
+    let allocations = core.mem.alloc_count() - before;
+    if (token.is_cancelled()) { return 14; }
+    println(elapsed);
+    println(allocations);
+    let k: usize = 0;
+    while (k < width) {
+        let values = data.slice();
+        let n = try try_cast<usize>(values[k * 32768]) else { return 15; };
+        if (n == 0) { return 16; }
+        let pos: usize = 1;
+        while (pos <= n) { println(values[k * 32768 + pos]); pos = pos + 1; }
+        k = k + 1;
+    }
+    return 0;
+}

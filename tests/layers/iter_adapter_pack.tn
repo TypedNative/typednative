@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 50 §3.4 (P50-08): the named iterator-adapter pack `IteratorMethods`,
+// activated by its explicit named-extension import. Each adapter wraps the
+// receiver in its own `Iterator<T>` implementation, so a lazy chain stays lazy
+// (`map(...).take(2)` consumes two elements, not four) and `fold` consumes
+// the cursor eagerly. Both backends agree.
+import core.iter_adapters.IteratorMethods;
+import core.iter;
+import alloc.array;
+
+function drain(write it: Iterator<i32>): i32 {
+    let write n = 0;
+    while (let v = it.next()) {
+        n = n + v;
+    }
+    return n;
+}
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    a.push(1);
+    a.push(2);
+    a.push(3);
+    a.push(4);
+    print(drain(a.iter().take(2)));
+    print(drain(a.iter().skip(3)));
+    print(a.iter().fold(0, (x: i32, y: i32) => x + y));
+    print(drain(a.iter().map((v: i32) => v * 2).take(2)));
+    print(drain(a.iter().filter((v: i32) => v > 2)));
+    let write e = a.iter().enumerate();
+    match (e.next()) {
+        some(p) => {
+            print(p.0);
+            print(p.1);
+        },
+        none => { print(-1); },
+    }
+}

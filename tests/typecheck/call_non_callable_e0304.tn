@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0304
+// A03-13 (phase-03 §5.4/§7, P03.5.4c): a call whose callee is not a function value is
+// **E0304** ("value is not callable"). E0303 is a call *arity* mismatch; E0304 is the
+// other half of the call rule and had no `.tn` at all.
+
+function main(): void {
+    let x = 1;
+    x();
+}

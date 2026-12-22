@@ -1,0 +1,5 @@
+import core.ops;
+struct Mark { id: i32 }
+Mark implements core.ops.Drop { function drop(read self): void { println(self.id); } }
+function copy<T>(read value: T): T { return value; }
+function main(): void { let a = Mark(7); let b = copy<Mark>(a); println("done"); }

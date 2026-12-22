@@ -1,0 +1,19 @@
+//@ compile-fail
+// Phase 16 rev 11 (rule 1): storing a non-`Copy` local into a slice element moves
+// it into the slice; a later use of the local is E0801. (S17: `string` is
+// `Copyable` now, so the moved value is a struct with a destructor; with a
+// `string` the store is a copy and the later use is legal.)
+import core.ops;
+
+struct Held { text: string }
+
+Held implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    let write xs: [Held] = [Held("a"), Held("b")];
+    let t = Held("c");
+    xs[0] = t;
+    print(t.text); //~ ERROR E0801
+}

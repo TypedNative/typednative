@@ -1,0 +1,31 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2509
+// Phase 28 I7 boundary: a nested payload move is outside the bounded slice. A
+// nested pattern projects its operand through a compiler temp, so moving from
+// it would double-own the underlying aggregate. (S17: the payload is non-`Copy`
+// because of its destructor.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+enum Inner {
+    A(Name),
+    B(i32),
+}
+
+enum Outer {
+    Wrap(Inner),
+    Void,
+}
+
+function f(o: Outer): void {
+    match (o) {
+        .Wrap(.A(move s)) => { print(s); },
+        _ => { print(0); },
+    }
+}

@@ -1,0 +1,44 @@
+//@ run-pass
+// Phase 50 §5.4 + P50-07-R3 (Phase 47's positive thread-property assertion): the library
+// *asserts* the shared-handle contract rather than leaving it to the structural
+// derivation, which reads `Arc`'s raw control-block handle as transferable-but-not-
+// shareable and so understates it. The assertion is conditional, which is §5.4's
+// condition: an `Arc<T>` is transferable and shareable exactly when `T` is both.
+import alloc.arc;
+import alloc.rc;
+
+@thread_bound
+struct UiContext {
+    id: i64,
+}
+
+struct HoldsPtr {
+    p: Ptr<i32>,
+}
+
+struct HoldsArc {
+    a: alloc.arc.Arc<i32>,
+}
+
+function main(): void {
+    // `T` is both: the handle is both.
+    print(alloc.arc.Arc<i32>.ThreadTransferable);
+    print(alloc.arc.Arc<i32>.ThreadShareable);
+    print(alloc.arc.ArcWeak<i32>.ThreadTransferable);
+    print(alloc.arc.ArcWeak<i32>.ThreadShareable);
+    // `T` is neither (`@thread_bound`): the handle is neither.
+    print(alloc.arc.Arc<UiContext>.ThreadTransferable);
+    print(alloc.arc.Arc<UiContext>.ThreadShareable);
+    // `T` is transferable but not shareable: the handle is neither, because §5.4
+    // requires `T` to be both.
+    print(alloc.arc.Arc<HoldsPtr>.ThreadTransferable);
+    print(alloc.arc.Arc<HoldsPtr>.ThreadShareable);
+    // Containment propagates the property through ordinary derivation.
+    print(HoldsArc.ThreadTransferable);
+    print(HoldsArc.ThreadShareable);
+    // The confined handles keep `@thread_bound`, so they stay neither.
+    print(alloc.rc.Rc<i32>.ThreadTransferable);
+    print(alloc.rc.Rc<i32>.ThreadShareable);
+    print(alloc.rc.Weak<i32>.ThreadTransferable);
+    print(alloc.rc.Weak<i32>.ThreadShareable);
+}

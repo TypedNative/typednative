@@ -1,0 +1,28 @@
+//@ run-pass
+// A11-04 (accept, several `break` paths): the write before the first `break` is on a path
+// where `r` is dead; the second `break` does not use `r`, so both exits are conflict-free.
+
+struct P { x: i32 }
+
+function pick(n: i32): void {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 5) {
+        if (i == n) {
+            print(r.x);
+            s.x = 5;
+            break;
+        }
+        if (i == 3) {
+            break;
+        }
+        i = i + 1;
+    }
+    print(s.x);
+}
+
+function main(): void {
+    pick(1);
+    pick(4);
+}

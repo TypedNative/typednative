@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E1001
+// Phase 23 call-return alias (G08): `ident` really does return its argument,
+// so the result aliases the source and storing through it while the source
+// is read stays rejected. Guards the soundness direction of the selective
+// return-alias rule.
+
+class Counter { n: i32, }
+
+function ident(c: Counter): Counter { return c; }
+
+function main(): void {
+    let c = Counter(0);
+    let read b = c;
+    let d = ident(c);
+    d.n = 1;
+    print(b.n);
+}

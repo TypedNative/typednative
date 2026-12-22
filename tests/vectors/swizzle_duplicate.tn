@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3004
+function main(): void {
+    let write v = vec3(1.0);
+    v.yy += vec2(1.0);
+}

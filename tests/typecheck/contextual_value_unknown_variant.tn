@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0208
+// The expected enum does not declare that variant.
+enum Color { Red, Green, }
+
+function main(): void {
+    let c: Color = .Cyan;
+    print(1);
+}

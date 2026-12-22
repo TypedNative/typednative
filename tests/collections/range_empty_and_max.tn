@@ -1,0 +1,23 @@
+//@ run-pass
+// A50-values-protocols-07 (phase-50 §3.3.3/§3.3.4): a `Range` is **empty** when its
+// start is past its end — `a..b` with `a > b`, `a..=b` with `a > b`, and the
+// degenerate `a..a` — instead of hinting a wrapped count. The inclusive form at the
+// scalar maximum iterates exactly once (`MAX..=MAX`) rather than overflowing.
+
+function main(): void {
+    let n = 0;
+    for i in 2147483647..=2147483647 {
+        n = n + 1;
+    }
+    print(n);
+    let m = 0;
+    for j in 0..0 {
+        m = m + 1;
+    }
+    print(m);
+    let k = 0;
+    for x in 7..3 {
+        k = k + 1;
+    }
+    print(k);
+}

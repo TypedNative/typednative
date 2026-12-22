@@ -1,0 +1,17 @@
+// A45-11: a global struct initializer folded before the struct's fields were
+// collected. `collect_item_types` records every struct as pending up front but
+// collects the fields in item order, so `Late(1.5, 2.5)` folded to an empty
+// aggregate and `const_fits` refused with E4502 "requires runtime execution".
+// The non-generic constructor path now asks for the fields on demand.
+let early: Late = Late(1.5, 2.5);
+
+struct Late {
+    a: f32,
+    b: f32,
+}
+
+function main(): void {
+    print(early.a);
+    print(" ");
+    print(early.b);
+}

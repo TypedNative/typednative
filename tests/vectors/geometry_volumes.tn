@@ -1,0 +1,37 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let gl = math.camera(math.GraphicsApi.OpenGL);
+    let f = try math.Frustum.from_matrix(gl, mat4(1.0)) else { return; };
+    let x = vec3(1.0, 0.0, 0.0);
+    let touch = try math.Plane.from_point(x, x) else { return; };
+    let beyond = try math.Plane.from_point(x * 2.0, x) else { return; };
+    println(f.intersects_plane(touch) && !f.intersects_plane(beyond));
+    let lens = math.Orthographic.bounds(vec2(-2.0), vec2(2.0));
+    let p = try math.orthographic(gl, lens.planes(0.0, 2.0)) else { return; };
+    let q = try math.orthographic(gl, lens.planes(4.0, 6.0)) else { return; };
+    let hit = try math.Frustum.from_matrix(gl, p) else { return; };
+    let miss = try math.Frustum.from_matrix(gl, q) else { return; };
+    println(f.intersects_frustum(hit) && hit.intersects_frustum(f));
+    println(!hit.intersects_frustum(miss) && !miss.intersects_frustum(hit));
+    let o = vec<f64, 3>(0.0, 0.0, 0.0);
+    let u = vec<f64, 3>(1.0, 0.0, 0.0);
+    let ray = try math.Ray64.new(o, u) else { return; };
+    let plane = try math.Plane64.from_point(u, u) else { return; };
+    let sphere = try math.Sphere64.new(u * 2.0, 1.0) else { return; };
+    let box = try math.Aabb64.from_corners(u, u * 3.0) else { return; };
+    let a = try box.intersect_ray(ray) else { return; };
+    let b = try sphere.intersect_ray(ray) else { return; };
+    let c = try plane.intersect_ray(ray) else { return; };
+    println(a == 1.0 && b == a && c == a && sphere.intersects_aabb(box));
+    println(sphere.intersects_plane(plane) && box.intersects_plane(plane));
+}

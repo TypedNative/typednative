@@ -1,0 +1,5 @@
+//@ run-pass
+//@ check-only: helper module of `re_export_module_e4306`.
+export struct Thing {
+    v: i32,
+}

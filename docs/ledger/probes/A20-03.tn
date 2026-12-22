@@ -1,0 +1,8 @@
+// A20-03 (impl-defect, media): `let read managed x` is accepted with no N2002
+// (the spec's normalization note). Defect outcome: `accepts` (a note does not
+// change the exit code); after the fix the same probe observes `note:N2002`.
+function main(): i32 {
+    let read managed x = 1;
+    print(x);
+    return 0;
+}

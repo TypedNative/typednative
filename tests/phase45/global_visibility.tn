@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 45 increment 2: `export`/`internal` compose with a top-level `let`.
+
+export let counter: i32 = 0;
+internal let hidden: i32 = 5;
+
+function main(): void {
+    counter = hidden + 1;
+    print(counter);
+}

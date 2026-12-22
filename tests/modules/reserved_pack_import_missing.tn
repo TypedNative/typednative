@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0201
+// Phase 50 §3.4/§2.5: a pack is activated by `import core.iter.<Pack>`, and an
+// undeclared pack name is a *resolution* error (the name is not in the
+// module's scope), exactly like an ordinary `import module.Missing` — not the
+// `E4301` unknown-module error the reserved-root path used to report for
+// every non-module path. `IteratorMethods` itself is declared since the
+// adapter pack landed, which `iter_adapter_pack.tn` exercises.
+import core.iter.NotAnAdapterPack;
+
+function main(): void {}

@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): a zero-sized element with `len > 0` stores a
+// non-null sentinel, owns no block and has no deallocation, but its element
+// drops still run `len` times.
+//
+// `[Z; 3]` is E5411: the repetition requires `Copyable` and `Z` has a
+// destructor. The three-element literal is the equivalent spelling (`[Z]`,
+// length 3) and exercises the same three drops; do not "simplify" it.
+
+import core.ops;
+
+struct Z { }
+
+Z implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+    }
+}
+
+function main(): void {
+    let xs = [Z(), Z(), Z()];
+    print(xs.len());
+    print(" ");
+}

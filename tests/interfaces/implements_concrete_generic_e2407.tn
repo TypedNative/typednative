@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E2407
+// Phase 24 rev 22 (A24-08): conformance is recorded per type definition, so an `implements`
+// block for a generic type uses the type's own parameters. `Box2<i32> implements I` is E2407
+// (before, `self` kept the free parameter `T` and the methods failed with E0301/E2505).
+
+interface Sum {
+    function sum(read self): i32;
+}
+
+struct Box2<T> {
+    a: T,
+    b: T,
+}
+
+Box2<i32> implements Sum {
+    function sum(read self): i32 {
+        return self.a + self.b;
+    }
+}
+
+function main(): void {
+}

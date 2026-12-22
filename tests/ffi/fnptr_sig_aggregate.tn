@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4906
+// Phase 49 §3.4/§3.5: an aggregate by value inside a function-pointer
+// signature is rejected at the signature position.
+
+@repr(C)
+struct Vec2C { x: f32, y: f32 }
+
+extern(C) function f(read cb: extern(C) function(Vec2C) -> void): void;
+
+function main(): void {}

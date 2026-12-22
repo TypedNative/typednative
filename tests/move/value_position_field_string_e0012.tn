@@ -1,0 +1,23 @@
+//@ compile-fail
+// Phase 28 §5.2 (rev 11 / A28-08): consuming a non-`Copy` field in a value
+// position is a partial move. With `--partial-moves` off the form is the
+// frontend's deferred `E0012`, not a silent copy that leaves two owners. (S17:
+// the field is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct O {
+    a: Name,
+}
+
+function main(): void {
+    let o = O(Name("hi"));
+    //~ ERROR E0012
+    let b = o.a;
+    print(b);
+}

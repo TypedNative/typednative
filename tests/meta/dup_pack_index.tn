@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 42 rev 26/27: the pair loop marks only the later duplicate of a repeated type.
+// Phase 42 rev 26/27: type identity plus the element index find a component named twice.
+struct Query<...Ts> {}
+
+function dup<...Ts>(q: Query<Ts>): void {
+    for type A of Ts.Elements {
+        for type B of Ts.Elements {
+            when (A == B && A.index < B.index) {
+                print(1);
+            } else {
+                print(0);
+            }
+        }
+    }
+}
+
+function main(): void {
+    dup(Query<i32, i64, i32>());
+}

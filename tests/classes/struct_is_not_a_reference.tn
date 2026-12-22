@@ -1,0 +1,33 @@
+//@ run-pass
+// A25-05 (phase-25 §6.2): a `struct` never becomes a reference. Passing one to a
+// function copies it, so mutating the parameter's copy leaves the caller's value
+// alone (1); a `class` value **is** a reference, so a `write` handle mutates the
+// shared object and the caller observes it (2). The two lines are the whole
+// distinction, and they also pin the access rule: `read c: C` would refuse
+// `c.v = …` with E1001, so the handle must be `write`.
+
+struct S {
+    v: i32,
+}
+
+class C {
+    v: i32,
+}
+
+function bump_struct(move s: S): void {
+    s.v = s.v + 1;
+}
+
+function bump_class(write c: C): void {
+    c.v = c.v + 1;
+}
+
+function main(): void {
+    let s = S(1);
+    bump_struct(s);
+    print(s.v);
+
+    let c = C(1);
+    bump_class(c);
+    print(c.v);
+}

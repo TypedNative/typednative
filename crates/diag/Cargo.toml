@@ -1,0 +1,12 @@
+[package]
+name = "diag"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+span = { workspace = true }
+
+[features]
+# Deterministic cancellation injection for compiler pass regression tests.
+test-cancellation = []

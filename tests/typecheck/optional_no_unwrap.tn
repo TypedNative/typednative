@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 03 §5.9, "No implicit unwrap": `T?` is never accepted where `T` is expected.
+// The inverse direction stays explicit (`is`, `try … else`, the conditional forms).
+function main(): void {
+    let h: i32? = 7;
+    let v: i32 = h; //~ ERROR E0301
+    print(v);
+}

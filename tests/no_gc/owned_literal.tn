@@ -1,0 +1,9 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 54 rev 17 (54-B1) / Phase 20 rev 11 level 2: an owned `[T]` literal has a
+// deterministic owner; the scope drop releases the block, so it is not E2005.
+function main(): void {
+    let xs: [i32] = [1, 2, 3];
+    println(xs.len());
+    println(xs[0]);
+}

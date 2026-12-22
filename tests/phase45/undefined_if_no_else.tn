@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 increment 4 / design §22.5: an `if` without `else` leaves the
+// join maybe-uninitialized, so the read after it is E4505.
+
+function calculate(condition: bool): i32 {
+    let result: i32;
+    if (condition) {
+        result = 10;
+    }
+    return result;
+}
+
+function main(): void {
+    print(calculate(true));
+}

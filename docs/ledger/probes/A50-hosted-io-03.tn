@@ -1,0 +1,21 @@
+// A50-hosted-io-03 (impl-defect, media) — CLOSED 2026-10-18 (RC-12, metade do
+// checker; a metade de backend foi corrigida antes por A07-01/A08-03). `print`
+// passou a ser a mesma superficie textual da interpolacao (fases 07 §4.8/§4.9,
+// 08 §5.10, P50.6.1.5): um composite com um componente sem forma textual nao
+// tem forma textual, entao `print` dele e E0313 no type check (nao um caso de
+// codegen). A sonda mantem o desfecho de defeito em probes.tsv (`accepts`,
+// quando o checker aceitava) para nao virar REGRESSION; agora observa
+// `rejects:E0313`.
+enum Color {
+    Red,
+    Green,
+}
+
+struct P {
+    c: Color,
+}
+
+function main(): i32 {
+    print(P(Color.Red));
+    return 0;
+}

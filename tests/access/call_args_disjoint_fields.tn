@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 12 §5.7 with §5.3: a `write` and a `read` argument naming different fields of one
+// struct do not overlap.
+struct P {
+    x: i32,
+    y: i32,
+}
+
+function bump(write a: i32, read b: i32): void {
+    a = a + b;
+}
+
+function main(): void {
+    let write p: P = P { x: 1, y: 40 };
+    bump(p.x, p.y);
+    print(p.x);
+}

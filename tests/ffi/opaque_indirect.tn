@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 49 §2.4/§3.7: an `@opaque @repr(C)` record is indirect-only; it is
+// valid behind `Ptr<T>` and never by value.
+
+@opaque
+@repr(C)
+struct ForeignHandle { }
+
+extern(C) function open_handle(read name: Ptr<u8>): Ptr<ForeignHandle>;
+
+function main(): void {
+    print(1);
+}

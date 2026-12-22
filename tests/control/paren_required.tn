@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0014
+function main(): void {
+    if true {
+    }
+}

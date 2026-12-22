@@ -1,0 +1,231 @@
+import alloc.array;
+import std.archive;
+import core.io;
+import core.cancellation as cancel;
+import std.time as time;
+import core.result;
+
+struct Pipe {
+    data: [u8; 80],
+    length: usize,
+    pos: usize,
+    fail: usize,
+}
+
+Pipe implements io.Reader<i32>, io.Writer<i32> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, i32> {
+        if (self.pos == self.fail) { return Err(71); }
+        if (self.pos == self.length || buffer.len() == 0) { return Ok(0); }
+        buffer[0] = self.data[self.pos];
+        self.pos = self.pos + 1;
+        return Ok(1);
+    }
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(1);
+    }
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, i32> {
+        if (self.length == self.fail) { return Err(72); }
+        if (self.length == 80 || data.len() == 0) { return Ok(0); }
+        // Explicit scalar copy keeps the borrowed view local under no-GC.
+        let byte: u8 = data[0] | 0;
+        self.data[self.length] = byte;
+        self.length = self.length + 1;
+        return Ok(1);
+    }
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(2);
+    }
+}
+
+// These synchronous providers complete the current transfer successfully.
+// The pump must notice the shared context before the next operation.
+struct Interrupt {
+    token: cancel.CancelToken,
+    deadline: time.Deadline,
+    calls: usize,
+    stop_at: usize,
+}
+
+Interrupt implements io.Reader<i32>, io.Writer<i32> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, i32> {
+        self.calls = self.calls + 1;
+        if (self.calls > self.stop_at) { return Err(81); }
+        buffer[0] = 97;
+        if (self.calls == self.stop_at) { self.token.cancel(); }
+        return Ok(1);
+    }
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(82);
+    }
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, i32> {
+        self.calls = self.calls + 1;
+        if (self.calls > self.stop_at || data.len() == 0) { return Err(83); }
+        if (self.calls == self.stop_at) {
+            if (self.deadline.nanos == time.Deadline.never().nanos) {
+                self.token.cancel();
+            } else {
+                // Simulate a blocking write crossing the caller's absolute deadline.
+                while (!self.deadline.expired()) { }
+            }
+        }
+        return Ok(1);
+    }
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(84);
+    }
+}
+
+function termination(write stream: Pipe): i32 {
+    let limits = archive.Limits.default();
+    let gzip = archive.Compression.Gzip;
+    let never = time.Deadline.never();
+    let write progress: u64 = 99;
+    let write sink = Pipe([0; 80], 0, 0, 90);
+    let stop = cancel.CancelToken.new();
+    let write source = Interrupt(stop.clone(), never, 0, 2);
+    match (archive.compress_stream_controlled<Interrupt, Pipe, i32, i32>(
+        write source, write sink, gzip, limits, write progress, stop, never)) {
+        Ok(_) => { return 25; },
+        Err(e) => { match (e) { .Cancelled => { }, _ => { return 26; }, } },
+    }
+    if (source.calls != 2 || progress != 16 || sink.length != 16) { return 27; }
+
+    // Pre-cancelled calls reset progress without touching either provider.
+    match (archive.compress_stream_controlled<Interrupt, Pipe, i32, i32>(
+        write source, write sink, gzip, limits, write progress, stop, never)) {
+        Ok(_) => { return 28; },
+        Err(e) => { match (e) { .Cancelled => { }, _ => { return 29; }, } },
+    }
+    if (source.calls != 2 || sink.length != 16 || progress != 0) { return 30; }
+
+    // Stop between short writes of a single codec result.
+    let partial = cancel.CancelToken.new();
+    let write one = Pipe([0; 80], 1, 0, 90);
+    let write short = Interrupt(partial.clone(), never, 0, 2);
+    match (archive.compress_stream_controlled<Pipe, Interrupt, i32, i32>(
+        write one, write short, gzip, limits, write progress, partial, never)) {
+        Ok(_) => { return 40; },
+        Err(e) => { match (e) { .Cancelled => { }, _ => { return 41; }, } },
+    }
+    if (one.pos != 1 || short.calls != 2 || progress != 2) { return 42; }
+
+    // A cancellation during the final trailer write must override success.
+    let finish = cancel.CancelToken.new();
+    let write empty = Pipe([0; 80], 0, 0, 90);
+    let write trailer = Interrupt(finish.clone(), never, 0, 23);
+    match (archive.compress_stream_controlled<Pipe, Interrupt, i32, i32>(
+        write empty, write trailer, gzip, limits, write progress, finish, never)) {
+        Ok(_) => { return 31; },
+        Err(e) => { match (e) { .Cancelled => { }, _ => { return 32; }, } },
+    }
+    if (trailer.calls != 23 || progress != 23) { return 33; }
+
+    let live = cancel.CancelToken.new();
+    stream.pos = 0;
+    let expired = time.Deadline.at(time.Instant.now());
+    match (archive.decompress_stream_controlled<Pipe, Pipe, i32, i32>(
+        write stream, write sink, gzip, limits, write progress, live, expired)) {
+        Ok(_) => { return 34; },
+        Err(e) => { match (e) { .TimedOut => { }, _ => { return 35; }, } },
+    }
+    if (stream.pos != 0 || sink.length != 16 || progress != 0) { return 36; }
+
+    let deadline = time.Deadline.after(time.Duration.from_millis(100));
+    let write slow = Interrupt(live.clone(), deadline, 0, 1);
+    match (archive.decompress_stream_controlled<Pipe, Interrupt, i32, i32>(
+        write stream, write slow, gzip, limits, write progress, live, deadline)) {
+        Ok(_) => { return 37; },
+        Err(e) => { match (e) { .TimedOut => { }, _ => { return 38; }, } },
+    }
+    if (slow.calls != 1 || progress != 1 || stream.pos != 16 || live.is_cancelled()) { return 39; }
+    return 0;
+}
+
+function main(): i32 {
+    let limits = archive.Limits.default();
+    let exact = limits.max_output_bytes(3);
+    let gzip = archive.Compression.Gzip;
+    let abc: [u8; 3] = [97, 98, 99];
+    // Independent gzip member containing fixed-Huffman DEFLATE.
+    let write packed: [u8; 23] = [31,139,8,0,0,0,0,0,2,3,75,76,74,6,0,194,65,36,53,3,0,0,0];
+    match (archive.decompress(packed[..], gzip, exact)) {
+        Err(_) => { return 1; },
+        Ok(raw) => {
+            if (raw.len() != 3 || raw.slice()[0] != 97 || raw.slice()[2] != 99) { return 2; }
+        },
+    }
+    match (archive.decompress(packed[0..22], gzip, exact)) {
+        Ok(_) => { return 3; },
+        Err(e) => { match (e) { .Truncated => { }, _ => { return 4; }, } },
+    }
+    match (archive.decompress(packed[..], gzip, limits.max_output_bytes(2))) {
+        Ok(_) => { return 5; },
+        Err(e) => { match (e) { .OutputLimit => { }, _ => { return 6; }, } },
+    }
+    packed[15] = 195;
+    match (archive.decompress(packed[..], gzip, exact)) {
+        Ok(_) => { return 20; },
+        Err(e) => { match (e) { .Integrity => { }, _ => { return 21; }, } },
+    }
+    match (archive.compress(abc[..], gzip)) {
+        Err(_) => { return 7; },
+        Ok(encoded) => {
+            match (archive.decompress(encoded.slice(), gzip, exact)) {
+                Err(_) => { return 8; },
+                Ok(raw) => { if (raw.len() != 3 || raw.slice()[1] != 98) { return 9; } },
+            }
+        },
+    }
+    let write input = Pipe([0; 80], 3, 0, 90);
+    for i of 0..3 { input.data[i] = abc[i]; }
+    let write stream = Pipe([0; 80], 0, 0, 90);
+    let write sink = Pipe([0; 80], 0, 0, 90);
+    let write progress: u64 = 0;
+    match (archive.compress_stream<Pipe, Pipe, i32, i32>(write input, write stream, gzip, limits, write progress)) {
+        Err(_) => { return 10; },
+        Ok(n) => { if (n != 41 || progress != n) { return 11; } },
+    }
+    match (archive.decompress_stream<Pipe, Pipe, i32, i32>(write stream, write sink, gzip, exact, write progress)) {
+        Err(_) => { return 12; },
+        Ok(n) => { if (n != 3 || sink.data[2] != 99) { return 13; } },
+    }
+    let status = termination(write stream);
+    if (status != 0) { return status; }
+    stream.pos = 0;
+    sink.length = 0;
+    sink.fail = 1;
+    match (archive.decompress_stream<Pipe, Pipe, i32, i32>(write stream, write sink, gzip, exact, write progress)) {
+        Ok(_) => { return 14; },
+        Err(e) => {
+            match (e) {
+                .Destination(code) => { if (code != 72 || progress != 1) { return 15; } },
+                _ => { return 16; },
+            }
+        },
+    }
+    input.pos = 0;
+    input.fail = 1;
+    match (archive.compress_stream<Pipe, Pipe, i32, i32>(write input, write stream, gzip, limits, write progress)) {
+        Ok(_) => { return 17; },
+        Err(e) => {
+            match (e) {
+                .Source(code) => { if (code != 71 || progress != 16) { return 18; } },
+                _ => { return 19; },
+            }
+        },
+    }
+    input.pos = 0;
+    input.fail = 90;
+    sink.length = 80;
+    match (archive.compress_stream<Pipe, Pipe, i32, i32>(write input, write sink, gzip, limits, write progress)) {
+        Ok(_) => { return 22; },
+        Err(e) => {
+            match (e) {
+                .WriteZero => { if (progress != 0) { return 23; } },
+                _ => { return 24; },
+            }
+        },
+    }
+    print("ok");
+    return 0;
+}

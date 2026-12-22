@@ -1,0 +1,16 @@
+//@ run-pass
+// A48-04 (phase-48 §5.4/§5.6): a named const-generic extension is reachable
+// through the qualified form `Name.method(receiver, …)`, which selects the pack
+// by name without activating receiver-dot lookup, and its const-parameter
+// predicate is checked at the receiver's instantiation.
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+extension<const N: usize> BufMath for Buf<N> where N > 0 {
+    function first(self): i32 { return self.data[0]; }
+}
+
+function main(): void {
+    let b = Buf<3>([10, 20, 30]);
+    print(BufMath.first(b));
+}

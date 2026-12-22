@@ -1,0 +1,41 @@
+//@ run-pass
+// Phase 47 increment A (design §§28–29): derived `ThreadTransferable` /
+// `ThreadShareable` type properties and `@thread_bound`. No async/parallel
+// language surface exists yet; this only exercises the compile-time property
+// queries through the existing `TypeMeta` surface.
+
+@thread_bound
+struct UiContext {
+    id: i64,
+}
+
+struct Plain {
+    a: i32,
+    s: string,
+}
+
+struct HoldsBound {
+    ui: UiContext,
+}
+
+struct HoldsPtr {
+    p: Ptr<i32>,
+}
+
+enum Payload {
+    Value(i32),
+    Empty,
+}
+
+function main(): void {
+    print(UiContext.ThreadTransferable);
+    print(UiContext.ThreadShareable);
+    print(Plain.ThreadTransferable);
+    print(Plain.ThreadShareable);
+    print(HoldsBound.ThreadTransferable);
+    print(HoldsBound.ThreadShareable);
+    print(HoldsPtr.ThreadTransferable);
+    print(HoldsPtr.ThreadShareable);
+    print(Payload.ThreadTransferable);
+    print(Payload.ThreadShareable);
+}

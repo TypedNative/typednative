@@ -1,0 +1,75 @@
+name: Verify and attest signed SDKs
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed release tag
+        type: string
+        required: true
+      revision:
+        description: Approved full commit ID
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'TypedNative/typednative' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag }}
+      REVISION: ${{ inputs.revision }}
+    outputs:
+      subjects: ${{ steps.check.outputs.subjects }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$REVISION" HEAD
+          sudo apt-get update -qq
+          sudo apt-get install -y minisign
+      - name: Check both signatures and every SDK byte
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir sdk
+          gh release download "$TAG" -D sdk -p SHA256SUMS -p SHA256SUMS.minisig -p verified.json \
+            -p "tn-${TAG#v}-x86_64-pc-windows-msvc.tar" -p "tn-${TAG#v}-x86_64-unknown-linux-gnu.tar"
+          python3 -B scripts/phase65/sign.py verify sdk "$TAG" --revision "$REVISION"
+          {
+            echo 'subjects<<END'
+            cat sdk/SHA256SUMS
+            echo END
+          } >> "$GITHUB_OUTPUT"
+
+  attest:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Restore verified checksums
+        env:
+          SUBJECTS: ${{ needs.verify.outputs.subjects }}
+        run: printf '%s\n' "$SUBJECTS" > SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-checksums: SHA256SUMS
+          predicate-type: https://github.com/TypedNative/typednative/attestations/release-verification/v1
+          predicate: >-
+            {"tag":${{ toJSON(inputs.tag) }},"revision":${{ toJSON(inputs.revision) }},"checks":["minisign","ssh-tag","sha256"]}
+          create-storage-record: false

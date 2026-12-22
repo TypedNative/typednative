@@ -1,0 +1,21 @@
+//@ run-pass
+// A45-06 (phase-45 §5.5/§9.3): a **recursive/cyclic contract chain terminates**.
+// `init` requires `s is uninitialized` and ensures `s is live`; its recursive call
+// re-establishes the postcondition it assumes, which is a monotone fixpoint (the
+// analysis reaches a fixpoint instead of looping or rejecting). The program runs
+// and prints 1 — the recursion bottoms out in `s = 1`.
+
+let s: i32 = undefined;
+
+function init(n: i32): void requires s is uninitialized ensures s is live {
+    if (n > 0) {
+        init(n - 1);
+    } else {
+        s = 1;
+    }
+}
+
+function main(): void {
+    init(3);
+    print(s);
+}

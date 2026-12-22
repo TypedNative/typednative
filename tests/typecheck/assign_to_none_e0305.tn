@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-10 / Phase 03 §5.5b: `none` is a variant constant, not a place. It used to be refused by
+// MIR as an internal E9002 with no source span.
+function main(): void {
+    none = none;
+}

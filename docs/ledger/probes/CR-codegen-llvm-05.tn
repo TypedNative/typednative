@@ -1,0 +1,8 @@
+// RC-12 (crate-review codegen-llvm P2, CR-codegen-llvm-05): a bare `print` of a
+// `char` was a loud failure on LLVM but a silent no-op on C. Recorded corrigido
+// (E0801 on both backends). While the gap was OPEN the two backends disagreed;
+// after the fix both reject with E0801.
+function main(): void {
+    let c: char = 'a';
+    print(c);
+}

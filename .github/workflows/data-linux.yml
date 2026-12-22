@@ -1,0 +1,64 @@
+name: Linux YAML, CSV, rand, log, tracing and metrics
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/data-linux.yml"
+      - "crates/codegen-llvm/src/types.rs"
+      - "tests/gc/enum_payload_*"
+      - "crates/resolve/src/std_yaml.tn"
+      - "crates/resolve/src/std_json.tn"
+      - "crates/parser/src/serde.rs"
+      - "crates/parser/src/serde/**"
+      - "crates/resolve/src/std_channel.tn"
+      - "crates/runtime-c/src/pool_wait.c"
+      - "crates/resolve/src/std_csv.tn"
+      - "crates/resolve/src/std_rand.tn"
+      - "crates/resolve/src/std_log*.tn"
+      - "crates/resolve/src/std_tracing.tn"
+      - "crates/resolve/src/std_metrics.tn"
+      - "crates/resolve/src/std_sync_wait.tn"
+      - "crates/runtime-c/src/pool_wait.c"
+      - "crates/resolve/src/stdlib.rs"
+      - "crates/runtime-c/src/lib.rs"
+      - "crates/runtime-c/src/yaml_*.c"
+      - "crates/runtime-c/src/csv_scan.c"
+      - "crates/runtime-c/src/rand.c"
+      - "crates/runtime-c/tests/csv*"
+      - "crates/driver/tests/yaml*"
+      - "crates/driver/tests/csv*"
+      - "crates/driver/tests/optional_ctor_ownership.tn"
+      - "crates/mir/src/lower.rs"
+      - "crates/driver/tests/rand*"
+      - "crates/driver/tests/log*"
+      - "crates/driver/tests/tracing.tn"
+      - "crates/driver/tests/metrics.tn"
+      - "third_party/libyaml/**"
+      - "scripts/linux_matrix.py"
+      - "scripts/test_data_linux.py"
+      - "scripts/data_linux/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: data-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the compiler
+        run: cargo build --locked -p driver --bin tn
+      - name: Check enum roots and alignment across allocation modes
+        run: cargo test --locked -p driver --test codegen enum_payload_roots_and_layout_gc_and_no_gc
+      - name: Run the Linux portability matrix
+        run: |
+          python3 scripts/test_data_linux.py --out "$RUNNER_TEMP/data-linux"
+          sh "$RUNNER_TEMP/data-linux/run.sh"

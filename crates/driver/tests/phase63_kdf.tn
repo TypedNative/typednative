@@ -1,0 +1,83 @@
+import std.crypto;
+import alloc.array;
+import core.result;
+
+function matches_bytes(read data: Slice<u8>, read expected: Slice<u8>): bool {
+    if (data.len() != expected.len()) { return false; }
+    for i of 0..data.len() {
+        if (data[i] != expected[i]) { return false; }
+    }
+    return true;
+}
+
+function invalid(move result: Result<array.Array<u8>, crypto.CryptoError>): bool {
+    match (result) {
+        Ok(_) => { return false; },
+        Err(e) => { return e is .InvalidParameters; },
+    }
+}
+
+function main(): i32 {
+    // RFC 5869 Appendix A, cases 1 and 3.
+    let ikm: [u8; 22] = [11; 22];
+    let salt: [u8; 13] = [0,1,2,3,4,5,6,7,8,9,10,11,12];
+    let info: [u8; 10] = [240,241,242,243,244,245,246,247,248,249];
+    let expected: [u8; 42] = [
+        60,178,95,37,250,172,213,122,144,67,79,100,208,54,47,42,
+        45,45,10,144,207,26,90,76,93,176,45,86,236,196,197,191,
+        52,0,114,8,213,184,135,24,88,101
+    ];
+    let empty_expected: [u8; 42] = [
+        141,164,231,117,165,99,193,143,113,95,128,42,6,60,90,49,
+        184,161,31,92,94,225,135,158,195,69,78,95,60,115,141,45,
+        157,32,19,149,250,164,182,26,150,200
+    ];
+    let key = try crypto.hkdf(.Sha256, ikm[..], salt[..], info[..], 42) else { return 1; };
+    if (!matches_bytes(key.slice(), expected[..])) { return 2; }
+    let empty = try crypto.hkdf(.Sha256, ikm[..], salt[0..0], info[0..0], 42) else { return 3; };
+    if (!matches_bytes(empty.slice(), empty_expected[..])) { return 4; }
+
+    // RFC 7914 section 11. One iteration is for this test vector only.
+    let password: [u8; 6] = [112,97,115,115,119,100];
+    let s: [u8; 4] = [115,97,108,116];
+    let reference: [u8; 64] = [
+        85,172,4,110,86,227,8,159,236,22,145,194,37,68,182,5,
+        249,65,133,33,109,222,4,101,230,139,157,87,194,13,172,188,
+        73,202,156,204,241,121,182,69,153,22,100,179,157,119,239,49,
+        124,113,184,69,177,227,11,213,9,17,32,65,211,161,151,131
+    ];
+    let derived = try crypto.pbkdf2(.Sha256, password[..], s[..], 1, 64) else { return 5; };
+    if (!matches_bytes(derived.slice(), reference[..])) { return 6; }
+
+    // Python hashlib.pbkdf2_hmac, binary inputs and a partial second block.
+    let binary: [u8; 3] = [112,0,119];
+    let binary_salt: [u8; 3] = [115,0,116];
+    let sha3: [u8; 33] = [
+        251,13,198,196,207,43,137,213,17,52,115,33,116,139,142,122,
+        122,22,79,137,160,216,10,194,144,211,213,245,100,19,215,69,244
+    ];
+    let other = try crypto.pbkdf2(.Sha3_256, binary[..], binary_salt[..], 17, 33) else { return 7; };
+    if (!matches_bytes(other.slice(), sha3[..])) { return 8; }
+    let blank: [u8; 16] = [164,34,102,63,218,134,9,161,226,253,83,84,18,96,237,248];
+    let short = try crypto.pbkdf2(.Sha512, password[0..0], s[0..0], 2, 16) else { return 9; };
+    if (!matches_bytes(short.slice(), blank[..])) { return 10; }
+
+    let context: [u8; 1025] = [0; 1025];
+    let full = try crypto.hkdf(.Sha256, ikm[..], salt[..], context[0..1024], 8160) else { return 11; };
+    if (full.len() != 8160) { return 12; }
+    if (!invalid(crypto.hkdf(.Sha256, ikm[..], salt[..], info[..], 8161))) { return 13; }
+    if (!invalid(crypto.hkdf(.Sha256, ikm[..], salt[..], context[..], 32))) { return 14; }
+    if (!invalid(crypto.hkdf(.Sha512, ikm[..], salt[..], info[..], 0))) { return 15; }
+    if (!invalid(crypto.pbkdf2(.Sha256, password[..], s[..], 0, 32))) { return 16; }
+    if (!invalid(crypto.pbkdf2(.Sha256, password[..], s[..], 1, 0))) { return 17; }
+    if (!invalid(crypto.pbkdf2(.Sha256, password[..], s[..], 1, 1025))) { return 18; }
+    if (!invalid(crypto.pbkdf2(.Sha256, password[..], s[..], 5000001, 33))) { return 19; }
+    let max_pb = try crypto.pbkdf2(.Sha384, password[..], s[..], 2, 1024) else { return 20; };
+    if (max_pb.len() != 1024) { return 21; }
+    if (!invalid(crypto.hkdf(.Sha3_224, ikm[..], salt[..], info[..], 7141))) { return 22; }
+    if (!invalid(crypto.pbkdf2(.Sha3_384, password[..], s[..], 10000001, 1))) { return 23; }
+    let max_hk = try crypto.hkdf(.Sha3_512, ikm[..], salt[..], info[..], 16320) else { return 24; };
+    if (max_hk.len() != 16320) { return 25; }
+    print("ok");
+    return 0;
+}

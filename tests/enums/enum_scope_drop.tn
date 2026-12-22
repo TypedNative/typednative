@@ -1,0 +1,30 @@
+//@ run-pass
+// G07 rev 11: a user-defined enum with an owned payload (a heap `string`
+// produced by `concat`) is a drop obligation; scope exit drops exactly the
+// active variant's payload, on both backends. The runtime `tn_dealloc` is
+// currently a no-op, so the structural obligation/glue is also asserted in
+// `enum_drop_glue_emit` (driver codegen) and this fixture additionally locks
+// that no double-free/crash occurs.
+
+enum Holder {
+    S(string),
+    N,
+}
+
+function make(): string {
+    let n = 7;
+    return `v=${n}`;
+}
+
+function main(): void {
+    let a = Holder.S(make());
+    let b = Holder.N;
+    match (a) {
+        .S(s) => { print(s); },
+        .N => { print(-1); },
+    }
+    match (b) {
+        .S(s) => { print(s); },
+        .N => { print(0); },
+    }
+}

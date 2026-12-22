@@ -1,0 +1,214 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "TypedNative",
+  "scopeName": "source.typednative",
+  "fileTypes": [
+    "tn"
+  ],
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#attributes" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#declarations" },
+    { "include": "#module-paths" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#primitives" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "include": "#block-comment" },
+        {
+          "name": "comment.line.double-slash.typednative",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.typednative",
+      "begin": "/\\*",
+      "end": "\\*/",
+      "patterns": [
+        { "include": "#block-comment" }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "meta.attribute.typednative",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.typednative",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.typednative",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "comment": "String template: `text ${expr}`.",
+          "name": "string.template.typednative",
+          "begin": "`",
+          "end": "`",
+          "patterns": [
+            {
+              "name": "constant.character.escape.typednative",
+              "match": "\\\\."
+            },
+            { "include": "#interpolation" }
+          ]
+        },
+        {
+          "name": "string.quoted.single.typednative",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.typednative",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.interpolation.typednative",
+      "begin": "\\$\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "name": "meta.brace.typednative",
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            { "include": "#interpolation" },
+            { "include": "$self" }
+          ]
+        },
+        { "include": "#interpolation" },
+        { "include": "$self" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.typednative",
+          "match": "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|[0-9][0-9_]*(?:\\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9_]+)?)\\b"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "comment": "A declaration's name after its kind keyword.",
+          "match": "\\b(struct|enum|class|interface|distinct|predicate)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.typednative" },
+            "2": { "name": "entity.name.type.typednative" }
+          }
+        },
+        {
+          "comment": "Module-local type alias: type Name = ...;",
+          "match": "\\b(type)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=",
+          "captures": {
+            "1": { "name": "storage.type.typednative" },
+            "2": { "name": "entity.name.type.typednative" }
+          }
+        },
+        {
+          "comment": "Structural loops: for type / for field / for item.",
+          "match": "\\b(for)\\s+(type|field|item)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.typednative" },
+            "2": { "name": "keyword.control.typednative" }
+          }
+        },
+        {
+          "match": "\\b(function)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "storage.type.function.typednative" },
+            "2": { "name": "entity.name.function.typednative" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.typednative",
+          "match": "\\b(if|else|match|while|for|of|in|break|continue|return|try|is|when|where|await|async|spawn|parallel|region|join|concurrent)\\b"
+        },
+        {
+          "name": "keyword.other.typednative",
+          "match": "\\b(let|read|write|move|managed|function|struct|enum|class|interface|extension|extends|implements|virtual|override|overload|predicate|const|meta|build|import|export|internal|as)\\b"
+        },
+        {
+          "name": "support.function.builtin.typednative",
+          "match": "\\b(print|println|size_of|align_of|try_cast|address_of|place|compile_error|items_with_attribute)(?=\\s*[<(])"
+        },
+        {
+          "name": "storage.modifier.typednative",
+          "match": "\\b(trusted|static|extern|public|native|opaque|packed|column_major|row_major)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.typednative",
+          "match": "\\b(true|false|none|undefined)\\b"
+        },
+        {
+          "name": "constant.language.prelude.typednative",
+          "match": "\\b(Ok|Err|some)\\b"
+        },
+        {
+          "name": "variable.language.self.typednative",
+          "match": "\\b(self|Self)\\b"
+        }
+      ]
+    },
+    "primitives": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.typednative",
+          "match": "\\b(i8|i16|i32|i64|isize|u8|u16|u32|u64|usize|f32|f64|bool|char|void|string|unknown)\\b"
+        },
+        {
+          "name": "support.type.typednative",
+          "match": "\\b(Array|Slice|Map|Set|String|StringSlice|UniquePtr|Rc|Arc|Weak|ArcWeak|Optional|Result|Ordering|Atomic|Mutex|Shared|Ptr|NonNull|Pinned|RawColumn|Managed)\\b"
+        }
+      ]
+    },
+    "module-paths": {
+      "patterns": [
+        {
+          "name": "meta.import.typednative",
+          "match": "\\bimport\\s+([A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*)",
+          "captures": {
+            "1": { "name": "entity.name.namespace.typednative" }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.typednative",
+          "match": "==|!=|<=|>=|=>|->|\\?\\?|\\.\\.=|\\.\\.|&&|\\|\\||[-+*/%<>=!&|^~?:;,.()\\[\\]{}]"
+        }
+      ]
+    }
+  }
+}

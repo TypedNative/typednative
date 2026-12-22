@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 50 I1 §9.4 layering: `alloc` may depend on `core` (the allowed
+// direction) and must never require `std`. `alloc.arc` reaches `core.atomic`,
+// so the graph contains an allowed `alloc -> core` edge.
+import alloc.arc;
+import alloc.allocator;
+import alloc.string;
+import core.atomic;
+
+function main(): void {
+    print(0);
+}

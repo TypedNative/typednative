@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 17 §6.6 (A17-01): a closure's environment owns its by-value captures,
+// and the environment's descriptor carries the destructor that releases them.
+// `outer` returns an escaping closure that captures `h` by value; calling it
+// prints 7, `print(0)` prints 0, and `h`'s destructor runs once at the end of
+// `main` — "707". Before the fix `emit_drop_value` only freed the environment,
+// so the capture's destructor never ran. The differential asserts
+// byte-identical stdout on both backends.
+
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function outer(): function() -> void {
+    let h = H(7);
+    return () => {
+        print(h.id);
+    };
+}
+
+function main(): void {
+    let f = outer();
+    f();
+    print(0);
+}

@@ -1,0 +1,20 @@
+// OPEN: rebinding an owning move parameter clears its drop flag without giving
+// the destination an obligation. Phase 16 5.1 / Phase 09 ownership transfer.
+// Defect: body|end|. Correct: body|d3|end|. The control without `let a = q`
+// drops once; the defect reproduces at O0/O2, with GC and --no-gc.
+import core.ops;
+
+struct H { id: i32 }
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d"); print(self.id); print("|");
+    }
+}
+function consume(move q: H): void {
+    let a = q;
+    print("body|");
+}
+function main(): void {
+    consume(H(3));
+    print("end|");
+}

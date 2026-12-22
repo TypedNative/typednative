@@ -1,0 +1,48 @@
+//@ run-pass
+// Phase 15 rev 5 (§5.1a): an `Err(e)` whose payload is a plain `Copy` enum is
+// forwarded without promoting `e` to `Heap + Owned`, so no `tn_alloc` per call.
+// The storage class is asserted by
+// `crates/driver/tests/explain_memory.rs::a_forwarded_copy_enum_is_not_heap_allocated`.
+enum E {
+    A,
+    B,
+}
+
+function g(read fail: bool): Result<i32, E> {
+    if (fail) {
+        return Err(E.A);
+    }
+    return Ok(1);
+}
+
+function h(read fail: bool): Result<i32, E> {
+    match (g(fail)) {
+        Ok(v) => {
+            return Ok(v);
+        },
+        Err(e) => {
+            return Err(e);
+        },
+    }
+}
+
+function main(): void {
+    let s = 0;
+    match (h(false)) {
+        Ok(v) => {
+            s = s + v;
+        },
+        Err(e) => {
+            s = s + 100;
+        },
+    }
+    match (h(true)) {
+        Ok(v) => {
+            s = s + 100;
+        },
+        Err(e) => {
+            s = s + 2;
+        },
+    }
+    println(s);
+}

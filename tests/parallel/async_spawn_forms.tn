@@ -1,0 +1,9 @@
+//@ run-pass
+import core.task;
+async function work(value: i32): void { println(value); }
+function main(): void {
+    concurrent {
+        spawn work(1);
+        spawn { work(2); };
+    }
+}

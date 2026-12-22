@@ -1,0 +1,108 @@
+// Instruments are local values. The caller owns synchronization and export.
+import alloc.array as array;
+import std.math as math;
+
+const MAX_COUNT: u64 = 18446744073709551615;
+
+@trusted_access
+export struct Counter {
+    total: u64,
+
+    function new(): Counter { return Counter(0); }
+    function value(read self): u64 { return self.total; }
+    function inc(write self): void { self.add(1); }
+
+    function add(write self, amount: u64): void {
+        self.total = saturating_add(self.total, amount);
+    }
+}
+
+@trusted_access
+export struct Gauge {
+    current: f64,
+
+    function new(): Gauge { return Gauge(0.0); }
+    function value(read self): f64 { return self.current; }
+
+    function set(write self, value: f64): bool {
+        if (!math.is_finite(value)) { return false; }
+        self.current = value;
+        return true;
+    }
+
+    function add(write self, delta: f64): bool { return self.set(self.current + delta); }
+    function sub(write self, delta: f64): bool { return self.set(self.current - delta); }
+}
+
+export enum BoundsError { Empty, NonFinite, NotIncreasing }
+
+export struct Bucket {
+    upper_bound: f64,
+    count: u64,
+}
+
+@trusted_access
+export struct Histogram {
+    bins: array.Array<Bucket>,
+    above: u64,
+    samples: u64,
+    accumulated: f64,
+
+    function new(): Histogram {
+        // Latencies in seconds, from 5 ms to 10 s.
+        let bounds: [f64; 11] = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
+        return make_histogram(bounds[0..11]);
+    }
+
+    function with_bounds(read bounds: Slice<f64>): Result<Histogram, BoundsError> {
+        if (bounds.len() == 0) { return Err(BoundsError.Empty); }
+        for i of 0..bounds.len() {
+            if (!math.is_finite(bounds[i])) { return Err(BoundsError.NonFinite); }
+            if (i > 0 && bounds[i] <= bounds[i - 1]) { return Err(BoundsError.NotIncreasing); }
+        }
+        return Ok(make_histogram(bounds));
+    }
+
+    function count(read self): u64 { return self.samples; }
+    function sum(read self): f64 { return self.accumulated; }
+    function overflow_count(read self): u64 { return self.above; }
+    function bucket_count(read self): usize { return self.bins.len(); }
+
+    function bucket(read self, index: usize): Bucket? {
+        if (index >= self.bins.len()) { return none; }
+        return self.bins.slice()[index];
+    }
+
+    function observe(write self, sample: f64): bool {
+        let next = self.accumulated + sample;
+        if (!math.is_finite(next) || self.samples == MAX_COUNT) { return false; }
+
+        // Lower bound gives (previous, upper] without incrementing every bin.
+        let write bins = self.bins.slice_mut();
+        let lo: usize = 0;
+        let hi = bins.len();
+        while (lo < hi) {
+            let mid = lo + (hi - lo) / 2;
+            if (bins[mid].upper_bound < sample) { lo = mid + 1; }
+            else { hi = mid; }
+        }
+        // Each individual count is bounded by the previous sample total.
+        if (lo == bins.len()) { self.above = self.above + 1; }
+        else { bins[lo].count = bins[lo].count + 1; }
+        self.samples = self.samples + 1;
+        self.accumulated = next;
+        return true;
+    }
+}
+
+function make_histogram(read bounds: Slice<f64>): Histogram {
+    let bins = array.Array<Bucket>.new();
+    bins.reserve(bounds.len());
+    for i of 0..bounds.len() { append_bound(write bins, bounds[i]); }
+    return Histogram(move bins, 0, 0, 0.0);
+}
+
+// Copy only the scalar into owned storage. No slice escapes with the bucket.
+function append_bound(write bins: array.Array<Bucket>, upper: f64): void {
+    bins.push(Bucket(upper, 0));
+}

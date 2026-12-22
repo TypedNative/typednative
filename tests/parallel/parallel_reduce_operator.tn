@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 47 §21.1 (increment E): a trapping/checked arithmetic operator is not
+// associative, so it is not a legal reduction combine (E4709).
+//~ ERROR E4709
+function main(): void {
+    let reduce total: i32 = 0 with +;
+    print(total);
+}

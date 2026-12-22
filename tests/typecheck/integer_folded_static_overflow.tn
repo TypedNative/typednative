@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0314
+
+function main(): void {
+    static let BAD: u8 = 255 + 1;
+    print(BAD);
+}

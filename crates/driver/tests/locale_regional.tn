@@ -1,0 +1,45 @@
+import std.locale as locale;
+import std.date as dt;
+import alloc.string as text;
+
+function eq(read value: text.String, wanted: string): bool {
+    return value.as_slice().equals(text.string_view(wanted));
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let pt = locale.format(.PtPT);
+    let gb = try locale.parse("EN-gb") else { return 1; };
+    let de = locale.format(.DeDE);
+    let es = locale.format(.EsES);
+    let fr = locale.format(.FrFR);
+    let distance = try br.measure(1.5, .Kilometer) else { return 71; };
+    let degrees = try us.measure(70.0, .Fahrenheit) else { return 72; };
+    let weight = try fr.measure(2.0, .Kilogram) else { return 73; };
+    if (!eq(distance, "1,5 km") || !eq(degrees, "70°F") || !eq(weight, "2 kg")) { return 74; }
+    let cash = try br.currency(-1234.5) else { return 2; };
+    if (!eq(cash, "-R$ 1.234,50")) { return 3; }
+    let dollars = try us.currency(23.0) else { return 4; };
+    let pounds = try gb.currency(15.25) else { return 5; };
+    let euros = try fr.currency(12345.25) else { return 6; };
+    if (!eq(dollars, "$23.00") || !eq(pounds, "£15.25") || !eq(euros, "12 345,25 €")) { return 7; }
+    if (!eq(es.integer(1234), "1234") || !eq(pt.integer(12345), "12 345")) { return 8; }
+    let pct = try de.percent(0.125) else { return 9; };
+    if (!eq(pct, "12,5 %")) { return 10; }
+    let day = try dt.date(2026, 3, 7) else { return 11; };
+    if (!eq(de.full_date(day), "Samstag, 7. März 2026")) { return 12; }
+    if (!eq(es.full_date(day), "sábado, 7 de marzo de 2026")) { return 13; }
+    if (!eq(fr.full_date(day), "samedi 7 mars 2026")) { return 14; }
+    let v = try de.parse_date_time("07.03.2026 19:05:06") else { return 15; };
+    if (!eq(gb.date_time(v), "07/03/2026 19:05:06")) { return 16; }
+    let named = try fr.parse_date_with("samedi 7 mars 2026", "EEEE d MMMM yyyy") else { return 17; };
+    if (!eq(pt.date(named), "07/03/2026")) { return 18; }
+    let july = try fr.parse_date_with("7 juil 2026", "d MMM yyyy") else { return 19; };
+    if (dt.month(july) != 7) { return 20; }
+    let short = try fr.format_date(july, "MMM") else { return 21; };
+    if (!eq(short, "juil")) { return 22; }
+    let june = try fr.parse_date_with("7 juin 2026", "d MMM yyyy") else { return 23; };
+    if (dt.month(june) != 6) { return 24; }
+    return 0;
+}

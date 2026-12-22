@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 54 rev 9 condition 6 (A54-14): a closure stored in a struct field captures a
+// `read` copy and only reads it. The call through the field is resolved to that closure,
+// so the captured read and the call are two reads: nothing conflicts. Output: `12`.
+struct Holder {
+    run: function() -> void,
+}
+
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer;
+    let holder = Holder(() => {
+        print(0);
+    });
+    holder.run = () => {
+        print(c[0]);
+        print(c[1]);
+    };
+    holder.run();
+}

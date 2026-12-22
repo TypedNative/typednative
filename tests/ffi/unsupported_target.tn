@@ -1,0 +1,10 @@
+//@ compile-fail
+//@ compile-flags: --target-triple=aarch64-unknown-linux-gnu
+//~ ERROR E4909
+// Phase 49 §3.4/§3.8 (P49-15): v1 supports exactly the two host-aligned
+// x86-64 profiles. A target outside them that reaches an `extern(ABI)`
+// boundary is E4909.
+
+extern(native) function native_add(read a: i32, read b: i32): i32;
+
+function main(): void {}

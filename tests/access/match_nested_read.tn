@@ -1,0 +1,20 @@
+//@ run-pass
+// The fallback after Err(.Closed) can run on several paths. Each path
+// initializes its own read of the payload, which must still drop once.
+struct Payload { code: i64 }
+Payload implements core.ops.Drop {
+    function drop(read self): void { println("released"); }
+}
+enum Failure { Closed, Marker(Payload) }
+function inspect(move result: Result<i64, Failure>): i64 {
+    return match (move result) {
+        Err(.Closed) => 0,
+        Err(.Marker(value)) => value.code,
+        else => -1,
+    };
+}
+function main(): void {
+    println(inspect(Ok(1)));
+    println(inspect(Err(Failure.Closed)));
+    println(inspect(Err(Failure.Marker(Payload(7)))));
+}

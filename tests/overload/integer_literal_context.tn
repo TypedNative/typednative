@@ -1,0 +1,17 @@
+//@ run-pass
+// Probing a losing overload must not bind a literal. An exact operand
+// distinguishes an integer from the same-width pointer-sized integer.
+function fixed(a: i64, b: i64): i32 { return 1; }
+function word(a: isize, b: isize): i32 { return 2; }
+function normal(a: i32, b: i32): i32 { return 3; }
+function pick = overload { word, fixed, normal };
+
+function main(): void {
+    let n: i64 = 5;
+    let m: isize = 6;
+    println(pick(n, 1));
+    println(pick(1, n));
+    println(pick(m, 1));
+    println(pick(1, m));
+    println(pick(1, 2));
+}

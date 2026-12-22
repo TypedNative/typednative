@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0317
+// `else return` propagates the residual error unchanged; when the residual
+// error type differs from the enclosing return type's error, it is rejected
+// (use `Result.map_error` for an explicit conversion).
+function f(r: Result<i32, string>): Result<i32, i32> {
+    let v = try r else return;
+    return Ok(v);
+}

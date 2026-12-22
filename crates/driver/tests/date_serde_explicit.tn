@@ -1,0 +1,67 @@
+import alloc.string as s;
+import core.mem;
+import std.date as dt;
+import std.json as j;
+import std.toml as t;
+
+function exercise(): i32 {
+    let stamp = try dt.parse_iso_offset_date_time("1970-01-01T05:44:59.999999999+05:45") else { return 1; };
+    let instant = try dt.to_timestamp(stamp) else { return 2; };
+    if (stamp.offset_minutes != 345 || instant.seconds != -1 || instant.nanos != 999999999) { return 3; }
+    let fields = j.new_fields(4);
+    j.put_field<dt.Date>(write fields, "day", stamp.local.date);
+    j.put_field<dt.DateTime>(write fields, "clock", stamp.local);
+    j.put_field<dt.OffsetDateTime>(write fields, "original", stamp);
+    j.put_field<dt.Timestamp>(write fields, "utc", instant);
+    let obj = j.JsonValue.Object(move fields);
+    let wire = try j.stringify(obj) else { return 4; };
+    if (!wire.as_slice().equals(s.string_view("{\"day\":\"1970-01-01\",\"clock\":\"1970-01-01T05:44:59.999999999\",\"original\":\"1970-01-01T05:44:59.999999999+05:45\",\"utc\":\"1969-12-31T23:59:59.999999999Z\"}"))) { return 5; }
+    let parsed = try j.parse_slice(wire.as_slice()) else { return 6; };
+    let day = try j.required_field<dt.Date>(parsed, "day") else { return 7; };
+    let local = try j.required_field<dt.DateTime>(parsed, "clock") else { return 8; };
+    let original = try j.required_field<dt.OffsetDateTime>(parsed, "original") else { return 9; };
+    let utc = try j.required_field<dt.Timestamp>(parsed, "original") else { return 10; };
+    if (!dt.is_equal(day, stamp.local.date) || !dt.is_equal(local, stamp.local)
+        || !dt.is_equal(utc, instant) || original.offset_minutes != 345
+        || !dt.is_equal(original.local, stamp.local)) { return 11; }
+
+    let table = t.new_fields(4);
+    t.put_field<dt.Date>(write table, "day", day);
+    t.put_field<dt.DateTime>(write table, "clock", local);
+    t.put_field<dt.OffsetDateTime>(write table, "original", original);
+    t.put_field<dt.Timestamp>(write table, "utc", utc);
+    let document = t.TomlValue.Table(move table);
+    let text = try t.stringify(document) else { return 12; };
+    let tree = try t.parse_slice(text.as_slice()) else { return 13; };
+    let d = try t.required_field<dt.Date>(tree, "day") else { return 14; };
+    let wall = try t.required_field<dt.DateTime>(tree, "clock") else { return 15; };
+    let saved = try t.required_field<dt.OffsetDateTime>(tree, "original") else { return 16; };
+    let from_offset = try t.required_field<dt.Timestamp>(tree, "original") else { return 17; };
+    let from_utc = try t.required_field<dt.OffsetDateTime>(tree, "utc") else { return 18; };
+    if (!dt.is_equal(d, day) || !dt.is_equal(wall, local) || !dt.is_equal(saved.local, local)
+        || saved.offset_minutes != 345 || !dt.is_equal(from_offset, instant)
+        || from_utc.offset_minutes != 0 || !dt.is_equal(from_utc.local, dt.to_utc(instant))) { return 19; }
+
+    let bad = t.TomlValue.LocalDate(t.TomlDate(2024, 258, 29));
+    match (t.from_value<dt.Date>(bad)) { Err(.InvalidValue) => {}, _ => { return 20; } }
+    let clock = t.TomlValue.LocalTime(t.TomlTime(12, 30, 0, 0, 0));
+    match (t.from_value<dt.DateTime>(clock)) { Err(.InvalidValue) => {}, _ => { return 21; } }
+    match (j.decode<dt.Date>("\"2023-02-29\"")) { Err(.Conversion(_)) => {}, _ => { return 22; } }
+    match (j.decode<dt.Timestamp>("\"2024-02-29T00:00:00\"")) { Err(.Conversion(_)) => {}, _ => { return 23; } }
+    match (j.decode<dt.DateTime>("\"2024-02-29T00:00:00Z\"")) { Err(.Conversion(_)) => {}, _ => { return 24; } }
+    match (j.decode<dt.OffsetDateTime>("\"2000-01-01T00:00:00+24:00\"")) { Err(.Conversion(_)) => {}, _ => { return 25; } }
+    match (j.decode<dt.DateTime>("\"2000-01-01T00:00:00.1234567891\"")) { Err(.Conversion(_)) => {}, _ => { return 26; } }
+    let epoch = try j.decode<dt.Timestamp>("\"1969-12-31T18:30:00.000000001-05:30\"") else { return 27; };
+    if (epoch.seconds != 0 || epoch.nanos != 1) { return 28; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let result = exercise();
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return result;
+}

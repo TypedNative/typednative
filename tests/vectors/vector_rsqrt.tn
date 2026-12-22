@@ -1,0 +1,17 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    println(math.rsqrt(4.0) == 0.5);
+    let a = math.rsqrt(vec4(0.25, 1.0, 4.0, 16.0));
+    println(a == vec4(2.0, 1.0, 0.5, 0.25));
+    let z = math.rsqrt(vec2(0.0, -0.0));
+    println(math.is_infinite(z.x) && math.is_infinite(z.y) && z.x > 0.0 && z.y < 0.0);
+    let inf = math.F64_MAX * 2.0;
+    let b = math.rsqrt(vec<f64, 3>(inf, -1.0, inf - inf));
+    println(b.x == 0.0 && math.is_nan(b.y) && math.is_nan(b.z));
+    let tiny = math.F32_MIN_POSITIVE / 4.0;
+    println(math.rsqrt(tiny) * sqrt(tiny) == 1.0);
+    println(math.approx_equal(math.rsqrt(math.F64_MAX) * sqrt(math.F64_MAX), 1.0));
+}

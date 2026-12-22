@@ -1,0 +1,21 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 6 (A54-14): a closure captures a `read` copy of a view and is
+// stored in a struct field. Calling it through that place keeps the captured copy a live
+// read access of its root until the aggregate's last use, so writing the owner before the
+// call conflicts exactly as the directly-called form (A54-13) and the serial form do.
+struct Holder {
+    run: function() -> void,
+}
+
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer; //~ ERROR E1101
+    let holder = Holder(() => {
+        print(0);
+    });
+    holder.run = () => {
+        print(c[0]);
+    };
+    buffer[0] = 1;
+    holder.run();
+}

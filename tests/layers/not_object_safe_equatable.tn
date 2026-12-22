@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E2506
+// Phase 50 I2 §3.5/§9.2: `Equatable` is **not** object-safe — its
+// `equals(read self, read other: Self)` takes a `Self`-typed parameter — so it
+// cannot be used as a dynamic interface value. It is usable as a static generic
+// bound only (Phase 27 §5.2).
+
+import core.cmp;
+
+function main(): void {
+    let e: cmp.Equatable = undefined;
+}

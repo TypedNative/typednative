@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0206
+// Phase 46 P46.2.u2: a structured-variant construction checks its field names as a
+// struct literal does; `z` is not a field of `Move`.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function main(): void {
+    let s = Shape.Move { x: 1, z: 2 };
+}

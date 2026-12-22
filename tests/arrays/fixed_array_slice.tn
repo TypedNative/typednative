@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 §2.8 item 3: an array range projection forms an explicit `Slice<T>`
+// view of the array's storage (no implicit coercion). The differential asserts
+// byte-identical stdout on both backends.
+
+function main(): void {
+    let x: [i32; 3] = [1, 2, 3];
+    let s: Slice<i32> = x[1..3];
+    print(s[0] + s[1]);
+}

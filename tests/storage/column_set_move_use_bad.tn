@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0801
+// Phase 41 P41.3.9 (A41-01): `RawColumn<T>::set` consumes a non-`Copy` value, so the
+// source is moved into the column and a later use of it is a use-after-move.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write col = Handle.allocate(2);
+    let h = Handle(1);
+    col.set(0, h);
+    print(h.id);
+}

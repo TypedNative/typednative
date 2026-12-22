@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E2401
+// Phase 50 I2 §3.3/§9.2/§9.5#10: `..end` is a `RangeTo` **bound descriptor**
+// used for index/slice bounds. It is not iterable on its own: a `for` over one
+// is E2401 and never implies a start (Phase 24 iteration protocol).
+
+function main(): void {
+    for i in ..3 {
+        print(i);
+    }
+}

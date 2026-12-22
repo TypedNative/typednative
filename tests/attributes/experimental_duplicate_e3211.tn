@@ -1,0 +1,3 @@
+//@ compile-fail
+@experimental_opt(dynamic_loop,dynamic_loop) //~ ERROR E3211
+function main():void {}

@@ -1,0 +1,29 @@
+//@ run-pass
+// A37-04: a `relocate` on one branch leaves the source maybe-moved. The drop flag makes the
+// value drop exactly once on each path: `pick(true)` prints 0 then the relocated value's 1 at
+// the end of the branch; `pick(false)` drops the untouched source at the end (the final 1).
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function pick(c: bool): void {
+    let h = Handle(1);
+    if (c) {
+        let r = relocate(h);
+        print(0);
+    }
+}
+
+function main(): void {
+    pick(true);
+    print(8);
+    pick(false);
+}

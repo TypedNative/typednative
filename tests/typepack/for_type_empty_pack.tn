@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 35 §7 (**E3504**): `for type T of <pack>` requires a **pack** domain. An
+// empty pack *is* a pack — it unfolds zero times legitimately — so it is not an
+// error, and `Query<>()` must keep working. (A non-pack domain is E3504; the
+// shapes reachable through the surface are rejected earlier — the checker's
+// E3501 for a non-pack-param domain, and `subst_ty`'s pack flattening — so the
+// MIR guard is latent.)
+struct Query<...Ts> {}
+
+function count<...Ts>(q: Query<Ts>): i32 {
+    let n = 0;
+    for type T of Ts {
+        n = n + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    let empty = Query<>();
+    print(count(empty));
+    let two = Query<i32, f64>();
+    print(count(two));
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4502
+// Phase 45 rev 19 (A45-04): a local `const` initializer that needs runtime execution is E4502.
+function g(): i32 {
+    return 1;
+}
+
+function main(): void {
+    const A: i32 = g();
+    print(A);
+}

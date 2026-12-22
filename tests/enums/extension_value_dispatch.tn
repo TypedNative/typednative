@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 24 P24.5.2.1-2 and Phase 48: enum values use ordinary extension dispatch.
+enum Color { Red, Blue }
+extension Color {
+    function code(read self): i32 {
+        match (self) { .Red => { return 1; }, .Blue => { return 2; }, }
+    }
+    function replace(write self): void { self = Color.Blue; }
+    function consume(move self): i32 { return self.code(); }
+}
+enum Box<T> { Full(T), Empty }
+extension<T> Box<T> {
+    function fallback(read self, value: T): T where T.Copyable {
+        match (self) { .Full(v) => { return v; }, .Empty => { return value; }, }
+    }
+}
+function main(): void {
+    let c = Color.Red;
+    print(c.code());
+    c.replace();
+    print(c.code());
+    let b = Box<i32>.Full(7);
+    print(b.fallback(9));
+    let e: Box<i32> = Box.Empty;
+    print(e.fallback(9));
+    print(c.consume());
+}

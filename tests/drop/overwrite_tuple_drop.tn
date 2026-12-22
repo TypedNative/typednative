@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b): assigning to a tuple element drops the replaced
+// element before the store ("1"), then the print ("9"), then the new element at the
+// scope end ("2"). A `Copy` element (the `5`) drops nothing.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write t = (Handle(1), 5);
+    t.0 = Handle(2);
+    print(9);
+}

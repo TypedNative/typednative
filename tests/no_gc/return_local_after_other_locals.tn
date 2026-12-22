@@ -1,0 +1,19 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// A16-16 under `--no-gc`, where a drop really releases the block: an owning local returned from a
+// function that declared other locals first must reach the caller alive (before the fix the callee
+// dropped it first and the caller read freed memory).
+import alloc.array;
+
+function make(): array.Array<i32> {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    let out = array.Array<i32>.new();
+    out.push(a + b);
+    return out;
+}
+
+function main(): void {
+    let q = make();
+    println(q.len());
+}

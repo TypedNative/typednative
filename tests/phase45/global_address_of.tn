@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 45 increment 9 (G12): `address_of` over a global yields the stable
+// address of the persistent storage symbol (design §3.4 — storage is where
+// a stable address comes from; a `const` stays E4504). Two evaluations in
+// one program observe the same address.
+
+let cell: i32 = 1;
+
+function main(): void {
+    let a1: usize = address_of(cell);
+    let a2: usize = address_of(cell);
+    print(a1 == a2);
+    print(a1 != 0);
+}

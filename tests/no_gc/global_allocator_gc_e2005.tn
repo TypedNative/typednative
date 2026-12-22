@@ -1,0 +1,12 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 5 / Phase 44 §24 item 3: a collector-backed global
+// allocator is E2005 under the no-GC mode.
+import alloc.allocator;
+
+@global_allocator
+let A: allocator.GcAllocator = allocator.GcAllocator(); //~ ERROR E2005
+
+function main(): void {
+    print(1);
+}

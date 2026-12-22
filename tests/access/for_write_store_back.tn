@@ -1,0 +1,22 @@
+//@ run-pass
+// G22 (design §53 / Phase 13 §5.4): a `for write ... of` element binding stores
+// its mutations back to the collection, so the updated values are observable
+// after the loop. Output equality across the C and LLVM backends is asserted by
+// the `for_write_element_store_back_mutates_collection` codegen differential.
+
+struct User {
+    age: i32,
+    name: i32,
+}
+
+function main(): void {
+    let users: [User] = [User(1, 7), User(2, 8), User(3, 9)];
+    for write w of users {
+        w.age = w.age + 10;
+        w.name = w.name * 2;
+    }
+    for u of users {
+        print(u.age);
+        print(u.name);
+    }
+}

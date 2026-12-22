@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4910
+// Phase 49 §3.4 "FnPtr sig in": an inbound callback signature naming an
+// invariant-bearing direct type (`bool`) is **E4910**, not the outbound
+// **E4905** — the direction now reaches nested signature positions.
+
+extern(C) function register_cb(read cb: extern(C) function(bool) -> void): void {}
+
+function main(): void {}

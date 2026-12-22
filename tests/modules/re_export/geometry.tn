@@ -1,0 +1,13 @@
+//@ run-pass
+//@ check-only: helper module of `re_export`; the re-exporting side.
+//
+// S22 (Phase 43 §5.7): `export import a.b.Name;` publishes the declaration under
+// its own name, so a consumer imports it from **this** module and never names
+// `shapes`. One declaration per line; no alias, no module and no group.
+export import shapes.Point;
+export import shapes.make;
+export import shapes.Extra;
+
+export function sum(read p: Point): i32 {
+    return p.x + p.y;
+}

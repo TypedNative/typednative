@@ -1,0 +1,59 @@
+import std.text;
+import alloc.string as strs;
+import alloc.collections;
+import core.mem;
+import core.ops;
+
+struct Tracked { id: i32 }
+
+Tracked implements ops.Drop {
+    function drop(read self): void { print("D"); print(self.id); }
+}
+
+function exercise(): void {
+    let s = strs.String.with_capacity(8);
+    text.push_char(write s, 'a');
+    text.push_char(write s, 'é');
+    let map = alloc.collections.Map<i32,Tracked>.with_capacity(2);
+    map.insert(4, Tracked(5));
+    let set = alloc.collections.Set<i32>.with_capacity(2);
+    set.insert(6);
+
+    let start = mem.alloc_count();
+    let chars = text.chars(s.as_slice());
+    let view = s.as_slice();
+    let indices = text.char_indices(view);
+    for c of chars { print(text.scalar(c)); }
+    for entry of indices { print(entry.offset); }
+    let keys = map.keys();
+    let values = map.values();
+    let pairs = map.iter();
+    for k of keys { print(k); }
+    for v of values { print(v.id); }
+    for p of pairs { print(p.key); print(p.value.id); }
+    let first = set.iter();
+    let write cursor = first;
+    for x of cursor { print(x); }
+    print("A");
+    print(mem.alloc_count() - start);
+
+    // Last use releases all six loans, even with the cursors still in scope.
+    text.push_char(write s, 'b');
+    map.insert(7, Tracked(8));
+    set.insert(7);
+    print(s.len());
+    print(map.len());
+    print(set.len());
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    print("|");
+    print(allocated);
+    print("/");
+    print(freed);
+}

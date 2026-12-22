@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 55 §2.3 item 6: the body is checked once per member, so a call that
+// only one member's signature rejects is the ordinary call diagnostic for that
+// member (and the other member accepts the same call).
+build input parts = items_with_attribute(@part);
+
+@part
+function one(): void { print(1); }
+
+@part
+function two(read s: string): void { print(s); }
+
+function main(): void {
+    for item c of parts {
+        c("x"); //~ ERROR E0303
+    }
+}

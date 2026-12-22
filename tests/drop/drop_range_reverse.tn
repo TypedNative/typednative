@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 50 I4 (settled 2026-10-07): `T.drop_range(addr, count)` destroys the
+// range in **reverse** order (entailed by §2.7 item 2's reverse initialization
+// order for a failed construction), so a dynamic `Array<T>`'s live elements drop
+// last-to-first. The differential asserts byte-identical stdout on both backends.
+
+import alloc.array;
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    trusted function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a = alloc.array.Array<Handle>.new();
+    a.push(Handle(1));
+    a.push(Handle(2));
+    a.push(Handle(3));
+    print(0);
+}

@@ -1,0 +1,54 @@
+import std.sync;
+import core.hash;
+
+struct Counter { n: i32 }
+enum Metric { Count(Counter), Empty }
+struct Key { id: i32 }
+
+Key implements hash.Hashable {
+    function equals(read self, read other: Self): bool { return self.id == other.id; }
+    function hash(read self, write hasher: hash.Hasher): void {
+        hasher.write_i32(self.id);
+    }
+}
+
+struct Counts<T> { first: T, second: T }
+
+function main(): void {
+    let metrics = sync.ConcurrentMap<i32, Metric>.new();
+    let a = sync.ConcurrentMap<i32, Counter>.new();
+    let b = sync.ConcurrentMap<Key, i32>.new();
+    let c = sync.ConcurrentMap<Key, Counts<Counter>>.with_partitions(3);
+    a.insert(42, Counter(0));
+    b.insert(Key(42), 0);
+    let write lo: i64 = 0;
+    let write hi: i64 = 1000;
+    parallel (grainsize: 1) for i in lo..hi {
+        a.update(42, (write v) => { v.n = v.n + 1; });
+        b.update(Key(42), (write v) => { v = v + 1; });
+        let id = wrapping_cast<i32>(i);
+        metrics.insert(id, Metric.Count(Counter(id)));
+        metrics.remove(id);
+        c.insert(Key(id), Counts<Counter>(Counter(id), Counter(1)));
+        if (c.contains_key(Key(id))) {
+            c.update(Key(id), (write v) => { v.second.n = v.second.n + 1; });
+        }
+        if (id % 2 == 0) {
+            c.remove(Key(id));
+        } else {
+            let value = try c.get(Key(id)) else { continue; };
+            if (value.second.n == 2 && value.first.n == id) {
+                let taken = c.take(Key(id));
+            }
+        }
+    }
+    let x = try a.get(42) else { return; };
+    let y = try b.get(Key(42)) else { return; };
+    print(x.n);
+    print("/");
+    print(y);
+    for i of 0..1000 {
+        let id = wrapping_cast<i32>(i);
+        if (c.contains_key(Key(id)) || metrics.contains_key(id)) { print("left"); }
+    }
+}

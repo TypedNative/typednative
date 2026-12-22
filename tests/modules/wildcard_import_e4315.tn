@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4315
+// A43-06 (phase-43 §5): an import path must name a declaration; there is no
+// glob import. `import std.math.*;` is **E4315** at the `*`, and the note asks for
+// the declaration to be imported directly.
+
+import std.math.*;
+
+function main(): void { }

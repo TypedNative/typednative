@@ -1,0 +1,46 @@
+// No-GC counterpart of tests/text/chars_gc.tn. A borrowed iterator cannot
+// outlive its input. Stack the owners, then keep each iterator alive through
+// allocation pressure before reading the same scalars in reverse order.
+import std.text as text;
+import alloc.array as array;
+import alloc.string as strings;
+import core.mem;
+
+function fresh(i: usize): strings.String {
+    let s = strings.String.with_capacity(16);
+    let digit = try text.from_scalar(48 + wrapping_cast<u32>(i)) else { return s; };
+    s.push_str(strings.string_view("v100"));
+    text.push_char(write s, digit);
+    s.push_str(strings.string_view("é100"));
+    text.push_char(write s, digit);
+    return s;
+}
+
+function exercise(): i32 {
+    let held = array.Array<strings.String>.with_capacity(8);
+    for i of 0..8 {
+        held.push(fresh(wrapping_cast<usize>(i)));
+    }
+    for k of 0..8 {
+        let owner = try held.pop() else { return 1; };
+        let it = text.chars(owner.as_slice());
+        for j of 0..250 {
+            let noise = fresh(wrapping_cast<usize>(j % 8));
+            if (text.scalar_count(noise.as_slice()) != 10) { return 2; }
+        }
+        let sum: u32 = 0;
+        for c of it { sum = sum + text.scalar(c); }
+        println(sum);
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let code = exercise();
+    if (code != 0) { return code; }
+    let allocated = mem.alloc_count() - a;
+    if (allocated < 2008 || allocated != mem.free_count() - f) { return 3; }
+    return 0;
+}

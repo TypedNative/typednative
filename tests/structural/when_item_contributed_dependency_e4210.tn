@@ -1,0 +1,27 @@
+//@ compile-fail
+// Phase 55 \u00a72.2 item 3: a predicate must be decided from the declarations
+// written outside the blocks. `Q` is contributed by the first `when`, so the
+// second one cannot see it (E4210).
+when (true) {
+    struct Q {
+        a: i32,
+    }
+} else {
+    struct Q {
+        a: i32,
+    }
+}
+
+when (Q.Copyable) { //~ ERROR E4210
+    function f(): i32 {
+        return 1;
+    }
+} else {
+    function f(): i32 {
+        return 2;
+    }
+}
+
+function main(): void {
+    println(f());
+}

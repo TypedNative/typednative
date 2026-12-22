@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E1103
+// Phase 12 §5.7: a `move` argument and another argument of one call naming the same place.
+struct P {
+    x: i32,
+    y: i32,
+}
+
+function mv(move a: P, read b: P): i32 {
+    return b.x;
+}
+
+function main(): void {
+    let write p: P = P { x: 1, y: 2 };
+    print(mv(p, p));
+}

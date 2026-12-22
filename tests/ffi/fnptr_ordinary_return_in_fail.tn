@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4911
+// Phase 49 P49.3.4.9 (rev 13, A49-12): a non-total `@repr(u8)` enum return type passes the
+// outbound Return cell and fails the inbound Return cell (E4911).
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+function main(): void {
+    let f: extern(C) function(i32) -> Color;
+}

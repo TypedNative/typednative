@@ -1,0 +1,6 @@
+// The two branches of a value-typed `if` had unrelated types and were accepted.
+function main(): i32 {
+    let c = true;
+    let x = if (c) { 1 } else { "a" };
+    return 0;
+}

@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0314
+// S26 (Phase 46 §5, rev 28): a negative pattern is the degenerate inclusive
+// range, so it inherits the range check. `-1` against a `u32` is out of range,
+// exactly as the literal `300` is against a `u8`.
+function main(): void {
+    let x: u32 = 1;
+    match (x) {
+        -1 => { print(1); },
+        _ => { print(0); },
+    }
+}

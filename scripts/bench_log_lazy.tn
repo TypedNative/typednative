@@ -1,0 +1,69 @@
+import std.log as log;
+import std.time as time;
+import core.mem;
+import alloc.string as strings;
+
+// Keep IO out of the timing. Consume both the number and size of lines.
+struct Counter { lines: usize, bytes: usize }
+Counter implements log.Sink {
+    function emit(write self, read line: strings.StringSlice): Result<void, log.LogError> {
+        self.lines += 1;
+        self.bytes += line.len();
+        return Ok(());
+    }
+}
+
+let built: usize = 0;
+
+function payload(): log.LogRecord {
+    built += 1;
+    return log.message("request").text("path", "/health").put("status", 200).put("cached", true);
+}
+
+function sample(mode: i32): i32 {
+    let logger = log.to(Counter(0, 0)).json_lines();
+    let ctx = log.context("net.http").filter("net", .Info);
+    let protected = log.context("net.http").protect("path", .Mask).max_bytes(1024);
+    let ready = payload();
+    built = 0;
+    let make = () => payload();
+    let n: usize = 10000;
+    let before = mem.alloc_count();
+    let start = time.Instant.now();
+    for i of 0..n {
+        if (mode == 0) {
+            try logger.emit(ctx, .Debug, payload()) else { return 1; };
+        } else if (mode == 1) {
+            try logger.lazy(ctx, .Debug, () => payload()) else { return 2; };
+        } else if (mode == 2) {
+            try logger.lazy(ctx, .Debug, make) else { return 3; };
+        } else if (mode == 3) {
+            try logger.emit(ctx, .Info, ready) else { return 5; };
+        } else if (mode == 4) {
+            try logger.emit(protected, .Info, ready) else { return 6; };
+        } else {
+            try logger.lazy(ctx, .Info, make) else { return 7; };
+        }
+    }
+    let ns = start.elapsed().as_nanos();
+    let allocated = mem.alloc_count() - before;
+    if (mode == 0 || mode == 5) {
+        if (built != n) { return 4; }
+    } else if (built != 0) { return 8; }
+    if ((mode < 3 && logger.sink.lines != 0) || (mode >= 3 && logger.sink.lines != n)) { return 9; }
+    print(mode); print(" "); print(n); print(" "); print(ns); print(" ");
+    print(allocated); print(" "); println(logger.sink.bytes);
+    return 0;
+}
+
+function main(): i32 {
+    for i of 0..10 {
+        let mode = 0;
+        while (mode < 6) {
+            let code = sample(mode);
+            if (code != 0) { return code; }
+            mode += 1;
+        }
+    }
+    return 0;
+}

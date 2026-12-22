@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ error: E4305
+// TLS.6.2: synchronous raw pointer helpers are not a safe public capability.
+import std.net.tls;
+
+function main(): void {
+    let data: Slice<u8> = [1, 2, 3];
+    let raw = std.net.tls.bytes_address(data);
+}

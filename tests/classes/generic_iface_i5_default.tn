@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I5): a default method of the
+// interface runs for a generic class instance that does not override it, and an
+// `is` test on the interface value matches the instance.
+
+interface J {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function d(read self): i32 {
+        return 5;
+    }
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function g(read self): i32;
+}
+
+class Box<T> {
+    v: T,
+}
+
+Box<T> implements J {
+    function g(read self): i32 {
+        return 2;
+    }
+}
+
+function main(): void {
+    let j: J = Box<i32>(1);
+    print(j.d());
+    print(j.g());
+    if (j is Box<i32>) {
+        print(1);
+    } else {
+        print(0);
+    }
+}

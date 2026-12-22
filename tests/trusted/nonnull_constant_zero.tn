@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4004
+const ZERO: i64 = 0;
+
+trusted function invalid(): NonNull<i32> {
+    return NonNull<i32>.from_address(ZERO + 0);
+}
+
+function main(): void {}

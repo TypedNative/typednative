@@ -1,0 +1,48 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 50 rev 106: `Map`/`Set` entry storage, their index tables and `String` buffers use blocks the
+// collector does not scan when the element type is `T.PointerFree` (the index table and the bytes
+// always are). A collection at every allocation must not lose, corrupt or free any of it, and a map
+// whose entries hold a `string` (not pointer-free) keeps its scanned block and its values alive.
+import alloc.collections;
+import alloc.string;
+
+function main(): void {
+    let write m = alloc.collections.Map<i32, i32>.new();
+    let write s = alloc.collections.Set<i32>.new();
+    let write names = alloc.collections.Map<i32, string>.new();
+    let write t = alloc.string.String.new();
+    let a: [u8] = [0x61, 0x62];
+    let piece = try alloc.string.StringSlice.from_utf8(a) else { print(9); return; };
+    let i: i32 = 0;
+    while (i < 300) {
+        m.insert(i, i * 2);
+        s.insert(i);
+        names.insert(i, `n${i}`);
+        t.push_str(piece);
+        i = i + 1;
+    }
+    let sum: i32 = 0;
+    let named: i32 = 0;
+    i = 0;
+    while (i < 300) {
+        match (m.get(i)) {
+            some(v) => { sum = sum + v; },
+            none => { },
+        }
+        match (names.get(i)) {
+            some(n) => { named = named + 1; },
+            none => { },
+        }
+        i = i + 1;
+    }
+    print(m.len());
+    print(` `);
+    print(s.len());
+    print(` `);
+    print(t.len());
+    print(` `);
+    print(sum);
+    print(` `);
+    println(named);
+}

@@ -1,0 +1,98 @@
+//@ run-pass
+// P15.5.1h: owned inline values survive their factory without a heap block.
+import core.mem;
+import core.testing;
+import core.ops;
+
+struct Row { words: [u64; 8], }
+struct Nested { words: [[u64; 2]; 2], }
+enum Choice { Empty, Values([u64; 2]), }
+let drop_count: u64 = 0;
+struct Guarded { words: [u64; 2], }
+Guarded implements ops.Drop {
+    function drop(read self): void { drop_count = drop_count + 1; }
+}
+function owned(): Guarded {
+    let row = Guarded([4, 5]);
+    return row;
+}
+
+function number(i: usize): u64 {
+    return try try_cast<u64>(i) else { return 0; };
+}
+function make(seed: u64): Row {
+    let words: [u64; 8] = [0; 8];
+    let i: usize = 0;
+    while (i < 8) { words[i] = seed + number(i); i = i + 1; }
+    return Row(words);
+}
+function choose(first: bool, seed: u64): Row {
+    let row = make(seed);
+    if (first) { return row; }
+    let other = make(seed + 100);
+    return other;
+}
+function empty_value(): [u64; 0] {
+    let words: [u64; 0] = [];
+    return words;
+}
+function pair_value(): [u64; 2] {
+    let words: [u64; 2] = [7, 7];
+    return words;
+}
+function large_value(): [u64; 128] {
+    let words: [u64; 128] = [9; 128];
+    return words;
+}
+function nested(): Nested {
+    let words: [[u64; 2]; 2] = [[1, 2], [3, 4]];
+    return Nested(words);
+}
+function variant(): Choice {
+    let words: [u64; 2] = [11, 12];
+    return Choice.Values(words);
+}
+trusted function addressed(): Row {
+    let words: [u64; 8] = [3; 8];
+    let ignored = mem.black_box(address_of(words));
+    return Row(words);
+}
+function main(): void {
+    drop_count = 0;
+    let before = mem.alloc_count();
+    let a = choose(true, 5);
+    let b = choose(false, 8);
+    let empty = empty_value();
+    let pair = pair_value();
+    let large = large_value();
+    let n = nested();
+    let v = variant();
+    testing.assert_eq(mem.alloc_count() - before, 0);
+    testing.assert_eq(empty.len(), 0);
+    testing.assert_eq(pair[1], 7);
+    testing.assert_eq(large[127], 9);
+    testing.assert_eq(n.words[1][0], 3);
+    match (v) { .Values(xs) => { testing.assert_eq(xs[1], 12); }, .Empty => { testing.assert(false); }, }
+    let i: usize = 0;
+    while (i < 8) {
+        testing.assert_eq(a.words[i], 5 + number(i));
+        testing.assert_eq(b.words[i], 108 + number(i));
+        i = i + 1;
+    }
+    let copy = a;
+    copy.words[0] = 99;
+    testing.assert_eq(a.words[0], 5);
+    let at = mem.alloc_count();
+    let guarded = addressed();
+    testing.assert_eq(guarded.words[0], 3);
+    testing.assert_eq(mem.alloc_count() - at, 1);
+    let owners = mem.alloc_count();
+    {
+        let owner = owned();
+        testing.assert_eq(owner.words[1], 5);
+        testing.assert_eq(mem.alloc_count() - owners, 1);
+        testing.assert_eq(drop_count, 0);
+    }
+    testing.assert_eq(drop_count, 1);
+    println("fixed-array values: no allocation; address fence preserved");
+}

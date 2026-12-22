@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0303
+// A shorthand entry duplicates another field: `x` means `x: x`, so `Position { x, x }`
+// provides `x` twice. The "every field exactly once" rule (Phase 03) rejects it with
+// the same E0303 the explicit form reports.
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+function main(): void {
+    let x = 1;
+    let p: Position = Position { x, x };
+    print(p.x);
+}

@@ -1,0 +1,3 @@
+//@ run-pass
+import core.task.yield_now;
+function main(): void { let total = 0; concurrent { spawn { total += 1; await yield_now(); total += 10; }; spawn { print(2); await yield_now(); print(12); }; print(0); } println(total); }

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.4: `@opaque` is only valid on a `@repr(C)` fieldless record, not
+// on a function.
+
+@opaque
+function f(): void {}
+
+function main(): void {}

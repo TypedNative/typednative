@@ -1,0 +1,24 @@
+//@ run-pass
+// Multiple readers of the same state are allowed. A11-07: the fixture now has an
+// entry point, so it is **executed** (`tn test` and the differential) instead of
+// being check-only — a compile-only test would not notice a backend that turned
+// the two views into moves.
+//
+// The expected output is the two view prints ("{ name: Dan }" twice, no newline
+// between them; `print` of a struct renders its fields).
+
+struct User {
+    name: string,
+}
+
+function f(u: User): void {
+    let read a = u;
+    let read b = u;
+    print(a);
+    print(b);
+}
+
+function main(): void {
+    let u = User(`Dan`);
+    f(u);
+}

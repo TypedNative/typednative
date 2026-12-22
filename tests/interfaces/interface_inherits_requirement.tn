@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 52 52C §44–§45: the emptiness rule is *transitive*, so an interface with no
+// direct members is valid when a super carries the contract — the same shape as the
+// standard library's `ThreadSafeAllocator extends Allocator` — and an implementer
+// satisfies the flattened contract through the derived name.
+interface Greeter {
+    function greet(read self): i32;
+}
+
+interface Loud extends Greeter {}
+
+struct Person {
+    n: i32,
+}
+
+Person implements Loud {
+    function greet(read self): i32 {
+        return self.n + 1;
+    }
+}
+
+function use<T: Loud>(read value: T): i32 {
+    return value.greet();
+}
+
+function main(): void {
+    let p = Person(41);
+    print(use(p));
+}

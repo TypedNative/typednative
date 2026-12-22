@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 01 rev 20: the `loop { ... }` statement is removed. `loop` is an ordinary
+// identifier now, so the form is a syntax error (`while (true)` replaces it).
+function main(): void {
+    loop { //~ ERROR E0002
+        break;
+    }
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// A37-03 (phase-37 §6.6/§8, P37.9.2): `relocate` of a whole value **moves** it —
+// it does not drop the source. `h` is relocated into `r`, so only `r` owns the
+// value and exactly one destructor runs, at the end of `main` (printing 1 after
+// the 0). A relocate that dropped the source would print 1 twice (or before 0).
+
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let h = Handle(1);
+    let r = relocate(h);
+    print(0);
+}

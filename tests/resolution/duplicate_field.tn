@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0204
+struct A {
+    x: i32,
+    x: i32,
+}

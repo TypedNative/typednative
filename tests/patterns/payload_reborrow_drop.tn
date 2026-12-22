@@ -1,0 +1,97 @@
+//@ run-pass
+// A pattern is a borrow. Mutating the reborrow must update the slot that
+// Drop observes, even when GC masks a stale buffer or a double free.
+import core.ops;
+
+struct State {
+    id: i32,
+}
+
+State implements ops.Drop {
+    trusted function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function change(write s: State): void {
+    s.id = s.id + 1;
+}
+
+function make(read success: bool): Result<State, State> {
+    if (success) { return Ok(State(1)); }
+    return Err(State(3));
+}
+
+function check_result(read success: bool): void {
+    match (make(success)) {
+        Ok(s) => {
+            let write w = s;
+            change(write w);
+        },
+        Err(e) => {
+            let write w = e;
+            change(write w);
+        },
+    }
+}
+
+enum Pair {
+    Both(i32, State),
+}
+
+function check_guard(): void {
+    let pair = Pair.Both(0, State(5));
+    match (pair) {
+        .Both(_, s) if s.id < 0 => { print(0); },
+        .Both(_, s) => {
+            let write w = s;
+            change(write w);
+        },
+    }
+}
+
+struct Holder {
+    result: Result<State, State>,
+}
+
+function check_field(): void {
+    let holder = Holder(make(true));
+    match (holder.result) {
+        Ok(s) => {
+            let write w = s;
+            change(write w);
+        },
+        Err(_) => {},
+    }
+}
+
+function check_optional(): void {
+    let value: State? = State(7);
+    match (value) {
+        some(s) => {
+            let write w = s;
+            change(write w);
+        },
+        none => {},
+    }
+}
+
+function check_nested(): void {
+    let value: Result<Pair, i32> = Ok(Pair.Both(0, State(8)));
+    match (value) {
+        Ok(.Both(_, s)) => {
+            let write w = s;
+            change(write w);
+        },
+        Err(_) => {},
+    }
+}
+
+function main(): void {
+    check_result(true);
+    check_result(false);
+    check_guard();
+    check_field();
+    check_optional();
+    check_nested();
+}

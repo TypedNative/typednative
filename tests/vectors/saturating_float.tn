@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0307
+// Phase 34: saturating arithmetic is integer arithmetic (the same operand rule
+// `wrapping_add`/`wrapping_mul` already enforce). A float operand used to be
+// accepted and then break codegen (E0803).
+
+function main(): void {
+    print(saturating_add(1.5, 2.5));
+}

@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4502
+// Phase 45 increment 1: a `const` initializer may not require runtime
+// execution (only literals, folding, `const`s and `meta function` calls).
+
+const N: i64 = runtime_value();
+
+function runtime_value(): i64 {
+    return 1;
+}
+
+function main(): void {}

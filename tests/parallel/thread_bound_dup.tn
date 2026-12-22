@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 47 increment A: a repeated `@thread_bound` is rejected (E3604).
+//~ ERROR E3604
+@thread_bound
+@thread_bound
+struct Bad {
+    v: i32,
+}
+
+function main(): void { }

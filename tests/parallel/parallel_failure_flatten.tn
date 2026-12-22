@@ -1,0 +1,67 @@
+//@ run-pass
+// Phase 47 rev 72: `flatten_failures` lists the failures of the regions nested one level deep with
+// the path of node ordinals that names each (`[outer, inner]`, the `N1.N0` of `--explain-parallel`),
+// in canonical order. Fail-fast leaves the inner `others` empty, so each failing outer node
+// contributes its inner primary; a hand-built aggregate shows the order with `others`.
+import alloc.array;
+import std.parallel.ParallelFailure;
+import std.parallel.NodeFailure;
+import std.parallel.ParallelNodeId;
+import std.parallel.flatten_failures;
+
+function work(i: i32): Result<i32, i32> {
+    if (i == 2) {
+        return Err(77);
+    }
+    return Ok(i);
+}
+
+function outer(n: i32): Result<void, ParallelFailure<ParallelFailure<i32>>> {
+    let r = parallel {
+        let x = 1;
+        try (parallel {
+            let a = try work(1) else return;
+            let b = try work(n) else return;
+        }) else return;
+    };
+    return r;
+}
+
+function show(read path: alloc.array.Array<usize>): void {
+    let cells = path.slice();
+    let i: usize = 0;
+    while (i < cells.len()) {
+        print(cells[i]);
+        i += 1;
+    }
+}
+
+function main(): void {
+    match (outer(2)) {
+        Ok(_) => print("ok"),
+        Err(e) => {
+            let flat = flatten_failures(e);
+            print(flat.len());
+            print(" ");
+            show(flat.slice()[0].path);
+            print(" ");
+            print(flat.slice()[0].error);
+        },
+    }
+    print(" | ");
+    let inner_others = alloc.array.Array<NodeFailure<i32>>.new();
+    inner_others.push(NodeFailure<i32>(ParallelNodeId(3), 40));
+    let inner = ParallelFailure<i32>(NodeFailure<i32>(ParallelNodeId(1), 30), inner_others);
+    let outer_others = alloc.array.Array<NodeFailure<ParallelFailure<i32>>>.new();
+    let aggregate = ParallelFailure<ParallelFailure<i32>>(NodeFailure<ParallelFailure<i32>>(ParallelNodeId(2), inner), outer_others);
+    let flat = flatten_failures(aggregate);
+    print(flat.len());
+    print(" ");
+    show(flat.slice()[0].path);
+    print(":");
+    print(flat.slice()[0].error);
+    print(" ");
+    show(flat.slice()[1].path);
+    print(":");
+    print(flat.slice()[1].error);
+}

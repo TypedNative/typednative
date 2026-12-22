@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4001
+function main(): void {
+    let x = 5;
+    let p = Ptr<i32>.from_address(address_of(x));
+    print(p.address() > 0);
+}

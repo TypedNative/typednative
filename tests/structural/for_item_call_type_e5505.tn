@@ -1,0 +1,13 @@
+//@ compile-fail
+// C25 (phase 55 §2.3 item 6): calling a handle whose member is a type is
+// E5505, naming the member.
+build input parts = items_with_attribute(@part);
+
+@part
+struct Alpha { a: i32 }
+
+function main(): void {
+    for item c of parts {
+        c(); //~ ERROR E5505
+    }
+}

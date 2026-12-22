@@ -1,0 +1,29 @@
+//@ run-pass
+// DefaultAllocator uses collector storage here, with no system allocator override.
+import alloc.array;
+import alloc.allocator;
+extern(native) function tn_gc_collect(): void;
+struct GcRow { x: i32, y: i32, z: i32, }
+struct GcOwner { rows: array.Array<GcRow>, tag: i32, }
+function collect_scalar(value: i32): i32 { tn_gc_collect(); return value; }
+function gc_factory(seed: i32): GcOwner {
+    let rows = array.Array<GcRow>.with_capacity(32);
+    let i: i32 = 0;
+    while (i < 32) { rows.push(GcRow(seed+i,seed*3-i,seed+i*7)); i = i+1; }
+    let gc_return_value = GcOwner(rows,seed);
+    let ignored = collect_scalar(seed);
+    return gc_return_value;
+}
+function check(ok: bool): void { if (!ok) { allocator.abort_fatal(); } }
+function main(): void {
+    let owner = gc_factory(97);
+    let marker = collect_scalar(13);
+    check(marker == 13 && owner.tag == 97 && owner.rows.len() == 32);
+    let view = owner.rows.slice();
+    let i: i32 = 0;
+    while (i < 32) {
+        check(view[i].x == 97+i && view[i].y == 291-i && view[i].z == 97+i*7);
+        i = i+1;
+    }
+    println("owner GC roots: 96 payload fields survived factory and caller collection");
+}

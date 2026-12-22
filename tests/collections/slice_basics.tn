@@ -1,0 +1,17 @@
+//@ run-pass
+// Slice literals `[a, b, c]`: heap-backed `{ptr, len}` values with indexing,
+// `Len`, `for...of`, and passing to functions.
+
+function second(read xs: [i32]): i32 {
+    return xs[1];
+}
+
+function main(): void {
+    let xs = [10, 20, 30];
+    print(xs[0]);
+    print(xs[2]);
+    print(second(xs));
+    for v of [1, 2, 3] {
+        print(v);
+    }
+}

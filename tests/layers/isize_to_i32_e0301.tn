@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0301
+// D5: isize -> i32 on a 64-bit target is a narrowing.
+function main(): void {
+    let a: isize = 1;
+    let c: i32 = a;
+    print(c);
+}

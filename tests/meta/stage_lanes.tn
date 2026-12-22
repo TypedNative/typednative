@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 42 staging: `const` values parameterize SIMD/matrix lane and dimension
+// arguments, not only array lengths.
+
+const LANES: i64 = 4;
+const R: i64 = 2;
+const C: i64 = 2;
+
+function first(v: vec<f32, LANES>): f32 {
+    return v.x;
+}
+
+function area(m: mat<f32, R, C>): i64 {
+    let keep = m;
+    return R * C;
+}
+
+function main(): void {
+    print(first(vec4(1.0, 2.0, 3.0, 4.0)));
+    print(vec<f32, LANES>.type_name());
+    print(area(mat2(1.0)));
+}

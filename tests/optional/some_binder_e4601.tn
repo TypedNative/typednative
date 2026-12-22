@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4601
+// S23 (phase 46 rev 26): a conditional binding named `some` looks like the
+// optional test but binds the payload to a variable literally called `some`.
+// The canonical form binds the payload directly; `some(v)` is the `match` test.
+function main(): void {
+    let o: i32? = 5;
+    if (let some = o) { //~ ERROR E4601
+        print(some);
+    }
+}

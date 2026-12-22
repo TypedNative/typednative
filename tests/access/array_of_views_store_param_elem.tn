@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a): a view of a local stored into an element of a parameter outlives the local: E5410.
+function keep(write rows: Slice<Slice<u8>>): void {
+    let write inner: Slice<u8> = [1, 2];
+    rows[0] = inner[0..2];
+}
+function main(): void {
+    let write rows: Slice<Slice<u8>> = [[1], [2]];
+    keep(rows);
+}

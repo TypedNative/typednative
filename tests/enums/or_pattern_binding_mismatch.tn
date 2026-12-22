@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E4611
+// Binding-consistency rule (phase-46 rev 6): the alternatives of an or-pattern
+// must bind the same names with the same types. `Left(x)` binds `x` while
+// `Right(y)` binds `y`, so the arm is rejected.
+
+enum Pair {
+    Left(i32),
+    Right(i32),
+}
+
+function f(read p: Pair): i32 {
+    match (p) {
+        .Left(x) | .Right(y) => { return x; },
+    }
+}
+
+function main(): void {
+    print(f(Pair.Left(1)));
+}

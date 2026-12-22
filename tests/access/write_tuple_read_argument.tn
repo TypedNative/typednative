@@ -1,0 +1,8 @@
+//@ compile-fail
+import alloc.array;
+function mutate(write values: Slice<i32>): void { values[0] = 2; }
+function main(): void {
+    let owner = array.Array<i32>.new(); owner.push(1);
+    let pair = (owner.slice(), 0);
+    mutate(write pair.0); //~ ERROR E1001
+}

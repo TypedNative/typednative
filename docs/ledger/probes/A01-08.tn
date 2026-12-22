@@ -1,0 +1,9 @@
+// A01-08 (impl-defect, media): duplicate parameters `f(a, a)` were accepted.
+// Defect outcome (while open): `accepts`; now `rejects:E0203` (A02-02, 14241af).
+function f(a: i32, a: i32): i32 {
+    return a;
+}
+
+function main(): i32 {
+    return f(1, 2);
+}

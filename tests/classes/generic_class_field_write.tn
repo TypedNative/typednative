@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 22 class monomorphization C4: a field write on a generic class instance
+// stores through the instance's own field offset.
+
+class Box<T> { value: T }
+
+function main(): void {
+    let write b = Box<i32>(1);
+    b.value = 5;
+    print(b.value);
+}

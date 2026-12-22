@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4912
+// Phase 49 §5.4 / P49-10c: the narrow v1 `extern(native)` direct type set is
+// integer/float scalars, `Ptr<T>`, and `extern(native)` function pointers. A
+// `@repr(u8)` enum is outside that set even though it has a C layout.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+extern(native) function take(read c: Color): void;
+
+function main(): void {}

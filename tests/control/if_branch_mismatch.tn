@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0301
+// The two branches of a value `if` must agree on the unified branch type. A
+// branch with no value (its last statement is not an expression, so the block
+// is `Unit`) used to be accepted silently — the `if` arm dropped the `unify`
+// result — typing the whole `if` `Unit` and failing much later in codegen.
+
+function main(): void {
+    let c = true;
+    let x = if (c) { print(1); } else { 2 };
+    print(x);
+}

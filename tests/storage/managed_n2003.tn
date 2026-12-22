@@ -1,0 +1,13 @@
+//@ run-pass
+//@ check-only: asserts the --explain-memory report and the N2003 note, not program stdout
+//@ compile-flags: --explain-memory
+//@ expect-stdout: reason: explicit `managed` storage: Heap + Traced
+// Phase 20 rev 3 (A20-02/P20.5.1c): in v1 no type is non-manageable, so
+// `let managed n = 1` is legal and selects `Heap + Traced`; the compiler marks
+// every explicit `managed` with the N2003 note and --explain-memory shows the
+// same decision.
+function main(): i32 {
+    let managed n = 1;
+    print(n);
+    return 0;
+}

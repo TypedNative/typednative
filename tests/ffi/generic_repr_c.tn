@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4906
+// Phase 49 §3.3 fix: a generic `@repr(C)` record cannot be field-validated
+// against concrete substitutions, so it is not recorded as C-repr and its
+// instances are rejected as aggregates by value (here the `bool` field is never
+// validated, so the bypass is closed by rejecting the instance).
+
+@repr(C)
+struct Holder<T> { v: T }
+
+@repr(C)
+struct Outer { h: Holder<bool> }
+
+function main(): void {}

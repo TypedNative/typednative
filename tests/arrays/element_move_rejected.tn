@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E5408
+// Phase 54 §2.7 item 2 / rev 5: a `let` that owns a non-`Copyable` element
+// through an index is **E5408** - whatever the index, until the index sub-place
+// makes a constant index a legal partial move. (S17: the element is non-`Copy`
+// because of its destructor; a struct that only holds a `string` is `Copyable`
+// now, so the destructor is what makes it own storage.)
+import core.ops;
+
+struct C { s: string }
+
+C implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function f(a: [C; 2]): void {
+    let s = a[0];
+}

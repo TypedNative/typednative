@@ -1,0 +1,66 @@
+@effect_ceiling("none")
+extern(native) function tn_http_method_valid(input: usize, length: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_response_version(handle: usize): i64;
+
+export enum StandardMethod { Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch }
+export enum HttpVersion { Http10, Http11 }
+export enum StatusCategory { Informational, Success, Redirection, ClientError, ServerError }
+
+@trusted_access
+export struct MethodToken {
+    text: strings.String,
+
+    trusted function parse(text: string): MethodToken? {
+        let view = strings.string_view(text);
+        if (view.is_empty() || tn_http_method_valid(view.bytes.address(), view.len()) == 0) { return none; }
+        return MethodToken(strings.string_to_owned(text));
+    }
+
+    function name(read self): strings.StringSlice { return self.text.as_slice(); }
+
+    function standard(read self): StandardMethod? {
+        let name = self.name();
+        if (name.equals(strings.string_view("GET"))) { return StandardMethod.Get; }
+        if (name.equals(strings.string_view("HEAD"))) { return StandardMethod.Head; }
+        if (name.equals(strings.string_view("POST"))) { return StandardMethod.Post; }
+        if (name.equals(strings.string_view("PUT"))) { return StandardMethod.Put; }
+        if (name.equals(strings.string_view("DELETE"))) { return StandardMethod.Delete; }
+        if (name.equals(strings.string_view("CONNECT"))) { return StandardMethod.Connect; }
+        if (name.equals(strings.string_view("OPTIONS"))) { return StandardMethod.Options; }
+        if (name.equals(strings.string_view("TRACE"))) { return StandardMethod.Trace; }
+        if (name.equals(strings.string_view("PATCH"))) { return StandardMethod.Patch; }
+        return none;
+    }
+}
+
+internal function response_method_for_token(read method: MethodToken): Method {
+    if (method.name().equals(strings.string_view("HEAD"))) { return Method.Head; }
+    return Method.Get;
+}
+
+@trusted_access
+export struct StatusCode {
+    value: i64,
+
+    function from_number(value: i64): StatusCode? {
+        if (value < 100 || value > 599) { return none; }
+        return StatusCode(value);
+    }
+
+    function number(read self): i64 { return self.value; }
+    function category(read self): StatusCategory {
+        if (self.value < 200) { return StatusCategory.Informational; }
+        if (self.value < 300) { return StatusCategory.Success; }
+        if (self.value < 400) { return StatusCategory.Redirection; }
+        if (self.value < 500) { return StatusCategory.ClientError; }
+        return StatusCategory.ServerError;
+    }
+}
+
+trusted function response_version(read exchange: Exchange): HttpVersion? {
+    let minor = tn_http_response_version(exchange.parser.handle);
+    if (minor == 0) { return HttpVersion.Http10; }
+    if (minor == 1) { return HttpVersion.Http11; }
+    return none;
+}

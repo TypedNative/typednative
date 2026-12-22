@@ -1,0 +1,18 @@
+// A40-11 (impl-defect, alta; RC-01, P40.4.10 / design §13): every consuming
+// form of a live `@fixed_address` value is E4010, not only the explicit
+// `move(...)`. This probe exercises the implicit `let` initializer.
+// Defect outcome: `accepts`.
+// CLOSED 2026-10-19 (ty/check.rs + hir/fixed_address.rs): every consuming form
+// is now E4010, including a `move self` receiver on an extension/default/inherent
+// method, so this probe is `rejects:E4010`. The probes.tsv cell keeps the
+// defect-time `accepts`.
+@fixed_address
+struct Node {
+    v: i32,
+}
+
+function main(): void {
+    let n = Node(1);
+    let m = n;
+    print(m.v);
+}

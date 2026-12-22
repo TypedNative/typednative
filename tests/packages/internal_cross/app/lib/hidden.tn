@@ -1,0 +1,7 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Package-internal to `lib`; checked standalone (its nearest manifest is
+// `lib/package.tn.json`, so `internal` is visible within this package).
+internal struct Secret {
+    v: i32,
+}

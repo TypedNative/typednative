@@ -1,0 +1,6 @@
+//@ run-pass
+import core.task.yield_now;
+let done: i32 = 0;
+function drive<T>(move x: T): void { let y = await x; done += 1; }
+async function value<T>(move x: T): T { await yield_now(); return x; }
+function main(): void { drive(7); drive(value(42)); println(done); }

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4912
+// Phase 49 §2.6/§5.4: the narrow `extern(native)` set admits only
+// `extern(native)` function pointers; an `extern(C)` function pointer is
+// outside it.
+
+extern(native) function f(read cb: extern(C) function(i32) -> void): void;
+
+function main(): void {}

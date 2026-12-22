@@ -1,0 +1,20 @@
+// A25-07: Phase 25 §5.1 says assignment and parameter passing **copy** a class
+// handle - the object is shared and the collector owns it - but the compiler
+// moves the handle, so a second use is E0801. While the gap is open this probe
+// is rejected; once the compiler follows §5.1 it prints 5, then 5, then 5.
+class Node {
+    v: i32,
+}
+
+function show(n: Node): void {
+    print(n.v);
+}
+
+function main(): void {
+    let a = Node(1);
+    let b = a;
+    b.v = 5;
+    print(a.v);
+    show(a);
+    show(a);
+}

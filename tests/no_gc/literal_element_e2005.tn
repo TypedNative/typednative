@@ -1,0 +1,10 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+//~ ERROR E2005
+// Phase 54 design §8: a `Format` element stored in an owned array is still a
+// level-1 escape (the owned slice would retain a `string` the formatter freed).
+function main(): void {
+    let n = 1;
+    let xs = [`x=${n}`];
+    println(xs.len());
+}

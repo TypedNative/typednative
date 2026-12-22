@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 18 section 14: the allocation counters exist only in a build that names them. The
+// collecting runtime counts churn (every block taken from the collector) and never counts a
+// free, because its `tn_dealloc` is a no-op.
+import alloc.array;
+import core.mem;
+
+function main(): void {
+    let before = mem.alloc_count();
+    let a = array.Array<i32>.with_capacity(4);
+    a.push(1);
+    a.push(2);
+    let churn = mem.alloc_count() - before;
+    print(churn > 0);
+    print(` `);
+    print(mem.free_count());
+}

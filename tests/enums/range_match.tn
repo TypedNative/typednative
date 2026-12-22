@@ -1,0 +1,49 @@
+//@ run-pass
+// Phase 46 rev 19: integer range patterns `lo..hi` (upper bound excluded) and
+// `lo..=hi` (upper bound included) in `match` arms, with negative bounds, at
+// the boundary values (lo, hi-1, hi), mixed with literal arms and a `_` fallback.
+
+function classify(read x: i32): i32 {
+    match (x) {
+        1..6 => { return 10; },
+        6..=9 => { return 20; },
+        0 => { return 30; },
+        -5..0 => { return 40; },
+        _ => { return 50; },
+    }
+}
+
+function guarded(read x: i32): i32 {
+    match (x) {
+        0..10 if x > 4 => { return 1; },
+        0..=10 => { return 2; },
+        _ => { return 3; },
+    }
+}
+
+function small_or_big(read u: u8): i32 {
+    match (u) {
+        0..3 | 200..=255 => { return 1; },
+        _ => { return 0; },
+    }
+}
+
+function main(): void {
+    print(classify(0));
+    print(classify(1));
+    print(classify(5));
+    print(classify(6));
+    print(classify(9));
+    print(classify(10));
+    print(classify(-5));
+    print(classify(-1));
+    print(classify(-6));
+    print(guarded(4));
+    print(guarded(5));
+    print(guarded(10));
+    print(guarded(11));
+    print(small_or_big(2));
+    print(small_or_big(3));
+    print(small_or_big(255));
+    print(small_or_big(199));
+}

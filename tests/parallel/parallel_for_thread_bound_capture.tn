@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 47 §6.4/§7 (A47-02): a `@thread_bound` value captured by reference by a
+// pooled `parallel for` body crosses a worker boundary and must be
+// `ThreadShareable` (it derives neither property); the reference-phase code is
+// E4703. Previously the derived property was never applied, so the capture was
+// accepted.
+@thread_bound
+struct Local {
+    v: i32,
+}
+
+function main(): void {
+    let l = Local(1); //~ ERROR E4703
+    parallel for i in 0..4 {
+        let x = l.v;
+    }
+    print(l.v);
+}

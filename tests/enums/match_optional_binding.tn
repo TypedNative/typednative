@@ -1,0 +1,19 @@
+//@ run-pass
+// A46-01: a bare binding over `Optional` extracts the payload, so it tests
+// presence and is NOT an unconditional fallback. `label(none)` must select the
+// `none` arm (999), not bind a default payload in the `x` arm.
+
+function label(read o: i32?): i32 {
+    match (o) {
+        x => { return 100; },
+        none => { return 999; },
+    }
+    return -1;
+}
+
+function main(): void {
+    let a: i32? = 7;
+    let b: i32? = none;
+    print(label(a));
+    print(label(b));
+}

@@ -1,0 +1,12 @@
+// RC-23 (crate-review mir P2, CR-mir-02): `lower_stmt` silently discarded
+// `Index`/`TupleField` assignment targets, so `a[i] = v` on a fixed array and
+// `t.0 = v` were refused with E9002 (the element place was missing). Recorded
+// corrigido (IndexSet / StoreTupleField). While the gap was OPEN the program was
+// rejected as E9002; after the fix it prints 15.
+function main(): void {
+    let t = (1, 2);
+    t.0 = 5;
+    let a: [i32; 3] = [1, 2, 3];
+    a[0] = 10;
+    print(t.0 + a[0]);
+}

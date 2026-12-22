@@ -1,0 +1,50 @@
+//@ run-pass
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let high: i64 = 9223372036854775807;
+    let low: i64 = -9223372036854775808;
+    let maxu: u64 = 18446744073709551615;
+    println(missing(math.checked_add(high, 1)) && missing(math.checked_sub(low, 1)));
+    println(missing(math.checked_mul(low, -1)) && missing(math.checked_abs(low)));
+    println(missing(math.checked_div(low, -1)) && missing(math.checked_rem(low, -1)));
+    println(missing(math.checked_div(high, 0)) && missing(math.checked_rem(high, 0)));
+    println((math.checked_div(low, 1) ?? 0) == low && (math.checked_mul(low, 1) ?? 0) == low);
+    println(missing(math.checked_add(maxu, 1)) && missing(math.checked_mul(maxu, 2)));
+    println((math.checked_abs(maxu) ?? 0) == maxu);
+    println(missing(math.checked_neg(low)) && (math.checked_neg(-9) ?? 0) == 9);
+    println(missing(math.checked_neg(maxu)) && (math.checked_neg(maxu - maxu) ?? 1) == 0);
+    let a: i8 = -7;
+    println((math.checked_div(a, 2) ?? 0) == -3 && (math.checked_rem(a, 2) ?? 0) == -1);
+    println((math.checked_abs(a) ?? 0) == 7 && (math.checked_add(a, 5) ?? 0) == -2);
+    let b: u8 = 0;
+    println(missing(math.checked_sub(b, 1)) && missing(math.checked_div(b, b)));
+    println((math.checked_mul(6, 7) ?? 0) == 42);
+    let n_i8: i8 = 127;
+    println(missing(math.checked_add(n_i8, 1)) && missing(math.checked_mul(n_i8, 2)));
+    let n_u8: u8 = 255;
+    println(missing(math.checked_add(n_u8, 1)) && missing(math.checked_mul(n_u8, 2)));
+    let n_i16: i16 = 32767;
+    println(missing(math.checked_add(n_i16, 1)) && missing(math.checked_mul(n_i16, 2)));
+    let n_u16: u16 = 65535;
+    println(missing(math.checked_add(n_u16, 1)) && missing(math.checked_mul(n_u16, 2)));
+    let n_i32: i32 = 2147483647;
+    println(missing(math.checked_add(n_i32, 1)) && missing(math.checked_mul(n_i32, 2)));
+    let n_u32: u32 = 4294967295;
+    println(missing(math.checked_add(n_u32, 1)) && missing(math.checked_mul(n_u32, 2)));
+    let n_i64: i64 = 9223372036854775807;
+    println(missing(math.checked_add(n_i64, 1)) && missing(math.checked_mul(n_i64, 2)));
+    let n_u64: u64 = 18446744073709551615;
+    println(missing(math.checked_add(n_u64, 1)) && missing(math.checked_mul(n_u64, 2)));
+    let n_isize: isize = 8;
+    println((math.checked_mul(n_isize, n_isize) ?? 0) == 64);
+    let n_usize: usize = 8;
+    println((math.checked_mul(n_usize, n_usize) ?? 0) == 64);
+}

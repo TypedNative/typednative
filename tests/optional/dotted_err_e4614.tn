@@ -1,0 +1,13 @@
+//@ compile-fail
+// E4614 (phase 46 rev 27): the same rule for the error arm of a `Result`.
+function half(read ok: bool): Result<i32, i32> {
+    if (ok) { return Ok(5); }
+    return Err(1);
+}
+
+function main(): void {
+    match (half(false)) {
+        .Err(e) => { print(e); }, //~ ERROR E4614
+        Ok(v) => { print(v); },
+    }
+}

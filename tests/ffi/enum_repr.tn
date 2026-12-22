@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 49 §3.2: a fieldless enum with an explicit integer representation
+// (`@repr(u8)`) is `CLayoutEligible` and outbound-compatible by its backing
+// integer; construction and `match` observe the same discriminant, and a
+// bodyful `extern(C)` definition may return it (outbound).
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+function tag(c: Color): i32 {
+    match (c) {
+        .Red() => { return 0; },
+        .Green() => { return 1; },
+        .Blue() => { return 2; },
+    }
+}
+
+extern(C) function pick(read n: u8): Color {
+    if (n == 0) { return Color.Red; }
+    return Color.Blue;
+}
+
+function main(): void {
+    print(tag(Color.Green));
+    print(tag(pick(5)));
+}

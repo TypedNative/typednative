@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 52 rev 2: a receiver-less interface method is an associated function of its implementers.
+// `T.zero()` resolves per monomorphized instance, and the type form `D.zero()` calls it directly.
+interface Zero {
+    function zero(): Self;
+}
+
+struct D {
+    n: i32,
+}
+
+D implements Zero {
+    function zero(): D {
+        return D(2);
+    }
+}
+
+struct E {
+    n: i32,
+}
+
+E implements Zero {
+    function zero(): E {
+        return E(9);
+    }
+}
+
+function make<T: Zero>(): T {
+    return T.zero();
+}
+
+function main(): void {
+    let a: D = make<D>();
+    let b: E = make<E>();
+    let c = D.zero();
+    print(a.n);
+    print(b.n);
+    print(c.n);
+}

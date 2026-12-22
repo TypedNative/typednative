@@ -1,0 +1,65 @@
+name: Phase 64 - Phase 63 release gate
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/phase63-release.yml"
+      - "scripts/phase63/**"
+      - "scripts/test_phase63*.py"
+      - "crates/driver/tests/phase63*"
+      - "crates/driver/src/pipeline.rs"
+      - "crates/link/src/**"
+      - "crates/runtime-c/**"
+      - "crates/resolve/src/std_archive*"
+      - "crates/resolve/src/std_crypto*"
+      - "crates/resolve/src/stdlib.rs"
+      - "third_party/**"
+      - "manual/examples/archive_crypto.tn"
+permissions:
+  contents: read
+concurrency:
+  group: phase63-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - run: "python -m pip install --only-binary=:all: cramjam==2.15.1"
+      - run: python -B scripts/phase63/test_release.py
+      - name: Build compiler and runtime exporter
+        run: cargo build --release --locked -p driver --bin tn -p codegen-llvm --example phase63_runtime
+      - name: Native gate on Linux
+        if: runner.os == 'Linux'
+        run: python -B scripts/phase63/release.py --tn target/release/tn --runtime target/release/examples/phase63_runtime --out "$RUNNER_TEMP/gate"
+      - name: Native gate on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $install = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            $env:PATH += ";$env:ProgramFiles\NASM"
+          }
+          nasm -v
+          python -B scripts/phase63/release.py --tn target/release/tn.exe --runtime target/release/examples/phase63_runtime.exe --out "$env:RUNNER_TEMP/gate"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase63-${{ matrix.os }}
+          path: ${{ runner.temp }}/gate/passed.json
+          if-no-files-found: error

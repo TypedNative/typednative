@@ -1,0 +1,6 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Helper for `conflict/main.tn`; also checked standalone.
+export struct A {
+    v: i32,
+}

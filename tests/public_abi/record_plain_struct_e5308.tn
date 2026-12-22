@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a struct without @repr(public) has no boundary representation.
+
+struct R { a: i32 }
+
+@abi("demo.records", major = 1)
+extern(public) function f(read r: R): i32 { return r.a; }
+
+function main(): void { }

@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 55 §2.3 item 1 (C24): an item set is not a value. A use other than
+// `name.count` (or `for item … of name`) is E5506, and the note names `.count`.
+build input commands = items_with_attribute(@command);
+
+@command
+function hello(): void {}
+
+function main(): void {
+    println(commands); //~ ERROR E5506
+}

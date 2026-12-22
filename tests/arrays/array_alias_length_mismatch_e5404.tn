@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5404
+// A54-02: the alias is the fixed array, so a literal of the wrong length is the same
+// length error as for `[i32; 3]`.
+import alloc.array;
+import alloc.array.Array;
+
+function main(): void {
+    let a: Array<i32, 3> = [1, 2];
+    print(a[0]);
+}

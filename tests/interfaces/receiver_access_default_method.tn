@@ -1,0 +1,29 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 rev 5 (G08): a `read`-bound receiver cannot call a `write self`
+// default interface method either — the default-method path is a single
+// candidate and must satisfy the declared receiver access.
+
+interface Mut {
+    function base(read self): i32;
+    function bump(write self): void {
+        self.base();
+    }
+}
+
+struct Counter {
+    n: i32,
+}
+
+Counter implements Mut {
+    function base(read self): i32 {
+        return self.n;
+    }
+}
+
+function f(read c: Counter): void {
+    c.bump();
+}
+
+function main(): void {
+}

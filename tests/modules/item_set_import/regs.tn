@@ -1,0 +1,11 @@
+//@ compile-fail
+// The publishing half of `item_set_import/main.tn`: `internal build input` is
+// E5509 (phase 55 §2.3 item 8), and it is also the only publication that an
+// importing module of the same package could reach.
+@marker
+internal build input marks = items_with_attribute(@marker); //~ ERROR E5509
+
+@marker
+export struct Piece {
+    v: i32,
+}

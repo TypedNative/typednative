@@ -1,0 +1,25 @@
+//@ compile-fail
+// Phase 48 I1-B (critical fix): a method-level header bound `<T: Drawable>`
+// inferred to a non-nominal concrete type (here `i32`) is reported (**E2406**),
+// not skipped.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Wrapper {
+    v: i32,
+}
+
+extension Wrapper {
+    function render<T: Drawable>(read self, read x: T): i32 {
+        return x.draw();
+    }
+}
+
+function main(): void {
+    let w = Wrapper(1);
+    let n: i32 = 7;
+    print(w.render(n));
+}
+//~ ERROR E2406

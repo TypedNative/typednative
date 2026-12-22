@@ -1,0 +1,17 @@
+//@ run-pass
+// Closures capture by value into a heap environment; captured state persists.
+
+function makeCounter(): function() -> i32 {
+    let count = 0;
+    return () => {
+        count += 1;
+        return count;
+    };
+}
+
+function main(): void {
+    let c = makeCounter();
+    print(c());
+    print(c());
+    print(c());
+}

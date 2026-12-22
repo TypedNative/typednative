@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 rev 5 (G08): a `read`-bound receiver cannot call a `write self`
+// method. The call site must satisfy the method's declared receiver access
+// (E2803 "receiver access not satisfied"); E2502 stays declaration-side.
+
+class Data {
+    v: i32,
+    function bump(write self): void {
+        self.v = self.v + 1;
+    }
+}
+
+function f(read d: Data): void {
+    d.bump();
+}
+
+function main(): void {
+}

@@ -1,0 +1,232 @@
+import std.csv as csv;
+import alloc.array as arrays;
+import alloc.string as s;
+import core.mem;
+
+function configured(): i32 {
+    let cfg = csv.options().delimiter(';').headers(.Required).columns(.Uniform);
+    let input = "name;detail;code\r\n\"x;y\";a,b;1\n\"a\"\"b\";\"a long value 0123456789abcdef0123456789abcdef;end\";2";
+    let doc = try cfg.parse(input) else { return 1; };
+    if (doc.rows.len() != 3 || doc.rows.slice()[2].fields.len() != 3) { return 2; }
+    if (!doc.rows.slice()[1].fields.slice()[1].as_slice().equals(s.string_view("a,b"))) { return 3; }
+    let written = try cfg.stringify(doc) else { return 4; };
+    if (!written.as_slice().equals(s.string_view("name;detail;code\r\n\"x;y\";a,b;1\r\n\"a\"\"b\";\"a long value 0123456789abcdef0123456789abcdef;end\";2\r\n"))) { return 5; }
+    let back = try cfg.parse_slice(written.as_slice()) else { return 6; };
+    let out = s.String.with_capacity(written.len());
+    let start = mem.alloc_count();
+    try cfg.stringify_into(write out, back) else { return 7; };
+    if (mem.alloc_count() != start || !out.equals(written)) { return 8; }
+    let tsv = csv.options().delimiter('\t').columns(csv.Columns.Fixed(2));
+    let tab = try tsv.parse("a\tb\n1\t\"2\t3\"\n") else { return 9; };
+    let result = try tsv.stringify(tab) else { return 10; };
+    if (!result.as_slice().equals(s.string_view("a\tb\r\n1\t\"2\t3\"\r\n"))) { return 11; }
+    let pipes = csv.options().delimiter('|');
+    let irregular = try pipes.parse_bytes(s.string_view("a|b|c\na|b").as_bytes()) else { return 12; };
+    if (irregular.rows.len() != 2) { return 13; }
+    return 0;
+}
+
+function invalid_delimiter(c: char): bool {
+    match (csv.options().delimiter(c).reader()) {
+        Err(e) => { match (e.kind) { .InvalidDelimiter => { return true; }, _ => {} } },
+        _ => {},
+    }
+    return false;
+}
+
+function validation(): i32 {
+    if (!invalid_delimiter('"') || !invalid_delimiter('\r') || !invalid_delimiter('\n') || !invalid_delimiter('é')) { return 14; }
+    let cfg = csv.options().delimiter(';').headers(.Required).columns(.Uniform);
+    match (cfg.parse("")) {
+        Err(e) => { match (e.kind) { .MissingHeader => {}, _ => { return 15; } } },
+        _ => { return 16; },
+    }
+    match (cfg.parse("\"h;1\"; \t ;x")) {
+        Err(e) => {
+            if (e.offset != 6 || e.line != 1 || e.column != 7) { return 17; }
+            match (e.kind) { .EmptyHeader => {}, _ => { return 18; } }
+        },
+        _ => { return 19; },
+    }
+    match (cfg.parse("\"x\"\"y\";\"x\"\"y\"\r\n")) {
+        Err(e) => {
+            if (e.offset != 7) { return 20; }
+            match (e.kind) { .DuplicateHeader => {}, _ => { return 21; } }
+        },
+        _ => { return 22; },
+    }
+    let write stream = try cfg.reader() else { return 23; };
+    let head = try stream.feed(s.string_view("a;b\r").as_bytes()) else { return 24; };
+    let rows = try stream.feed(s.string_view("\n\"x\ny\";z\n1").as_bytes()) else { return 25; };
+    if (!head.rows.is_empty() || rows.rows.len() != 2) { return 26; }
+    match (stream.finish()) {
+        Err(e) => {
+            if (e.expected != 2 || e.actual != 1 || e.line != 4 || e.column != 2 || e.offset != 14) { return 27; }
+            match (e.kind) { .ColumnCount => {}, _ => { return 28; } }
+        },
+        _ => { return 29; },
+    }
+    match (cfg.columns(csv.Columns.Fixed(2)).parse("a;b\n\"a;b\";c;d\n")) {
+        Err(e) => {
+            if (e.expected != 2 || e.actual != 3 || e.line != 2 || e.column != 9 || e.offset != 12) { return 30; }
+        },
+        _ => { return 31; },
+    }
+    match (csv.options().columns(.Uniform).parse("1,2\n1\n")) {
+        Err(e) => { if (e.line != 2 || e.column != 2) { return 32; } },
+        _ => { return 33; },
+    }
+    return 0;
+}
+
+// Exercise every two-block split, including a split inside a UTF-8 scalar.
+function too_large(e: csv.LimitedReadError, limit: usize, at: usize, line: usize, column: usize): bool {
+    match (e) {
+        .RecordTooLarge(info) => {
+            return info.expected == limit && info.actual == limit + 1 &&
+                info.offset == at && info.line == line && info.column == column;
+        },
+        .Read(_) => { return false; },
+    }
+}
+
+function closed(write r: csv.LimitedReader): bool {
+    match (r.finish()) {
+        Err(e) => { match (e) { .Read(cause) => {
+            match (cause.kind) { .Closed => {}, _ => { return false; } }
+        }, _ => { return false; } } },
+        _ => { return false; },
+    }
+    match (r.feed(s.string_view("").as_bytes())) {
+        Err(e) => { match (e) { .Read(cause) => {
+            match (cause.kind) { .Closed => { return true; }, _ => {} }
+        }, _ => {} } },
+        _ => {},
+    }
+    return false;
+}
+
+function overflow(input: string, limit: usize, at: usize, line: usize, column: usize): bool {
+    let cfg = csv.options().max_record_bytes(limit).delimiter(';');
+    let bytes = s.string_view(input).as_bytes();
+    match (cfg.parse_bytes(bytes)) {
+        Err(e) => { if (!too_large(e, limit, at, line, column)) { return false; } },
+        _ => { return false; },
+    }
+    let split: usize = 0;
+    while (split <= bytes.len()) {
+        let write r = try cfg.reader() else { return false; };
+        match (r.feed(bytes[0..split])) {
+            Err(e) => {
+                if (split <= at || !too_large(e, limit, at, line, column) || !closed(write r)) { return false; }
+            },
+            Ok(_) => {
+                if (split > at) { return false; }
+                match (r.feed(bytes[split..bytes.len()])) {
+                    Err(e) => { if (!too_large(e, limit, at, line, column) || !closed(write r)) { return false; } },
+                    _ => { return false; },
+                }
+            },
+        }
+        split = split + 1;
+    }
+    return true;
+}
+
+function fits(input: string, limit: usize, count: usize): bool {
+    let cfg = csv.options().delimiter(';').max_record_bytes(limit);
+    let view = s.string_view(input);
+    let doc = try cfg.parse_slice(view) else { return false; };
+    if (doc.rows.len() != count) { return false; }
+    let bytes = view.as_bytes();
+    let split: usize = 0;
+    while (split <= bytes.len()) {
+        let write r = try cfg.reader() else { return false; };
+        let a = try r.feed(bytes[0..split]) else { return false; };
+        let b = try r.feed(bytes[split..bytes.len()]) else { return false; };
+        let c = try r.finish() else { return false; };
+        if (a.rows.len() + b.rows.len() + c.rows.len() != count) { return false; }
+        split = split + 1;
+    }
+    return true;
+}
+
+// Keep the old positional constructors and exhaustive error matches usable.
+trusted function legacy(): bool {
+    let cfg = csv.Options(',', csv.Headers.Absent, csv.Columns.Flexible);
+    let write stream = csv.Reader(44, false, csv.Columns.Flexible, 0, 1, csv.ReaderState.Start, arrays.Array<u8>.new());
+    let rows = try stream.feed(s.string_view("abcdef\n").as_bytes()) else { return false; };
+    if (rows.rows.len() != 1) { return false; }
+    match (cfg.parse("\"")) {
+        Err(e) => {
+            match (e.kind) {
+                .Syntax(_) => { return true; },
+                .InvalidDelimiter => {}, .MissingHeader => {}, .EmptyHeader => {},
+                .DuplicateHeader => {}, .ColumnCount => {}, .Closed => {},
+            }
+        },
+        _ => {},
+    }
+    return false;
+}
+
+function limits(): i32 {
+    if (!legacy()) { return 39; }
+    if (!fits("", 0, 0) || !fits("\r\n\n", 0, 2) || !overflow("x", 0, 0, 1, 1)) { return 40; }
+    if (!fits("a;b\r\nx;y\n1;2", 3, 3) || !overflow("a;b\r\nx;yz", 3, 8, 2, 4)) { return 41; }
+    if (!fits("\"a\r\nb\"\r\n\"a\"\"b\"", 6, 2) || !overflow("\"a\"\"b\"", 5, 5, 1, 6)) { return 42; }
+    if (!overflow("1\n\"a\r\nb", 4, 6, 3, 1) || !overflow("\"a\n", 2, 2, 1, 3)) { return 43; }
+    if (!fits("é\né", 2, 2) || !overflow("é", 1, 1, 1, 2)) { return 44; }
+    let cfg = csv.options().max_record_bytes(0).headers(.Required).max_record_bytes(3).delimiter(';').columns(.Uniform);
+    match (cfg.parse("a;bb\n")) {
+        Err(e) => { if (!too_large(e, 3, 3, 1, 4)) { return 45; } },
+        _ => { return 46; },
+    }
+    let doc = try cfg.parse("a;b\n1;2") else { return 47; };
+    let text = try cfg.max_record_bytes(0).stringify(doc) else { return 48; };
+    if (!text.as_slice().equals(s.string_view("a;b\r\n1;2\r\n"))) { return 49; }
+    match (cfg.parse("a;b\n1")) {
+        Err(e) => { match (e) { .Read(cause) => {
+            match (cause.kind) { .ColumnCount => {}, _ => { return 50; } }
+        }, _ => { return 51; } } },
+        _ => { return 52; },
+    }
+    let write r = try cfg.reader() else { return 53; };
+    let batch = try r.feed(s.string_view("a;b\n\"xy").as_bytes()) else { return 54; };
+    match (r.finish()) {
+        Err(e) => { match (e) { .Read(cause) => {
+            match (cause.kind) { .Syntax(.UnterminatedField) => {}, _ => { return 55; } }
+        }, _ => { return 56; } } },
+        _ => { return 57; },
+    }
+    if (!closed(write r)) { return 58; }
+    let write many = try cfg.reader() else { return 59; };
+    let bytes = s.string_view("a;b\r\n\"xy").as_bytes();
+    for i of 0..bytes.len() {
+        let part = try many.feed(bytes[i..i + 1]) else { return 60; };
+    }
+    match (many.feed(s.string_view("z").as_bytes())) {
+        Err(e) => { if (!too_large(e, 3, 8, 2, 4)) { return 61; } },
+        _ => { return 62; },
+    }
+    if (many.stream.pending.len() != 3) { return 63; }
+    return 0;
+}
+
+function exercise(): i32 {
+    let limited = limits();
+    if (limited != 0) { return limited; }
+    let result = configured();
+    if (result != 0) { return result; }
+    return validation();
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let result = exercise();
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return result;
+}

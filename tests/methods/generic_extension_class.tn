@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 48 I1-B (critical fix): a generic extension over a generic class
+// receiver infers the block generic from the class's type arguments. The
+// extension's inference is also covered by generic_extension_class_mismatch.tn
+// for structs.
+
+class Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    function get(read self): T {
+        return self.value;
+    }
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(b.get());
+}

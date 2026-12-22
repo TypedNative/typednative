@@ -1,0 +1,14 @@
+//@ run-pass
+// A losing candidate must not constrain the first argument of a later one.
+function double_width(scale: f64, value: f64): i32 { return 64; }
+function single_width(scale: f32, value: f32): i32 { return 32; }
+function pick = overload { double_width, single_width };
+function reversed = overload { single_width, double_width };
+
+function main(): void {
+    let small: f32 = 3.0;
+    let large: f64 = 3.0;
+    println(pick(1.0, small));
+    println(reversed(1.0, large));
+    println(reversed(1.0, 2.0));
+}

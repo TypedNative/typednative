@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 40 increment 4: `pin(v)` constructs a value in stable-address storage
+// and yields a `Pinned<T>` handle. Pinning is not immutability, so `get`/`set`
+// are ordinary operations; `unpin` moves the value back out.
+
+@fixed_after_pin
+struct Future {
+    v: i32,
+}
+
+function main(): void {
+    let p = pin(7);
+    print(p.get());
+
+    p.set(8);
+    print(p.get());
+
+    let y = unpin(p);
+    print(y);
+
+    let f = pin(Future(3));
+    print(f.get().v);
+}

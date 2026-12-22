@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 49 §3.7 rev 11 (P49.3.7.1): a direct field is by-value storage, so an
+// `@opaque` record cannot be a field of a non-`@repr(C)` struct (E4908).
+@opaque
+@repr(C)
+struct Opaque { }
+
+struct Holder {
+    //~ ERROR E4908
+    value: Opaque,
+}
+
+function main(): void { }

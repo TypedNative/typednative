@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0307
+// Phase 46 P46.2.u2 (D2): a structured variant is built only with its field list, so the
+// positional `Shape.Move(1, 2)` is rejected.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function main(): void {
+    let s = Shape.Move(1, 2);
+}

@@ -1,0 +1,29 @@
+// Interface value over a struct escapes through a returned struct aggregate (field `s`) and is accepted; the data pointer is a dead frame address.
+interface Shape {
+    function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+struct Holder {
+    s: Shape,
+}
+
+function escape(): Holder {
+    let r = Rect(2, 3);
+    let h = Holder(r);
+    return h;
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0012
+// A28-04 (phase-28 §5.2.3, P28.5.2.3): partial moves are a `struct`-field
+// capability. A tuple element (`let move a = t.0`) is outside it — together with a
+// nested projection, a non-local base and a non-owned base — and is refused with
+// **E0012** ("partial moves are not supported in this version"), never lowered as a
+// wholesale move of the tuple.
+
+function split(t: (i32, string)): string {
+    let move a = t.0;
+    return t.1;
+}
+
+function main(): void {
+    let p = (1, `x`);
+    print(split(p));
+}

@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 22 class monomorphization C5d (A08-07): a generic extension over a generic
+// class is accepted (E2205 is retired); the method is instantiated per instance.
+
+class Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    function get(read self): T {
+        return self.value;
+    }
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(b.get());
+}

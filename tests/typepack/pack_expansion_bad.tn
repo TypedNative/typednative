@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3502
+struct Query<...Ts> {}
+
+function main(): void {
+    let q = Query<i32...>();
+}

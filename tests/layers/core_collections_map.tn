@@ -1,0 +1,57 @@
+//@ run-pass
+//@ check-only: iteration order depends on hash-table layout
+// Phase 50 §5.8: the v1 `Map<K, V>` over the §3.5 `Hashable` key. The live
+// entries are contiguous, so growth relocates them with the Phase 37 move glue
+// (the `H(50)` insert crosses the initial capacity of 4) and the destructor
+// drops every entry exactly once. `insert` of an existing key replaces the
+// value and drops the old one; `remove` closes the gap with the last live entry.
+// `keys`/`values`/`iter` yield views, so the loop bindings own nothing.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write m = alloc.collections.Map<i32, Handle>.new();
+    m.insert(1, Handle(10));
+    m.insert(2, Handle(20));
+    m.insert(3, Handle(30));
+    m.insert(4, Handle(40));
+    m.insert(5, Handle(50));
+    print(m.len());
+    print(m.contains_key(3));
+    print(m.contains_key(9));
+    m.insert(3, Handle(31));
+    match (m.get(3)) {
+        some(v) => {
+            print(v.id);
+        },
+        none => {
+            print(0);
+        },
+    }
+    print(m.remove(1));
+    print(m.remove(1));
+    print(m.len());
+    for k of m.keys() {
+        print(k);
+    }
+    for v of m.values() {
+        print(v.id);
+    }
+    for e of m.iter() {
+        print(e.key);
+        print(e.value.id);
+    }
+    print(99);
+}

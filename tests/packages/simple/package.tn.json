@@ -1,0 +1,7 @@
+{
+  "name": "simple",
+  "version": "0.1.0",
+  "description": "Phase 44 metadata-only fixture package",
+  "license": "MIT",
+  "files": ["src"]
+}

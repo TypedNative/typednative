@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 54 §2.7 item 3: a fixed array's live elements destroy in **reverse**
+// index order (construction runs in increasing order). The differential asserts
+// byte-identical stdout on both backends.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a: [Handle; 3] = [Handle(1), Handle(2), Handle(3)];
+    print(0);
+}

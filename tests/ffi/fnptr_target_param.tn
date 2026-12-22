@@ -1,0 +1,11 @@
+//@ compile-fail
+//@ compile-flags: --target-triple=aarch64-unknown-linux-gnu
+//~ ERROR E4909
+// Phase 49 P49.2.1.2 (rev 12, A49-03): an `extern(C)` function-pointer type written as an
+// ordinary function's parameter type is checked against the target profile.
+
+function apply(f: extern(C) function(i32) -> i32): i32 {
+    return 0;
+}
+
+function main(): void {}

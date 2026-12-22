@@ -1,0 +1,68 @@
+import std.sync;
+import core.mem;
+import core.ops;
+import core.atomic.Atomic;
+import alloc.string as s;
+
+@effect_ceiling("none")
+extern(C) function abort(): void;
+extern(C) function tn_parallel_last_participants(): i64;
+extern(C) function tn_parallel_capacity(): i64;
+
+let seen: [Atomic<i32>; 768] = undefined;
+
+// A non-Copyable owner per insertion. Each id must be destroyed exactly once,
+// whether displaced, removed, taken or still resident at map drop.
+struct Ticket { id: i32 }
+Ticket implements ops.Drop {
+    function drop(read self): void {
+        if (seen[self.id].fetch_add(1) != 0) { abort(); }
+    }
+}
+
+function contended(): void {
+    let m = sync.ConcurrentMap<i32, Ticket>.with_partitions(1);
+    let write lo: i64 = 0;
+    let write hi: i64 = 256;
+    parallel (grainsize: 1) for i in lo..hi {
+        let key = wrapping_cast<i32>(i);
+        m.insert(key, Ticket(key));
+        m.insert(key, Ticket(key + 256));
+        if (!m.inspect(key, (read v) => {
+            if (v.id != key + 256) { abort(); }
+        })) { abort(); }
+        if (key % 3 == 0) {
+            if (!m.remove(key)) { abort(); }
+        } else if (key % 3 == 1) {
+            let item = try m.take(key) else { abort(); continue; };
+            if (item.id != key + 256) { abort(); }
+        }
+        // All workers race on the same key. The visitor must see a live owner.
+        m.insert(-1, Ticket(key + 512));
+        m.inspect(-1, (read v) => {
+            if (v.id < 512 || v.id >= 768 || seen[v.id].load() != 0) { abort(); }
+        });
+        m.inspect_view(-1, (read items) => {
+            if (seen[items[0].id].load() != 0) { abort(); }
+        });
+        if (key % 2 == 0) { m.remove(-1); }
+        else { let removed = m.take(-1); }
+    }
+    if (tn_parallel_last_participants() != tn_parallel_capacity()) { abort(); }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    for round of 0..8 {
+        for i of 0..768 { seen[i].store(0); }
+        contended();
+        for i of 0..768 {
+            if (seen[i].load() != 1) { print("lost"); return; }
+        }
+    }
+    print("ok|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

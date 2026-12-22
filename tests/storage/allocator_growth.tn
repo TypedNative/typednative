@@ -1,0 +1,175 @@
+//@ run-pass
+// Phase 50 rev 108 (§5.11): `Array.grow_to` tries `resize` first, then `remap`
+// when `T.TriviallyRelocatable`, and only then the allocate/relocate/deallocate
+// path. A type with a destructor never takes `remap` (a byte copy would skip its
+// move glue). `allocate_zeroed` is the default `allocate` + zero fill.
+import alloc.array;
+import alloc.allocator;
+import core.ops;
+
+// `@fixed_after_pin` forces non-trivial relocation: `Movable` but not
+// `TriviallyRelocatable`, so `Array` growth must use the move glue, not `remap`.
+@fixed_after_pin
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    trusted function drop(read self): void {
+    }
+}
+
+struct Counting {
+    sys: allocator.SystemAllocator,
+    allocs: usize,
+    frees: usize,
+    resizes: usize,
+    remaps: usize,
+}
+
+Counting implements allocator.Allocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.allocs = self.allocs + 1;
+        return self.sys.allocate(layout);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.frees = self.frees + 1;
+        self.sys.deallocate(ptr, layout);
+    }
+
+    trusted function resize(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): bool {
+        self.resizes = self.resizes + 1;
+        return false;
+    }
+
+    trusted function remap(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): NonNull<u8>? {
+        self.remaps = self.remaps + 1;
+        return self.sys.remap(ptr, old, new);
+    }
+}
+
+// One 4 KiB system block: `resize` succeeds in place, so the array never
+// allocates again after its first growth.
+struct Fixed {
+    block: NonNull<u8>,
+    sys: allocator.SystemAllocator,
+    allocs: usize,
+    frees: usize,
+    resizes: usize,
+}
+
+Fixed implements allocator.Allocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.allocs = self.allocs + 1;
+        return Ok(self.block);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.frees = self.frees + 1;
+    }
+
+    trusted function resize(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): bool {
+        self.resizes = self.resizes + 1;
+        return new.size <= 4096;
+    }
+}
+
+trusted function make_fixed(): Fixed {
+    let write s = allocator.SystemAllocator();
+    match (s.allocate(allocator.Layout(4096, 8))) {
+        Ok(p) => {
+            return Fixed(p, s, 0, 0, 0);
+        },
+        Err(e) => {
+            allocator.abort_fatal();
+            return Fixed(NonNull<u8>.from_ptr(Ptr<u8>.from_address(1)), s, 0, 0, 0);
+        },
+    }
+}
+
+trusted function free_fixed(write f: Fixed): void {
+    f.sys.deallocate(f.block, allocator.Layout(4096, 8));
+}
+
+trusted function zeroed(): bool {
+    let write c = Counting(allocator.SystemAllocator(), 0, 0, 0, 0);
+    match (c.allocate_zeroed(allocator.Layout(16, 8))) {
+        Ok(p) => {
+            let raw = Ptr<u8>.from_ptr(p);
+            let i = 0;
+            let ok = true;
+            while (i < 16) {
+                if (raw.raw_offset(i).raw_read() != 0) {
+                    ok = false;
+                }
+                i = i + 1;
+            }
+            c.deallocate(p, allocator.Layout(16, 8));
+            return ok;
+        },
+        Err(e) => {
+            return false;
+        },
+    }
+}
+
+function main(): void {
+    let write c = Counting(allocator.SystemAllocator(), 0, 0, 0, 0);
+    {
+        let xs = array.Array<u32>.with_allocator(write c);
+        let i: u32 = 0;
+        while (i < 100) {
+            xs.push(i);
+            i = i + 1;
+        }
+    }
+    print(c.allocs);
+    print(` `);
+    print(c.frees);
+    print(` `);
+    print(c.resizes);
+    print(` `);
+    print(c.remaps);
+    print(`\n`);
+
+    let write h = Counting(allocator.SystemAllocator(), 0, 0, 0, 0);
+    {
+        let hs = array.Array<H>.with_allocator(write h);
+        hs.push(H(1));
+        hs.push(H(2));
+        hs.push(H(3));
+        hs.push(H(4));
+        hs.push(H(5));
+    }
+    print(h.allocs);
+    print(` `);
+    print(h.frees);
+    print(` `);
+    print(h.resizes);
+    print(` `);
+    print(h.remaps);
+    print(`\n`);
+
+    let write f = make_fixed();
+    {
+        let fs = array.Array<u32>.with_allocator(write f);
+        let j: u32 = 0;
+        while (j < 100) {
+            fs.push(j);
+            j = j + 1;
+        }
+    }
+    print(f.allocs);
+    print(` `);
+    print(f.frees);
+    print(` `);
+    print(f.resizes);
+    print(` `);
+    print(0);
+    print(`\n`);
+    free_fixed(write f);
+
+    print(zeroed());
+    print(`\n`);
+}

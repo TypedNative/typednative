@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (matrix): a copy assigned the root at the end of a loop body is E1102; the loop needs a fixed point, since the next iteration's root write conflicts with the copy.
+function f(write buffer: Slice<u8>, write other: Slice<u8>, flag: bool): void {
+    let write c = other; //~ ERROR E1102
+    while (flag) {
+        buffer[0] = 1;
+        c[0] = 2;
+        c = buffer;
+    }
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    let __owner_y: [u8] = [3, 4]; let write y: Slice<u8> = __owner_y;
+    f(x, y, true);
+}

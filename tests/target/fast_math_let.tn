@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3303
+function main(): void {
+    @fast_math let x: i32 = 1;
+    print(x);
+}

@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 16 (settled 2026-10-07): a struct's fields destroy in **reverse
+// declaration order**, after the whole-object destructor. `P { a, b }` drops
+// `b` then `a`. The differential asserts byte-identical stdout on both backends.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct P { a: Handle, b: Handle }
+
+function main(): void {
+    let p = P(Handle(1), Handle(2));
+    print(0);
+}

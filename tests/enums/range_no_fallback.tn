@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0311
+// Phase 46 rev 19: a range covers no finite domain value by itself, so an
+// integer `match` of ranges only is not exhaustive.
+
+function probe(read x: i32): void {
+    match (x) {
+        1..6 => { print(1); },
+        6..=9 => { print(2); },
+    }
+}
+
+function main(): void {
+    probe(1);
+}

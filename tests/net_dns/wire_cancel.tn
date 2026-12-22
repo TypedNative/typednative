@@ -1,0 +1,162 @@
+//@ run-pass
+//@ check-only: net_dns_cancel.rs supplies the controlled server, test-enabled provider and GC mode
+// Controlled-server fixture; the driver supplies CONTROL_PORT and GC mode.
+import std.context;
+
+import std.net;
+
+import std.time;
+
+import core.cancellation;
+
+import core.task.yield_now;
+
+import alloc.array;
+
+@effect_ceiling("none") extern(native) function tn_dns_cares_test_stats(field: i64): i64;
+
+extern(native) function tn_gc_collect(): void;
+
+class DnsRoot {
+    value: i32,
+}
+
+async function stopped(read auth: std.net.NetAuthority, name: string, read token: core.cancellation.CancelToken): void {
+    let root = DnsRoot { value: 73 };
+    match (await auth.resolve_dns_async_cancellable(name, 99, token, std.time.Deadline.never())) {
+        Err(.Cancelled) => {
+            if (root.value == 73) {
+                println("cancelled");
+            } else {
+                println("lost-gc-root");
+            }
+        },
+        _ => {
+            println("wrong-cancel");
+        },
+    }
+}
+
+async function fresh(read auth: std.net.NetAuthority, name: string): void {
+    let addresses = try await auth.resolve_dns_async_until(name, 12345, std.time.Deadline.after(std.time.Duration(5000000000))) else {
+        println("holdfresh-error");
+        return;
+    };
+    println(addresses.len() == 2);
+    for addr of addresses.slice() {
+        if (addr.port != 12345 || !addr.is_loopback()) {
+            println("wrong-address");
+        }
+    }
+}
+
+function control_port(): u16 {
+    return 1;
+}
+
+function collect_enabled(): bool {
+    return true;
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let t0 = core.cancellation.CancelToken.signaled();
+    let t1 = core.cancellation.CancelToken.signaled();
+    let t2 = core.cancellation.CancelToken.signaled();
+    let t3 = core.cancellation.CancelToken.signaled();
+    {
+        let cold0 = ctx.net.resolve_dns_async("cold.test", 1);
+        let cold1 = ctx.net.resolve_dns_async_until("cold.test", 1, std.time.Deadline.never());
+        let cold2 = ctx.net.resolve_dns_async_cancellable("cold.test", 1, t0, std.time.Deadline.never());
+    }
+    println(tn_dns_cares_test_stats(0) == 0 && tn_dns_cares_test_stats(3) == 0);
+    let gate = try ctx.net.connect(std.net.SocketAddr.loopback_v4(control_port())) else {
+        println("gate-error");
+        return;
+    };
+    let write received = alloc.array.Array<u8>.new();
+    received.push(0);
+    concurrent {
+        spawn stopped(ctx.net, "holdstall0.test", t0);
+        spawn stopped(ctx.net, "holdstall1.test", t1);
+        spawn stopped(ctx.net, "holdstall2.test", t2);
+        spawn stopped(ctx.net, "holdstall3.test", t3);
+        spawn {
+            let n = try await gate.read_async_until(write received.slice_mut(), std.time.Deadline.after(std.time.Duration(5000000000))) else {
+                println("gate-timeout");
+                return;
+            };
+            if (n != 1) {
+                println("gate-eof");
+                return;
+            }
+            // The Rust server sends this byte only after all four names arrive.
+            if (collect_enabled()) {
+                tn_gc_collect();
+            }
+            t0.cancel();
+            t1.cancel();
+            t2.cancel();
+            t3.cancel();
+        }
+    }
+    while (tn_dns_cares_test_stats(1) != 0) {
+        await yield_now();
+    }
+    println(tn_dns_cares_test_stats(0) == 4 && tn_dns_cares_test_stats(2) == 4);
+    // The server holds these until it has seen four distinct fresh names.
+    // Original stalled responses are never released, even during this phase.
+    concurrent {
+        spawn fresh(ctx.net, "holdfresh0.test");
+        spawn fresh(ctx.net, "holdfresh1.test");
+        spawn fresh(ctx.net, "holdfresh2.test");
+        spawn fresh(ctx.net, "holdfresh3.test");
+    }
+    let tcp = try ctx.net.resolve_dns_until("tcp.test.", 7, std.time.Deadline.after(std.time.Duration(5000000000))) else {
+        println("tcp-error");
+        return;
+    };
+    println(tcp.len() == 2);
+    for addr of tcp.slice() {
+        if (addr.port != 7 || !addr.is_loopback()) {
+            println("wrong-tcp-address");
+        }
+    }
+    match (ctx.net.resolve_dns_until("holdtimeout0.test", 1, std.time.Deadline.after(std.time.Duration(250000000)))) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-timeout");
+        },
+    }
+    match (await ctx.net.resolve_dns_async_until("holdtimeout1.test", 1, std.time.Deadline.after(std.time.Duration(250000000)))) {
+        Err(.TimedOut) => {
+            println("timeout");
+        },
+        _ => {
+            println("wrong-timeout");
+        },
+    }
+    match (await ctx.net.resolve_dns_async("nxdomain.test", 1)) {
+        Err(.AddressNotAvailable) => {
+            println("nxdomain");
+        },
+        _ => {
+            println("wrong-nxdomain");
+        },
+    }
+    let v4 = try ctx.net.resolve_dns("v4only.test", 9) else {
+        println("one-family-error");
+        return;
+    };
+    println(v4.len() == 1);
+    for addr of v4.slice() {
+        if (addr.port != 9 || !addr.is_loopback()) {
+            println("wrong-one-family");
+        }
+    }
+    while (tn_dns_cares_test_stats(1) != 0) {
+        await yield_now();
+    }
+    println(tn_dns_cares_test_stats(0) == tn_dns_cares_test_stats(2));
+}

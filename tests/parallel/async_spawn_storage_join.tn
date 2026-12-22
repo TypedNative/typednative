@@ -1,0 +1,14 @@
+//@ run-pass
+import core.task;
+let counter: i32 = 0;
+let other: i32 = 0;
+function main(): void {
+    concurrent { spawn { counter = 7; }; }
+    let read h = counter;
+    concurrent {
+        spawn { other = 9; };
+        await task.yield_now();
+        println(h);
+    }
+    println(other);
+}

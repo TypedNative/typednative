@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0314
+
+meta function increment(n: i64): i64 {
+    let result = n;
+    result += 1;
+    return result;
+}
+
+const MAX: i64 = 9223372036854775807;
+const BAD: i64 = increment(MAX);
+
+function main(): void {
+    print(BAD);
+}

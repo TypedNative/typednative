@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0302
+//~ ERROR E0302
+// A52-07 (design §40, P52.40.u1): a cast never **forges** a pointer. `try_cast` needs
+// a numeric target (or a fieldless `@repr` enum), so turning a `usize` into
+// `Ptr<u8>`/`NonNull<u8>` this way is refused with **E0302** — a raw pointer comes
+// from `from_address`/`from_parts` under `trusted`, never from a cast.
+
+function forge(n: usize): void {
+    let p = try_cast<Ptr<u8>>(n);
+    let q = try_cast<NonNull<u8>>(n);
+}
+
+function main(): void { }

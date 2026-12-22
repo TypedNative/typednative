@@ -1,0 +1,24 @@
+// Rev81: CPU spawn retains the original transfer guard; same-thread async captures need no transfer.
+// Closed 2026-10-17 (Phase 47 rev 59, Phase 50 §5.2/P50.5.2.4, A50-owning-storage-02):
+// a `UniquePtr<@thread_bound>` captured by a `spawn` body now emits E4702. The
+// structural thread-property derivation read `NonNull<T>` (transferable) plus the
+// allocator handle and discarded `T`, so `UniquePtr<T>` did not "follow T" and no
+// E4702 was emitted; the `@thread_follows` attribute makes `UniquePtr<T>` follow `T`
+// in both directions. (Defect-time outcome: accepted.) The `Rc`/`Arc` half of this
+// gap closed 2026-10-16 via `hir/thread_capture`.
+import alloc.unique;
+
+@thread_bound
+struct UiContext {
+    id: i64,
+}
+
+function main(): i32 {
+    let read u = alloc.unique.UniquePtr<UiContext>.new(UiContext(2));
+    parallel {
+        spawn {
+            print(u.deref().id);
+        };
+    }
+    return 0;
+}

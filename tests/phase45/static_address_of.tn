@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 45 increment 9 (G12): `address_of` over a local `static let` names
+// the one persistent storage instance per `StaticId` (phase §6 invariant
+// 7): separate calls observe the same address.
+
+function probe(): usize {
+    static let slot: i64 = 5;
+    return address_of(slot);
+}
+
+function main(): void {
+    print(probe() == probe());
+    print(probe() != 0);
+}

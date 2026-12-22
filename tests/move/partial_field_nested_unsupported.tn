@@ -1,0 +1,26 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2509
+// Phase 28 I2 boundary: nested partial moves are not part of the bounded slice.
+// (S17: the innermost field is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Held { text: string }
+
+Held implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct Inner {
+    s: Held,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+function main(): void {
+    let o = Outer(Inner(Held("v")));
+    let move s = o.inner.s;
+    print(s);
+}

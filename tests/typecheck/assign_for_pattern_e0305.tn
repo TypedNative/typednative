@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-11 / Phase 03 §5.5b (rev 27): a destructuring `for` variable is a `read` binding
+// (the loop access defaults to `read`).
+function main(): void {
+    let xs = [(1, 2), (3, 4)];
+    for (a, b) of xs {
+        a = 0;
+    }
+}

@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E1102
+// Phase 54 rev 9 condition 6 (A54-14), derived write-copy case: a closure stored in a
+// struct field captures a `write` copy of a view, which is a live write access of its
+// root, and the same body writes the owner. The pair is the write/write conflict (E1102).
+struct Holder {
+    run: function() -> void,
+}
+
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let write c = buffer;
+    let holder = Holder(() => {
+        print(0);
+    });
+    holder.run = () => {
+        print(c[0]);
+    };
+    buffer[0] = 1;
+    holder.run();
+}

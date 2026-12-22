@@ -1,0 +1,80 @@
+//@ run-pass
+// Phase 51 51C (Design §8.2): the hex inventory entry — lowercase, two characters per
+// byte, and byte-clean (no value ever leaves `u8`), so it needs none of the integer
+// width conversions the language lacks yet (§7.2). Decoding is strict: an odd count at
+// the end is `IncompleteInput` and a character outside the alphabet is `InvalidInput`.
+import alloc.encoding;
+import alloc.encoding.HexDecoder;
+import alloc.encoding.HexEncoder;
+import core.encoding.Bytes;
+import core.encoding.DecodeError;
+
+// encode `data` into `out` and report the produced character count
+function enc(read data: Slice<u8>, write out: Slice<u8>, write c: HexEncoder): usize {
+    match (c.encode(data, out, true)) {
+        Ok(step) => {
+            return step.produced;
+        },
+        Err(e) => {
+            return 99;
+        },
+    }
+}
+
+// decode `data` into `out`; the produced byte count, or 200 + the error arm
+function dec(read data: Slice<u8>, write out: Slice<u8>, write c: HexDecoder): usize {
+    match (c.decode(data, out, true)) {
+        Ok(step) => {
+            return step.produced;
+        },
+        Err(e) => {
+            match (e) {
+                .InvalidInput => {
+                    return 201;
+                },
+                .IncompleteInput => {
+                    return 202;
+                },
+                .OutputTooSmall => {
+                    return 203;
+                },
+                .Unsupported => {
+                    return 204;
+                },
+            }
+        },
+    }
+}
+
+function main(): void {
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+
+    // "foobar" -> "666f6f626172"
+    let __owner_data: [u8] = [102, 111, 111, 98, 97, 114]; let data: Slice<u8> = __owner_data;
+    let write e1 = HexEncoder(0);
+    print(enc(data, out, e1));
+    print(out[0]);
+    print(out[1]);
+    print(out[11]);
+
+    // and back
+    let __owner_text: [u8] = [54, 54, 54, 102, 54, 102, 54, 50, 54, 49, 55, 50]; let text: Slice<u8> = __owner_text;
+    let write d1 = HexDecoder(0, false);
+    print(dec(text, out, d1));
+    print(out[0]);
+    print(out[5]);
+
+    // uppercase digits are accepted
+    let __owner_upper: [u8] = [54, 54, 54, 70]; let upper: Slice<u8> = __owner_upper;
+    let write d2 = HexDecoder(0, false);
+    print(dec(upper, out, d2));
+    print(out[1]);
+
+    // an odd count is incomplete; a non-digit is invalid
+    let __owner_odd: [u8] = [54]; let odd: Slice<u8> = __owner_odd;
+    let write d3 = HexDecoder(0, false);
+    print(dec(odd, out, d3));
+    let __owner_bad: [u8] = [54, 103]; let bad: Slice<u8> = __owner_bad;
+    let write d4 = HexDecoder(0, false);
+    print(dec(bad, out, d4));
+}

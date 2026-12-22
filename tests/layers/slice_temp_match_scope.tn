@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): a literal temporary used as a `match` scrutinee
+// lives through the selected arm and drops after the construct.
+
+import core.ops;
+
+function head(read s: Slice<H>): Slice<H> {
+    return s;
+}
+
+function maybe(read s: Slice<H>): Slice<H>? {
+    return s;
+}
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+    }
+}
+
+function main(): void {
+    match (maybe(head([H(1)]))) {
+        some(v) => {
+            print(v[0].id);
+        }
+        none => {
+            print(0);
+        }
+    }
+    print("| ");
+}

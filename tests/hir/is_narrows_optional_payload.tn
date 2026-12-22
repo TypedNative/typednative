@@ -1,0 +1,34 @@
+//@ run-pass
+// D2: `if (x is T)` narrows an optional local to its payload, and the payload is read (not the optional cell).
+struct P { a: i32, b: i32, }
+class C { v: i32, }
+
+function f(read x: i32?): i32 {
+    if (x is i32) { return x; }
+    return -1;
+}
+
+function g(read s: string?): string {
+    if (s is string) { return s; }
+    return "none";
+}
+
+function h(read p: P?): i32 {
+    if (p is P) { return p.a + p.b; }
+    return -1;
+}
+
+function k(read c: C?): i32 {
+    if (c is C) { return c.v; }
+    return -1;
+}
+
+function main(): void {
+    print(f(5)); print(" "); print(f(none)); print(" ");
+    print(g("abc")); print(" "); print(g(none)); print(" ");
+    print(h(P(1, 2))); print(" "); print(h(none)); print(" ");
+    print(k(C(7))); print(" "); print(k(none)); print("\n");
+    let y: i32? = 4;
+    if (y is i32) { let z: i32 = y + 1; print(z); }
+    print("\n");
+}

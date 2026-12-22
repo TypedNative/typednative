@@ -1,0 +1,31 @@
+//@ run-pass
+// A16-16: `return <local with a destructor>` drops the value exactly once, in the caller, even
+// when other locals were declared before it. The move's flag clear precedes the whole trailing run
+// of scope-end drops of the block, not only the returned local's own.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    trusted function drop(read self): void {
+        print(`d`);
+        print(self.id);
+        print(` `);
+    }
+}
+
+function via_local(): H {
+    let earlier: i32 = 7;
+    let later: i32 = 8;
+    let h = H(2);
+    return h;
+}
+
+function main(): void {
+    let x = via_local();
+    print(`live `);
+    print(x.id);
+    print(` `);
+}

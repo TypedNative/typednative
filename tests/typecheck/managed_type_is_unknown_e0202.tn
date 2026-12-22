@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0202
+// A20-06 (phase-20 §6.3/§10): `managed` is a **storage intent on a binding**
+// (`let managed x = …`), not a generic type. There is no `Managed<T>` type in v1,
+// so writing one is the ordinary unknown-type error **E0202** at the reference —
+// not a silent fallback and not a new diagnostic.
+
+function main(): void {
+    let x: Managed<i32> = 1;
+    print(x);
+}

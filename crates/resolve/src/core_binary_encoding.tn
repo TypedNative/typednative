@@ -1,0 +1,190 @@
+
+export enum ByteOrder {
+    Little,
+    Big,
+}
+
+export function decode_u32(read bytes: [u8; 4], order: ByteOrder): u32 {
+    let a = wrapping_cast<u32>(bytes[0]);
+    let b = wrapping_cast<u32>(bytes[1]);
+    let c = wrapping_cast<u32>(bytes[2]);
+    let d = wrapping_cast<u32>(bytes[3]);
+    match (order) {
+        .Little => { return a | (b << 8) | (c << 16) | (d << 24); },
+        .Big => { return (a << 24) | (b << 16) | (c << 8) | d; },
+    }
+}
+
+export function decode_u16(read bytes: [u8; 2], order: ByteOrder): u16 {
+    let value: u16 = 0;
+    let i: usize = 0;
+    while (i < 2) {
+        let at = i;
+        match (order) {
+            .Little => { at = 1 - i; },
+            .Big => {},
+        }
+        value = (value << 8) | wrapping_cast<u16>(bytes[at]);
+        i = i + 1;
+    }
+    return value;
+}
+
+export function encode_u16(value: u16, order: ByteOrder): [u8; 2] {
+    let b0 = wrapping_cast<u8>(value);
+    let b1 = wrapping_cast<u8>(value >> 8);
+    match (order) {
+        .Little => { return [b0, b1]; },
+        .Big => { return [b1, b0]; },
+    }
+}
+
+export function decode_i16(read bytes: [u8; 2], order: ByteOrder): i16 {
+    return wrapping_cast<i16>(decode_u16(bytes, order));
+}
+
+export function encode_i16(value: i16, order: ByteOrder): [u8; 2] {
+    return encode_u16(wrapping_cast<u16>(value), order);
+}
+
+export function encode_u32(value: u32, order: ByteOrder): [u8; 4] {
+    let b0 = wrapping_cast<u8>(value);
+    let b1 = wrapping_cast<u8>(value >> 8);
+    let b2 = wrapping_cast<u8>(value >> 16);
+    let b3 = wrapping_cast<u8>(value >> 24);
+    match (order) {
+        .Little => { return [b0, b1, b2, b3]; },
+        .Big => { return [b3, b2, b1, b0]; },
+    }
+}
+
+export function decode_i32(read bytes: [u8; 4], order: ByteOrder): i32 {
+    return wrapping_cast<i32>(decode_u32(bytes, order));
+}
+
+export function encode_i32(value: i32, order: ByteOrder): [u8; 4] {
+    return encode_u32(wrapping_cast<u32>(value), order);
+}
+
+// Equal-size, equally aligned scalars. Read the live local once without
+// floating-point arithmetic so signed zero and NaN payloads survive.
+export trusted function decode_f32(read bytes: [u8; 4], order: ByteOrder): f32 {
+    let bits = decode_u32(bytes, order);
+    return Ptr<f32>.from_address(address_of(bits)).raw_read();
+}
+
+export trusted function encode_f32(value: f32, order: ByteOrder): [u8; 4] {
+    let bits = Ptr<u32>.from_address(address_of(value)).raw_read();
+    return encode_u32(bits, order);
+}
+
+export function decode_u64(read bytes: [u8; 8], order: ByteOrder): u64 {
+    let value: u64 = 0;
+    let i: usize = 0;
+    while (i < 8) {
+        let at = i;
+        match (order) {
+            .Little => { at = 7 - i; },
+            .Big => {},
+        }
+        value = (value << 8) | wrapping_cast<u64>(bytes[at]);
+        i = i + 1;
+    }
+    return value;
+}
+
+export function encode_u64(value: u64, order: ByteOrder): [u8; 8] {
+    let b0 = wrapping_cast<u8>(value);
+    let b1 = wrapping_cast<u8>(value >> 8);
+    let b2 = wrapping_cast<u8>(value >> 16);
+    let b3 = wrapping_cast<u8>(value >> 24);
+    let b4 = wrapping_cast<u8>(value >> 32);
+    let b5 = wrapping_cast<u8>(value >> 40);
+    let b6 = wrapping_cast<u8>(value >> 48);
+    let b7 = wrapping_cast<u8>(value >> 56);
+    match (order) {
+        .Little => { return [b0, b1, b2, b3, b4, b5, b6, b7]; },
+        .Big => { return [b7, b6, b5, b4, b3, b2, b1, b0]; },
+    }
+}
+
+export function decode_i64(read bytes: [u8; 8], order: ByteOrder): i64 {
+    return wrapping_cast<i64>(decode_u64(bytes, order));
+}
+
+export function encode_i64(value: i64, order: ByteOrder): [u8; 8] {
+    return encode_u64(wrapping_cast<u64>(value), order);
+}
+
+// Equal-size, equally aligned scalars. Read the live local once without
+// floating-point arithmetic so signed zero and NaN payloads survive.
+export trusted function decode_f64(read bytes: [u8; 8], order: ByteOrder): f64 {
+    let bits = decode_u64(bytes, order);
+    return Ptr<f64>.from_address(address_of(bits)).raw_read();
+}
+
+export trusted function encode_f64(value: f64, order: ByteOrder): [u8; 8] {
+    let bits = Ptr<u64>.from_address(address_of(value)).raw_read();
+    return encode_u64(bits, order);
+}
+
+// Only bytes[..len] belong to the encoding. Decoders consume one prefix.
+export struct VarintBytes { bytes: [u8; 10], len: usize }
+export struct VarUint { value: u64, len: usize }
+export struct VarInt { value: i64, len: usize }
+export enum VarintError { Truncated, Overlong, Overflow }
+
+export function encode_varuint(value: u64): VarintBytes {
+    let write bytes: [u8; 10] = [0; 10];
+    let rest = value;
+    let i: usize = 0;
+    while (rest >= 128) {
+        bytes[i] = wrapping_cast<u8>(rest) | 128;
+        rest = rest >> 7;
+        i = i + 1;
+    }
+    bytes[i] = wrapping_cast<u8>(rest);
+    return VarintBytes(bytes, i + 1);
+}
+
+export function decode_varuint(read bytes: Slice<u8>): Result<VarUint, VarintError> {
+    let value: u64 = 0;
+    let shift: u64 = 0;
+    let i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        // Only bit 63 remains. A continuation here also exceeds ten bytes.
+        if (i == 9 && b > 1) { return Err(VarintError.Overflow); }
+        value = value | (wrapping_cast<u64>(b & 127) << shift);
+        if (b < 128) {
+            if (i != 0 && b == 0) { return Err(VarintError.Overlong); }
+            return Ok(VarUint(value, i + 1));
+        }
+        shift = shift + 7;
+        i = i + 1;
+    }
+    return Err(VarintError.Truncated);
+}
+
+// Subtract from -1 to handle the minimum signed value without negating it.
+export function zigzag(value: i64): u64 {
+    if (value < 0) { return (wrapping_cast<u64>(-1 - value) << 1) | 1; }
+    return wrapping_cast<u64>(value) << 1;
+}
+
+export function unzigzag(value: u64): i64 {
+    let half = wrapping_cast<i64>(value >> 1);
+    if ((value & 1) != 0) { return -1 - half; }
+    return half;
+}
+
+export function encode_varint(value: i64): VarintBytes {
+    return encode_varuint(zigzag(value));
+}
+
+export function decode_varint(read bytes: Slice<u8>): Result<VarInt, VarintError> {
+    match (decode_varuint(bytes)) {
+        Ok(word) => { return Ok(VarInt(unzigzag(word.value), word.len)); },
+        Err(e) => { return Err(e); },
+    }
+}

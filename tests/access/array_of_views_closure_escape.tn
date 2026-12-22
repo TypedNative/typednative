@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a)/(d): a closure that captures an array of views and escapes carries the views, so it escapes the local they view: E5410.
+function mk(): function() -> u8 {
+    let write inner: Slice<u8> = [1, 2];
+    let write grid: Slice<Slice<u8>> = [inner[0..2]];
+    let f = () => {
+        return grid[0][0];
+    };
+    return f;
+}
+function main(): void {
+    let g = mk();
+    print(g());
+}

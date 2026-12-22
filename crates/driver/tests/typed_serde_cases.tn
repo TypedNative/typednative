@@ -1,0 +1,257 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import std.json as json;
+import std.toml as toml;
+
+struct Settings {
+    name: strings.String,
+    port: i64,
+    enabled: bool?,
+}
+
+Settings implements json.ToJson, json.FromJson, toml.ToToml, toml.FromToml {
+    function to_json(read self): json.JsonValue {
+        let fields = arrays.Array<json.JsonMember>.new();
+        json.put_field<strings.String>(write fields, "display-name", self.name);
+        json.put_field<i64>(write fields, "port", self.port);
+        json.put_optional<bool>(write fields, "enabled", self.enabled);
+        return json.JsonValue.Object(fields);
+    }
+
+    function from_json(read value: json.JsonValue): Result<Settings, json.JsonDecodeError> {
+        let name = try json.required_field<strings.String>(value, "display-name") else (let e) { return Err(e); };
+        let port = try json.field_or<i64>(value, "port", 8080) else (let e) { return Err(e); };
+        let flag = try json.optional_field<bool>(value, "enabled") else (let e) { return Err(e); };
+        return Ok(Settings(name, port, flag));
+    }
+
+    function to_toml(read self): toml.TomlValue {
+        let fields = arrays.Array<toml.TomlEntry>.new();
+        toml.put_field<strings.String>(write fields, "display-name", self.name);
+        toml.put_field<i64>(write fields, "port", self.port);
+        toml.put_optional<bool>(write fields, "enabled", self.enabled);
+        return toml.TomlValue.Table(fields);
+    }
+
+    function from_toml(read value: toml.TomlValue): Result<Settings, toml.TomlDecodeError> {
+        let name = try toml.required_field<strings.String>(value, "display-name") else (let e) { return Err(e); };
+        let port = try toml.field_or<i64>(value, "port", 8080) else (let e) { return Err(e); };
+        let flag = try toml.optional_field<bool>(value, "enabled") else (let e) { return Err(e); };
+        return Ok(Settings(name, port, flag));
+    }
+}
+
+function round_trips(): i32 {
+    let j = try json.parse("{\"display-name\":\"hello\",\"enabled\":false}") else { return 1; };
+    let js = try json.from_value<Settings>(j) else { return 2; };
+    if (js.port != 8080) { return 3; }
+    match (js.enabled) { some(flag) => { if (flag) { return 4; } }, none => { return 5; } }
+    let encoded = json.to_value<Settings>(js);
+    let jtext = try json.stringify(encoded) else { return 6; };
+    let wanted: strings.String = "{\"display-name\":\"hello\",\"port\":8080,\"enabled\":false}";
+    if (!jtext.equals(wanted)) { return 7; }
+    let parsed = try json.parse_slice(jtext.as_slice()) else { return 16; };
+    let restored = try json.from_value<Settings>(parsed) else { return 17; };
+    if (restored.port != js.port || !restored.name.equals(js.name)) { return 18; }
+    match (restored.enabled) { some(flag) => { if (flag) { return 19; } }, none => { return 20; } }
+
+    let t = try toml.parse("display-name = 'world'\nport = -9223372036854775808\n") else { return 8; };
+    let ts = try toml.from_value<Settings>(t) else { return 9; };
+    if (ts.port != -9223372036854775807 - 1) { return 10; }
+    match (ts.enabled) { some(flag) => { return 11; }, none => {} }
+    let tout = toml.to_value<Settings>(ts);
+    let ttext = try toml.stringify(tout) else { return 12; };
+    let reread = try toml.parse_slice(ttext.as_slice()) else { return 13; };
+    let again = try toml.from_value<Settings>(reread) else { return 14; };
+    if (again.port != ts.port || !again.name.equals(ts.name)) { return 15; }
+    match (again.enabled) { some(flag) => { return 67; }, none => {} }
+    return 0;
+}
+
+function json_errors(): i32 {
+    let input = try json.parse("{\"display-name\":\"a\",\"enabled\":null,\"extra\":true}") else { return 21; };
+    let got = try json.from_value<Settings>(input) else { return 22; };
+    match (got.enabled) { some(flag) => { return 23; }, none => {} }
+    let value = json.to_value<Settings>(got);
+    let encoded = try json.stringify(value) else { return 24; };
+    let expected: strings.String = "{\"display-name\":\"a\",\"port\":8080}";
+    if (!encoded.equals(expected)) { return 25; }
+
+    let missing = try json.parse("{\"name\":\"a\"}") else { return 26; };
+    match (json.from_value<Settings>(missing)) {
+        Err(.MissingField(key)) => {
+            if (!strings.string_view(key).equals(strings.string_view("display-name"))) { return 27; }
+        },
+        _ => { return 28; },
+    }
+    let invalid = try json.parse("{\"display-name\":\"a\",\"port\":null}") else { return 29; };
+    match (json.from_value<Settings>(invalid)) {
+        Err(.InvalidField(key)) => {
+            if (!strings.string_view(key).equals(strings.string_view("port"))) { return 30; }
+        },
+        _ => { return 31; },
+    }
+    let bad_optional = try json.parse("{\"display-name\":\"a\",\"enabled\":0}") else { return 32; };
+    match (json.from_value<Settings>(bad_optional)) {
+        Err(.InvalidField(_)) => {},
+        _ => { return 33; },
+    }
+    let duplicate = try json.parse("{\"display-name\":\"a\",\"display-name\":\"b\"}") else { return 34; };
+    match (json.from_value<Settings>(duplicate)) {
+        Err(.DuplicateField(_)) => {},
+        _ => { return 35; },
+    }
+    let scalar = json.JsonValue.Bool(true);
+    match (json.from_value<Settings>(scalar)) {
+        Err(.ExpectedObject) => {},
+        _ => { return 36; },
+    }
+
+    // A decoded optional and a fallback may both own an allocation.
+    let name = try json.optional_field<strings.String>(input, "display-name") else { return 37; };
+    match (name) {
+        some(text) => { if (!text.as_slice().equals(strings.string_view("a"))) { return 38; } },
+        none => { return 39; },
+    }
+    let fallback: strings.String = "default";
+    let name = try json.field_or<strings.String>(input, "missing", fallback) else { return 40; };
+    if (!name.as_slice().equals(strings.string_view("default"))) { return 41; }
+    return 0;
+}
+
+function json_integer(value: i64, spelling: string): bool {
+    let encoded = json.to_value<i64>(value);
+    let text = try json.stringify(encoded) else { return false; };
+    if (!text.as_slice().equals(strings.string_view(spelling))) { return false; }
+    let parsed = try json.parse_slice(text.as_slice()) else { return false; };
+    let decoded = try json.from_value<i64>(parsed) else { return false; };
+    return decoded == value;
+}
+
+function integer_errors(): i32 {
+    if (!json_integer(-9223372036854775807 - 1, "-9223372036854775808")) { return 42; }
+    if (!json_integer(9223372036854775807, "9223372036854775807")) { return 43; }
+    if (!json_integer(0, "0")) { return 44; }
+    let invalid: [string; 4] = ["9223372036854775808", "-9223372036854775809", "1.0", "1e0"];
+    for spelling of invalid {
+        let value = try json.parse(spelling) else { return 45; };
+        match (json.from_value<i64>(value)) {
+            Err(.InvalidValue) => {},
+            _ => { return 46; },
+        }
+    }
+    return 0;
+}
+
+function toml_errors(): i32 {
+    let input = try toml.parse("display-name = 'a'\nenabled = true\n") else { return 50; };
+    let got = try toml.from_value<Settings>(input) else { return 51; };
+    if (got.port != 8080) { return 52; }
+    match (got.enabled) { some(flag) => { if (!flag) { return 53; } }, none => { return 54; } }
+    let encoded = toml.to_value<Settings>(got);
+    let again = try toml.from_value<Settings>(encoded) else { return 55; };
+    match (again.enabled) { some(flag) => { if (!flag) { return 56; } }, none => { return 57; } }
+
+    let missing = try toml.parse("name = 'a'\n") else { return 58; };
+    match (toml.from_value<Settings>(missing)) {
+        Err(.MissingField(_)) => {},
+        _ => { return 59; },
+    }
+    let invalid = try toml.parse("display-name = 'a'\nport = '8080'\n") else { return 60; };
+    match (toml.from_value<Settings>(invalid)) {
+        Err(.InvalidField(key)) => {
+            if (!strings.string_view(key).equals(strings.string_view("port"))) { return 61; }
+        },
+        _ => { return 62; },
+    }
+    let bad_optional = try toml.parse("display-name = 'a'\nenabled = 0\n") else { return 63; };
+    match (toml.from_value<Settings>(bad_optional)) {
+        Err(.InvalidField(_)) => {},
+        _ => { return 64; },
+    }
+    let entries = arrays.Array<toml.TomlEntry>.new();
+    let name: strings.String = "a";
+    toml.put_field<strings.String>(write entries, "display-name", name);
+    toml.put_field<strings.String>(write entries, "display-name", name);
+    let duplicate = toml.TomlValue.Table(entries);
+    match (toml.from_value<Settings>(duplicate)) {
+        Err(.DuplicateField(_)) => {},
+        _ => { return 65; },
+    }
+    let scalar = toml.TomlValue.Integer(1);
+    match (toml.from_value<Settings>(scalar)) {
+        Err(.ExpectedTable) => {},
+        _ => { return 66; },
+    }
+    return 0;
+}
+
+trusted function planned_fields(): bool {
+    let keys = arrays.Array<string>.new(); keys.push("abcd"); keys.push("axcd"); keys.push("port");
+    let plan = try json.plan_fields(keys) else { return false; };
+    let value = try json.parse("{\"axcd\":null,\"skip\":1,\"abcd\":true,\"skip\":2}") else { return false; };
+    let selected = try json.select_fields(plan, value) else { return false; };
+    let enabled = try json.selected_required<bool>(plan, selected, value, 0) else { return false; };
+    let other = try json.selected_optional<bool>(plan, selected, value, 1) else { return false; };
+    let port = try json.selected_or<i64>(plan, selected, value, 2, 8080) else { return false; };
+    if (!enabled || port != 8080) { return false; }
+    match (other) { some(flag) => { return false; }, none => {} }
+    let repeated = try json.parse("{\"abcd\":true,\"\\u0061bcd\":false}") else { return false; };
+    let duplicates = try json.select_fields(plan, repeated) else { return false; };
+    match (json.selected_required<bool>(plan, duplicates, repeated, 0)) {
+        Err(.DuplicateField(name)) => {
+            if (!strings.string_view(name).equals(strings.string_view("abcd"))) { return false; }
+        },
+        _ => { return false; },
+    }
+    let duplicate = arrays.Array<string>.new(); duplicate.push("port"); duplicate.push("port");
+    match (json.plan_fields(duplicate)) {
+        Err(.DuplicateName(_)) => {},
+        _ => { return false; },
+    }
+    let excess = arrays.Array<string>.new(); excess.resize(65, "");
+    match (json.plan_fields(excess)) {
+        Err(.TooManyFields) => {},
+        _ => { return false; },
+    }
+    return true;
+}
+
+function direct_conversions(): i32 {
+    let data = try json.decode<Settings>("{\"display-name\":\"local\"}") else { return 80; };
+    let text = try toml.encode<Settings>(data) else { return 81; };
+    let copy = try toml.decode_slice<Settings>(text.as_slice()) else { return 82; };
+    let wire = try json.encode<Settings>(copy) else { return 83; };
+    let result = try json.decode_slice<Settings>(wire.as_slice()) else { return 84; };
+    if (result.port != 8080 || !result.name.equals(data.name)) { return 85; }
+    match (toml.decode<Settings>("port = 99")) {
+        Err(.Conversion(e)) => {
+            match (e.cause) { .MissingField(_) => {}, _ => { return 86; } }
+        },
+        _ => { return 87; },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let direct = direct_conversions();
+    if (direct != 0) { return direct; }
+    let nums = arrays.Array<u16>.new();
+    nums.push(65535);
+    let jnums = json.to_array<u16>(nums);
+    let jgot = try json.from_array<u16>(jnums) else { return 71; };
+    if (jgot.slice()[0] != 65535) { return 72; }
+    match (json.from_array<i16>(jnums)) { Err(.InvalidValue) => {}, _ => { return 73; } }
+    let tnums = toml.to_array<u16>(nums);
+    let tgot = try toml.from_array<u16>(tnums) else { return 74; };
+    if (tgot.slice()[0] != 65535) { return 75; }
+    match (toml.from_array<u8>(tnums)) { Err(.InvalidValue) => {}, _ => { return 76; } }
+    if (!planned_fields()) { return 69; }
+    let round = round_trips();
+    if (round != 0) { return round; }
+    let json_case = json_errors();
+    if (json_case != 0) { return json_case; }
+    let integer_case = integer_errors();
+    if (integer_case != 0) { return integer_case; }
+    return toml_errors();
+}

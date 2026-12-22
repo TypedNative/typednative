@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 25 front-end: single class inheritance. `Dog <: Animal`, inherited
+// fields are visible on the derived class, and a `Dog` upcasts to `Animal`
+// without slicing (the E2606 codegen gate was retired at Phase 25 rev 2; class codegen landed in Phases 26-27).
+
+class Animal {
+    name: string,
+}
+
+class Dog extends Animal {
+    breed: string,
+}
+
+function inspect(read a: Animal): string {
+    return a.name.clone();
+}
+
+function main(): void {
+    let d = Dog("rex", "lab");
+    print(d.breed);
+    print(d.name);
+    print(inspect(d));
+}

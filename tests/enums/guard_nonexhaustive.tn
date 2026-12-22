@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0311
+// G07 rev 7: a guarded arm does not contribute to exhaustiveness, so a match
+// whose every variant is covered only by guarded arms is non-exhaustive.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        .Red() if true => { return 1; },
+        .Green() if true => { return 2; },
+        .Blue() if true => { return 3; },
+    }
+    return 0;
+}

@@ -1,0 +1,24 @@
+//@ compile-fail
+//~ ERROR E0803
+// A37-04: relocating the same source on every iteration of a loop reads a possibly-moved value
+// on the second pass, which is E0803 rather than a second drop of the source.
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let h = Handle(1);
+    let write i = 0;
+    while (i < 2) {
+        let r = relocate(h);
+        i = i + 1;
+    }
+}

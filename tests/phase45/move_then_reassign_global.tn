@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 45 increment 6: a `move` out of program storage transitions it to
+// `Moved`; a re-assignment restores `Live`, so the later read is accepted
+// (design §11).
+
+let value: i32 = 1;
+
+function main(): void {
+    value = 41;
+    let taken: i32 = move value;
+    value = 42;
+    print(value);
+    print(taken);
+}

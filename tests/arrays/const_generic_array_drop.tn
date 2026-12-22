@@ -1,0 +1,24 @@
+//@ run-pass
+// A16-07: element drop glue for a const-generic array. `[Handle; N]` inside
+// `Buf<2>` used to be lowered with `as_usize(N).unwrap_or(0)`, so a symbolic
+// (or missing) bound emitted an array with **zero** elements at the drop site
+// and every element leaked. The bound now comes from `concrete_array_len`, which
+// substitutes the instantiation and reports E9003 instead of silently using 0.
+// Both elements destroy exactly once, in reverse index order.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Buf<const N: usize> { data: [Handle; N] }
+
+function main(): void {
+    let b: Buf<2> = Buf<2>([Handle(1), Handle(2)]);
+    print(9);
+}

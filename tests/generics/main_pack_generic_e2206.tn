@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 22 §5.6 / rev 14 (A22-07): the rule names a type, **pack** or const
+// parameter. The type and const spellings have fixtures of their own; this one
+// pins the pack spelling (`<...Ts>`), which the diagnostic must reject the same
+// way.
+function main<...Ts>(): void { //~ ERROR E2206
+    print(7);
+}

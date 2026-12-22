@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0301
+// A03-16: a `Result` used as a number, with no `try`. One E0301 that names the
+// `Result` type and points at the `try <expr> else <fallback>` extraction; the
+// two cascading mismatches are suppressed.
+
+function parse(text: string): Result<i32, string> {
+    return Ok(1);
+}
+
+function main(): void {
+    let n: i32 = parse("4") + 1;
+    print(n);
+}

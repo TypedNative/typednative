@@ -1,0 +1,5 @@
+//@ runtime-fail
+function main(): void {
+    let x: i32 = -2147483648;
+    print(abs(x));
+}

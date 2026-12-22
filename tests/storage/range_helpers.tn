@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 41: typed range helpers `move_range` / `relocate_range` / `drop_range`
+// dispatch on the element relocation properties (trusted address operations).
+
+trusted function sum_of(base: usize, n: usize): i32 {
+    let s = i32.raw_slice_from_parts(base, n);
+    let total = 0;
+    let i = 0;
+    while (i < n) {
+        total = total + s.get_unchecked(i);
+        i = i + 1;
+    }
+    return total;
+}
+
+trusted function demo(): i32 {
+    let src = pin((7, 8, 9));
+    let dst = pin((0, 0, 0));
+    i32.move_range(dst.address(), src.address(), 3);
+    i32.relocate_range(dst.address(), src.address(), 3);
+    i32.drop_range(dst.address(), 3);
+    return sum_of(dst.address(), 3);
+}
+
+function main(): void {
+    print(demo());
+}

@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 55 (rev 8): the same rule for `for type I of T.Interfaces`.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+interface Tagged {
+    function tag(read self): i32;
+}
+
+struct Sprite { tex: i32 }
+
+Sprite implements Tagged {
+    function tag(read self): i32 { return self.tex; }
+}
+
+function visit(): void {
+    for type I of Sprite.Interfaces {
+        let h = Handle(next());
+        print(I.Size);
+    }
+    println("");
+}
+
+function main(): void {
+    visit();
+}

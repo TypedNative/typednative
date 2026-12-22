@@ -1,0 +1,46 @@
+//@ run-pass
+// Phase 47 follow-up (the last boundary 52B's receiver work recorded): a `write` argument
+// at a *projected* place is bound by reference for both projections the language has. A
+// field path always was; an *indexed element* was not, so `bump(items[0])` mutated a copy
+// and left the element unchanged. The element's address is what the temp carries now,
+// computed with the same bounds check the checked indexing form performs.
+struct P { v: i32 }
+
+function bump(write x: P): void {
+    x.v = x.v + 1;
+}
+
+struct Holder { p: P }
+
+struct Grid { cells: Slice<P> }
+
+function main(): void {
+    // A field path: the callee writes the place itself.
+    let write h: Holder = Holder(P(1));
+    bump(h.p);
+    print(h.p.v);
+    // An indexed element: the same, through the element's own address.
+    let __owner_items: [P] = [P(10), P(20)]; let write items: Slice<P> = __owner_items;
+    bump(items[1]);
+    print(items[0].v);
+    print(items[1].v);
+    // An index followed by a field: the tail is stepped inside the element, so the
+    // place is the element's field rather than a copy of the element.
+    let __owner_hs: [Holder] = [Holder(P(1))]; let write hs: Slice<Holder> = __owner_hs;
+    bump(hs[0].p);
+    print(hs[0].p.v);
+    // An index chain: the element's own field is a slice, so the place is two steps in
+    // (index, field, index). The intermediate is a view, so a value copy of its header
+    // still names the same storage - the chain a boundary note recorded as open.
+    let __owner_cells: [P] = [P(7), P(8)]; let write cells: Slice<P> = __owner_cells;
+    let __owner_rows: [Grid] = [Grid(cells)]; let write rows: Slice<Grid> = __owner_rows;
+    bump(rows[0].cells[1]);
+    print(rows[0].cells[0].v);
+    print(rows[0].cells[1].v);
+    // A double index: the element itself is a slice.
+    let __owner_inner: [P] = [P(7), P(8)]; let write inner: Slice<P> = __owner_inner;
+    let __owner_grid: [Slice<P>] = [inner]; let write grid: Slice<Slice<P>> = __owner_grid;
+    bump(grid[0][1]);
+    print(grid[0][0].v);
+    print(grid[0][1].v);
+}

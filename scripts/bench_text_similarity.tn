@@ -1,0 +1,39 @@
+// tn build -O2 --no-gc scripts/bench_text_similarity.tn -o bench
+import std.time;
+import std.text;
+import alloc.string as strings;
+
+function measure(word: string, other: string, copies: usize, algorithm: text.SimilarityAlgorithm): void {
+    let a = strings.String.new();
+    let b = strings.String.new();
+    for i of 0..copies {
+        a.push_str(strings.string_view(word));
+        b.push_str(strings.string_view(other));
+    }
+    a.push_str(strings.string_view("a"));
+    b.push_str(strings.string_view("b"));
+    let checksum = 0.0;
+    for sample of 0..8 {
+        let start = time.Instant.now();
+        let score = text.similarity(a.as_slice(), b.as_slice(), algorithm);
+        let elapsed = start.elapsed().as_nanos();
+        checksum = checksum + score;
+        if (sample > 0) { print(elapsed); print(" "); }
+    }
+    print(a.len()); print("/"); print(b.len()); print(" bytes, checksum "); println(checksum);
+}
+
+function main(): void {
+    measure("abcdefghijklmnop", "abcdefghijklmnop", 4096, .Trigram);
+    measure("aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", 4096, .Trigram);
+    measure("aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", 128, .Levenshtein);
+    measure("aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", 128, .DamerauLevenshtein);
+    measure("aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", 128, .JaroWinkler);
+    // No common prefix or suffix. The final byte differs in every pair.
+    print("ascii "); measure("abcdefghijklmnop", "zbcxeggtijkrmnqp", 128, .Levenshtein);
+    print("unicode "); measure("café東京💙Ω", "zèbre大阪é", 256, .Levenshtein);
+    print("unequal "); measure("abcdefghijklmnop", "xbcdzfgh", 128, .Levenshtein);
+    print("short "); measure("abcdefghijklmnop", "xbydezghijklmnoq", 3, .Levenshtein);
+    print("damerau "); measure("abcdefghijklmnop", "zbcxeggtijkrmnop", 128, .DamerauLevenshtein);
+    print("trigram "); measure("café東京💙Ω", "zèbre大阪é", 4096, .Trigram);
+}

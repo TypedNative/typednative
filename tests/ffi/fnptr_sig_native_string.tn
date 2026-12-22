@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4912
+// Phase 49 §2.6/§5.4: a native function pointer's signature positions are
+// validated against the narrow native set; `string` is outside it.
+
+extern(native) function f(read cb: extern(native) function(string) -> void): void;
+
+function main(): void {}

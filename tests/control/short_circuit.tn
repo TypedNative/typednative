@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 05 §5.2: `&&`/`||` are lazy — the right operand is not evaluated when
+// the left decides the result, so `x == 0 || 10 / x > 1` does not divide by zero
+// at `x == 0`.
+
+function guard(x: i64): i64 {
+    if (x == 0 || 10 / x > 1) {
+        return 1;
+    }
+    return 2;
+}
+
+function and_only(a: bool, b: bool): i32 {
+    if (a && b) {
+        return 1;
+    }
+    return 0;
+}
+
+function mixed(a: bool, b: bool, c: bool): i32 {
+    if (a && (b || c)) {
+        return 7;
+    }
+    return 3;
+}
+
+function main(): void {
+    print(guard(0));
+    print(guard(5));
+    print(and_only(true, false));
+    print(and_only(true, true));
+    print(mixed(true, false, true));
+}

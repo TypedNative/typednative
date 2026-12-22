@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 22 class monomorphization C5a (P22.2.c2, S1): a non-generic class over a
+// generic base instance inherits the substituted field, reads and writes it, calls
+// the base's non-virtual method, and upcasts to the base instance.
+
+class B<T> {
+    a: T,
+    function get(read self): T { return self.a; }
+}
+
+class D extends B<i32> {
+    b: i32,
+}
+
+function main(): void {
+    let d = D(7, 8);
+    print(d.a);
+    print(d.b);
+    d.a = 9;
+    print(d.get());
+    let x: B<i32> = d;
+    print(x.get());
+}

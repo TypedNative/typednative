@@ -1,0 +1,7 @@
+// A49-12 probe (defect shape): an extern(C) function-pointer type in a `let` annotation is not
+// checked in either direction, so a parameter that is not a direct C value (Slice<u8>) is
+// accepted on the host. Spec P49.3.4.9 (rev 13): E4905.
+function main(): i32 {
+    let f: extern(C) function(Slice<u8>) -> i32;
+    return 0;
+}

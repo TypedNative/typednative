@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0306
+// A contextual enum value with no expected type cannot be given one.
+enum Color { Red, Green, }
+
+function main(): void {
+    let c = .Red;
+    print(1);
+}

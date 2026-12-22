@@ -1,0 +1,596 @@
+// A directory owns one reference per origin. Requests take their own references
+// so neither a network operation nor a response body holds the directory lock.
+@trusted_access
+export struct OriginEntry<P> {
+    origin: Origin,
+    limit: usize,
+    pool: arc.Arc<P>,
+}
+
+@trusted_access
+export struct OriginPools<P> {
+    storage: PoolPrivate<OriginTable<P>>,
+}
+
+@trusted_access
+export struct OriginTable<P> {
+    lock: i32,
+    entries: arrays.Array<OriginEntry<P>>,
+}
+
+internal trusted function new_directory<P, E>(): Result<OriginPools<P>, SendError<E>> {
+    let table = OriginTable<P>(0, arrays.Array<OriginEntry<P>>.new());
+    let storage = try pool_private<OriginTable<P>, u8>(move table) else { return Err(SendError.ResourceLimit); };
+    return Ok(OriginPools<P>(move storage));
+}
+
+export enum SendError<E> {
+    Cancelled,
+    TimedOut,
+    InvalidRequest,
+    InvalidOptions,
+    ResourceLimit,
+    Network(net.NetError),
+    Http(HttpError<net.NetError>),
+    Secure(E),
+    Redirect(RedirectError<u8>),
+}
+
+internal function client_http_error<E>(move error: HttpError<net.NetError>): SendError<E> {
+    match (error) {
+        .Cancelled => { return SendError.Cancelled; },
+        .TimedOut => { return SendError.TimedOut; },
+        .InvalidRequest => { return SendError.InvalidRequest; },
+        _ => { return SendError.Http(error); },
+    }
+}
+
+internal function client_pool_error<E>(move error: PoolError<HttpError<net.NetError>>): SendError<E> {
+    match (error) {
+        .Cancelled => { return SendError.Cancelled; },
+        .TimedOut => { return SendError.TimedOut; },
+        .Network(err) => { return SendError.Network(err); },
+        .RequestFailed(err) => { return client_http_error<E>(err); },
+        .WrongOrigin => { return SendError.InvalidRequest; },
+        .InvalidOptions => { return SendError.InvalidOptions; },
+        _ => { return SendError.ResourceLimit; },
+    }
+}
+
+// Create candidate pools outside the mutex. A concurrent installer wins
+// the second lookup. Only entries without outstanding references can retire.
+internal trusted function directory_pool<P, E>(read directory: OriginPools<P>, read url: Url, limit: usize,
+        move candidate: P?, read token: cancel.CancelToken, deadline: time.Deadline): Result<arc.Arc<P>?, SendError<E>> {
+    let word = Ptr<i32>.from_address(directory.storage.ptr.address());
+    while (true) {
+        if (token.is_cancelled()) { return Err(SendError.Cancelled); }
+        if (deadline.expired()) { return Err(SendError.TimedOut); }
+        if (tn_mutex_try_lock_step(word) != 0) { break; }
+    }
+    let guard = PoolGuard(word);
+    let write table = place(Ptr<OriginTable<P>>.from_ptr(directory.storage.ptr));
+    let write entries = place(Ptr<arrays.Array<OriginEntry<P>>>.from_address(address_of(table.entries)));
+    let vacant = entries.len();
+    for i of 0..entries.len() {
+        let read entry = entries.slice()[i];
+        if (entry.limit == limit && entry.origin.equals(url.origin())) {
+            let found: arc.Arc<P>? = entry.pool.clone();
+            return Ok(move found);
+        }
+        if (vacant == entries.len() && entry.pool.strong_count() == 1) { vacant = i; }
+    }
+    let value = try candidate else { return Ok(none); };
+    let shared = try arc.Arc<P>.try_new(move value) else { return Err(SendError.ResourceLimit); };
+    let entry = OriginEntry<P>(copy_url_origin(url), limit, shared.clone());
+    if (entries.len() < 64) {
+        let added = try entries.try_push(move entry) else { return Err(SendError.ResourceLimit); };
+    } else {
+        if (vacant == entries.len()) { return Err(SendError.ResourceLimit); }
+        let slots = entries.slice_mut();
+        let slot = Ptr<OriginEntry<P>>.from_address(address_of(slots[vacant]));
+        let retired = slot.raw_read();
+        slot.raw_write(move entry);
+    }
+    let result: arc.Arc<P>? = move shared;
+    return Ok(move result);
+}
+
+@trusted_access
+export struct ClientBuilder {
+    base: Result<Client, net.NetError>,
+    span: time.Duration,
+    capacity: usize,
+    limit: usize,
+    defaults: arrays.Array<Header>,
+    options: RequestOptions,
+    jar: CookieJar,
+    proxy_config: Proxy,
+    cache_capacity: usize,
+
+    function cache_size(move self, entries: usize): ClientBuilder {
+        self.cache_capacity = entries;
+        return move self;
+    }
+
+    function timeout(move self, span: time.Duration): ClientBuilder {
+        self.span = span;
+        return move self;
+    }
+
+    function pool_size(move self, capacity: usize): ClientBuilder {
+        self.capacity = capacity;
+        return move self;
+    }
+
+    function header_limit(move self, limit: usize): ClientBuilder {
+        self.limit = limit;
+        return move self;
+    }
+
+    function header(move self, name: string, value: string): ClientBuilder {
+        self.defaults.push(Header(name, value));
+        return move self;
+    }
+
+    trusted function proxy(move self, proxy: Proxy): ClientBuilder {
+        self.proxy_config = proxy;
+        return move self;
+    }
+
+    trusted function cookie_jar(move self, read jar: CookieJar): ClientBuilder {
+        self.jar = jar.clone();
+        return move self;
+    }
+
+    trusted function max_redirects(move self, count: usize): ClientBuilder {
+        self.options.redirects = count;
+        return move self;
+    }
+
+    trusted function retry(move self, count: usize, backoff: time.Duration): ClientBuilder {
+        self.options.retries = count;
+        self.options.backoff = backoff;
+        return move self;
+    }
+
+    trusted function decompress(move self, enabled: bool): ClientBuilder {
+        self.options.decode = enabled;
+        return move self;
+    }
+
+    function build(move self): Result<ManagedClient<PlainBackend, ClientResponse, AsyncClientResponse, u8>, SendError<u8>> {
+        if (!valid_proxy(self.proxy_config, false)) { return Err(SendError.InvalidOptions); }
+        let backend = try plain_backend<u8>() else (let err) { return Err(err); };
+        return build_managed<PlainBackend, ClientResponse, AsyncClientResponse, u8>(self, move backend);
+    }
+}
+
+export interface ClientDispatch<R, A, E> {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function send_request(read self, write request: RequestBuilder, capacity: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<R, SendError<E>>;
+    @effect_ceiling("none", "may_suspend,opaque_io")
+    function send_request_async(read self, write request: RequestBuilder, capacity: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): pool_task.Task<Result<A, SendError<E>>>;
+}
+
+@trusted_access
+export struct ManagedClient<B: ClientDispatch<R, A, E>, R, A, E> {
+    base: Client,
+    backend: arc.Arc<B>,
+    capacity: usize,
+    limit: usize,
+    defaults: arrays.Array<Header>,
+    options: RequestOptions,
+    jar: CookieJar,
+    proxy_config: Proxy,
+
+    cache_entries: CacheIndex,
+    cache_capacity: usize,
+    epoch: arc.Arc<usize>,
+
+    function clear_cache(write self): void { self.cache_entries.clear(); }
+
+    function get(read self, url: string): ManagedRequest<B, R, A, E> {
+        return self.request_view("GET", strings.string_view(url));
+    }
+    function post(read self, url: string): ManagedRequest<B, R, A, E> {
+        return self.request_view("POST", strings.string_view(url));
+    }
+    function put(read self, url: string): ManagedRequest<B, R, A, E> {
+        return self.request_view("PUT", strings.string_view(url));
+    }
+    function patch(read self, url: string): ManagedRequest<B, R, A, E> {
+        return self.request_view("PATCH", strings.string_view(url));
+    }
+    function delete(read self, url: string): ManagedRequest<B, R, A, E> {
+        return self.request_view("DELETE", strings.string_view(url));
+    }
+
+    function request_view(read self, method: string, read url: strings.StringSlice): ManagedRequest<B, R, A, E> {
+        let request = self.base.request_view(method, url);
+        request.max_headers = self.limit;
+        request.options = self.options;
+        request.jar = self.jar.clone();
+        request.proxy = self.proxy_config;
+        for field of self.defaults.slice() { request.fields.push(Header(field.name, field.value)); }
+        return ManagedRequest<B, R, A, E>(self.backend.clone(), self.capacity, move request, self.epoch.clone());
+    }
+}
+
+internal function build_managed<B: ClientDispatch<R, A, E>, R, A, E>(read builder: ClientBuilder,
+        move backend: B): Result<ManagedClient<B, R, A, E>, SendError<E>> {
+    if (builder.cache_capacity == 0 || builder.cache_capacity > 1024 || builder.options.redirects > 32 || builder.options.retries > 16 || builder.options.backoff.as_nanos() > 30000000000
+        || builder.capacity == 0 || builder.capacity > 1024 || builder.limit < 16 || builder.limit > 1048576) {
+        return Err(SendError.InvalidOptions);
+    }
+    let base = try builder.base else (let err) { return Err(SendError.Network(err)); };
+    let client = try Client.new(base.authority) else (let err) { return Err(SendError.Network(err)); };
+    client.set_timeout(builder.span);
+    let defaults = arrays.Array<Header>.new();
+    for field of builder.defaults.slice() { defaults.push(Header(field.name, field.value)); }
+    let shared = try arc.Arc<B>.try_new(move backend) else { return Err(SendError.ResourceLimit); };
+    let epoch = try arc.Arc<usize>.try_new(0) else { return Err(SendError.ResourceLimit); };
+    return Ok(ManagedClient<B, R, A, E>(move client, move shared, builder.capacity, builder.limit, move defaults, builder.options, builder.jar.clone(), builder.proxy_config, CacheIndex.new(), builder.cache_capacity, move epoch));
+}
+
+@trusted_access
+export struct ManagedRequest<B: ClientDispatch<R, A, E>, R, A, E> {
+    backend: arc.Arc<B>,
+    capacity: usize,
+    request: RequestBuilder,
+    epoch: arc.Arc<usize>,
+
+    function header(move self, name: string, value: string): ManagedRequest<B, R, A, E> {
+        self.request.fields.push(Header(name, value));
+        return move self;
+    }
+    function timeout(move self, span: time.Duration): ManagedRequest<B, R, A, E> {
+        self.request.span = span;
+        return move self;
+    }
+    function header_limit(move self, limit: usize): ManagedRequest<B, R, A, E> {
+        self.request.max_headers = limit;
+        self.request.custom_limit = true;
+        return move self;
+    }
+    function file(move self, move source: upload_fs.File): ManagedRequest<B, R, A, E> {
+        set_file(write self.request, move source);
+        return move self;
+    }
+    function multipart(move self, move form: Multipart): ManagedRequest<B, R, A, E> {
+        set_multipart(write self.request, move form);
+        return move self;
+    }
+    function body(move self, read bytes: Slice<u8>): ManagedRequest<B, R, A, E> {
+        set_body(write self.request, bytes);
+        return move self;
+    }
+    function text(move self, text: string): ManagedRequest<B, R, A, E> {
+        set_body(write self.request, strings.string_view(text).as_bytes());
+        return move self;
+    }
+    function json(move self, read value: json_codec.JsonValue): ManagedRequest<B, R, A, E> {
+        set_json(write self.request, value);
+        return move self;
+    }
+
+    function send(move self, read token: cancel.CancelToken): Result<R, SendError<E>> {
+        let deadline = time.Deadline.after(self.request.span);
+        let method = self.request.method;
+        invalidate_mutation(self.epoch, method);
+        let result = self.backend.deref().send_request(write self.request, self.capacity, token, deadline);
+        invalidate_mutation(self.epoch, method);
+        return move result;
+    }
+
+    async function send_async(move self, read token: cancel.CancelToken): Result<A, SendError<E>> {
+        let deadline = time.Deadline.after(self.request.span);
+        let method = self.request.method;
+        invalidate_mutation(self.epoch, method);
+        let result = await self.backend.deref().send_request_async(write self.request, self.capacity, token, deadline);
+        invalidate_mutation(self.epoch, method);
+        return move result;
+    }
+}
+
+internal function managed_options(capacity: usize, limit: usize): PoolOptions {
+    return PoolOptions(capacity, limit, time.Duration(30000000000), time.Duration(300000000000));
+}
+
+internal function promote_plain_error<E>(move error: SendError<u8>): SendError<E> {
+    match (error) {
+        .Http(err) => { return client_http_error<E>(err); },
+        .Cancelled => { return SendError.Cancelled; },
+        .TimedOut => { return SendError.TimedOut; },
+        _ => { return SendError.ResourceLimit; },
+    }
+}
+
+internal function snapshot_fields(read fields: HeaderFields): HeaderFields {
+    return HeaderFields(fields.bytes.clone(), fields.fields.clone());
+}
+
+export enum ClientJsonError<E> {
+    ReadFailed(SendError<E>),
+    Parse(json_codec.JsonError),
+}
+
+internal trusted function lease_contents<R>(write lease: PoolLease<R>): write PoolLeaseState<R> {
+    return place(Ptr<PoolLeaseState<R>>.from_ptr(lease.storage.ptr));
+}
+
+internal function plain_backend<E>(): Result<PlainBackend, SendError<E>> {
+    let blocking = try new_directory<ClientPool<Response<net.TcpStream, net.NetError>>, E>() else (let err) { return Err(err); };
+    let asynchronous = try new_directory<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, E>() else (let err) { return Err(err); };
+    return Ok(PlainBackend(move blocking, move asynchronous));
+}
+
+@trusted_access
+export struct PlainBackend {
+    blocking: OriginPools<ClientPool<Response<net.TcpStream, net.NetError>>>,
+    asynchronous: OriginPools<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>>,
+}
+
+PlainBackend implements ClientDispatch<ClientResponse, AsyncClientResponse, u8> {
+    trusted function send_request(read self, write request: RequestBuilder, capacity: usize,
+            read token: cancel.CancelToken, deadline: time.Deadline): Result<ClientResponse, SendError<u8>> {
+        let state = start_follow(write request, true);
+        return follow_plain(self, write request, capacity, token, deadline, write state);
+    }
+    trusted async function send_request_async(read self, write request: RequestBuilder, capacity: usize,
+            read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncClientResponse, SendError<u8>> {
+        let state = start_follow(write request, true);
+        return await follow_plain_async(self, write request, capacity, token, deadline, write state);
+    }
+}
+
+internal trusted function plain_pool<E>(read backend: PlainBackend, read request: RequestBuilder,
+        read url: Url, capacity: usize, read token: cancel.CancelToken, deadline: time.Deadline):
+        Result<arc.Arc<ClientPool<Response<net.TcpStream, net.NetError>>>, SendError<E>> {
+    let cached = try directory_pool<ClientPool<Response<net.TcpStream, net.NetError>>, E>(
+        backend.blocking, url, request.max_headers, none, token, deadline) else (let err) { return Err(err); };
+    if (let some(found) = cached) { return Ok(found.clone()); }
+    let options = managed_options(capacity, request.max_headers);
+    match (request.policy) {
+        Err(err) => { return Err(SendError.Network(err)); },
+        Ok(policy) => {
+            let pool = try new_client_pool(policy, url, options)
+                else (let err) { return Err(client_pool_error<E>(err)); };
+            if (!pool.enable_wait_queue(4096)) { return Err(SendError.ResourceLimit); }
+            let candidate: ClientPool<Response<net.TcpStream, net.NetError>>? = move pool;
+            let stored = try directory_pool<ClientPool<Response<net.TcpStream, net.NetError>>, E>(
+                backend.blocking, url, request.max_headers, move candidate, token, deadline) else (let err) { return Err(err); };
+            let selected = try stored else { return Err(SendError.ResourceLimit); };
+            return Ok(move selected);
+        },
+    }
+}
+
+internal trusted function send_plain<E>(read backend: PlainBackend, read request: RequestBuilder,
+        read head: PreparedRequest, capacity: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<ClientResponse, SendError<E>> {
+    let pool = try plain_pool<E>(backend, request, head.url, capacity, token, deadline)
+        else (let err) { return Err(err); };
+    let lease = try dispatch_send_pooled(request, head, pool.deref(), token, deadline)
+        else (let err) { return Err(client_pool_error<E>(err)); };
+    let status = pooled_status<net.TcpStream, net.NetError>(lease);
+    let fields = try pooled_headers<net.TcpStream, net.NetError>(lease) else { return Err(SendError.ResourceLimit); };
+    if (status != 407) { save_cookies(request.jar, head.url, fields); }
+    if (request.options.decode) {
+        let write current = lease_contents(write lease);
+        if (!decode_response(current.payload.slice()[0].exchange.parser.handle, fields)) {
+            return Err(SendError.ResourceLimit);
+        }
+    }
+    let active = arrays.Array<PlainSlot>.new();
+    active.push(PlainSlot(move pool, move lease));
+    let response = ClientResponse(status, move fields, move active);
+    response.release_complete();
+    return Ok(move response);
+}
+
+@trusted_access
+export struct PlainSlot {
+    owner: arc.Arc<ClientPool<Response<net.TcpStream, net.NetError>>>,
+    lease: PoolLease<Response<net.TcpStream, net.NetError>>,
+}
+
+@trusted_access
+export struct ClientResponse {
+    code: i64,
+    fields: HeaderFields,
+    active: arrays.Array<PlainSlot>,
+
+    function status(read self): i64 { return self.code; }
+    function headers(read self): HeaderFields { return snapshot_fields(self.fields); }
+
+    trusted function release_complete(write self): void {
+        if (self.active.len() == 0) { return; }
+        let write current = lease_contents(write self.active.slice_mut()[0].lease);
+        match (current.payload.slice()[0].body_state()) {
+            .Complete => {
+                let slot = try self.active.pop() else { return; };
+                let reusable = pooled_reusable(slot.lease);
+                let returned = restore_pool<Response<net.TcpStream, net.NetError>, u8>(slot.owner.deref(), write slot.lease, reusable);
+            },
+            _ => {},
+        }
+    }
+
+    trusted function read_body(write self, write output: Slice<u8>): Result<usize, SendError<u8>> {
+        if (self.active.len() == 0) { return Ok(0); }
+        let count = try pooled_read_body<net.TcpStream, net.NetError>(write self.active.slice_mut()[0].lease, write output)
+            else (let err) { self.active.clear(); return Err(SendError.Http(err)); };
+        self.release_complete();
+        return Ok(count);
+    }
+
+    trusted function read_all(write self, limit: usize): Result<arrays.Array<u8>, SendError<u8>> {
+        if (self.active.len() == 0) { return Ok(arrays.Array<u8>.new()); }
+        let write current = lease_contents(write self.active.slice_mut()[0].lease);
+        let bytes = try current.payload.slice_mut()[0].read_all(limit)
+            else (let err) { self.active.clear(); return Err(SendError.Http(err)); };
+        self.release_complete();
+        return Ok(move bytes);
+    }
+
+    function json(write self): Result<json_codec.JsonValue, ClientJsonError<u8>> {
+        return self.json_limit(1048576);
+    }
+
+    function json_limit(write self, limit: usize): Result<json_codec.JsonValue, ClientJsonError<u8>> {
+        let bytes = try self.read_all(limit) else (let err) { return Err(ClientJsonError.ReadFailed(err)); };
+        let data = try json_codec.parse_bytes(bytes) else (let err) { return Err(ClientJsonError.Parse(err)); };
+        return Ok(move data);
+    }
+}
+
+internal trusted function plain_pool_async<E>(read backend: PlainBackend, read request: RequestBuilder,
+        read url: Url, capacity: usize, read token: cancel.CancelToken, deadline: time.Deadline):
+        Result<arc.Arc<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>>, SendError<E>> {
+    let cached = try directory_pool<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, E>(
+        backend.asynchronous, url, request.max_headers, none, token, deadline) else (let err) { return Err(err); };
+    if (let some(found) = cached) { return Ok(found.clone()); }
+    let options = managed_options(capacity, request.max_headers);
+    match (request.policy) {
+        Err(err) => { return Err(SendError.Network(err)); },
+        Ok(policy) => {
+            let pool = try new_client_pool_async(policy, url, options)
+                else (let err) { return Err(client_pool_error<E>(err)); };
+            if (!pool.enable_wait_queue(4096)) { return Err(SendError.ResourceLimit); }
+            let candidate: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>? = move pool;
+            let stored = try directory_pool<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, E>(
+                backend.asynchronous, url, request.max_headers, move candidate, token, deadline) else (let err) { return Err(err); };
+            let selected = try stored else { return Err(SendError.ResourceLimit); };
+            return Ok(move selected);
+        },
+    }
+}
+
+internal trusted async function send_plain_async<E>(read backend: PlainBackend, read request: RequestBuilder,
+        read head: PreparedRequest, capacity: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<AsyncClientResponse, SendError<E>> {
+    let pool = try plain_pool_async<E>(backend, request, head.url, capacity, token, deadline)
+        else (let err) { return Err(err); };
+    let lease = try await dispatch_send_pooled_async(request, head, pool.deref(), token, deadline)
+        else (let err) { return Err(client_pool_error<E>(err)); };
+    let status = pooled_status_async<net.TcpStream, net.NetError>(lease);
+    let fields = try pooled_headers_async<net.TcpStream, net.NetError>(lease) else { return Err(SendError.ResourceLimit); };
+    if (status != 407) { save_cookies(request.jar, head.url, fields); }
+    if (request.options.decode) {
+        let write current = lease_contents(write lease);
+        if (!decode_response(current.payload.slice()[0].exchange.parser.handle, fields)) {
+            return Err(SendError.ResourceLimit);
+        }
+    }
+    let active = arrays.Array<AsyncPlainSlot>.new();
+    active.push(AsyncPlainSlot(move pool, move lease));
+    let response = AsyncClientResponse(status, move fields, move active);
+    response.release_complete();
+    return Ok(move response);
+}
+
+@trusted_access
+export struct AsyncPlainSlot {
+    owner: arc.Arc<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>>,
+    lease: PoolLease<AsyncResponse<net.TcpStream, net.NetError>>,
+}
+
+@trusted_access
+export struct AsyncClientResponse {
+    code: i64,
+    fields: HeaderFields,
+    active: arrays.Array<AsyncPlainSlot>,
+
+    function status(read self): i64 { return self.code; }
+    function headers(read self): HeaderFields { return snapshot_fields(self.fields); }
+
+    trusted function release_complete(write self): void {
+        if (self.active.len() == 0) { return; }
+        let write current = lease_contents(write self.active.slice_mut()[0].lease);
+        match (current.payload.slice()[0].body_state()) {
+            .Complete => {
+                let slot = try self.active.pop() else { return; };
+                let reusable = pooled_reusable_async(slot.lease);
+                let returned = restore_pool<AsyncResponse<net.TcpStream, net.NetError>, u8>(slot.owner.deref(), write slot.lease, reusable);
+            },
+            _ => {},
+        }
+    }
+
+    trusted async function read_body(write self, write output: Slice<u8>): Result<usize, SendError<u8>> {
+        if (self.active.len() == 0) { return Ok(0); }
+        let count = try await pooled_read_body_async<net.TcpStream, net.NetError>(write self.active.slice_mut()[0].lease, write output)
+            else (let err) { self.active.clear(); return Err(SendError.Http(err)); };
+        self.release_complete();
+        return Ok(count);
+    }
+
+    trusted async function read_all(write self, limit: usize): Result<arrays.Array<u8>, SendError<u8>> {
+        if (self.active.len() == 0) { return Ok(arrays.Array<u8>.new()); }
+        let write current = lease_contents(write self.active.slice_mut()[0].lease);
+        let bytes = try await current.payload.slice_mut()[0].read_all(limit)
+            else (let err) { self.active.clear(); return Err(SendError.Http(err)); };
+        self.release_complete();
+        return Ok(move bytes);
+    }
+
+    async function json(write self): Result<json_codec.JsonValue, ClientJsonError<u8>> {
+        return await self.json_limit(1048576);
+    }
+
+    async function json_limit(write self, limit: usize): Result<json_codec.JsonValue, ClientJsonError<u8>> {
+        let bytes = try await self.read_all(limit) else (let err) { return Err(ClientJsonError.ReadFailed(err)); };
+        let data = try json_codec.parse_bytes(bytes) else (let err) { return Err(ClientJsonError.Parse(err)); };
+        return Ok(move data);
+    }
+}
+
+trusted function plain_attempt(read backend: PlainBackend, write request: RequestBuilder, capacity: usize,
+            read token: cancel.CancelToken, deadline: time.Deadline): Result<ClientResponse, SendError<u8>> {
+    let head = try prepare_request(write request, token, deadline)
+        else (let err) { return Err(client_http_error<u8>(err)); };
+    return send_plain<u8>(backend, request, head, capacity, token, deadline);
+}
+
+trusted async function plain_attempt_async(read backend: PlainBackend, write request: RequestBuilder, capacity: usize,
+            read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncClientResponse, SendError<u8>> {
+    let head = try prepare_request(write request, token, deadline)
+        else (let err) { return Err(client_http_error<u8>(err)); };
+    return await send_plain_async<u8>(backend, request, head, capacity, token, deadline);
+}
+
+trusted function follow_plain(read backend: PlainBackend, write request: RequestBuilder, capacity: usize,
+            read token: cancel.CancelToken, deadline: time.Deadline, write state: FollowState): Result<ClientResponse, SendError<u8>> {
+    {
+        let reply = try plain_attempt(backend, write request, capacity, token, deadline)
+            else (let err) {
+                if (!retry_failure<u8>(write state, request, err)) { return Err(err); }
+                let waited = try wait_retry<u8>(state.pause, token, deadline) else (let failed) { return Err(failed); };
+                return follow_plain(backend, write request, capacity, token, deadline, write state);
+            };
+        let again = try follow_response<u8>(write state, write request, reply.code, reply.fields, false)
+            else (let err) { return Err(err); };
+        if (!again) { return Ok(move reply); }
+    }
+    let waited = try wait_retry<u8>(state.pause, token, deadline) else (let err) { return Err(err); };
+    return follow_plain(backend, write request, capacity, token, deadline, write state);
+}
+
+trusted async function follow_plain_async(read backend: PlainBackend, write request: RequestBuilder, capacity: usize,
+            read token: cancel.CancelToken, deadline: time.Deadline, write state: FollowState): Result<AsyncClientResponse, SendError<u8>> {
+    {
+        let reply = try await plain_attempt_async(backend, write request, capacity, token, deadline)
+            else (let err) {
+                if (!retry_failure<u8>(write state, request, err)) { return Err(err); }
+                let waited = try await wait_retry_async<u8>(state.pause, token, deadline) else (let failed) { return Err(failed); };
+                return await follow_plain_async(backend, write request, capacity, token, deadline, write state);
+            };
+        let again = try follow_response<u8>(write state, write request, reply.code, reply.fields, false)
+            else (let err) { return Err(err); };
+        if (!again) { return Ok(move reply); }
+    }
+    let waited = try await wait_retry_async<u8>(state.pause, token, deadline) else (let err) { return Err(err); };
+    return await follow_plain_async(backend, write request, capacity, token, deadline, write state);
+}

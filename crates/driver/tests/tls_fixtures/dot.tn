@@ -1,0 +1,68 @@
+function dot_read(write stream: tls.TlsStream<std.net.TcpStream, std.net.NetError>,
+                  write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): bool {
+    let used: usize = 0;
+    while (used < buffer.len()) {
+        let count = try stream.read_cancellable(write buffer[used..buffer.len()], token, deadline) else { return false; };
+        if (count == 0) { return false; }
+        used = used + count;
+    }
+    return true;
+}
+
+function dot_peer(write listener: std.net.TcpListener, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken,
+                  deadline: std.time.Deadline, mode: i32): bool {
+    let raw = try listener.accept_until(deadline) else { return false; };
+    let stream = try tls.handshake_server_until<std.net.TcpStream, std.net.NetError>(raw, config, deadline)
+        else { return mode == 2; };
+    if (mode == 2) { return false; }
+    let family: u8 = 1;
+    while (true) {
+        let prefix = alloc.array.Array<u8>.new();
+        prefix.resize(2, 0);
+        if (!dot_read(write stream, write prefix.slice_mut(), token, deadline)) { return false; }
+        let frame = alloc.array.Array<u8>.new();
+        let upper: u32 = prefix.slice()[0]; let lower: u32 = prefix.slice()[1];
+        let size = try try_cast<usize>(upper * 256 + lower) else { return false; };
+        if (size != 36) { println(size); return false; }
+        frame.resize(size, 0);
+        if (!dot_read(write stream, write frame.slice_mut(), token, deadline)) { return false; }
+        let query = frame.slice();
+        if (query[2] != 1 || query[5] != 1 || query[size - 3] != family || query[size - 1] != 1) { return false; }
+        // Proof that the wire question contains the normalized A-label and no Unicode bytes.
+        let name: [u8] = [13,120,110,45,45,98,99,104,101,114,45,107,118,97,4,116,101,115,116,0];
+        let index: usize = 0;
+        while (index < 20) {
+            if (query[index + 12] != name[index]) { println(index); return false; }
+            index = index + 1;
+        }
+        if (mode == 3) {
+            let probe = alloc.array.Array<u8>.new(); probe.resize(1, 0);
+            match (stream.read_cancellable(write probe.slice_mut(), token, deadline)) {
+                Err(_) => { return true; }, Ok(count) => { return count == 0; },
+            }
+        }
+
+        let answer: [u8] = [192,12,0,family,0,1,0,0,0,60,0,4,127,0,0,9];
+        let reply_size: u8 = 52;
+        if (family == 28) { reply_size = 36; }
+        if (mode == 1) { reply_size = 2; }
+        let reply = alloc.array.Array<u8>.new();
+        reply.push(0); reply.push(reply_size);
+        if (mode != 1) {
+            for byte of query { reply.push(byte); }
+            {
+                let write bytes = reply.slice_mut();
+                bytes[4] = 129; bytes[5] = 128;
+                if (family == 1) { bytes[9] = 1; }
+            }
+            if (family == 1) { for byte of answer { reply.push(byte); } }
+        }
+        let data = reply.slice();
+        // Force fragmented framing and body across TLS records.
+        let first = try stream.write_cancellable(data[0..1], token, deadline) else { return false; };
+        let rest = try stream.write_cancellable(data[1..data.len()], token, deadline) else { return false; };
+        if (first != 1 || rest != data.len() - 1) { return false; }
+        if (mode == 1 || family == 28) { return true; }
+        family = 28;
+    }
+}

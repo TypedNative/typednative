@@ -1,0 +1,80 @@
+//@ run-pass
+// Phase 51 51C (Phase 50 §6.3.3, residual P50-09-R2): the owned read-side
+// completion helper. `read_to_end` drains a reader into an owned `Array<u8>` under a
+// `ByteLimit`: the unbounded form reads to end-of-input, a `Limited` cap is
+// `LimitExceeded` (never a silent truncation), and a source failure stays the
+// source's own domain in `Source`.
+import alloc.io;
+import alloc.array;
+import core.io.Reader;
+import core.io.ByteLimit;
+import core.io.IoError;
+
+struct BytesReader {
+    data: Slice<u8>,
+    at: usize,
+}
+
+BytesReader implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.at < self.data.len()) {
+            buffer[n] = self.data[self.at];
+            n = n + 1;
+            self.at = self.at + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+struct FailingReader {
+    at: usize,
+}
+
+FailingReader implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        return Err(IoError.Other);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    // A `Slice<u8>` field is a by-value field, so each reader gets its own
+    // view literal rather than sharing (and moving) one local.
+    let write s = BytesReader([104, 105, 33], 0);
+    match (io.read_to_end<BytesReader, IoError>(s, ByteLimit.Unlimited)) {
+        Ok(buf) => {
+            print(buf.len());
+            match (buf.get(0)) {
+                some(first) => {
+                    if (first == 104) {
+                        print(1);
+                    } else {
+                        print(0);
+                    }
+                },
+                none => { print(0); },
+            }
+        },
+        Err(e) => { print(9); },
+    }
+    // A one-byte cap over a three-byte source is a refusal, not a truncation.
+    let write capped = BytesReader([104, 105, 33], 0);
+    match (io.read_to_end<BytesReader, IoError>(capped, ByteLimit.Limited(1))) {
+        Ok(buf) => { print(8); },
+        Err(e) => { print(7); },
+    }
+    // A source failure keeps its own domain.
+    let write bad = FailingReader(0);
+    match (io.read_to_end<FailingReader, IoError>(bad, ByteLimit.Unlimited)) {
+        Ok(buf) => { print(6); },
+        Err(e) => { print(5); },
+    }
+}

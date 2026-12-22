@@ -1,0 +1,25 @@
+//@ run-pass
+// A26-03 (phase-26 §5.2, P26.4.u5): an `override` reaches a virtual declared on a
+// **grandparent** class. `C: B: A` declares nothing, `B` overrides `A.tag`, and the
+// call through `C` dispatches to `B`'s override (2), not to `A`'s (1) and not to a
+// stub.
+
+class A {
+    virtual function tag(read self): i32 {
+        return 1;
+    }
+}
+
+class B extends A {
+    override function tag(read self): i32 {
+        return 2;
+    }
+}
+
+class C extends B {
+}
+
+function main(): void {
+    let c = C();
+    print(c.tag());
+}

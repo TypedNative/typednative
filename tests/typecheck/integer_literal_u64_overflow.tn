@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0314
+
+function main(): void {
+    let n: u64 = 18446744073709551616;
+    print(n);
+}

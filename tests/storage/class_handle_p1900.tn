@@ -1,0 +1,22 @@
+//@ run-pass
+//~ NOTE P1900 requires managed storage; selected storage: Heap + Traced
+// A27-05 + A19-03 (phase-27 §5.4/§7, phase-19 §7/§8.5): a class handle requires
+// managed storage, and the default (non-strict) mode explains the implicit GC
+// fallback with the **P1900** perf note. `--strict-memory` turns the same program
+// into E2001 (`tests/storage/strict_class_handle.tn`), so this fixture is the
+// default-mode half of the pair.
+//
+// The directive harness maps a perf note to the `NOTE` expectation level, so
+// `//~ NOTE P1900 <text>` is the canonical spelling; the text after the code pins
+// the note's **format** (A19-03's snapshot), not just its presence — a reworded
+// note fails here. The program's stdout is pinned by the `.expected` sidecar
+// (`tn test` executes it).
+
+class Counter {
+    n: i32,
+}
+
+function main(): void {
+    let c = Counter(1);
+    print(c.n);
+}

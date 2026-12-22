@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E0801
+// `pin(v)` consumes `v` (Phase 40 P40.4.6) in a generic body as well: the
+// value is moved into the pinned storage, so a use of the source is a
+// use-after-move. (The lowering already consumed it here; this locks the
+// behaviour the generic `RawWrite` arm was missing.) (S17: `Res` is non-`Copy`
+// because of its destructor.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function store<T>(move r: T) where T.Movable {
+    let p = pin(r);
+    let x = r;
+}
+
+function main(): i32 {
+    store(Res(7, "x"));
+    return 0;
+}

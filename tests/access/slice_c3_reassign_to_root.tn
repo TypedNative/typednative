@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (matrix): reassigning a copy to the root (`c = buffer` after `let write c = other`) and then writing the root while `c` is live is E1102.
+function f(write buffer: Slice<u8>, write other: Slice<u8>): void {
+    let write c = other; //~ ERROR E1102
+    c = buffer;
+    buffer[0] = 1;
+    c[0] = 2;
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    let __owner_y: [u8] = [3, 4]; let write y: Slice<u8> = __owner_y;
+    f(x, y);
+}

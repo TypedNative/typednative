@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4010
+// A37-02 (design §13 / P40.4.10): the descriptor of a `Slice<@fixed_address T>` is
+// movable, but an element is still a live `@fixed_address` value. Moving it out of
+// its slot (`arr[0]` as a consuming position) is E4010.
+
+@fixed_address
+struct Pin {
+    x: i32,
+}
+
+function main(): void {
+    let arr: Slice<Pin> = [Pin(1)];
+    let p = arr[0];
+    print(p.x);
+}

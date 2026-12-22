@@ -1,0 +1,12 @@
+//@ run-pass
+// C26 (phase 55 §2.3 item 7): an empty set gives a count of 0 and zero
+// iterations; the body is parsed and resolved but contributes nothing.
+build input none_here = items_with_attribute(@nothing_uses_this);
+
+function main(): void {
+    println(none_here.count);
+    for item c of none_here {
+        println(c.name);
+    }
+    println("done");
+}

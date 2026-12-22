@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E1001
+
+function main(): void {
+    let read m = mat3(1.0); m[1] = vec3(0.0);
+}

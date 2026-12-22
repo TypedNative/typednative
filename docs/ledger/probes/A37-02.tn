@@ -1,0 +1,14 @@
+// A37-02 (fixed): a `Slice<@fixed_address T>` descriptor is movable (spec P37.6.4, P37.5.5); the element's address
+// identity does not make the slice non-movable. Moving `arr` is an ordinary move (Slice<T> is Copyable iff T is), so the
+// later use is E0801. The defect reported E4010 on the slice itself.
+@fixed_address
+struct Pin {
+    x: i32,
+}
+
+function main(): void {
+    let arr: Slice<Pin> = [Pin(1)];
+    let b = arr;
+    print(arr.len());
+    print(b.len());
+}

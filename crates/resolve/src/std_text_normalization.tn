@@ -1,0 +1,274 @@
+
+export enum NormalizationForm { NFC, NFD, NFKC, NFKD }
+
+@effect_ceiling("none")
+extern(native) function tn_uxt_normalize(input: Ptr<u8>, length: usize, form: i32): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_uxt_normalized_bytes(handle: Ptr<u8>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_uxt_normalized_len(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_uxt_normalized_free(handle: Ptr<u8>): void;
+@effect_ceiling("none")
+extern(native) function tn_uxt_next_grapheme(input: Ptr<u8>, length: usize, start: usize): usize;
+
+export trusted function normalize_slice(read input: strs.StringSlice, form: NormalizationForm): strs.String {
+    let mode: i32 = 0;
+    match (form) {
+        .NFD => {},
+        .NFC => { mode = 1; },
+        .NFKD => { mode = 2; },
+        .NFKC => { mode = 3; },
+    }
+    if (input.len() == 0) { return strs.String.new(); }
+    let handle = tn_uxt_normalize(slice_base(input), input.len(), mode);
+    if (handle.is_null()) {
+        allocator.abort_fatal();
+        return strs.String.new();
+    }
+    let result = strs.copy_utf8(tn_uxt_normalized_bytes(handle), tn_uxt_normalized_len(handle));
+    tn_uxt_normalized_free(handle);
+    return result;
+}
+
+export function normalize_string(read input: string, form: NormalizationForm): strs.String {
+    return normalize_slice(strs.string_view(input), form);
+}
+
+export function normalize_unicode = overload { normalize_string, normalize_slice };
+
+@trusted_access
+export struct Grapheme {
+    source: arc.Arc<strs.String>,
+    start: usize,
+    end: usize,
+
+    function as_slice(read self): read strs.StringSlice {
+        let value = try self.source.deref().as_slice().slice(self.start, self.end) else {
+            allocator.abort_fatal();
+            return strs.string_view("");
+        };
+        return value;
+    }
+}
+
+@trusted_access
+export struct GraphemeIndices {
+    source: arc.Arc<strs.String>,
+    at: usize,
+}
+
+@trusted_access
+export struct Graphemes {
+    inner: GraphemeIndices,
+}
+
+export struct GraphemeIndex {
+    offset: usize,
+    value: Grapheme,
+}
+
+trusted function next_grapheme(write cursor: GraphemeIndices): Grapheme? {
+    let input = cursor.source.deref().as_slice();
+    if (cursor.at >= input.len()) { return none; }
+    let start = cursor.at;
+    let end = tn_uxt_next_grapheme(slice_base(input), input.len(), start);
+    cursor.at = end;
+    return Grapheme(cursor.source.clone(), start, end);
+}
+
+GraphemeIndices implements Iterator<GraphemeIndex> {
+    function next(write self): GraphemeIndex? {
+        let value = try next_grapheme(write self) else { return none; };
+        return GraphemeIndex(value.start, move value);
+    }
+}
+
+Graphemes implements Iterator<Grapheme> {
+    function next(write self): Grapheme? {
+        return next_grapheme(write self.inner);
+    }
+}
+
+export function grapheme_indices_owned(move input: strs.String): GraphemeIndices {
+    return GraphemeIndices(arc.Arc<strs.String>.new(move input), 0);
+}
+
+export function grapheme_indices_string(read input: string): GraphemeIndices {
+    return grapheme_indices_slice(strs.string_view(input));
+}
+
+export function grapheme_indices_slice(read input: strs.StringSlice): GraphemeIndices {
+    return grapheme_indices_owned(input.to_string());
+}
+
+export function grapheme_indices = overload { grapheme_indices_string, grapheme_indices_slice };
+
+export function graphemes_owned(move input: strs.String): Graphemes {
+    return Graphemes(grapheme_indices_owned(move input));
+}
+
+export function graphemes_string(read input: string): Graphemes {
+    return Graphemes(grapheme_indices_string(input));
+}
+
+export function graphemes_slice(read input: strs.StringSlice): Graphemes {
+    return Graphemes(grapheme_indices_slice(input));
+}
+
+export function graphemes = overload { graphemes_string, graphemes_slice };
+
+internal trusted function count_graphemes(base: Ptr<u8>, length: usize): usize {
+    let count: usize = 0;
+    let at: usize = 0;
+    while (at < length) {
+        at = tn_uxt_next_grapheme(base, length, at);
+        count = count + 1;
+    }
+    return count;
+}
+
+export function grapheme_count_string(read input: string): usize {
+    return count_graphemes(string_base(input), string_length(input));
+}
+
+export function grapheme_count_slice(read input: strs.StringSlice): usize {
+    return count_graphemes(slice_base(input), input.len());
+}
+
+export function grapheme_count = overload { grapheme_count_string, grapheme_count_slice };
+
+// SPEC-GAP: default Unicode word boundaries and lexical filtering, manual 9.
+@effect_ceiling("none")
+extern(native) function tn_uxt_next_word(input: Ptr<u8>, length: usize, start: usize, lexical: Ptr<i32>): usize;
+
+@trusted_access
+export struct Word {
+    source: arc.Arc<strs.String>,
+    start: usize,
+    end: usize,
+    lexical: bool,
+
+    function is_word(read self): bool {
+        return self.lexical;
+    }
+
+    function as_slice(read self): read strs.StringSlice {
+        let value = try self.source.deref().as_slice().slice(self.start, self.end) else {
+            allocator.abort_fatal();
+            return strs.string_view("");
+        };
+        return value;
+    }
+}
+
+export struct WordIndex {
+    offset: usize,
+    value: Word,
+}
+
+@trusted_access
+export struct WordIndices {
+    source: arc.Arc<strs.String>,
+    at: usize,
+    include_separators: bool,
+}
+
+@trusted_access
+export struct Words {
+    inner: WordIndices,
+}
+
+// The validated source stays alive for the call. The native scan writes one
+// i32, retains no pointer and advances to the next UTF-8 boundary.
+trusted function next_word(write cursor: WordIndices): Word? {
+    let input = cursor.source.deref().as_slice();
+    let length = input.len();
+    let base = slice_base(input);
+    let write lexical: i32 = 0;
+    while (cursor.at < length) {
+        let start = cursor.at;
+        cursor.at = tn_uxt_next_word(base, length, start, Ptr<i32>.from_address(address_of(lexical)));
+        if (lexical != 0 || cursor.include_separators) {
+            return Word(cursor.source.clone(), start, cursor.at, lexical != 0);
+        }
+    }
+    return none;
+}
+
+WordIndices implements Iterator<WordIndex> {
+    function next(write self): WordIndex? {
+        let value = try next_word(write self) else { return none; };
+        return WordIndex(value.start, move value);
+    }
+}
+
+Words implements Iterator<Word> {
+    function next(write self): Word? {
+        return next_word(write self.inner);
+    }
+}
+
+export function word_indices_owned(move input: strs.String): WordIndices {
+    return WordIndices(arc.Arc<strs.String>.new(move input), 0, false);
+}
+
+export function word_indices_string(read input: string): WordIndices {
+    return word_indices_slice(strs.string_view(input));
+}
+
+export function word_indices_slice(read input: strs.StringSlice): WordIndices {
+    return word_indices_owned(input.to_string());
+}
+
+export function word_indices = overload { word_indices_string, word_indices_slice };
+
+export function words_owned(move input: strs.String): Words {
+    return Words(word_indices_owned(move input));
+}
+
+export function words_string(read input: string): Words {
+    return words_slice(strs.string_view(input));
+}
+
+export function words_slice(read input: strs.StringSlice): Words {
+    return words_owned(input.to_string());
+}
+
+export function words = overload { words_string, words_slice };
+
+export function word_segments_owned(move input: strs.String): WordIndices {
+    return WordIndices(arc.Arc<strs.String>.new(move input), 0, true);
+}
+
+export function word_segments_string(read input: string): WordIndices {
+    return word_segments_slice(strs.string_view(input));
+}
+
+export function word_segments_slice(read input: strs.StringSlice): WordIndices {
+    return word_segments_owned(input.to_string());
+}
+
+export function word_segments = overload { word_segments_string, word_segments_slice };
+
+// Same pointer contract as next_word, with no copy or Arc for counting.
+internal trusted function count_words(base: Ptr<u8>, length: usize): usize {
+    let count: usize = 0;
+    let at: usize = 0;
+    let write lexical: i32 = 0;
+    while (at < length) {
+        at = tn_uxt_next_word(base, length, at, Ptr<i32>.from_address(address_of(lexical)));
+        if (lexical != 0) { count = count + 1; }
+    }
+    return count;
+}
+
+export function word_count_string(read input: string): usize {
+    return count_words(string_base(input), string_length(input));
+}
+
+export function word_count_slice(read input: strs.StringSlice): usize {
+    return count_words(slice_base(input), input.len());
+}
+
+export function word_count = overload { word_count_string, word_count_slice };

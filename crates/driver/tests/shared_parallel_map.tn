@@ -1,0 +1,47 @@
+import alloc.collections as c;
+import std.sync;
+import core.mem;
+
+function exercise(): void {
+    let initial = c.Map<i32, i32>.new();
+    for j of 0..32 { initial.insert(wrapping_cast<i32>(j), 0); }
+    let shared = sync.Shared<c.Map<i32, i32>, sync.Mutex>.new(move initial);
+    let direct = sync.Shared<c.Map<i32, i32>, sync.Mutex>.new(c.Map<i32, i32>.with_capacity(32));
+    let write lo: i64 = 0;
+    let write hi: i64 = 8;
+    let start = mem.alloc_count();
+    parallel (grainsize: 1) for i in lo..hi {
+        for j of 0..512 {
+            let key = wrapping_cast<i32>(j % 32);
+            shared.write((write m) => {
+                let old = try m.get(key) else { print("missing"); return; };
+                let next = old + 1;
+                m.insert(key, next);
+            });
+            shared.read((m) => {
+                match (m.get(key)) {
+                    some(n) => { if (n < 1 || n > 128) { print("bad"); } },
+                    none => { print("lost"); },
+                }
+            });
+            direct.write((write m) => { m.insert(key, 1); });
+        }
+    }
+    // Only growth of the maps may allocate. This bound is independent of iteration count.
+    if (mem.alloc_count() - start > 32) { print("allocated"); }
+    shared.read((m) => {
+        for value of m.values() { if (value != 128) { print("wrong"); } }
+        print(m.len());
+    });
+    direct.read((m) => { print(m.len()); });
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

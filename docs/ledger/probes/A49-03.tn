@@ -1,0 +1,7 @@
+// A49-03 probe (defect shape; run with flags --target-triple=aarch64-unknown-linux-gnu):
+// a function-pointer type with `extern(C)` in code that declares no `extern` item is
+// accepted on an unsupported target, so E4909 is not raised. Spec P49.2.1.2.
+function main(): i32 {
+    let f: extern(C) function(i32) -> i32;
+    return 0;
+}

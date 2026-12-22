@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: a struct-construction field owns its value,
+// so a live `@fixed_address` place is moved into the new aggregate.
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+struct Holder {
+    f: Fixed,
+    k: i32,
+}
+
+function main(): void {
+    let n = Fixed(1);
+    let h = Holder { f: n, k: 2 };
+    print(h.k);
+}

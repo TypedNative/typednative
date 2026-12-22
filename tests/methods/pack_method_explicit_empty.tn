@@ -1,0 +1,29 @@
+//@ run-pass
+// Type packs, methods: the receiver spelled with an explicit empty argument list
+// (`Query<>()`) gives an empty receiver pack, and the method's own pack defaults to
+// empty as well. Output: `0`.
+struct Query<...Ts> {}
+
+extension<...Ts> Query<Ts> {
+    function n<...Us>(read self): i32 {
+        let c = 0;
+        for type U of Us {
+            c = c + 1;
+        }
+        return c;
+    }
+    function count(read self): i32 {
+        let c = 0;
+        for type T of Ts {
+            c = c + 1;
+        }
+        return c;
+    }
+    function me<...Us>(read self): Query<Us> {
+        return Query();
+    }
+}
+
+function main(): void {
+    print(Query<>().n());
+}

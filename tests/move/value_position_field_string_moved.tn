@@ -1,0 +1,24 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+// Phase 28 §5.2/§7 (rev 11 / A28-08): with the flag on, `let b = o.a` is a
+// partial move of `o.a`; reading that moved field afterwards is E2507. (S17: the
+// field is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct O {
+    a: Name,
+}
+
+function main(): void {
+    let o = O(Name("hi"));
+    let b = o.a;
+    //~ ERROR E2507
+    print(o.a);
+    print(b);
+}

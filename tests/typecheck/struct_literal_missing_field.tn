@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0303
+// Phase 03's rule requires every declared field exactly once, so a literal that omits one
+// is the arity error the positional constructor reports.
+struct Opts {
+    workers: i32,
+    require: bool,
+}
+
+function main(): void {
+    let o: Opts = Opts { workers: 1 };
+    print(o.workers);
+}

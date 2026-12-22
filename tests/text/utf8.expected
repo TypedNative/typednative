@@ -1,0 +1,13 @@
+ok 65 1 | valid
+ok 233 2 | valid
+ok 8364 3 | valid
+ok 128512 4 | valid
+ok 233 2 | valid
+err 0 | from_utf8 0
+err 0 | from_utf8 0
+err 0 | from_utf8 0
+err 0 | from_utf8 0
+err 0 | from_utf8 0
+err 1 | valid
+10
+97 233 8364 128512 

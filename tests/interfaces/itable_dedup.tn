@@ -1,0 +1,35 @@
+//@ run-pass
+// Phase 27: two interfaces with identical method sets implemented by one type
+// share a single itable (content-based dedup).
+
+interface A {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function f(read self): i32;
+}
+
+interface B {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function f(read self): i32;
+}
+
+struct S {
+    n: i32,
+}
+
+S implements A, B {
+    function f(read self): i32 {
+        return self.n;
+    }
+}
+
+function useA(a: A): i32 {
+    return a.f();
+}
+
+function useB(b: B): i32 {
+    return b.f();
+}
+
+function main(): void {
+    let s = S(7);
+    print(useA(s));
+    print(useB(s));
+}

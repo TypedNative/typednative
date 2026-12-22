@@ -1,0 +1,28 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 16 rev 11 (rule 2, P16.5.2b; A16-09 residue 1): a field is overwritten BEFORE it is
+// moved out elsewhere in the body. The replaced value (Handle 1) is dropped at the store
+// ("1"), then the print ("9"), then the moved-out value (Handle 2) through its own binding
+// `x` at the scope end ("2"). The field's drop flag was set at the store and cleared by the
+// move, so the aggregate does not drop the field again. Output "192". Before the fix the
+// replaced value was never dropped ("92"): the read of the replaced value was removed
+// wholesale because the field is moved somewhere in the body.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct W { h: Handle }
+
+function main(): void {
+    let w = W(Handle(1));
+    w.h = Handle(2);
+    let x = move(w.h);
+    print(9);
+}

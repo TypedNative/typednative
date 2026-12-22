@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    let a = vec3(1.0); print(math.signed_angle_to(a, a));
+}

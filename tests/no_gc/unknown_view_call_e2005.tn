@@ -1,0 +1,6 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 rev 12: all resolved targets must prove non-retention.
+function invoke(read f: function(Slice<u8>) -> void, read data: Slice<u8>): void { f(data); } //~ ERROR E2005
+function take(read data: Slice<u8>): void { println(data[0]); }
+function main(): void { let input: [u8] = [7]; invoke((read data: Slice<u8>) => { println(data[0]); }, input); } //~ ERROR E2005

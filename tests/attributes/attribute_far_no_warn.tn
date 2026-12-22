@@ -1,0 +1,12 @@
+//@ run-pass
+// S24 control (Phase 32 rev 8): the near-miss warning fires only within one
+// edit. A name further away from every compiler-known attribute stays silent
+// and preserved, as `--deny-unknown-attrs` is the only strict policy.
+@frobnicate
+struct S {
+    a: i32,
+}
+
+function main(): void {
+    print(S { a: 2 }.a);
+}

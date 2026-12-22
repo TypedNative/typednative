@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E2602
+// A25-01: an `enum` or `interface` base is likewise not a class (Phase 25 §7 /
+// P25.5.2.3); each is E2602.
+enum E {
+    A,
+    B,
+}
+
+interface I {
+    function f(read self): i32;
+}
+
+class CE extends E {
+    y: i32,
+}
+
+class CI extends I {
+    z: i32,
+}
+
+function main(): void {
+    let a = CE(1);
+    let b = CI(2);
+    print(a.y);
+    print(b.z);
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ty"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+span = { workspace = true }
+symbol = { workspace = true }
+diag = { workspace = true }
+ast = { workspace = true }
+resolve = { workspace = true }
+target-facts = { workspace = true }
+
+[dev-dependencies]
+parser = { workspace = true }

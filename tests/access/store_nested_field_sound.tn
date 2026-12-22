@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 54 rev 9 condition 7 (c): a nested field store of a view of an outer owner is sound and is lowered through the
+// write view of the field place. The view shows the owner's later write. Output: `73`.
+struct In {
+    s: Slice<u8>,
+}
+struct Out {
+    i: In,
+}
+function main(): void {
+    let __owner_y: [u8] = [7, 8]; let write y: Slice<u8> = __owner_y;
+    let write o = Out(In([0, 0]));
+    o.i.s = y[0..2];
+    print(o.i.s[0]);
+    y[0] = 3;
+    print(o.i.s[0]);
+}

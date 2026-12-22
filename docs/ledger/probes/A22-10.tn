@@ -1,0 +1,11 @@
+// A22-10: a numeric literal in the position of a *type* parameter is accepted by the checker and the
+// LLVM backend then emits IR that clang rejects (`invalid type for undef constant`). The same position
+// given a type (`W<i32, i32>`) works, so the checker should reject the literal where no const parameter exists.
+export struct W<T, N> {
+    v: T,
+}
+
+function main(): void {
+    let a: W<i32, 3> = W<i32, 3>(9);
+    print(a.v);
+}

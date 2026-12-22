@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E2403
+// A24-06 (phase-24 §5.6/§6.8): a type implements a given interface **once**. A
+// second `S implements Show` block is the conflicting-implementation error
+// **E2403**, anchored at the repeated block's interface name with a note on the
+// first one. (The `tests/layers/core_ops_*` fixtures only cover the `Deref`
+// target; this is the plain case.)
+
+interface Show {
+    function show(read self): i32;
+}
+
+struct S {
+    x: i32,
+}
+
+S implements Show {
+    function show(read self): i32 {
+        return 1;
+    }
+}
+
+S implements Show {
+    function show(read self): i32 {
+        return 2;
+    }
+}

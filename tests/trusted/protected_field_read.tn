@@ -1,0 +1,5 @@
+//@ run-pass
+import std.net;
+function inspect(read authority: net.NetAuthority): i64 { return authority.policy; }
+trusted function mutate(write authority: net.NetAuthority): void { authority.policy = 0; }
+function main(): void { println("read-ok"); }

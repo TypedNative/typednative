@@ -1,0 +1,42 @@
+//@ run-pass
+// Nested optionals (A03-21, Phase 03 §5.9): an `Array<i32?>` keeps "the element
+// exists and is `none`" distinct from "there is no element". `iter`, `pop` and
+// `get` all return `T?`, which for `T = i32?` is `i32??`: the outer layer is the
+// operation (is there an element?), the inner one is the element itself. Flattening
+// the type would make the loops stop at the first `none` element.
+import alloc.array;
+
+function main(): void {
+    let write a = alloc.array.Array<i32?>.new();
+    let first: i32? = 1;
+    let hole: i32? = none;
+    let last: i32? = 3;
+    a.push(first);
+    a.push(hole);
+    a.push(last);
+
+    // for...of over the borrowed cursor visits all three elements.
+    for v of a.iter() {
+        if (let q = v) { print(q); } else { print(-5); }
+    }   
+         print(9);
+
+    // `get`: index 1 is present-and-empty, index 9 is absent.
+    match (a.get(1)) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+    match (a.get(9)) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+    print(9);
+    // `pop` drains the array in reverse and stops only when it is empty.
+    let pops = 0;
+    while (let e = a.pop()) {
+        pops = pops + 1;
+        if (let q = e) { print(q); } else { print(-5); }
+    }
+    print(9);
+    print(pops);
+}

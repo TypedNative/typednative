@@ -1,0 +1,79 @@
+import std.http as legacy_http;
+import std.net.http as http;
+import alloc.string as strings;
+
+function resolved(read base: http.Url, reference: string, target: string, authority: string): bool {
+    let url = try base.resolve(reference) else { return false; };
+    return url.target().equals(strings.string_view(target)) &&
+        url.authority().equals(strings.string_view(authority));
+}
+
+function resolution(): bool {
+    let base = try http.Url.parse("https://example.test/a/b/c?old#previous") else { return false; };
+    if (!resolved(base, "../d?x=/../", "/a/d?x=/../", "example.test")) { return false; }
+    if (!resolved(base, "../../../../../d", "/d", "example.test")) { return false; }
+    if (!resolved(base, "./", "/a/b/", "example.test")) { return false; }
+    if (!resolved(base, "/a//b/../.", "/a//", "example.test")) { return false; }
+    if (!resolved(base, "/a//../b", "/a/b", "example.test")) { return false; }
+    if (!resolved(base, "/a/%2e%2e/%2f", "/a/%2e%2e/%2f", "example.test")) { return false; }
+    if (!resolved(base, "?new", "/a/b/c?new", "example.test")) { return false; }
+    if (!resolved(base, "?", "/a/b/c?", "example.test")) { return false; }
+    if (!resolved(base, "", "/a/b/c?old", "example.test")) { return false; }
+    if (!resolved(base, "//[::1]:8443/x/../y", "/y", "[::1]:8443")) { return false; }
+    if (!resolved(base, "HTTP://Bücher.test:80/./d", "/d", "xn--bcher-kva.test")) { return false; }
+    if (!resolved(base, "./g:h", "/a/b/g:h", "example.test")) { return false; }
+    let fresh = try base.resolve("#fresh/../") else { return false; };
+    let fragment = try fresh.fragment() else { return false; };
+    if (!fragment.equals(strings.string_view("fresh/../")) ||
+            !fresh.target().equals(strings.string_view("/a/b/c?old"))) { return false; }
+    let empty = try base.resolve("") else { return false; };
+    match (empty.fragment()) { none => {}, _ => { return false; } }
+    let bad: [string] = ["http:relative", "a:b", "//", "///bad", "//user@example.test/x",
+        "//127.1/", "/a%ZZ/../b", "/a b/../c", "http://bad\\name/", "#a#b", " /x"];
+    for value of bad {
+        match (base.resolve(value)) { Ok(_) => { return false; }, Err(_) => {} }
+    }
+    return true;
+}
+
+function main(): i32 {
+    if (!resolution()) { return 32; }
+    let a: http.Url = try legacy_http.Url.parse("HtTpS://Bücher.test:0443/a%2Fb?x=1#local") else { return 1; };
+    if (!a.authority().equals(strings.string_view("xn--bcher-kva.test"))) { return 2; }
+    if (!a.hostname().equals(strings.string_view("xn--bcher-kva.test")) || a.port() != 443) { return 3; }
+    if (!a.target().equals(strings.string_view("/a%2Fb?x=1"))) { return 4; }
+    let fragment = try a.fragment() else { return 5; };
+    if (!fragment.equals(strings.string_view("local"))) { return 6; }
+    let b = try http.Url.parse("https://XN--BCHER-KVA.TEST/?other") else { return 7; };
+    if (!a.same_origin(b)) { return 8; }
+    let c = try http.Url.parse("http://xn--bcher-kva.test") else { return 9; };
+    if (c.port() != 80 || c.same_origin(a) || !c.target().equals(strings.string_view("/"))) { return 10; }
+    let v6 = try http.Url.parse("http://[2001:DB8::1]:8080?x=1#") else { return 11; };
+    if (!v6.authority().equals(strings.string_view("[2001:db8::1]:8080"))) { return 12; }
+    if (!v6.target().equals(strings.string_view("/?x=1"))) { return 13; }
+    let empty = try v6.fragment() else { return 14; };
+    if (empty.len() != 0) { return 15; }
+    let v6_full = try http.Url.parse("http://[2001:db8:0:0:0:0:0:1]:8080/") else { return 16; };
+    if (!v6.same_origin(v6_full)) { return 17; }
+    let mapped = try http.Url.parse("http://[::ffff:192.0.2.1]/") else { return 18; };
+    let mapped_hex = try http.Url.parse("http://[0:0:0:0:0:ffff:c000:201]/") else { return 19; };
+    if (!mapped.same_origin(mapped_hex)) { return 20; }
+    let bad: [string] = ["http://", "http://:80/", "http://x:0/", "http://x:65536/",
+        "https://user@example.test/", "http://x%2f.test/", "http://x\\a/",
+        "http://x/a%Q0", "http://[::1%25lo]/", "http://127.1/", "http://0x7f000001/",
+        "http://127.0.0.1./", "http://x/a#bad#fragment", "ftp://x/"];
+    for value of bad {
+        match (http.Url.parse(value)) { Ok(_) => { return 21; }, Err(_) => {} }
+    }
+    let patch = try http.MethodToken.parse("PATCH") else { return 22; };
+    match (patch.standard()) { some(.Patch) => {}, _ => { return 23; } }
+    let custom = try http.MethodToken.parse("PURGE") else { return 24; };
+    if (!custom.name().equals(strings.string_view("PURGE"))) { return 25; }
+    match (custom.standard()) { none => {}, _ => { return 26; } }
+    match (http.MethodToken.parse("BAD METHOD")) { none => {}, _ => { return 27; } }
+    let status = try http.StatusCode.from_number(206) else { return 28; };
+    if (status.number() != 206) { return 29; }
+    match (status.category()) { .Success => {}, _ => { return 30; } }
+    match (http.StatusCode.from_number(600)) { none => {}, _ => { return 31; } }
+    return 0;
+}

@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 P49.3.4.9 (rev 13, A49-12): a `let` annotation of an `extern(C)` function-pointer
+// type is checked in both directions; a `bool` parameter fails the outbound Param cell (E4905).
+
+function main(): void {
+    let f: extern(C) function(bool) -> void;
+}

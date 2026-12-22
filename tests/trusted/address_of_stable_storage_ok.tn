@@ -1,0 +1,31 @@
+//@ run-pass
+// A40-05 / Phase 40 §7 (rev 11): E4012 is about frame locals only. The address of a global or
+// a `static let` outlives the function, and the address of a local used inside the function
+// is fine.
+let G: i32 = 5;
+
+function global_address(): usize {
+    return address_of(G);
+}
+
+function global_plus(): usize {
+    return address_of(G) + 8;
+}
+
+function static_address(): usize {
+    static let s: i32 = 1;
+    return address_of(s);
+}
+
+function local_address_used_here(): bool {
+    let x: i32 = 7;
+    let a = address_of(x);
+    return a != 0;
+}
+
+function main(): void {
+    print(global_address() != 0);
+    print(global_plus() != 0);
+    print(static_address() != 0);
+    print(local_address_used_here());
+}

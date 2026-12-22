@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E2401
+// Phase 50 I2 §3.3/§9.2: `..end` is a `RangeTo` bound descriptor and is not
+// iterable; `for...of` over one is E2401 exactly like `for...in`
+// (`range_bound_descriptor.tn`).
+
+function main(): void {
+    for x of ..3 {
+        print(x);
+    }
+}

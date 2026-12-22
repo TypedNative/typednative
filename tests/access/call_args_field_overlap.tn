@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E1102
+// Phase 12 §5.7 with §5.3: `p` and `p.x` overlap (one is a prefix of the other), so two
+// `write` arguments of one call conflict even though one names a field.
+struct P {
+    x: i32,
+    y: i32,
+}
+
+function two_fields(write a: P, write b: i32): void {
+    a.y = 0;
+    b = 0;
+}
+
+function main(): void {
+    let write p: P = P { x: 1, y: 2 };
+    two_fields(p, p.x);
+    print(p.x);
+}

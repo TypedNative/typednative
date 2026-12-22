@@ -1,0 +1,93 @@
+import std.sync;
+import core.mem;
+import core.hash;
+
+@effect_ceiling("none")
+extern(C) function abort(): void;
+
+function exercise(): void {
+    let map = sync.ConcurrentMap<i32, i32>.new();
+    for j of 0..32 { map.insert(wrapping_cast<i32>(j), 0); }
+    let write lo: i64 = 0;
+    let write hi: i64 = 8;
+    let start = mem.alloc_count();
+    parallel (grainsize: 1) for i in lo..hi {
+        for j of 0..512 {
+            let key = wrapping_cast<i32>(j % 32);
+            if (!map.update(key, (write v) => { v = v + 1; })) { abort(); }
+            let n = try map.get(key) else { abort(); continue; };
+            if (n < 1 || n > 128) { abort(); }
+        }
+    }
+    if (mem.alloc_count() != start) { print("allocated"); }
+    for j of 0..32 {
+        let k = wrapping_cast<i32>(j);
+        let old = try map.get(k) else { print("miss"); return; };
+        if (old != 128 || !map.contains_key(k) || !map.remove(k) || map.remove(k)) { print("wrong"); }
+    }
+}
+
+// Disjoint keys grow and rehash the same three partitions on different workers.
+function growth(): void {
+    let m = sync.ConcurrentMap<i32, i32>.with_partitions(3);
+    let write lo: i64 = 0;
+    let write hi: i64 = 8;
+    parallel (grainsize: 1) for i in lo..hi {
+        for j of 0..128 {
+            let key = wrapping_cast<i32>(i) * 128 + wrapping_cast<i32>(j);
+            let initial = key;
+            m.insert(key, initial);
+            let delta: i32 = 5;
+            if (!m.update(key, (write v) => { v = v + delta; })) { abort(); }
+            if (key % 2 == 0 && !m.remove(key)) { abort(); }
+        }
+    }
+    for j of 0..1024 {
+        let key = wrapping_cast<i32>(j);
+        match (m.get(key)) {
+            some(n) => { if (key % 2 == 0 || n != key + 5) { print("wrong"); } },
+            none => { if (key % 2 == 1) { abort(); } },
+        }
+    }
+    if (m.update(-1, (write v) => { print("called"); })) { print("present"); }
+    print("ok");
+}
+
+// Equality, tombstones and relocation must work even if all hashes coincide.
+struct Key { id: i32 }
+Key implements hash.Hashable {
+    function equals(read self, read other: Self): bool { return self.id == other.id; }
+    function hash(read self, write hasher: hash.Hasher): void { hasher.write_i32(0); }
+}
+
+function collisions(): void {
+    let m = sync.ConcurrentMap<Key, i32>.with_partitions(1);
+    for j of 0..64 {
+        let id = wrapping_cast<i32>(j);
+        m.insert(Key(id), id);
+    }
+    for j of 0..32 {
+        let id = wrapping_cast<i32>(j) * 2;
+        let taken = try m.take(Key(id)) else { print("missing"); return; };
+        if (taken != id || m.contains_key(Key(id))) { print("wrong"); }
+    }
+    for j of 0..64 {
+        let id = wrapping_cast<i32>(j);
+        if (id % 2 == 0) { m.insert(Key(id), id); }
+        if (!m.update(Key(id), (write v) => { v = v + 1; })) { print("lost"); }
+        let n = try m.get(Key(id)) else { print("miss"); return; };
+        if (n != id + 1) { print("collision"); }
+    }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    growth();
+    collisions();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

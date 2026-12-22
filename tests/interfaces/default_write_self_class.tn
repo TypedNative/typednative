@@ -1,0 +1,61 @@
+//@ run-pass
+// A24-10: an interface default method with a `write self` receiver called on a class
+// implementer. The default's declared receiver type is the unknown `Self`, so the caller used to
+// pass the address of its local where the instance (whose receiver is a class handle) reads the
+// handle, and the method returned garbage. The default also mutates the object, so a handle that
+// is not passed by value would lose the write.
+interface Counter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(write self): i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function bump(write self): i32 {
+        return self.get() + 1;
+    }
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function twice(write self): i32 {
+        return self.bump() + self.bump();
+    }
+}
+
+class Box {
+    n: i32,
+}
+
+Box implements Counter {
+    function get(write self): i32 {
+        return self.n;
+    }
+}
+
+struct Val {
+    n: i32,
+}
+
+Val implements Counter {
+    function get(write self): i32 {
+        return self.n;
+    }
+}
+
+function through_iface(write c: Counter): i32 {
+    return c.twice();
+}
+
+function through_bound<T: Counter>(write c: T): i32 {
+    return c.twice();
+}
+
+function main(): void {
+    let write b = Box(5);
+    let write v = Val(5);
+    print(b.bump());
+    print(` `);
+    print(b.twice());
+    print(` `);
+    print(through_iface(write b));
+    print(` `);
+    print(through_bound(write b));
+    print(` `);
+    print(v.bump());
+    print(` `);
+    print(through_bound(write v));
+    print(` `);
+    println(through_iface(write v));
+}

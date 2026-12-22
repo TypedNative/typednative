@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 52 52B (P52-03): `try_cast<T>(value)` is exact for a *wider* integer
+// target — every value of the narrower source is representable, so the result
+// is `some(value)` and the value widens (an unsigned source zero-extends, a
+// signed one sign-extends). The one widening that can still fail is a signed
+// source with an unsigned target: a negative value gives `none`, never a wrap.
+function main(): void {
+    let small_i: i8 = -5;
+    match (try_cast<i64>(small_i)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    let small_u: u8 = 250;
+    match (try_cast<u64>(small_u)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    let wide_u: u32 = 4294967295;
+    match (try_cast<u64>(wide_u)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    let negative: i32 = -7;
+    match (try_cast<u64>(negative)) {
+        some(v) => { print(9); },
+        none => { print(1); },
+    }
+}

@@ -1,0 +1,53 @@
+//@ run-pass
+// Phase 50 I4-B (§5.1): `Layout` construction + validation. `Layout.new` and
+// `Layout.array` are associated functions (receiver-less `extension` functions,
+// Phase 48 rev 9) and validate; a zero or non-power-of-two alignment is
+// `AllocError.InvalidLayout`, a zero size is valid. `Layout.of<T>` is the
+// §5.1 infallible layout of a type.
+import alloc.allocator;
+
+function align_or_zero(size: usize, align: usize): usize {
+    let r = alloc.allocator.Layout.new(size, align);
+    match (r) {
+        Ok(l) => { return l.align; },
+        Err(e) => { return 0; },
+    }
+}
+
+function is_invalid(align: usize): bool {
+    let r = alloc.allocator.Layout.new(16, align);
+    match (r) {
+        Ok(l) => { return false; },
+        Err(e) => {
+            // Enum equality is spelled with a match, not `==` (bare `==` on an
+            // aggregate value is checker-accepted but has no codegen lowering).
+            match (e) {
+                .InvalidLayout => { return true; },
+                _ => { return false; },
+            }
+        },
+    }
+}
+
+function of_size(): usize {
+    let l = alloc.allocator.Layout.of<i32>();
+    return l.size;
+}
+
+function array_size(count: usize): usize {
+    let r = alloc.allocator.Layout.array<u64>(count);
+    match (r) {
+        Ok(l) => { return l.size; },
+        Err(e) => { return 0; },
+    }
+}
+
+function main(): void {
+    let zero = alloc.allocator.Layout.new(0, 4);
+    let l = alloc.allocator.Layout.new(16, 8);
+    print(align_or_zero(16, 8));
+    print(align_or_zero(16, 0));
+    print(align_or_zero(16, 3));
+    print(of_size());
+    print(array_size(2));
+}

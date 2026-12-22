@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4103
+function main(): void {
+    let col = unknown.allocate(1);
+    print(col.len());
+}

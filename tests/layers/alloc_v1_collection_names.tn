@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 50 I4 (P50-08-R8 reconciliation): the v1 collection names are `Map`/`Set`
+// and the weak companion of `Arc<T>` is `ArcWeak<T>` (§5.4, §5.8). Each is
+// nameable from its `alloc` module.
+import alloc.collections;
+import alloc.arc;
+
+function map_len(m: alloc.collections.Map<i32, i32>): usize {
+    return m.length;
+}
+
+function set_len(s: alloc.collections.Set<i32>): usize {
+    return s.length;
+}
+
+function weak_value(w: alloc.arc.ArcWeak<i32>): Ptr<i32> {
+    return w.value;
+}
+
+function arc_value(a: alloc.arc.Arc<i32>): Ptr<i32> {
+    return a.value;
+}
+
+function main(): void {
+}

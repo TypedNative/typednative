@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 47 increment A: `@thread_bound` takes no arguments (reuses the
+// Phase-36 type-attribute validation, E3603).
+//~ ERROR E3603
+@thread_bound(1)
+struct Bad {
+    v: i32,
+}
+
+function main(): void { }

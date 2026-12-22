@@ -1,0 +1,21 @@
+//@ run-pass
+// BLK-3 slice 1 (Phase 41 rev 13): a zero-sized `T` is a place too - the pointer stays valid
+// and the binding is accepted.
+struct Unit {}
+
+struct Holder {
+    marker: Unit,
+    id: i32,
+}
+
+extension Holder {
+    trusted function marker_place(write self): write Unit {
+        return place(Ptr<Unit>.from_address(address_of(self.id)));
+    }
+}
+
+function main(): void {
+    let write h = Holder(Unit(), 3);
+    let write m = h.marker_place();
+    print(h.id);
+}

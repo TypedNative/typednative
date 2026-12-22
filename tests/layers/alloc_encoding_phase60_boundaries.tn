@@ -1,0 +1,113 @@
+//@ run-pass
+import alloc.encoding as enc;
+import core.encoding as codec;
+
+function lead(read data: Slice<u8>, final: bool, expected: usize, length: usize): bool {
+    match (codec.sniff_bom(data, final)) {
+        .NeedMore => { return expected == 0; },
+        .NotFound => { return expected == 1; },
+        .Found(bom) => {
+            if (bom.length != length) { return false; }
+            match (bom.encoding) {
+                .Utf8 => { return expected == 2; },
+                .Utf16Le => { return expected == 3; },
+                .Utf16Be => { return expected == 4; },
+                .Utf32Le => { return expected == 5; },
+                .Utf32Be => { return expected == 6; },
+            }
+        },
+    }
+}
+
+function sniff_cases(): bool {
+    return lead([0], false, 0, 0) && lead([0], true, 1, 0)
+        && lead([0, 0], false, 0, 0) && lead([0, 0], true, 1, 0)
+        && lead([0, 0, 254], false, 0, 0) && lead([0, 0, 254], true, 1, 0)
+        && lead([239], false, 0, 0) && lead([239], true, 1, 0)
+        && lead([239, 187], false, 0, 0) && lead([239, 187], true, 1, 0)
+        && lead([255], false, 0, 0) && lead([255], true, 1, 0)
+        && lead([255, 254], false, 0, 0) && lead([255, 254], true, 3, 2)
+        && lead([255, 254, 0], false, 0, 0) && lead([255, 254, 0], true, 3, 2)
+        && lead([254], false, 0, 0) && lead([254], true, 1, 0)
+        && lead([239, 187, 191], false, 2, 3) && lead([254, 255], false, 4, 2)
+        && lead([255, 254, 0, 0], false, 5, 4) && lead([0, 0, 254, 255], false, 6, 4)
+        && lead([65], false, 1, 0);
+}
+
+function retry_decoder(): bool {
+    let small_storage: [u8] = [0, 0];
+    let write small: Slice<u8> = small_storage;
+    let full_storage: [u8] = [0, 0, 0, 0];
+    let write full: Slice<u8> = full_storage;
+    let d = enc.Utf8LossyDecoder.new();
+    let wait = try d.decode([255], write small, true) else { return false; };
+    match (wait.status) { .NeedOutput => {}, _ => { return false; } }
+    if (wait.consumed != 1 || wait.produced != 0 || d.replacements() != 0) { return false; }
+    let done = try d.decode([], write full, true) else { return false; };
+    if (done.produced != 3 || full[0] != 239 || full[1] != 191 || full[2] != 189 || d.replacements() != 1) { return false; }
+    let unicode = enc.Utf32Decoder.be();
+    let wait32 = try unicode.decode([0, 1, 246, 0], write full.tail(1), true) else { return false; };
+    match (wait32.status) { .NeedOutput => {}, _ => { return false; } }
+    let done32 = try unicode.decode([], write full, true) else { return false; };
+    if (wait32.consumed != 4 || wait32.produced != 0 || done32.produced != 4 || full[0] != 240 || full[3] != 128) { return false; }
+    let cp = enc.Windows1252Decoder.new();
+    let cp_wait = try cp.decode([128], write small, true) else { return false; };
+    match (cp_wait.status) { .NeedOutput => {}, _ => { return false; } }
+    return cp_wait.consumed == 0 && cp_wait.produced == 0;
+}
+
+function retry_encoder(): bool {
+    let tiny_storage: [u8] = [0];
+    let write tiny: Slice<u8> = tiny_storage;
+    let full_storage: [u8] = [0, 0, 0, 0];
+    let write full: Slice<u8> = full_storage;
+    let e = enc.Utf32Encoder.be_with_bom();
+    let wait = try e.encode([], write tiny, true) else { return false; };
+    match (wait.status) { .NeedOutput => {}, _ => { return false; } }
+    let done = try e.encode([], write full, true) else { return false; };
+    if (wait.produced != 0 || done.produced != 4 || full[2] != 254 || full[3] != 255) { return false; }
+    let text: [u8] = [240, 159, 152, 128];
+    let bytes: Slice<u8> = text;
+    let need = try e.encode(bytes, write full.tail(1), true) else { return false; };
+    match (need.status) { .NeedOutput => {}, _ => { return false; } }
+    if (need.consumed != 3 || need.produced != 0) { return false; }
+    let retry = try e.encode(bytes.tail(need.consumed), write full, true) else { return false; };
+    return retry.consumed == 1 && retry.produced == 4 && full[1] == 1 && full[2] == 246 && full[3] == 0;
+}
+
+function bom_choice(): bool {
+    let storage: [u8] = [0, 0, 0, 0];
+    let write output: Slice<u8> = storage;
+    let d = enc.BomDecoder.new(codec.UnicodeEncoding.Utf8);
+    match (d.chosen()) { some(_) => { return false; }, none => {} }
+    let step = try codec.decode_into<enc.BomDecoder, codec.DecodeError, codec.Utf8Text>(write d, [255, 254], write output) else { return false; };
+    if (step.consumed != 2 || step.produced != 0) { return false; }
+    match (d.chosen()) { some(encoding) => { match (encoding) { .Utf16Le => {}, _ => { return false; } } }, none => { return false; } }
+    let lossy = enc.BomDecoder.lossy(codec.UnicodeEncoding.Utf8);
+    let bad = try lossy.decode([255, 254, 0, 0, 0, 0, 17, 0], write output, true) else { return false; };
+    return bad.produced == 3 && lossy.replacements() == 1 && output[0] == 239;
+}
+
+function rejects_high_ascii(): bool {
+    let storage: [u8] = [0, 0];
+    let write out: Slice<u8> = storage;
+    for byte of 128..256 {
+        let d = enc.AsciiDecoder.new();
+        let b = wrapping_cast<u8>(byte);
+        match (d.decode([b], write out, true)) {
+            Err(e) => { match (e) { .InvalidInput => {}, _ => { return false; } } },
+            _ => { return false; },
+        }
+    }
+    return true;
+}
+
+function main(): i32 {
+    if (!sniff_cases()) { return 1; }
+    if (!retry_decoder()) { return 2; }
+    if (!retry_encoder()) { return 3; }
+    if (!bom_choice()) { return 4; }
+    if (!rejects_high_ascii()) { return 5; }
+    print(1);
+    return 0;
+}

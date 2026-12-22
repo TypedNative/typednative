@@ -1,0 +1,29 @@
+//@ run-pass
+// Generic enum instantiation through the existing monomorphization path:
+// inferred `Box.Full(x)` and explicit `Box<string>.Full(s)`.
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+function wrap<T>(x: T): Box<T> {
+    return Box.Full(x);
+}
+
+function main(): void {
+    let a = wrap(7);
+    match (a) {
+        .Full(n) => { print(n); },
+        _ => { print(-1); },
+    }
+    let b: Box<string> = Box<string>.Full("s");
+    if (let .Full(s) = b) {
+        print(s);
+    }
+    let e: Box<i32> = Box.Empty;
+    match (e) {
+        .Empty() => { print(0); },
+        _ => { print(-1); },
+    }
+}

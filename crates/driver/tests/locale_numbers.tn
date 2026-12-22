@@ -1,0 +1,54 @@
+import std.locale as locale;
+import alloc.string as text;
+
+function equals(read got: text.String, read expected: string): bool {
+    return got.as_slice().equals(text.string_view(expected));
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(locale.Format.EnUS);
+    if (!equals(br.integer(-1234567), "-1.234.567")) { return 1; }
+    if (!equals(us.integer(1234567), "1,234,567")) { return 2; }
+    if (!equals(br.unsigned(18446744073709551615), "18.446.744.073.709.551.615")) { return 3; }
+    if (!equals(us.integer(-9223372036854775807 - 1), "-9,223,372,036,854,775,808")) { return 4; }
+    if (!equals(br.integer(0), "0") || !equals(us.integer(999), "999")) { return 5; }
+    let plain = br.without_grouping();
+    if (!equals(plain.integer(1000), "1000") || !equals(br.integer(1000), "1.000")) { return 6; }
+    let a = try br.number(1234567.5) else { return 7; };
+    let b = try us.fixed(-1234567.5, 2) else { return 8; };
+    if (!equals(a, "1.234.567,5") || !equals(b, "-1,234,567.50")) { return 9; }
+    let c = try plain.fixed(1234.5, 3) else { return 10; };
+    if (!equals(c, "1234,500")) { return 11; }
+    let d = try us.number(999.9999) else { return 12; };
+    if (!equals(d, "1,000")) { return 13; }
+    let e = try br.fixed(-0.25, 1) else { return 14; };
+    if (!equals(e, "-0,2")) { return 15; }
+    let f = try us.fixed(15.875, 0) else { return 16; };
+    if (!equals(f, "16")) { return 17; }
+    let g = try us.fixed(0.125, 18) else { return 18; };
+    if (!equals(g, "0.125000000000000000")) { return 19; }
+    match (br.fixed(1.5, 19)) {
+        Err(err) => { match (err) { .InvalidPrecision => {}, _ => { return 20; } } },
+        _ => { return 21; },
+    }
+    let inf: f64 = 1.0 / 0.0;
+    match (us.number(inf)) {
+        Err(err) => { match (err) { .NonFinite => {}, _ => { return 22; } } },
+        _ => { return 23; },
+    }
+    let nan: f64 = 0.0 / 0.0;
+    match (br.number(nan)) { Err(_) => {}, _ => { return 24; } }
+    let chosen = try locale.parse("PT-br") else { return 25; };
+    let other = try locale.parse_slice(text.string_view("en-US")) else { return 26; };
+    if (!equals(chosen.integer(1001), "1.001") || !equals(other.integer(1001), "1,001")) { return 27; }
+    match (locale.parse("en-AU")) { none => {}, _ => { return 28; } }
+    match (locale.parse("")) { none => {}, _ => { return 29; } }
+    let big = try br.fixed(100000000000000000000.0, 2) else { return 30; };
+    if (!equals(big, "100.000.000.000.000.000.000,00")) { return 31; }
+    let small = try us.number(-0.00001) else { return 32; };
+    if (!equals(small, "-0")) { return 33; }
+    let padded = try br.fixed(0.0, 2) else { return 34; };
+    if (!equals(padded, "0,00")) { return 35; }
+    return 0;
+}

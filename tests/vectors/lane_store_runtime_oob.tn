@@ -1,0 +1,7 @@
+//@ runtime-fail
+function main(): void {
+    let write v = vec3(1.0);
+    let i: i32 = -1;
+    v[i] = 2.0;
+    print(v.x);
+}

@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2501
+// A type that claims to implement an interface must provide every required
+// method.
+
+interface Printable {
+    function print(read self): void;
+}
+
+struct User {
+    name: string,
+}
+
+User implements Printable {
+}
+
+function main(): void {
+}

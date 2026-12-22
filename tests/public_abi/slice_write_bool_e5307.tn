@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 rev 18: a write buffer of bool has no projection yet.
+
+@abi("demo.data", major = 1)
+extern(public) function fill(write xs: Slice<bool>): i32 { return 0; }
+
+function main(): void { }

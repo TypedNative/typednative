@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 45 rev 16 / Phase 16 P16.5.2b (A16-09 residue 1): assigning a live
+// NeedsDrop global drops its replaced value exactly once, after the right-hand side and
+// before the store. `g = Handle(2)` drops Handle 1 ("1"); the print ("9"); `move(g)`
+// gives Handle 2 to `y`, dropped at the end of main ("2"). Output "192".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = Handle(1);
+
+function main(): void {
+    g = Handle(2);
+    print(9);
+    let y = move(g);
+}

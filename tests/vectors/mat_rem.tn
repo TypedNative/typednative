@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 30 §2.14: a `mat` defines `+ - * /` (scalar) and `*` (mat/vec), but not
+// `%`; it is refused with the operator-not-defined diagnostic.
+
+function main(): void {
+    let a = mat<f32, 2, 2>(1.0, 2.0, 3.0, 4.0);
+    let b = mat<f32, 2, 2>(1.0, 2.0, 3.0, 4.0);
+    let c = a % b;
+    print(1);
+}

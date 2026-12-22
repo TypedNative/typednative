@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 45 increment 5: the design's canonical contract (§21.4/§24.2).
+// `main`'s entry axiomatizes program-start `Uninitialized` storage (no
+// hidden runtime execution; `main` is the only entry), so the caller
+// discharges `requires db is uninitialized`; the successful call then
+// establishes `ensures db is live`.
+
+let db: i32 = undefined;
+
+function init_db(): void requires db is uninitialized ensures db is live {
+    db = 7;
+}
+
+function main(): void {
+    init_db();
+    print(db);
+}

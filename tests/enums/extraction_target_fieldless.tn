@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4605
+// Phase 46 rev 13: an `@extraction_target` must define a single canonical
+// payload; a fieldless target has no payload to extract.
+
+enum Bad {
+    @extraction_target None,
+    Other,
+}
+
+function main(): void {}

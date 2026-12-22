@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 53 section 2.19 (rev 32): an interface is accepted as a borrowed parameter of a public function pointer.
+
+interface Counter { function peek(read self): i32; }
+
+@abi("demo.callbacks", major = 1)
+extern(public) function f(read g: extern(public) function(Counter) -> i32): i32 { return 0; }
+
+function main(): void { print(1); }

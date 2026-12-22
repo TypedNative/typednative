@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 48 I4 (§5.12): the standard-library `Result.map_error` generic
+// extension maps only the residual: `.Ok(v) -> .Ok(v)` (payload untouched)
+// and `.Err(e) -> .Err(mapper(e))`. The mapper is an explicit lambda; its
+// parameter type is inferred from the receiver's residual `E` and its result
+// infers the output residual `U` (`Result<T,U>`). Runtime output is locked by
+// the C/LLVM differential in `crates/driver/tests/codegen.rs`.
+
+function main(): void {
+    // `Ok` path: the success payload is carried through unchanged.
+    let ok: Result<i32, i32> = Ok(7);
+    let ok_mapped = ok.map_error((move e) => { return e + 1; });
+    match (ok_mapped) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+
+    // `Err` path: the residual is moved into the mapper exactly once.
+    let err: Result<i32, i32> = Err(4);
+    let err_mapped = err.map_error((move e) => { return e * 10; });
+    match (err_mapped) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+
+    // The output residual type may differ from the input residual type.
+    let change: Result<i32, i32> = Err(3);
+    let changed = change.map_error((move e) => { return e + 100; });
+    match (changed) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+}

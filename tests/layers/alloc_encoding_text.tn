@@ -1,0 +1,218 @@
+//@ run-pass
+// Phase 50 §8.4 (the decoder's owned text surface, 51C): `read_line` returns one
+// decoded line as an owned `String` (`none` at end of input) and `read_all` decodes
+// the whole stream, each bounded by a `ByteLimit`. A line needs no pushback buffer
+// because the decoder consumes at most one decoded byte per step; a byte-for-byte
+// codec proves that invalid UTF-8 reaches the *text surface's* validation.
+import core.encoding;
+import core.io;
+import alloc.encoding.Utf8Decoder;
+import core.encoding.Bytes;
+import core.encoding.DecodeError;
+import core.encoding.Utf8Text;
+import alloc.string;
+
+// One byte per call.
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// A byte-for-byte codec, so invalid UTF-8 reaches the text surface's validation
+// rather than the codec's.
+struct Copy {
+    pad: usize,
+}
+
+Copy implements encoding.DecodeCodec<DecodeError, Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        if (input.len() == 0) {
+            if (final) {
+                return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.Finished));
+            }
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedOutput));
+        }
+        output[0] = input[0];
+        return Ok(encoding.DecodeStep(1, 1, encoding.DecodeStatus.Continue));
+    }
+}
+
+// Print a text's length and, when asked, its first and last byte.
+function show(read s: string.String, verbose: bool): void {
+    let v = s.as_slice().as_bytes();
+    print(v.len());
+    if (verbose) {
+        print(v[0]);
+        print(v[v.len() - 1]);
+    }
+}
+
+function error_code(read e: alloc.encoding.DecodeTextError<DecodeError>): i32 {
+    match (e) {
+        .LimitExceeded => {
+            return 2;
+        },
+        .OutputTooSmall => {
+            return 3;
+        },
+        .Alloc(a) => {
+            return 5;
+        },
+        .Source(s) => {
+            return 6;
+        },
+        .InvalidUtf8(u) => {
+            return 4;
+        },
+    }
+}
+
+function main(): void {
+    // Two lines over one-byte reads.
+    let __owner_data: [u8] = [97, 98, 10, 99, 100, 10]; let data: Slice<u8> = __owner_data;
+    match (alloc.encoding.Decoder<Drip, Utf8Decoder, DecodeError, Utf8Text>.new(Drip(data, 0), Utf8Decoder(0), 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.read_line(io.ByteLimit.Unlimited)) {
+                Ok(line) => {
+                    match (line) {
+                        some(s) => {
+                            show(s, true);
+                        },
+                        none => {
+                            print(90);
+                        },
+                    }
+                },
+                Err(e) => {
+                    print(91);
+                },
+            }
+            match (reader.read_line(io.ByteLimit.Unlimited)) {
+                Ok(line) => {
+                    match (line) {
+                        some(s) => {
+                            show(s, true);
+                        },
+                        none => {
+                            print(92);
+                        },
+                    }
+                },
+                Err(e) => {
+                    print(93);
+                },
+            }
+            match (reader.read_line(io.ByteLimit.Unlimited)) {
+                Ok(line) => {
+                    match (line) {
+                        some(s) => {
+                            print(94);
+                        },
+                        none => {
+                            print(0);
+                        },
+                    }
+                },
+                Err(e) => {
+                    print(95);
+                },
+            }
+        },
+        Err(e) => {
+            print(99);
+        },
+    }
+
+    // The whole stream, with the limit satisfied.
+    let __owner_whole: [u8] = [104, 105]; let whole: Slice<u8> = __owner_whole;
+    match (alloc.encoding.Decoder<Drip, Utf8Decoder, DecodeError, Utf8Text>.new(Drip(whole, 0), Utf8Decoder(0), 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.read_all(io.ByteLimit.Unlimited)) {
+                Ok(text) => {
+                    show(text, true);
+                },
+                Err(e) => {
+                    print(error_code(e));
+                },
+            }
+        },
+        Err(e) => {
+            print(98);
+        },
+    }
+
+    // The same stream under a one-byte cap is refused, never truncated.
+    let __owner_capped: [u8] = [104, 105]; let capped: Slice<u8> = __owner_capped;
+    match (alloc.encoding.Decoder<Drip, Utf8Decoder, DecodeError, Utf8Text>.new(Drip(capped, 0), Utf8Decoder(0), 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.read_all(io.ByteLimit.Limited(1))) {
+                Ok(text) => {
+                    print(96);
+                },
+                Err(e) => {
+                    print(error_code(e));
+                },
+            }
+        },
+        Err(e) => {
+            print(97);
+        },
+    }
+
+    // Bytes that are not UTF-8 pass the copy codec and fail the text surface.
+    let __owner_raw: [u8] = [255]; let raw: Slice<u8> = __owner_raw;
+    match (alloc.encoding.Decoder<Drip, Copy, DecodeError, Bytes>.new(Drip(raw, 0), Copy(0), 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.read_all(io.ByteLimit.Unlimited)) {
+                Ok(text) => {
+                    print(89);
+                },
+                Err(e) => {
+                    print(error_code(e));
+                },
+            }
+        },
+        Err(e) => {
+            print(88);
+        },
+    }
+}

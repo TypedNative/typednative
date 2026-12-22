@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+//~ ERROR E4503
+// Phase 54 rev 17 (54-B1) / Phase 45 rev 22: the owned `[T]` allocates, so it is
+// not `ConstEligible`; a `const` binding may not hold it.
+function main(): void {
+    const xs: [i32] = [1];
+    print(xs[0]);
+}

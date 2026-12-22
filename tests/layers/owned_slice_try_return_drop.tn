@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): on the `try ... else return` path the components
+// already built for an owned `[H]` destroy once, in reverse order, before the
+// residual is returned (A54-16 crossing the owned slice).
+
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+function fail(): Result<H, i32> {
+    return Err(7);
+}
+
+function make(): Result<[H], i32> {
+    let xs = [H(1), H(2), try fail() else return];
+    return Ok(xs);
+}
+
+function main(): void {
+    match (make()) {
+        Ok(xs) => {
+            print("ok ");
+            print(xs.len());
+        }
+        Err(e) => {
+            print("err ");
+            print(e);
+        }
+    }
+}

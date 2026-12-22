@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E4510
+// Phase 45 increment 3: `@fixed_address` and `static` are orthogonal; applying
+// the attribute to a `static` binding is E4510.
+
+function f(): void {
+    @fixed_address static let s: i32 = 0;
+}
+
+function main(): void {}

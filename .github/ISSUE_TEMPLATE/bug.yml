@@ -1,0 +1,29 @@
+name: Bug report
+description: Report a reproducible compiler, runtime, SDK or tooling problem.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a possible vulnerability, follow [SECURITY.md](https://github.com/TypedNative/typednative/blob/main/SECURITY.md) instead.
+        Remove personal paths, credentials and private inputs.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include tn --version, OS, CPU, clang --version and the Git revision if built from source.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Smallest example and exact commands
+      description: Include the source, backend, optimization flags and GC mode. For installation problems, list the installation steps.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+      description: Include diagnostic codes and the last working version if known.
+    validations:
+      required: true

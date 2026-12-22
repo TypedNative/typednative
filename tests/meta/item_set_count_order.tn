@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 55 §2.3 item 3: the count is computed before any initializer is folded,
+// so a `const` may name a set declared after it.
+const N: usize = items.count;
+
+build input items = items_with_attribute(@marker);
+
+@marker
+struct A {
+    x: i32,
+}
+
+@marker
+struct B {
+    y: i32,
+}
+
+function main(): void {
+    println(N);
+    println(items.count);
+}

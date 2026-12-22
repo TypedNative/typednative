@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E3903
+// A39-05: `Pinned<T>::address()` asks for the address of the pinned value; a
+// zero-sized type has no storage, so the operation is rejected like
+// `address_of`. `Ptr`/`NonNull`/`AlignedPtr` carry an address instead and stay
+// allowed, as do `read`/`write` views.
+
+struct Empty {}
+
+trusted function addr(): usize {
+    let p = pin(Empty());
+    return p.address();
+}
+
+function main(): void {
+    print(addr());
+}

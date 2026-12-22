@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 03 §5.4g (P03.5.4g, A03-09): `is` tests a dynamic/tag-carrying value
+// (unknown, enum, optional, class, interface, struct). A scalar such as an
+// `i32` has no runtime test, so `x is i32` with `x: i32` is E0301.
+function main(): i32 {
+    let x = 5;
+    let b = x is i32; //~ ERROR E0301
+    if (b) {
+        return 1;
+    }
+    return 0;
+}

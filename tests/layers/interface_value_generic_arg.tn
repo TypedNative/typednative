@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 22 (instance registry) + Phase 24 5.5 (rev 13): an aggregate whose type
+// argument is an interface *value* type gets a real instance - the field is the
+// contract's fat pointer - and a call through it dispatches dynamically. One
+// instantiation of Wrap<Show> therefore serves both implementers.
+interface Show {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function show(read self): i32;
+}
+
+struct Num {
+    n: i32,
+}
+
+Num implements Show {
+    function show(read self): i32 {
+        return self.n;
+    }
+}
+
+struct Wide {
+    n: i32,
+}
+
+Wide implements Show {
+    function show(read self): i32 {
+        return self.n + 100;
+    }
+}
+
+struct Wrap<C: Show> {
+    inner: C,
+}
+
+function main(): void {
+    let a = Wrap<Show>(Num(21));
+    let b = Wrap<Show>(Wide(5));
+    print(a.inner.show());
+    print(b.inner.show());
+}

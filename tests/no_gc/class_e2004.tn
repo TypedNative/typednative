@@ -1,0 +1,12 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 3: constructing a class value needs collector-managed
+// storage, which the no-GC mode does not have.
+class C {
+    n: i32,
+}
+
+function main(): void {
+    let c = C(1); //~ ERROR E2004
+    print(c.n);
+}

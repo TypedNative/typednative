@@ -1,0 +1,76 @@
+//@ run-pass
+// A50-hosted-io-06: `read_to_end` appends each chunk with one bulk copy instead of a `try_push`
+// per byte. A source larger than the 4 KiB scratch crosses several chunks and a growth of the
+// output, and every byte must land in order; a `Limited` cap smaller than the total still refuses.
+import alloc.io;
+import alloc.array;
+import core.io.Reader;
+import core.io.ByteLimit;
+import core.io.IoError;
+
+struct Counting {
+    left: usize,
+    next: u8,
+}
+
+Counting implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.left > 0) {
+            buffer[n] = self.next;
+            self.next = self.next + 1;
+            if (self.next == 250) {
+                self.next = 0;
+            }
+            n = n + 1;
+            self.left = self.left - 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    let write r = Counting(20000, 0);
+    match (io.read_to_end<Counting, IoError>(r, ByteLimit.Unlimited)) {
+        Ok(buf) => {
+            print(buf.len());
+            let write bad = 0;
+            let write i = 0;
+            let write want: u8 = 0;
+            while (i < buf.len()) {
+                match (buf.get(i)) {
+                    some(b) => {
+                        if (b != want) {
+                            bad = bad + 1;
+                        }
+                    },
+                    none => {
+                        bad = bad + 1;
+                    },
+                }
+                want = want + 1;
+                if (want == 250) {
+                    want = 0;
+                }
+                i = i + 1;
+            }
+            print(bad);
+        },
+        Err(e) => {
+            print(-1);
+        },
+    }
+    let write capped = Counting(20000, 0);
+    match (io.read_to_end<Counting, IoError>(capped, ByteLimit.Limited(5000))) {
+        Ok(buf) => {
+            print(buf.len());
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

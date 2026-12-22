@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 40 §7 rev 9: constructing a `@trusted_access` aggregate outside its
+// defining module is allowed inside `trusted` code.
+import alloc.allocator;
+
+trusted function make_layout(): allocator.Layout {
+    return allocator.Layout(16, 8);
+}
+
+function main(): i32 {
+    let l = make_layout();
+    print(l.size);
+    print(l.align);
+    return 0;
+}

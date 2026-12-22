@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0302
+// A52-07 (design §40/§47): a cast target must be a numeric type or a fieldless
+// `@repr` enum. A struct with a `NeedsDrop` field (`string`) is neither, so
+// `try_cast<Row>(x)` is **E0302** at the call — a cast can never manufacture a value
+// that carries a drop obligation, which would be a double-drop waiting to happen.
+
+struct Row {
+    label: string,
+    n: i32,
+}
+
+function convert(x: i64): void {
+    let row = try_cast<Row>(x);
+}
+
+function main(): void { }

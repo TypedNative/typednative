@@ -1,0 +1,393 @@
+// One bounded FIFO, shared by borrowed producers. The caller owns the
+// consumer and its sink. No implicit thread, global logger or global lock.
+
+export enum Overflow { Reject, Discard, Wait }
+export enum Admission { Accepted, Discarded, Filtered }
+export enum QueueError {
+    InvalidCapacity, ResourceLimit, Full, TooLarge, Closed, Busy, Cancelled, TimedOut,
+    InvalidRecord(RecordError), SinkFailed(LogError),
+}
+
+export struct QueueOptions {
+    records: usize,
+    bytes: usize,
+    policy: Overflow,
+    style: Format,
+    minimum: Level,
+    timed: bool,
+    batch_count: usize,
+    batch_size: usize,
+    interval: time.Duration,
+
+    function max_records(move self, n: usize): QueueOptions { self.records = n; return move self; }
+    function max_bytes(move self, n: usize): QueueOptions { self.bytes = n; return move self; }
+    function overflow(move self, mode: Overflow): QueueOptions { self.policy = mode; return move self; }
+    function format(move self, style: Format): QueueOptions { self.style = style; return move self; }
+    function level(move self, level: Level): QueueOptions { self.minimum = level; return move self; }
+    function timestamps(move self): QueueOptions { self.timed = true; return move self; }
+    function batch_records(move self, n: usize): QueueOptions { self.batch_count = n; return move self; }
+    function batch_bytes(move self, n: usize): QueueOptions { self.batch_size = n; return move self; }
+    function batch_interval(move self, span: time.Duration): QueueOptions { self.interval = span; return move self; }
+
+    trusted function build(move self): Result<Queue, QueueError> {
+        if (self.records == 0 || self.bytes == 0 || self.batch_count == 0 || self.batch_size == 0) {
+            return Err(QueueError.InvalidCapacity);
+        }
+        let change = sync.wait_queue_new(4096);
+        if (change == 0) { return Err(QueueError.ResourceLimit); }
+        let write alloc = allocator.DefaultAllocator();
+        let bytes = try alloc.allocate(allocator.Layout.of<QueueState>()) else {
+            sync.wait_queue_free(change);
+            return Err(QueueError.ResourceLimit);
+        };
+        let slot = NonNull<QueueState>.from_ptr(bytes);
+        let stats = QueueStats(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        slot.raw_write(QueueState(0, collections.Deque<strings.String>.new(), stats, false, false, 0, 0, none));
+        return Ok(Queue(slot, change, move self));
+    }
+}
+
+export function queue(): QueueOptions {
+    return QueueOptions(1024, 1048576, Overflow.Reject, Format.Text, Level.Info, false, 64, 65536, time.Duration.zero());
+}
+
+export struct QueueStats {
+    accepted: usize, delivered: usize, failed: usize, filtered: usize,
+    rejected: usize, discarded: usize, discarded_bytes: usize,
+    depth: usize, bytes: usize, batches: usize, lock_wait_ns: u64,
+}
+
+@trusted_access
+export struct QueueState {
+    lock: i32,
+    lines: collections.Deque<strings.String>,
+    stats: QueueStats,
+    closed: bool,
+    consuming: bool,
+    barrier: usize,
+    first_failure: usize,
+    failure: LogError?,
+}
+
+struct QueueGuard { word: Ptr<i32> }
+QueueGuard implements ops.Drop {
+    trusted function drop(read self): void { sync.mutex_unlock(self.word); }
+}
+
+// QueueState has a stable address and a leading mutex word. The owner
+// outlives every borrowed operation. State aliases exist only under its
+// guard. No user sink, blocking wait or producer formatter holds the lock.
+@trusted_access
+@thread_safe
+export struct Queue {
+    ptr: NonNull<QueueState>,
+    change: usize,
+    options: QueueOptions,
+
+    trusted function stats(read self): QueueStats {
+        let guard = queue_lock(self);
+        let write state = place(Ptr<QueueState>.from_ptr(self.ptr));
+        let read s = state.stats;
+        return QueueStats(s.accepted, s.delivered, s.failed, s.filtered, s.rejected, s.discarded,
+            s.discarded_bytes, s.depth, s.bytes, s.batches, s.lock_wait_ns);
+    }
+
+    trusted function close(read self): void {
+        let guard = queue_lock(self);
+        let write state = place(Ptr<QueueState>.from_ptr(self.ptr));
+        state.closed = true;
+        sync.wait_notify(self.change);
+    }
+
+    trusted function submit(read self, read ctx: Context, level: Level, read entry: LogRecord,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Admission, QueueError> {
+        // Format off-lock with the same per-call storage as emit_record.
+        // offer copies the completed bytes before this frame unwinds.
+        let text: [u8; 256] = [0; 256];
+        let path: [u8; 128] = [0; 128];
+        let write lines = InlineBytes(address_of(text), true, 256);
+        let write keys = InlineBytes(address_of(path), true, 128);
+        let write buf = Buffer(strings.with_allocator_capacity(write lines, 256),
+            arrays.with_allocator_capacity<u8>(write keys, 128), 0, Bound.Unlimited);
+        let ready = try prepare(self, write buf, ctx, level, entry, token, deadline) else return;
+        if (!ready) { return Ok(Admission.Filtered); }
+        return self.offer(buf.line.as_slice(), token, deadline);
+    }
+
+    trusted function try_submit(read self, read ctx: Context, level: Level, read entry: LogRecord,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Admission, QueueError> {
+        // Format off-lock with the same per-call storage as emit_record.
+        // offer copies the completed bytes before this frame unwinds.
+        let text: [u8; 256] = [0; 256];
+        let path: [u8; 128] = [0; 128];
+        let write lines = InlineBytes(address_of(text), true, 256);
+        let write keys = InlineBytes(address_of(path), true, 128);
+        let write buf = Buffer(strings.with_allocator_capacity(write lines, 256),
+            arrays.with_allocator_capacity<u8>(write keys, 128), 0, Bound.Unlimited);
+        let ready = try prepare(self, write buf, ctx, level, entry, token, deadline) else return;
+        if (!ready) { return Ok(Admission.Filtered); }
+        return self.try_offer(buf.line.as_slice(), token, deadline);
+    }
+
+    // The line stays borrowed until admission. Capacity includes a line
+    // currently being written, even after removal from the deque.
+    trusted function offer(read self, read line: strings.StringSlice, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Admission, QueueError> {
+        while (true) {
+            let guard = try lock_until(self, token, deadline) else return;
+            match (admit_locked(self, line, guard, true)) {
+                Ok(let accepted) => { return Ok(accepted); },
+                Err(.Busy) => {},
+                Err(let e) => { return Err(e); },
+            }
+            try wait_change(self, move guard, token, deadline) else return;
+        }
+    }
+
+    trusted function try_offer(read self, read line: strings.StringSlice, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Admission, QueueError> {
+        let guard = try lock_until(self, token, deadline) else return;
+        return admit_locked(self, line, guard, false);
+    }
+
+    // A producer-side barrier. A consumer must be running independently
+    // when outstanding records exist.
+    trusted function flush(read self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, QueueError> {
+        let goal: usize = 0;
+        {
+            let guard = try lock_until(self, token, deadline) else return;
+            let write state = place(Ptr<QueueState>.from_ptr(self.ptr));
+            goal = state.stats.accepted;
+        }
+        while (true) {
+            let guard = try lock_until(self, token, deadline) else return;
+            let write state = place(Ptr<QueueState>.from_ptr(self.ptr));
+            if (state.stats.delivered + state.stats.failed >= goal) {
+                if (state.first_failure != 0 && state.first_failure <= goal) {
+                    match (state.failure) {
+                        some(e) => { return Err(QueueError.SinkFailed(e)); },
+                        none => {},
+                    }
+                }
+                return Ok(());
+            }
+            if (goal > state.barrier) {
+                state.barrier = goal;
+                sync.wait_notify(self.change);
+            }
+            try wait_change(self, move guard, token, deadline) else return;
+        }
+    }
+
+    function shutdown(read self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, QueueError> {
+        self.close();
+        return self.flush(token, deadline);
+    }
+
+    // Drain a snapshot on the calling thread, or keep a consumer running
+    // until close. One failed line is accounted once and never replayed.
+    function drain<S: Sink>(read self, write sink: S, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<void, QueueError> {
+        return consume(self, write sink, token, deadline, false);
+    }
+
+    function run<S: Sink>(read self, write sink: S, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<void, QueueError> {
+        return consume(self, write sink, token, deadline, true);
+    }
+}
+
+Queue implements ops.Drop {
+    trusted function drop(read self): void {
+        QueueState.drop_range(self.ptr.address(), 1);
+        let write alloc = allocator.DefaultAllocator();
+        alloc.deallocate(NonNull<u8>.from_ptr(self.ptr), allocator.Layout.of<QueueState>());
+        sync.wait_queue_free(self.change);
+    }
+}
+
+trusted function prepare(read q: Queue, write buf: Buffer, read ctx: Context, level: Level,
+    read entry: LogRecord, read token: cancel.CancelToken, deadline: time.Deadline): Result<bool, QueueError> {
+    try active(token, deadline) else return;
+    if (rank(level) == rank(Level.Off) || rank(level) < rank(ctx.threshold(q.options.minimum))) {
+        let guard = try lock_until(q, token, deadline) else return;
+        let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+        if (state.closed) { return Err(QueueError.Closed); }
+        state.stats.filtered += 1;
+        return Ok(false);
+    }
+    let json_lines = false;
+    match (q.options.style) { .JsonLines => { json_lines = true; }, _ => {}, }
+    try format_record(write buf, json_lines, q.options.timed, ctx, level, entry) else (let e) {
+        return Err(QueueError.InvalidRecord(e));
+    };
+    return Ok(true);
+}
+
+// The guard must remain live until admission or wait registration.
+// Busy is internal here and means the caller must register before unlocking.
+trusted function admit_locked(read q: Queue, read line: strings.StringSlice, read guard: QueueGuard,
+    allow_wait: bool): Result<Admission, QueueError> {
+    let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+    if (state.closed) { return Err(QueueError.Closed); }
+    if (line.len() > q.options.bytes) {
+        state.stats.rejected += 1;
+        return Err(QueueError.TooLarge);
+    }
+    if (state.stats.depth < q.options.records && line.len() <= q.options.bytes - state.stats.bytes) {
+        state.lines.push_back(strings.copy_utf8(line.bytes, line.len()));
+        state.stats.depth += 1;
+        state.stats.bytes += line.len();
+        state.stats.accepted += 1;
+        sync.wait_notify(q.change);
+        return Ok(Admission.Accepted);
+    }
+    match (q.options.policy) {
+        .Reject => { state.stats.rejected += 1; return Err(QueueError.Full); },
+        .Discard => {
+            state.stats.discarded += 1;
+            state.stats.discarded_bytes += line.len();
+            return Ok(Admission.Discarded);
+        },
+        .Wait => {
+            if (!allow_wait) {
+                state.stats.rejected += 1;
+                return Err(QueueError.Full);
+            }
+            // A line can exceed the remaining byte budget before a
+            // batch threshold fires. Wake the consumer immediately.
+            state.barrier = state.stats.accepted;
+            sync.wait_notify(q.change);
+        },
+    }
+    return Err(QueueError.Busy);
+}
+
+function active(read token: cancel.CancelToken, deadline: time.Deadline): Result<void, QueueError> {
+    if (token.is_cancelled()) { return Err(QueueError.Cancelled); }
+    if (deadline.expired()) { return Err(QueueError.TimedOut); }
+    return Ok(());
+}
+
+trusted function queue_lock(read q: Queue): QueueGuard {
+    let word = Ptr<i32>.from_address(q.ptr.address());
+    sync.mutex_lock(word);
+    return QueueGuard(word);
+}
+
+trusted function lock_until(read q: Queue, read token: cancel.CancelToken, deadline: time.Deadline): Result<QueueGuard, QueueError> {
+    let start = time.Instant.now();
+    let word = Ptr<i32>.from_address(q.ptr.address());
+    while (true) {
+        try active(token, deadline) else return;
+        if (sync.mutex_try_lock_step(word) != 0) {
+            let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+            state.stats.lock_wait_ns += start.elapsed().as_nanos();
+            return Ok(QueueGuard(word));
+        }
+    }
+}
+
+// Register before unlocking, so a notification between unlock and wait
+// remains visible. Each successful join has exactly one leave.
+trusted function wait_change(read q: Queue, move guard: QueueGuard, read token: cancel.CancelToken,
+    deadline: time.Deadline): Result<void, QueueError> {
+    let ticket: usize = 0;
+    let joined = sync.wait_join(q.change, Ptr<usize>.from_address(address_of(ticket)));
+    { let release = move guard; }
+    if (joined <= 0) { return Err(QueueError.ResourceLimit); }
+    let status = sync.wait_sync(ticket, deadline.nanos, token.handle);
+    sync.wait_leave(ticket);
+    if (status == 1) { return Ok(()); }
+    if (status == 0 - 10) { return Err(QueueError.Cancelled); }
+    if (status == 0 - 9) { return Err(QueueError.TimedOut); }
+    return Err(QueueError.ResourceLimit);
+}
+
+trusted function consume<S: Sink>(read q: Queue, write sink: S, read token: cancel.CancelToken,
+    deadline: time.Deadline, follow: bool): Result<void, QueueError> {
+    let goal: usize = 0;
+    {
+        let guard = try lock_until(q, token, deadline) else return;
+        let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+        if (state.consuming) { return Err(QueueError.Busy); }
+        state.consuming = true;
+        goal = state.stats.accepted;
+    }
+    let result = pump(q, write sink, token, deadline, follow, goal);
+    let guard = queue_lock(q);
+    let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+    state.consuming = false;
+    sync.wait_notify(q.change);
+    return result;
+}
+
+// Only the consumer removes items. Wait for the first batch threshold,
+// an explicit flush, or closure. A snapshot drain never waits for more.
+trusted function pump<S: Sink>(read q: Queue, write sink: S, read token: cancel.CancelToken,
+    deadline: time.Deadline, follow: bool, goal: usize): Result<void, QueueError> {
+    let count: usize = 0;
+    let size: usize = 0;
+    let until = time.Deadline.never();
+    while (true) {
+        let guard = try lock_until(q, token, deadline) else return;
+        let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+        let done = state.stats.delivered + state.stats.failed;
+        if ((!follow && done >= goal) || (state.closed && state.lines.is_empty())) {
+            match (state.failure) {
+                some(e) => { return Err(QueueError.SinkFailed(e)); },
+                none => { return Ok(()); },
+            }
+        }
+        if (state.lines.is_empty()) {
+            count = 0;
+            until = time.Deadline.never();
+            try wait_change(q, move guard, token, deadline) else return;
+            continue;
+        }
+        if (count == 0 && follow && !state.closed && done >= state.barrier &&
+            state.lines.len() < q.options.batch_count && state.stats.bytes < q.options.batch_size &&
+            state.stats.depth < q.options.records && state.stats.bytes < q.options.bytes) {
+            if (until.nanos == time.Deadline.never().nanos) { until = time.Deadline.after(q.options.interval); }
+            if (!until.expired()) {
+                let wake = if (until.nanos < deadline.nanos) { until } else { deadline };
+                match (wait_change(q, move guard, token, wake)) {
+                    Err(.TimedOut) => { try active(token, deadline) else return; },
+                    Err(e) => { return Err(e); },
+                    Ok(_) => {},
+                }
+                continue;
+            }
+        }
+        let line = try state.lines.pop_front() else { return Err(QueueError.ResourceLimit); };
+        if (count == 0) {
+            size = 0;
+            state.stats.batches += 1;
+            until = time.Deadline.never();
+        }
+        { let release = move guard; }
+        let result = sink.emit(line.as_slice());
+        count += 1;
+        size += line.len();
+        if (count >= q.options.batch_count || size >= q.options.batch_size) { count = 0; }
+        complete(q, line.len(), result);
+    }
+}
+
+trusted function complete(read q: Queue, bytes: usize, read result: Result<void, LogError>): void {
+    let guard = queue_lock(q);
+    let write state = place(Ptr<QueueState>.from_ptr(q.ptr));
+    state.stats.depth -= 1;
+    state.stats.bytes -= bytes;
+    match (result) {
+        Ok(_) => { state.stats.delivered += 1; },
+        Err(e) => {
+            state.stats.failed += 1;
+            if (state.first_failure == 0) {
+                state.first_failure = state.stats.delivered + state.stats.failed;
+                state.failure = e;
+            }
+        },
+    }
+    sync.wait_notify(q.change);
+}

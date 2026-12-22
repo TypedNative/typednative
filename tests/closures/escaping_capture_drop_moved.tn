@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 17 §6.6 (A17-01): a closure value is not `Copy`, so `let g = f` moves
+// it — one environment, so the capture's destructor runs exactly once at the
+// end of `main` ("707"), not twice. The differential asserts byte-identical
+// stdout on both backends.
+
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function outer(): function() -> void {
+    let h = H(7);
+    return () => {
+        print(h.id);
+    };
+}
+
+function main(): void {
+    let f = outer();
+    let g = f;
+    g();
+    print(0);
+}

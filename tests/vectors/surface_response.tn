@@ -1,0 +1,34 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let v = vec3(3.0, -4.0, 2.0);
+    let normal = vec3(0.0, 2.0, 0.0);
+    let zero = vec3(0.0);
+    println(math.reflect(v, normal) == vec3(3.0, 4.0, 2.0));
+    println(math.reflect(v, -normal) == math.reflect(v, normal));
+    println(math.slide(v, normal) == vec3(3.0, 0.0, 2.0));
+    println(math.project_onto(v, normal) == vec3(0.0, -4.0, 0.0));
+    println(math.project_onto(v, zero) == zero);
+    println(math.slide(v, zero) == v);
+    println(math.reflect(v, zero) == v);
+    let diagonal = vec2(1.0, 1.0);
+    let a = vec2(2.0, 4.0);
+    println(math.approx_equal(math.project_onto(a, diagonal), vec2(3.0)));
+    println(math.approx_equal(math.slide(a, diagonal), vec2(-1.0, 1.0)));
+    println(math.approx_equal(math.reflect(a, diagonal), vec2(-4.0, -2.0)));
+    let n = vec3(2.0, -3.0, 1.0);
+    let tolerance = math.tolerance().absolute(0.00001);
+    println(abs(dot(math.slide(v, n), n)) < 0.00001);
+    println(math.approx_equal(v, math.slide(v, n) + math.project_onto(v, n), tolerance));
+    println(math.approx_equal(math.reflect(math.reflect(v, n), n), v, tolerance));
+    let large = vec2(math.F32_MAX);
+    println(math.approx_equal(math.reflect(large, diagonal), -large));
+    println(math.reflect(large, vec2(1.0, 0.0)).x == -math.F32_MAX);
+    let value = vec<f64, 4>(1.0, 2.0, 3.0, 4.0);
+    let axis = vec<f64, 4>(0.0, 0.0, 0.0, 1.0e-290);
+    println(math.project_onto(value, axis).w == 4.0);
+    println(math.slide(value, axis).w == 0.0);
+    println(math.reflect(value, axis).w == -4.0);
+}

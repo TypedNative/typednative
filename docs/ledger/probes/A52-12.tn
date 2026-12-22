@@ -1,0 +1,9 @@
+// A52-12: `unknown` is not Copy (Phase 52 rev 4) but the checker lets a value be moved twice.
+// Fixed = rejects with E0801 (use of moved value).
+function take(move x: unknown): void { }
+function main(): void {
+    let a: unknown = 7;
+    take(a);
+    take(a);
+    print(11);
+}

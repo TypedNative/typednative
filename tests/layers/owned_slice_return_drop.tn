@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): a returned owned `[H]` is moved to the caller; the
+// callee does not drop it and the caller drops it exactly once.
+
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+function make(): [H] {
+    return [H(1), H(2)];
+}
+
+function main(): void {
+    let xs = make();
+    print("| ");
+}

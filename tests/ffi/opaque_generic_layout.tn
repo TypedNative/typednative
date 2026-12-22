@@ -1,0 +1,23 @@
+//@ compile-fail
+// Phase 49 §3.7 rev 11 (P49.3.7.2): a layout query over a generic parameter is
+// checked against each concrete instance; an `@opaque` argument has no complete
+// layout (E4908).
+@opaque
+@repr(C)
+struct Opaque { }
+
+function bytes<T>(): u64 {
+    //~ ERROR E4908
+    return size_of<T>();
+}
+
+function declared_size<T>(): i64 {
+    //~ ERROR E4908
+    return T.Size;
+}
+
+function main(): i32 {
+    print(bytes<Opaque>());
+    print(declared_size<Opaque>());
+    return 0;
+}

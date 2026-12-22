@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 50 §3.3: a `..end` descriptor's spec struct declares only an end, so
+// reading `start` is rejected rather than yielding the aggregate's zero
+// sentinel.
+function main(): void {
+    let t = ..3;
+    print(t.start);
+}

@@ -1,0 +1,33 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.pow(2.0, 10.0) == 1024.0);
+    println(math.pow(9.0, 0.5) == 3.0);
+    println(math.is_nan(math.pow(-2.0, 0.5)));
+    println(math.pow(0.0, 0.0) == 1.0);
+    println(math.powi(-2.0, 3) == -8.0 && math.powi(-2.0, -3) == -0.125);
+    let min_exponent: i32 = -2147483648;
+    println(math.powi(-1.0, min_exponent) == 1.0);
+    println(math.powi(2.0, -1074) == math.F64_MIN_POSITIVE / 4503599627370496.0);
+    println(math.is_infinite(math.powi(2.0, 1024)));
+    let pole = math.powi(-0.0, -3);
+    println(math.is_infinite(pole) && math.signbit(pole));
+    println(math.signbit(math.powi(-0.0, 3)) && !math.signbit(math.powi(-0.0, 2)));
+    println(abs(math.cbrt(-27.0) + 3.0) < 1.0e-14);
+    println(math.signbit(math.cbrt(-0.0)));
+    let x: f32 = -1.0;
+    let odd: f32 = math.powi(x, 16777217);
+    println(odd == x);
+    let a: f32 = 4.0;
+    let b: f32 = 0.5;
+    let root: f32 = math.pow(a, b);
+    let exponent: f64 = 1.5;
+    println(math.pow_f64(a, exponent) == 8.0);
+    let cube: f32 = math.cbrt(-a * a * a);
+    println(root == 2.0 && abs(cube + a) < 1.0e-5);
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.pow(nan, 0.0) == 1.0 && math.powi(nan, 0) == 1.0);
+    println(math.is_nan(math.cbrt(nan)) && math.cbrt(-inf) == -inf);
+}

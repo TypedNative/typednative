@@ -1,0 +1,22 @@
+//@ run-pass
+// Non-lexical lifetimes: a read ends at its last use, so a later write is fine.
+// A11-07: the fixture now has an entry point, so it is **executed** instead of
+// being check-only; the expected output is the read's print ("{ name: Dan }").
+// The write through `b` must not disturb the value (nothing is printed after it).
+
+struct User {
+    name: string,
+}
+
+function f(u: User): void {
+    let read a = u;
+    print(a);
+
+    let write b = u;
+    b.name = "Daniel";
+}
+
+function main(): void {
+    let u = User(`Dan`);
+    f(u);
+}

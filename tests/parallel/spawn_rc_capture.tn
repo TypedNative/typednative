@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 47 §6.4/§7 + Phase 50 §5.3 (A50-owning-storage-02): a `spawn` body owns
+// the work it runs, so every enclosing place it names crosses a worker boundary by
+// value and must be `ThreadTransferable`. A confined `Rc<T>` is not: E4702.
+import alloc.rc;
+
+function main(): void {
+    let read r = alloc.rc.Rc<i32>.new(1); //~ ERROR E4702
+    parallel {
+        spawn {
+            print(r.strong_count());
+        };
+    }
+}

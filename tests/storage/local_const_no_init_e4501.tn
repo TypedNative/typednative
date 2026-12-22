@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4501
+// Phase 45 rev 19 (A45-04): a local `const` requires an initializer.
+function main(): void {
+    const N: i32;
+    print(1);
+}

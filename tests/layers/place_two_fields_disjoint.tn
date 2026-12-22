@@ -1,0 +1,45 @@
+//@ run-pass
+// BLK-3 slice 3 (Phase 41 rev 15, Phase 11 rev 7): the receiver's access names the field it
+// covers, so two accessors of one owner with disjoint paths hand out two write places at once,
+// and a `read self.pos` call reads another field while both are live.
+struct Vel {
+    x: i32,
+}
+
+struct Hp {
+    v: i32,
+}
+
+struct Row {
+    vel: Ptr<Vel>,
+    hp: Ptr<Hp>,
+    pos: i32,
+}
+
+extension Row {
+    trusted function velocity(write self.vel): write Vel {
+        return place(self.vel);
+    }
+
+    trusted function health(write self.hp): write Hp {
+        return place(self.hp);
+    }
+
+    function position(read self.pos): i32 {
+        return self.pos;
+    }
+}
+
+trusted function main(): void {
+    let write v = Vel(1);
+    let write h = Hp(10);
+    let write row = Row(Ptr<Vel>.from_address(address_of(v)), Ptr<Hp>.from_address(address_of(h)), 5);
+    let write a = row.velocity();
+    let write b = row.health();
+    let p = row.position();
+    a.x = a.x + p;
+    b.v = b.v + 1;
+    print(v.x);
+    print(" ");
+    print(h.v);
+}

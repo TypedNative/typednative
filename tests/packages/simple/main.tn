@@ -1,0 +1,4 @@
+//@ run-pass
+function main(): void {
+    print("simple package");
+}

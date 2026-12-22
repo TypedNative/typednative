@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a): an element of an array of views is a view of the owner, so returning it escapes the local it views: E5410.
+function f(): Slice<u8> {
+    let write inner: Slice<u8> = [1, 2];
+    let write grid: Slice<Slice<u8>> = [inner[0..2]];
+    return grid[0];
+}
+function main(): void {
+    let g = f();
+    print(g[0]);
+}

@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 23 call-return alias (G08): `first` returns only its first argument,
+// so the result shares an alias group with `c1` but not `c2`. Storing through
+// the result while reading `c2` is disjoint. The coarse rule linked the
+// result to every argument (false E1001, plus E1103s on the result move
+// through the merged group). Borrow-qualified parameters keep the call
+// itself move-free.
+
+class Counter { n: i32, }
+
+function first(read a: Counter, read b: Counter): Counter { return a; }
+
+function main(): void {
+    let c1 = Counter(0);
+    let c2 = Counter(0);
+    let read x = c2.n;
+    let d = first(c1, c2);
+    d.n = 1;
+    print(x);
+    print(d.n);
+}

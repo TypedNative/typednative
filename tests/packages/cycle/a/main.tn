@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E4407
+function main(): void {
+}

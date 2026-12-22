@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4602
+// A01-07 (P46 rev 8): an arm after an `else` fallback is unreachable and reports E4602
+// (phase 46 is the applicable phase for the diagnostic). It is not a parse error, so
+// the spec-defined code is pinned here; see the A01-07 ledger row for the open
+// conflict with P01 §11.9 and design-alignment rule 5.
+enum E { A, B }
+
+function main(): i32 {
+    let e = E.A;
+    let x = match (e) {
+        else => 6,
+        .A => 5,
+    };
+    print(x);
+    return 0;
+}

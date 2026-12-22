@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4509
+// Phase 45 increment 6: a local `static let` follows the same lifecycle —
+// moving out of it leaves the storage `Moved`, and the read is rejected.
+
+function main(): void {
+    static let cached: i32 = 5;
+    let taken: i32 = move cached;
+    print(cached);
+    print(taken);
+}

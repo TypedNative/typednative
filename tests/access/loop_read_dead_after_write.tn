@@ -1,0 +1,21 @@
+//@ run-pass
+// A11-04 (accept, the probe's loop shape): `r` is read in the loop only on the last iteration,
+// and the write follows that read on the same path, then `break`. `r` is dead at the write, so
+// the write is not a conflict, even though `r` is live at the loop head (back edge).
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 2) {
+        if (i == 1) {
+            print(r.x);
+            s.x = 5;
+            break;
+        }
+        i = i + 1;
+    }
+    print(s.x);
+}

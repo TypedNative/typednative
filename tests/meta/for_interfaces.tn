@@ -1,0 +1,45 @@
+//@ run-pass
+// Phase 35: `for type I of T.Interfaces` structural interface iteration, for a
+// concrete type and through a generic parameter.
+
+interface Tagged {
+    function tag(read self): i32;
+}
+
+interface Named {
+    function name(read self): i32;
+}
+
+struct Sprite {
+    tex: i32,
+}
+
+Sprite implements Tagged {
+    function tag(read self): i32 {
+        return self.tex;
+    }
+}
+
+Sprite implements Named {
+    function name(read self): i32 {
+        return self.tex;
+    }
+}
+
+function describe(): void {
+    for type I of Sprite.Interfaces {
+        print(I.type_name());
+    }
+}
+
+function describe_generic<T>(value: T): void {
+    let v = value;
+    for type I of T.Interfaces {
+        print(I.type_name());
+    }
+}
+
+function main(): void {
+    describe();
+    describe_generic(Sprite(7));
+}

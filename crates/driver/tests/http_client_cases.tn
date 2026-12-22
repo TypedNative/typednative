@@ -1,0 +1,999 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import core.task as task;
+import std.context;
+import std.env;
+import std.http as http;
+import std.net as net;
+import std.time as time;
+
+function expected_error(read error: http.HttpError<net.NetError>, mode: u16): bool {
+    match (error) {
+        .HeaderLimit => { return mode == 3; },
+        .InvalidResponse => { return mode == 4 || mode == 11; },
+        .UnexpectedEof => { return mode == 5; },
+        .Cancelled => { return mode == 6 || mode == 9; },
+        .TimedOut => { return mode == 7 || mode == 8; },
+        .Transport(io) => {
+            match (io) { .TimedOut => { return mode == 7 || mode == 8; }, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+}
+
+function verify_body(read bytes: arrays.Array<u8>, mode: u16): bool {
+    if (mode == 2) { return bytes.len() == 0; }
+    if (bytes.len() != 9) { return false; }
+    let wanted: [u8] = [87, 105, 107, 105, 112, 101, 100, 105, 97];
+    let i: usize = 0;
+    while (i < bytes.len()) {
+        if (bytes.slice()[i] != wanted[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+function blocking(read authority: net.NetAuthority, port: u16, mode: u16): bool {
+    let token = cancel.CancelToken.new();
+    let method = http.Method.Get;
+    if (mode == 2) { method = http.Method.Head; }
+    let duration = time.Duration(3000000000);
+    if (mode == 7) { duration = time.Duration(700000000); }
+    if (mode == 8) { duration = time.Duration(1000000000); }
+    let limit: usize = 4096;
+    if (mode == 3) { limit = 96; }
+    if (mode == 9) { token.cancel(); }
+    let response = try http.request(authority, net.SocketAddr.loopback_v4(port), method,
+        "localhost", "/demo", limit, token, time.Deadline.after(duration))
+        else (let err) { return expected_error(err, mode); };
+    if (response.status() != 200 || response.header_bytes().len() < 19) { return false; }
+    if (mode == 0) {
+        match (response.wait_for_peer_close()) {
+            Err(.InvalidState) => {},
+            _ => { return false; },
+        }
+    }
+    if (mode == 1) {
+        let fields = response.headers();
+        let a = try fields.find_from("SET-COOKIE", 0) else { return false; };
+        let b = try fields.find_from("set-cookie", a + 1) else { return false; };
+        let name = try fields.name_at(b) else { return false; };
+        let value = try fields.value_at(b) else { return false; };
+        if (fields.len() != 3 || b != a + 1 || name[0] != 115 || value.len() != 3 ||
+            value[0] != 99 || value[2] != 255) { return false; }
+        match (response.trailers()) { some(_) => { return false; }, none => {} }
+    }
+    if (mode == 6) { token.cancel(); }
+    let output = arrays.Array<u8>.new();
+    let buf = arrays.Array<u8>.new(); buf.resize(3, 0);
+    while (true) {
+        let n = try response.read_body(write buf.slice_mut()) else (let err) { return expected_error(err, mode); };
+        if (n == 0) {
+            if (mode == 1) {
+                let trailer = try response.trailers() else { return false; };
+                let i = try trailer.find_from("x-final", 0) else { return false; };
+                let value = try trailer.value_at(i) else { return false; };
+                if (trailer.len() != 1 || value.len() != 3 || value[0] != 121) { return false; }
+            }
+            if (mode == 0) {
+                let closed = try response.wait_for_peer_close() else { return false; };
+                let again = try response.wait_for_peer_close() else { return false; };
+            }
+            return verify_body(output, mode) && (mode < 3 || mode == 10);
+        }
+        for byte of buf.slice()[0..n] { output.push(byte); }
+        if (output.len() > 9) { return false; }
+    }
+}
+
+async function asynchronous(read authority: net.NetAuthority, port: u16, mode: u16): bool {
+    let token = cancel.CancelToken.new();
+    let method = http.Method.Get;
+    if (mode == 2) { method = http.Method.Head; }
+    let duration = time.Duration(3000000000);
+    if (mode == 7) { duration = time.Duration(700000000); }
+    if (mode == 8) { duration = time.Duration(1000000000); }
+    let limit: usize = 4096;
+    if (mode == 3) { limit = 96; }
+    if (mode == 9) { token.cancel(); }
+    let response = try await http.request_async(authority, net.SocketAddr.loopback_v4(port), method,
+        "localhost", "/demo", limit, token, time.Deadline.after(duration))
+        else (let err) { return expected_error(err, mode); };
+    if (response.status() != 200 || response.header_bytes().len() < 19) { return false; }
+    if (mode == 0) {
+        match (await response.wait_for_peer_close()) {
+            Err(.InvalidState) => {},
+            _ => { return false; },
+        }
+    }
+    if (mode == 1) {
+        let fields = response.headers();
+        let a = try fields.find_from("SET-COOKIE", 0) else { return false; };
+        let b = try fields.find_from("set-cookie", a + 1) else { return false; };
+        let name = try fields.name_at(b) else { return false; };
+        let value = try fields.value_at(b) else { return false; };
+        if (fields.len() != 3 || b != a + 1 || name[0] != 115 || value.len() != 3 ||
+            value[0] != 99 || value[2] != 255) { return false; }
+        match (response.trailers()) { some(_) => { return false; }, none => {} }
+    }
+    if (mode == 6) { token.cancel(); }
+    let output = arrays.Array<u8>.new();
+    let buf = arrays.Array<u8>.new(); buf.resize(3, 0);
+    while (true) {
+        let n = try await response.read_body(write buf.slice_mut()) else (let err) { return expected_error(err, mode); };
+        if (n == 0) {
+            if (mode == 1) {
+                let trailer = try response.trailers() else { return false; };
+                let i = try trailer.find_from("x-final", 0) else { return false; };
+                let value = try trailer.value_at(i) else { return false; };
+                if (trailer.len() != 1 || value.len() != 3 || value[0] != 121) { return false; }
+            }
+            if (mode == 0) {
+                let closed = try await response.wait_for_peer_close() else { return false; };
+                let again = try await response.wait_for_peer_close() else { return false; };
+            }
+            return verify_body(output, mode) && (mode < 3 || mode == 10);
+        }
+        for byte of buf.slice()[0..n] { output.push(byte); }
+        if (output.len() > 9) { return false; }
+    }
+}
+
+function upload_headers(which: u16): arrays.Array<http.Header> {
+    let headers = arrays.Array<http.Header>.new();
+    if (which == 16) {
+        headers.push(http.Header("X-Test", "value\r\nInjected: yes"));
+    } else if (which == 20) {
+        headers.push(http.Header("cOnTeNt-LeNgTh", "123"));
+    } else if (which == 21) {
+        headers.push(http.Header("X-Large", "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"));
+    } else {
+        headers.push(http.Header("Content-Type", "application/octet-stream"));
+        headers.push(http.Header("X-Trace", "first"));
+        headers.push(http.Header("X-Trace", "second"));
+        headers.push(http.Header("X-Empty", ""));
+    }
+    return headers;
+}
+
+function upload_error(read error: http.HttpError<net.NetError>, which: u16): bool {
+    match (error) {
+        .Cancelled => { return which == 15; },
+        .TimedOut => { return which == 17; },
+        .InvalidRequest => { return which == 16 || which == 20; },
+        .HeaderLimit => { return which == 21; },
+        .Transport(io) => {
+            match (io) { .TimedOut => { return which == 17; }, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+}
+
+function upload(read authority: net.NetAuthority, port: u16, which: u16): bool {
+    let token = cancel.CancelToken.new();
+    let endpoint = net.SocketAddr.loopback_v4(port);
+    let method = http.Method.Post;
+    let body = http.BodyLength.Known(5);
+    let header_limit: usize = 4096;
+    let duration = time.Duration(3000000000);
+    if (which == 13) { method = http.Method.Put; body = http.BodyLength.Chunked; }
+    if (which == 17) { duration = time.Duration(400000000); body = http.BodyLength.Chunked; }
+    if (which == 19) { body = http.BodyLength.Known(0); }
+    if (which == 21) { header_limit = 96; }
+    let deadline = time.Deadline.after(duration);
+    let headers = upload_headers(which);
+    if (which == 18) {
+        let response = try http.request_headers(authority, endpoint, http.Method.Get, "localhost",
+            "/demo", headers, header_limit, token, deadline) else { return false; };
+        return response.status() == 204;
+    }
+    let request = try http.request_upload(authority, endpoint, method, "localhost",
+        "/demo", headers, body, header_limit, token, deadline)
+        else (let err) { return upload_error(err, which); };
+    if (request.status() != 0 || request.header_bytes().len() != 0) { return false; }
+
+    let first: [u8] = [0, 255];
+    let second: [u8] = [65, 13, 10];
+    let oversized: [u8] = [1, 2, 3, 4, 5, 6];
+    let empty = arrays.Array<u8>.new();
+    if (which == 14) {
+        match (request.finish_upload()) { Err(.BodyLengthMismatch) => {}, else => { return false; } }
+        match (request.write_body(oversized)) { Err(.BodyLengthMismatch) => {}, else => { return false; } }
+    }
+    if (which == 15) {
+        token.cancel();
+        match (request.write_body(first)) { Err(.Cancelled) => {}, else => { return false; } }
+        match (request.finish_upload()) { Err(.InvalidState) => { return true; }, else => { return false; } }
+    }
+    if (which == 17) {
+        let chunk = arrays.Array<u8>.new(); chunk.resize(65536, 65);
+        let i = 0;
+        while (i < 512) {
+            let sent = try request.write_body(chunk.slice()) else (let err) { return upload_error(err, which); };
+            i = i + 1;
+        }
+        return false;
+    }
+    let skipped = try request.write_body(empty.slice()) else { return false; };
+    if (which != 19) {
+        let sent = try request.write_body(first) else { return false; };
+        let sent_tail = try request.write_body(second) else { return false; };
+    }
+    let done = try request.finish_upload() else { return false; };
+    if (request.status() != 200) { return false; }
+    let output = arrays.Array<u8>.new(); output.resize(2, 0);
+    let n = try request.read_body(write output.slice_mut()) else { return false; };
+    if (n != 2 || output.slice()[0] != 111 || output.slice()[1] != 107) { return false; }
+    let eof = try request.read_body(write output.slice_mut()) else { return false; };
+    return eof == 0;
+}
+
+async function upload_async(read authority: net.NetAuthority, port: u16, which: u16): bool {
+    let token = cancel.CancelToken.new();
+    let endpoint = net.SocketAddr.loopback_v4(port);
+    let method = http.Method.Post;
+    let body = http.BodyLength.Known(5);
+    let header_limit: usize = 4096;
+    let duration = time.Duration(3000000000);
+    if (which == 13) { method = http.Method.Put; body = http.BodyLength.Chunked; }
+    if (which == 17) { duration = time.Duration(400000000); body = http.BodyLength.Chunked; }
+    if (which == 19) { body = http.BodyLength.Known(0); }
+    if (which == 21) { header_limit = 96; }
+    let deadline = time.Deadline.after(duration);
+    let headers = upload_headers(which);
+    if (which == 18) {
+        let response = try await http.request_headers_async(authority, endpoint, http.Method.Get, "localhost",
+            "/demo", headers, header_limit, token, deadline) else { return false; };
+        return response.status() == 204;
+    }
+    let request = try await http.request_upload_async(authority, endpoint, method, "localhost",
+        "/demo", headers, body, header_limit, token, deadline)
+        else (let err) { return upload_error(err, which); };
+    if (request.status() != 0 || request.header_bytes().len() != 0) { return false; }
+
+    let first: [u8] = [0, 255];
+    let second: [u8] = [65, 13, 10];
+    let oversized: [u8] = [1, 2, 3, 4, 5, 6];
+    let empty = arrays.Array<u8>.new();
+    if (which == 14) {
+        match (await request.finish_upload()) { Err(.BodyLengthMismatch) => {}, else => { return false; } }
+        match (await request.write_body(oversized)) { Err(.BodyLengthMismatch) => {}, else => { return false; } }
+    }
+    if (which == 15) {
+        token.cancel();
+        match (await request.write_body(first)) { Err(.Cancelled) => {}, else => { return false; } }
+        match (await request.finish_upload()) { Err(.InvalidState) => { return true; }, else => { return false; } }
+    }
+    if (which == 17) {
+        let chunk = arrays.Array<u8>.new(); chunk.resize(65536, 65);
+        let i = 0;
+        while (i < 512) {
+            let sent = try await request.write_body(chunk.slice()) else (let err) { return upload_error(err, which); };
+            i = i + 1;
+        }
+        return false;
+    }
+    let skipped = try await request.write_body(empty.slice()) else { return false; };
+    if (which != 19) {
+        let sent = try await request.write_body(first) else { return false; };
+        let sent_tail = try await request.write_body(second) else { return false; };
+    }
+    let done = try await request.finish_upload() else { return false; };
+    if (request.status() != 200) { return false; }
+    let output = arrays.Array<u8>.new(); output.resize(2, 0);
+    let n = try await request.read_body(write output.slice_mut()) else { return false; };
+    if (n != 2 || output.slice()[0] != 111 || output.slice()[1] != 107) { return false; }
+    let eof = try await request.read_body(write output.slice_mut()) else { return false; };
+    return eof == 0;
+}
+
+function expect_timeout(read err: http.HttpError<net.NetError>, which: u16): bool {
+    if (which != 24) { return false; }
+    match (err) {
+        .TimedOut => { return true; },
+        .Transport(io) => { match (io) { .TimedOut => { return true; }, _ => { return false; } } },
+        _ => { return false; }
+    }
+}
+
+function upload_expect(read authority: net.NetAuthority, port: u16, which: u16): bool {
+    let token = cancel.CancelToken.new();
+    let endpoint = net.SocketAddr.loopback_v4(port);
+    let duration = time.Duration(3000000000);
+    if (which == 24) { duration = time.Duration(1000000000); }
+    let headers = upload_headers(which);
+    let request = try http.request_upload_expect(authority, endpoint, http.Method.Post, "localhost",
+        "/demo", headers, http.BodyLength.Known(5), 4096, token, time.Deadline.after(duration))
+        else (let err) { return expect_timeout(err, which); };
+    if (which == 23) {
+        return !request.upload_ready() && request.status() == 417;
+    }
+    if (which != 22 || !request.upload_ready() || request.status() != 0) { return false; }
+    let hints = try request.informational_head(0) else { return false; };
+    let proceed = try request.informational_head(1) else { return false; };
+    if (hints.len() != 43 || hints.slice()[11] != 51 || proceed.slice()[11] != 48) { return false; }
+    let bytes: [u8] = [0, 255, 65, 13, 10];
+    let sent = try request.write_body(bytes) else { return false; };
+    let completed = try request.finish_upload() else { return false; };
+    return !request.upload_ready() && request.status() == 200;
+}
+
+async function upload_expect_async(read authority: net.NetAuthority, port: u16, which: u16): bool {
+    let token = cancel.CancelToken.new();
+    let endpoint = net.SocketAddr.loopback_v4(port);
+    let duration = time.Duration(3000000000);
+    if (which == 24) { duration = time.Duration(1000000000); }
+    let headers = upload_headers(which);
+    let request = try await http.request_upload_expect_async(authority, endpoint, http.Method.Post, "localhost",
+        "/demo", headers, http.BodyLength.Known(5), 4096, token, time.Deadline.after(duration))
+        else (let err) { return expect_timeout(err, which); };
+    if (which == 23) {
+        return !request.upload_ready() && request.status() == 417;
+    }
+    if (which != 22 || !request.upload_ready() || request.status() != 0) { return false; }
+    let hints = try request.informational_head(0) else { return false; };
+    let proceed = try request.informational_head(1) else { return false; };
+    if (hints.len() != 43 || hints.slice()[11] != 51 || proceed.slice()[11] != 48) { return false; }
+    let bytes: [u8] = [0, 255, 65, 13, 10];
+    let sent = try await request.write_body(bytes) else { return false; };
+    let completed = try await request.finish_upload() else { return false; };
+    return !request.upload_ready() && request.status() == 200;
+}
+
+function url_request(read authority: net.NetAuthority, read url: http.Url, upload: bool): bool {
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(3000000000));
+    if (upload) {
+        let headers = arrays.Array<http.Header>.new();
+        let request = try http.request_url_upload(authority, url, http.Method.Post, headers,
+            http.BodyLength.Known(3), 4096, token, deadline) else { return false; };
+        let body: [u8] = [1, 2, 3];
+        let sent = try request.write_body(body) else { return false; };
+        let done = try request.finish_upload() else { return false; };
+        return request.status() == 204;
+    }
+    let response = try http.request_url(authority, url, http.Method.Get, 4096, token, deadline)
+        else { return false; };
+    return response.status() == 204;
+}
+
+async function url_request_async(read authority: net.NetAuthority, read url: http.Url, upload: bool): bool {
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(3000000000));
+    if (upload) {
+        let headers = arrays.Array<http.Header>.new();
+        let request = try await http.request_url_upload_async(authority, url, http.Method.Post, headers,
+            http.BodyLength.Known(3), 4096, token, deadline) else { return false; };
+        let body: [u8] = [1, 2, 3];
+        let sent = try await request.write_body(body) else { return false; };
+        let done = try await request.finish_upload() else { return false; };
+        return request.status() == 204;
+    }
+    let response = try await http.request_url_async(authority, url, http.Method.Get, 4096, token, deadline)
+        else { return false; };
+    return response.status() == 204;
+}
+function method_request(read authority: net.NetAuthority, read url: http.Url, which: u16): bool {
+    let name = "MiXeD-PROPFIND";
+    if (which == 29) { name = "HEAD"; }
+    if (which == 30) { name = "PATCH"; }
+    if (which == 31) { name = "CONNECT"; }
+    let method = try http.MethodToken.parse(name) else { return false; };
+    let headers = arrays.Array<http.Header>.new();
+    let body: http.BodyLength? = none;
+    if (which == 30) { body = http.BodyLength.Known(2); }
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(3000000000));
+    let response = try http.request_url_with_method(authority, url, method, headers, body, 4096, token, deadline)
+        else (let err) {
+            match (err) { .InvalidRequest => { return which == 31; }, _ => { return false; } }
+        };
+    if (which == 30) {
+        let bytes: [u8] = [0, 255];
+        let sent = try response.write_body(bytes) else { return false; };
+        let done = try response.finish_upload() else { return false; };
+    }
+    let output = arrays.Array<u8>.new(); output.resize(1, 0);
+    let count = try response.read_body(write output.slice_mut()) else { return false; };
+    return response.status() == 200 && count == 0;
+}
+
+async function method_request_async(read authority: net.NetAuthority, read url: http.Url, which: u16): bool {
+    let name = "MiXeD-PROPFIND";
+    if (which == 29) { name = "HEAD"; }
+    if (which == 30) { name = "PATCH"; }
+    if (which == 31) { name = "CONNECT"; }
+    let method = try http.MethodToken.parse(name) else { return false; };
+    let headers = arrays.Array<http.Header>.new();
+    let body: http.BodyLength? = none;
+    if (which == 30) { body = http.BodyLength.Known(2); }
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(3000000000));
+    let response = try await http.request_url_with_method_async(authority, url, method, headers, body, 4096, token, deadline)
+        else (let err) {
+            match (err) { .InvalidRequest => { return which == 31; }, _ => { return false; } }
+        };
+    if (which == 30) {
+        let bytes: [u8] = [0, 255];
+        let sent = try await response.write_body(bytes) else { return false; };
+        let done = try await response.finish_upload() else { return false; };
+    }
+    let output = arrays.Array<u8>.new(); output.resize(1, 0);
+    let count = try await response.read_body(write output.slice_mut()) else { return false; };
+    return response.status() == 200 && count == 0;
+}
+
+// Exact receive boundaries expose overwrites of the prefetched final response.
+struct ContinuePeer { reads: usize, writes: usize, break_prefix: bool }
+
+function continue_read(write peer: ContinuePeer, write output: Slice<u8>): Result<usize, i32> {
+    let available = match (peer.reads) {
+        0 => "HTTP/1.1 100 Continue\r\n\r",
+        1 => "\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+        _ => "",
+    };
+    let bytes = strings.string_view(available).as_bytes();
+    if (bytes.len() > output.len()) { return Err(1); }
+    for i of 0..bytes.len() { output[i] = bytes[i]; }
+    peer.reads = peer.reads + 1;
+    return Ok(bytes.len());
+}
+
+ContinuePeer implements net.Transport<i32>, core.io.Reader<i32>, core.io.Writer<i32>, core.io.Flush<i32> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, i32> {
+        return continue_read(write self, write buffer);
+    }
+    function write_bytes(write self, read buffer: Slice<u8>): Result<usize, i32> { return Ok(buffer.len()); }
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, i32> { return Err(1); }
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, i32> { return Err(1); }
+    function flush(write self): Result<void, i32> { return Ok(()); }
+    function read_cancellable(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, i32> {
+        return continue_read(write self, write buffer);
+    }
+    function write_cancellable(write self, read buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, i32> {
+        return Ok(buffer.len());
+    }
+    function flush_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, i32> { return Ok(()); }
+    function shutdown_write_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, i32> { return Ok(()); }
+    function close(move self): Result<void, i32> { return Ok(()); }
+}
+
+ContinuePeer implements net.AsyncTransport<i32> {
+    async function read_async_cancellable(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, i32> {
+        return continue_read(write self, write buffer);
+    }
+    async function write_async_cancellable(write self, read buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, i32> {
+        self.writes = self.writes + 1;
+        if (self.break_prefix && self.writes == 2) {
+            await core.task.yield_now();
+            if (buffer.len() != 3 || buffer[0] != 49 || buffer[1] != 13 || buffer[2] != 10) { return Err(1); }
+            return Ok(1);
+        }
+        if (self.break_prefix && self.writes == 3) {
+            await core.task.yield_now();
+            if (buffer.len() != 2 || buffer[0] != 13 || buffer[1] != 10) { return Err(1); }
+            return Err(2);
+        }
+        return Ok(buffer.len());
+    }
+    async function shutdown_write_async_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, i32> { return Ok(()); }
+}
+
+function prefetched_final(): bool {
+    let token = cancel.CancelToken.new();
+    let headers = arrays.Array<http.Header>.new();
+    let exchange = try http.begin_upload_expect<ContinuePeer, i32>(ContinuePeer(0, 0, false),
+        http.Method.Post, "localhost", "/", headers, http.BodyLength.Chunked, 4096, token, time.Deadline.never())
+        else { return false; };
+    if (!exchange.upload_ready()) { return false; }
+    match (exchange.body_state()) { .Pending => {}, _ => { return false; } }
+    let bytes: [u8] = [255];
+    let sent = try exchange.write_body(bytes) else { return false; };
+    let finished = try exchange.finish_upload() else { return false; };
+    if (exchange.upload_ready() || exchange.status() != 200) { return false; }
+    match (exchange.body_state()) { .Open => {}, _ => { return false; } }
+    let result = arrays.Array<u8>.new();
+    result.resize(2, 0);
+    let count = try exchange.read_body(write result.slice_mut()) else { return false; };
+    if (count != 2 || result.slice()[0] != 111 || result.slice()[1] != 107) { return false; }
+    match (exchange.body_state()) { .Complete => { return true; }, _ => { return false; } }
+}
+
+async function prefetched_final_async(): bool {
+    let token = cancel.CancelToken.new();
+    let headers = arrays.Array<http.Header>.new();
+    let exchange = try await http.begin_upload_expect_async<ContinuePeer, i32>(ContinuePeer(0, 0, false),
+        http.Method.Post, "localhost", "/", headers, http.BodyLength.Chunked, 4096, token, time.Deadline.never())
+        else { return false; };
+    if (!exchange.upload_ready()) { return false; }
+    match (exchange.body_state()) { .Pending => {}, _ => { return false; } }
+    let bytes: [u8] = [255];
+    let sent = try await exchange.write_body(bytes) else { return false; };
+    let finished = try await exchange.finish_upload() else { return false; };
+    if (exchange.upload_ready() || exchange.status() != 200) { return false; }
+    match (exchange.body_state()) { .Open => {}, _ => { return false; } }
+    let result = arrays.Array<u8>.new();
+    result.resize(2, 0);
+    let count = try await exchange.read_body(write result.slice_mut()) else { return false; };
+    if (count != 2 || result.slice()[0] != 111 || result.slice()[1] != 107) { return false; }
+    match (exchange.body_state()) { .Complete => { return true; }, _ => { return false; } }
+}
+
+async function interrupted_chunk_prefix(): bool {
+    let token = cancel.CancelToken.new();
+    let headers = arrays.Array<http.Header>.new();
+    let exchange = try await http.begin_upload_expect_async<ContinuePeer, i32>(
+        ContinuePeer(0, 0, true), http.Method.Post, "localhost", "/", headers,
+        http.BodyLength.Chunked, 4096, token, time.Deadline.never()) else { return false; };
+    let bytes: [u8] = [255];
+    match (await exchange.write_body(bytes)) {
+        Err(.Transport(2)) => {},
+        _ => { return false; },
+    }
+    match (exchange.body_state()) { .Failed => {}, _ => { return false; } }
+    match (await exchange.finish_upload()) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+}
+
+function persistent(read authority: net.NetAuthority, read one: http.Url, read two: http.Url, mode: u16): bool {
+    let token = cancel.CancelToken.new();
+    let headers = arrays.Array<http.Header>.new();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    let exchange = try http.request_persistent_url(authority, one, http.Method.Get, headers, none, 4096, token, deadline)
+        else { return false; };
+    if (exchange.can_request_next()) { return false; }
+    match (exchange.next_request(two, http.Method.Get, headers, none, token, deadline)) {
+        Err(.InvalidState) => {}, _ => { return false; },
+    }
+    if (mode == 35) { return true; } // Drop with an unread body.
+    if (mode == 38) {
+        let large = arrays.Array<u8>.new();
+        large.resize(4055, 0);
+        let remaining: usize = 4055;
+        while (remaining != 0) {
+            let count = try exchange.read_body(write large.slice_mut()) else { return false; };
+            if (count == 0 || count > remaining) { return false; }
+            remaining = remaining - count;
+        }
+        if (exchange.can_request_next()) { return false; }
+        match (exchange.next_request(two, http.Method.Head, headers, none, token, deadline)) {
+            Err(.InvalidState) => { return true; }, _ => { return false; },
+        }
+    }
+    let buf = arrays.Array<u8>.new(); buf.resize(3, 0);
+    let used: usize = 0;
+    while (used < 3) {
+        let n = try exchange.read_body(write buf.slice_mut()[used..3]) else { return false; };
+        if (n == 0) { return false; }
+        used = used + n;
+    }
+    let done = try exchange.read_body(write buf.slice_mut()) else { return false; };
+    if (done != 0 || buf.slice()[0] != 97 || buf.slice()[1] != 98 || buf.slice()[2] != 99) { return false; }
+    if (mode != 33 && mode != 37) { return !exchange.can_request_next(); }
+    if (!exchange.can_request_next()) { return false; }
+    let trail = try exchange.trailers() else { return false; };
+    if (trail.len() != 1) { return false; }
+    let alien = try http.Url.parse("https://example.test/elsewhere") else { return false; };
+    match (exchange.next_request(alien, http.Method.Head, headers, none, token, deadline)) {
+        Err(.InvalidRequest) => {}, _ => { return false; },
+    }
+    let cancelled = cancel.CancelToken.new(); cancelled.cancel();
+    match (exchange.next_request(two, http.Method.Head, headers, none, cancelled, deadline)) {
+        Err(.Cancelled) => {}, _ => { return false; },
+    }
+    if (mode == 37) {
+        match (exchange.next_request(two, http.Method.Head, headers, none, token, deadline)) {
+            Err(.UnexpectedEof) => {}, _ => { return false; },
+        }
+        if (exchange.can_request_next()) { return false; }
+        match (exchange.next_request(two, http.Method.Head, headers, none, token, deadline)) {
+            Err(.InvalidState) => { return true; }, _ => { return false; },
+        }
+    }
+    let next = try exchange.next_request(two, http.Method.Head, headers, none, token, deadline) else { return false; };
+    if (exchange.status() != 200 || !exchange.can_request_next()) { return false; }
+    match (exchange.trailers()) { none => {}, _ => { return false; } }
+    let upload = try exchange.next_request(two, http.Method.Post, headers, http.BodyLength.Known(3), token, deadline)
+        else { return false; };
+    let body: [u8] = [120, 121, 122];
+    let sent = try exchange.write_body(body) else { return false; };
+    let final = try exchange.finish_upload() else { return false; };
+    return exchange.status() == 204 && !exchange.can_request_next();
+}
+
+async function persistent_async(read authority: net.NetAuthority, read one: http.Url, read two: http.Url, mode: u16): bool {
+    let token = cancel.CancelToken.new();
+    let headers = arrays.Array<http.Header>.new();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    let exchange = try await http.request_persistent_url_async(authority, one, http.Method.Get, headers, none, 4096, token, deadline)
+        else { return false; };
+    if (exchange.can_request_next()) { return false; }
+    match (await exchange.next_request(two, http.Method.Get, headers, none, token, deadline)) {
+        Err(.InvalidState) => {}, _ => { return false; },
+    }
+    if (mode == 35) { return true; } // Drop with an unread body.
+    if (mode == 38) {
+        let large = arrays.Array<u8>.new();
+        large.resize(4055, 0);
+        let remaining: usize = 4055;
+        while (remaining != 0) {
+            let count = try await exchange.read_body(write large.slice_mut()) else { return false; };
+            if (count == 0 || count > remaining) { return false; }
+            remaining = remaining - count;
+        }
+        if (exchange.can_request_next()) { return false; }
+        match (await exchange.next_request(two, http.Method.Head, headers, none, token, deadline)) {
+            Err(.InvalidState) => { return true; }, _ => { return false; },
+        }
+    }
+    let buf = arrays.Array<u8>.new(); buf.resize(3, 0);
+    let used: usize = 0;
+    while (used < 3) {
+        let n = try await exchange.read_body(write buf.slice_mut()[used..3]) else { return false; };
+        if (n == 0) { return false; }
+        used = used + n;
+    }
+    let done = try await exchange.read_body(write buf.slice_mut()) else { return false; };
+    if (done != 0 || buf.slice()[0] != 97 || buf.slice()[1] != 98 || buf.slice()[2] != 99) { return false; }
+    if (mode != 33 && mode != 37) { return !exchange.can_request_next(); }
+    if (!exchange.can_request_next()) { return false; }
+    let trail = try exchange.trailers() else { return false; };
+    if (trail.len() != 1) { return false; }
+    let alien = try http.Url.parse("https://example.test/elsewhere") else { return false; };
+    match (await exchange.next_request(alien, http.Method.Head, headers, none, token, deadline)) {
+        Err(.InvalidRequest) => {}, _ => { return false; },
+    }
+    let cancelled = cancel.CancelToken.new(); cancelled.cancel();
+    match (await exchange.next_request(two, http.Method.Head, headers, none, cancelled, deadline)) {
+        Err(.Cancelled) => {}, _ => { return false; },
+    }
+    if (mode == 37) {
+        match (await exchange.next_request(two, http.Method.Head, headers, none, token, deadline)) {
+            Err(.UnexpectedEof) => {}, _ => { return false; },
+        }
+        if (exchange.can_request_next()) { return false; }
+        match (await exchange.next_request(two, http.Method.Head, headers, none, token, deadline)) {
+            Err(.InvalidState) => { return true; }, _ => { return false; },
+        }
+    }
+    let next = try await exchange.next_request(two, http.Method.Head, headers, none, token, deadline) else { return false; };
+    if (exchange.status() != 200 || !exchange.can_request_next()) { return false; }
+    match (exchange.trailers()) { none => {}, _ => { return false; } }
+    let upload = try await exchange.next_request(two, http.Method.Post, headers, http.BodyLength.Known(3), token, deadline)
+        else { return false; };
+    let body: [u8] = [120, 121, 122];
+    let sent = try await exchange.write_body(body) else { return false; };
+    let final = try await exchange.finish_upload() else { return false; };
+    return exchange.status() == 204 && !exchange.can_request_next();
+}
+
+function pool_roundtrip(read authority: net.NetAuthority, read one: http.Url, read two: http.Url, evict: bool, expire: bool): bool {
+    let token = cancel.CancelToken.new();
+    let idle = time.Duration(5000000000);
+    if (expire) { idle = time.Duration(1); }
+    let options = http.PoolOptions(2, 4096, idle, time.Duration(30000000000));
+    let deadline = time.Deadline.after(time.Duration(8000000000));
+    let pool = try http.new_client_pool(authority, one, options) else { return false; };
+    let quota = try http.PoolBudget.new(2) else { return false; };
+    if (!pool.bind_budget(quota)) { return false; }
+    let foreign = try http.Url.parse("http://example.test/") else { return false; };
+    let competing = try http.new_client_pool(authority, foreign, options) else { return false; };
+    if (!competing.bind_budget(quota)) { return false; }
+    let first = try http.reserve_client(write pool, token, deadline) else { return false; };
+    {
+        let second = try http.reserve_client(write pool, token, deadline) else { return false; };
+        if (pool.stats().leased != 2 || quota.in_use() != 2) { return false; }
+        match (http.reserve_client(write competing, token, deadline)) {
+            Err(.GlobalBusy) => {}, _ => { return false; },
+        }
+        match (http.reserve_client(write pool, token, deadline)) { Err(.Busy) => {}, _ => { return false; } }
+    }
+    if (pool.stats().leased != 1 || quota.in_use() != 1) { return false; }
+    {
+        let shared = try http.reserve_client(write competing, token, deadline) else { return false; };
+        if (quota.in_use() != 2) { return false; }
+    }
+    if (quota.in_use() != 1) { return false; }
+    let headers = arrays.Array<http.Header>.new();
+    let other = try http.Url.parse("http://example.test/") else { return false; };
+    match (http.request_on_lease(pool, write first, other, http.Method.Get, headers, none, token, deadline)) {
+        Err(.WrongOrigin) => {}, _ => { return false; },
+    }
+    let other_pool = try http.new_client_pool(authority, one, options) else { return false; };
+    match (http.request_on_lease(other_pool, write first, one, http.Method.Get, headers, none, token, deadline)) {
+        Err(.WrongPool) => {}, _ => { return false; },
+    }
+    let send = try http.request_on_lease(pool, write first, one, http.Method.Get, headers, none, token, deadline)
+        else { return false; };
+    if (http.pooled_status<net.TcpStream, net.NetError>(first) != 204) { return false; }
+    let stored = try http.release_client(write pool, move first) else { return false; };
+    if (!stored || pool.stats().cached != 1 || pool.stats().leased != 0 || quota.in_use() != 1) { return false; }
+    let cancelled = cancel.CancelToken.new(); cancelled.cancel();
+    match (http.reserve_client(write pool, cancelled, deadline)) { Err(.Cancelled) => {}, _ => { return false; } }
+    if (evict) {
+        if (pool.evict_idle() != 1 || pool.evict_idle() != 0 || quota.in_use() != 0) { return false; }
+        let shared = try http.reserve_client(write competing, token, deadline) else { return false; };
+        return quota.in_use() == 1;
+    }
+    let next = try http.reserve_client(write pool, token, deadline) else { return false; };
+    if (expire) {
+        let stats = pool.stats();
+        return stats.expired_at_reserve == 1 && stats.cached == 0 && stats.leased == 1 &&
+            stats.cache_checkouts == 0 && quota.in_use() == 1;
+    }
+    let send2 = try http.request_on_lease(pool, write next, two, http.Method.Get, headers, none, token, deadline)
+        else { return false; };
+    if (http.pooled_status<net.TcpStream, net.NetError>(next) != 204) { return false; }
+    let closed = try http.release_client(write pool, move next) else { return false; };
+    let stats = pool.stats();
+    return !closed && stats.cached == 0 && stats.leased == 0 && stats.cache_checkouts == 1 && quota.in_use() == 0;
+}
+
+async function pool_roundtrip_async(read authority: net.NetAuthority, read one: http.Url, read two: http.Url, evict: bool, expire: bool): bool {
+    let token = cancel.CancelToken.new();
+    let idle = time.Duration(5000000000);
+    if (expire) { idle = time.Duration(1); }
+    let options = http.PoolOptions(2, 4096, idle, time.Duration(30000000000));
+    let deadline = time.Deadline.after(time.Duration(8000000000));
+    let pool = try http.new_client_pool_async(authority, one, options) else { return false; };
+    let quota = try http.PoolBudget.new(2) else { return false; };
+    if (!pool.bind_budget(quota)) { return false; }
+    let foreign = try http.Url.parse("http://example.test/") else { return false; };
+    let competing = try http.new_client_pool_async(authority, foreign, options) else { return false; };
+    if (!competing.bind_budget(quota)) { return false; }
+    let first = try http.reserve_client_async(write pool, token, deadline) else { return false; };
+    {
+        let second = try http.reserve_client_async(write pool, token, deadline) else { return false; };
+        if (pool.stats().leased != 2 || quota.in_use() != 2) { return false; }
+        match (http.reserve_client_async(write competing, token, deadline)) {
+            Err(.GlobalBusy) => {}, _ => { return false; },
+        }
+        match (http.reserve_client_async(write pool, token, deadline)) { Err(.Busy) => {}, _ => { return false; } }
+    }
+    if (pool.stats().leased != 1 || quota.in_use() != 1) { return false; }
+    {
+        let shared = try http.reserve_client_async(write competing, token, deadline) else { return false; };
+        if (quota.in_use() != 2) { return false; }
+    }
+    if (quota.in_use() != 1) { return false; }
+    let headers = arrays.Array<http.Header>.new();
+    let other = try http.Url.parse("http://example.test/") else { return false; };
+    match (await http.request_on_lease_async(pool, write first, other, http.Method.Get, headers, none, token, deadline)) {
+        Err(.WrongOrigin) => {}, _ => { return false; },
+    }
+    let other_pool = try http.new_client_pool_async(authority, one, options) else { return false; };
+    match (await http.request_on_lease_async(other_pool, write first, one, http.Method.Get, headers, none, token, deadline)) {
+        Err(.WrongPool) => {}, _ => { return false; },
+    }
+    let send = try await http.request_on_lease_async(pool, write first, one, http.Method.Get, headers, none, token, deadline)
+        else { return false; };
+    if (http.pooled_status_async<net.TcpStream, net.NetError>(first) != 204) { return false; }
+    let stored = try http.release_client_async(write pool, move first) else { return false; };
+    if (!stored || pool.stats().cached != 1 || pool.stats().leased != 0 || quota.in_use() != 1) { return false; }
+    let cancelled = cancel.CancelToken.new(); cancelled.cancel();
+    match (http.reserve_client_async(write pool, cancelled, deadline)) { Err(.Cancelled) => {}, _ => { return false; } }
+    if (evict) {
+        if (pool.evict_idle() != 1 || pool.evict_idle() != 0 || quota.in_use() != 0) { return false; }
+        let shared = try http.reserve_client_async(write competing, token, deadline) else { return false; };
+        return quota.in_use() == 1;
+    }
+    let next = try http.reserve_client_async(write pool, token, deadline) else { return false; };
+    if (expire) {
+        let stats = pool.stats();
+        return stats.expired_at_reserve == 1 && stats.cached == 0 && stats.leased == 1 &&
+            stats.cache_checkouts == 0 && quota.in_use() == 1;
+    }
+    let send2 = try await http.request_on_lease_async(pool, write next, two, http.Method.Get, headers, none, token, deadline)
+        else { return false; };
+    if (http.pooled_status_async<net.TcpStream, net.NetError>(next) != 204) { return false; }
+    let closed = try http.release_client_async(write pool, move next) else { return false; };
+    let stats = pool.stats();
+    return !closed && stats.cached == 0 && stats.leased == 0 && stats.cache_checkouts == 1 && quota.in_use() == 0;
+}
+
+async function parallel_pool_member(read pool: http.ClientPool<http.AsyncResponse<net.TcpStream, net.NetError>>,
+        read url: http.Url, expected: u16, write passed: bool, read token: cancel.CancelToken, deadline: time.Deadline): void {
+    let lease = try http.try_reserve_client_async(pool, token, deadline) else { return; };
+    let headers = arrays.Array<http.Header>.new();
+    let sent = try await http.request_on_lease_async(pool, write lease, url, http.Method.Get, headers, none, token, deadline)
+        else { return; };
+    if (http.pooled_status_async<net.TcpStream, net.NetError>(lease) != expected) { return; }
+    let cached = try http.return_client_async(pool, move lease) else { return; };
+    passed = !cached;
+}
+
+async function parallel_pool(read authority: net.NetAuthority, read one: http.Url, read two: http.Url): bool {
+    let token = cancel.CancelToken.new();
+    let options = http.PoolOptions(2, 4096, time.Duration(5000000000), time.Duration(30000000000));
+    let deadline = time.Deadline.after(time.Duration(8000000000));
+    let pool = try http.new_client_pool_async(authority, one, options) else { return false; };
+    let budget = try http.PoolBudget.new(2) else { return false; };
+    if (!pool.bind_budget(budget)) { return false; }
+    let first = false;
+    let second = false;
+    concurrent {
+        spawn parallel_pool_member(pool, one, 201, write first, token, deadline);
+        spawn parallel_pool_member(pool, two, 202, write second, token, deadline);
+    }
+    let stats = pool.stats();
+    return first && second && stats.slots == 2 && stats.leased == 0 && stats.empty_checkouts == 2 && budget.in_use() == 0;
+}
+
+async function wait_for_pool(read pool: http.ClientPool<http.AsyncResponse<net.TcpStream, net.NetError>>,
+        read token: cancel.CancelToken, deadline: time.Deadline, write passed: bool): void {
+    let lease = try await http.reserve_client_wait_async(pool, token, deadline) else { return; };
+    passed = pool.stats().leased == 1;
+}
+
+async function exercise_pool_wait(read authority: net.NetAuthority, read url: http.Url, shared: bool): bool {
+    let token = cancel.CancelToken.signaled();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    let options = http.PoolOptions(1, 4096, time.Duration(5000000000), time.Duration(30000000000));
+    let budget = try http.PoolBudget.with_wait_queue(1, 1) else { return false; };
+    let owner = try http.new_client_pool_async(authority, url, options) else { return false; };
+    let peer_url = try http.Url.parse("http://example.test/") else { return false; };
+    let peer = try http.new_client_pool_async(authority, peer_url, options) else { return false; };
+    if (!owner.enable_wait_queue(1) || !peer.enable_wait_queue(1)) { return false; }
+    if (shared && (!owner.bind_budget(budget) || !peer.bind_budget(budget))) { return false; }
+    if (shared) { return await exercise_pool_wait_pair(owner, peer, budget, token, deadline, true); }
+    return await exercise_pool_wait_pair(owner, owner, budget, token, deadline, false);
+}
+
+async function exercise_pool_wait_pair(
+        read owner: http.ClientPool<http.AsyncResponse<net.TcpStream, net.NetError>>,
+        read target: http.ClientPool<http.AsyncResponse<net.TcpStream, net.NetError>>,
+        read budget: http.PoolBudget, read token: cancel.CancelToken, deadline: time.Deadline,
+        shared: bool): bool {
+    let held = try http.try_reserve_client_async(owner, token, deadline) else { return false; };
+    let cancelled = cancel.CancelToken.signaled();
+    let passed = false;
+    concurrent {
+        spawn wait_for_pool(target, token, deadline, write passed);
+        await task.yield_now();
+        let overflow = await http.reserve_client_wait_async(target, token, deadline);
+        match (overflow) {
+            Err(.WaitQueueFull) => {},
+            _ => { cancelled.cancel(); },
+        }
+        if (shared) {
+            let global = await http.reserve_client_wait_async(owner, token, deadline);
+            match (global) {
+                Err(.GlobalWaitQueueFull) => {},
+                _ => { cancelled.cancel(); },
+            }
+            // Dropping an abandoned lease must notify both queues.
+            let abandoned = move held;
+        } else {
+            let returned = http.return_client_async(owner, move held);
+        }
+    }
+    if (cancelled.is_cancelled() || !passed || budget.in_use() != 0) { return false; }
+    let occupied = try http.try_reserve_client_async(target, token, deadline) else { return false; };
+    let short = time.Deadline.after(time.Duration(3000000));
+    let timed = await http.reserve_client_wait_async(target, token, short);
+    match (timed) { Err(.TimedOut) => {}, _ => { return false; }, }
+    let cancelled_wait = false;
+    concurrent {
+        spawn cancel_pool_wait(target, cancelled, deadline, write cancelled_wait);
+        await task.yield_now();
+        cancelled.cancel();
+    }
+    return cancelled_wait;
+}
+
+async function cancel_pool_wait(read pool: http.ClientPool<http.AsyncResponse<net.TcpStream, net.NetError>>,
+        read token: cancel.CancelToken, deadline: time.Deadline, write passed: bool): void {
+    let result = await http.reserve_client_wait_async(pool, token, deadline);
+    match (result) { Err(.Cancelled) => { passed = true; }, _ => {}, }
+}
+
+function exercise_sync_pool_wait(read authority: net.NetAuthority, read url: http.Url): bool {
+    let token = cancel.CancelToken.signaled();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    let options = http.PoolOptions(1, 4096, time.Duration(5000000000), time.Duration(30000000000));
+    let pool = try http.new_client_pool(authority, url, options) else { return false; };
+    if (!pool.enable_wait_queue(1)) { return false; }
+    let first = try http.reserve_client_wait(pool, token, deadline) else { return false; };
+    let short = time.Deadline.after(time.Duration(3000000));
+    match (http.reserve_client_wait(pool, token, short)) { Err(.TimedOut) => {}, _ => { return false; }, }
+    let released = try http.return_client(pool, move first) else { return false; };
+    let again = try http.reserve_client_wait(pool, token, deadline) else { return false; };
+    return !released && pool.stats().leased == 1;
+}
+
+function collected(read bytes: arrays.Array<u8>, mode: u16, status: i64): bool {
+    if (mode == 46) { return status == 204 && bytes.len() == 0; }
+    if (mode == 48) { return status == 404 && bytes.len() == 4097 && bytes.slice()[4096] == 42; }
+    return mode == 44 && status == 200 && bytes.len() == 3 && bytes.slice()[0] == 65
+        && bytes.slice()[1] == 0 && bytes.slice()[2] == 255;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let port = try std.env.var_as<u16>(ctx.environment, "TN_HTTP_PORT") else { return 2; };
+    let case_id = try std.env.var_as<u16>(ctx.environment, "TN_HTTP_CASE") else { return 3; };
+    let ok = false;
+    if ((case_id >= 44 && case_id <= 48) || (case_id >= 144 && case_id <= 148)) {
+        let text = try ctx.environment.var("TN_HTTP_URL") else { return 5; };
+        let token = cancel.CancelToken.new();
+        let deadline = time.Deadline.after(time.Duration(3000000000));
+        let mode = case_id % 100;
+        let limit: usize = 3;
+        if (mode == 45) { limit = 2; }
+        if (mode == 46) { limit = 0; }
+        if (mode == 48) { limit = 8192; }
+        if (case_id >= 100) {
+            match (await http.get_async(ctx.net, "https://example.test/", token, deadline)) {
+                Err(.InvalidRequest) => {}, _ => { return 7; },
+            }
+            let response = try await http.get_view_async(ctx.net, text.as_slice(), token, deadline) else { return 8; };
+            let bytes = try await response.read_all(limit) else (let err) {
+                match (err) {
+                    .BodyLimit => { if (mode == 45) { return 0; } },
+                    .UnexpectedEof => { if (mode == 47) { return 0; } },
+                    _ => {},
+                }
+                return 9;
+            };
+            ok = collected(bytes, mode, response.status());
+        } else {
+            match (http.get(ctx.net, "bad URL", token, deadline)) {
+                Err(.InvalidRequest) => {}, _ => { return 7; },
+            }
+            let response = try http.get_view(ctx.net, text.as_slice(), token, deadline) else { return 8; };
+            let bytes = try response.read_all(limit) else (let err) {
+                match (err) {
+                    .BodyLimit => { if (mode == 45) { return 0; } },
+                    .UnexpectedEof => { if (mode == 47) { return 0; } },
+                    _ => {},
+                }
+                return 9;
+            };
+            ok = collected(bytes, mode, response.status());
+        }
+        if (ok) { return 0; }
+        return 10;
+    }
+    if (case_id == 43 || case_id == 143) {
+        let url = try http.Url.parse("http://127.0.0.1:1/") else { return 6; };
+        if (case_id == 43) {
+            if (exercise_sync_pool_wait(ctx.net, url)) { return 0; }
+        } else {
+            if (await exercise_pool_wait(ctx.net, url, false) && await exercise_pool_wait(ctx.net, url, true)) { return 0; }
+        }
+        return 4;
+    }
+    if (case_id == 32) { if (prefetched_final()) { return 0; } return 1; }
+    if (case_id == 132) {
+        if (!await prefetched_final_async()) { return 1; }
+        if (await interrupted_chunk_prefix()) { return 0; }
+        return 1;
+    }
+    if ((case_id >= 33 && case_id < 40) || (case_id >= 133 && case_id <= 142) || case_id == 41 || case_id == 42) {
+        let a = try ctx.environment.var("TN_HTTP_ONE") else { return 5; };
+        let b = try ctx.environment.var("TN_HTTP_TWO") else { return 5; };
+        let one = try http.Url.parse_view(a.as_slice()) else { return 6; };
+        let two = try http.Url.parse_view(b.as_slice()) else { return 6; };
+        if (case_id == 140) { ok = await parallel_pool(ctx.net, one, two); }
+        else if (case_id == 39 || case_id == 41 || case_id == 42) { ok = pool_roundtrip(ctx.net, one, two, case_id == 41, case_id == 42); }
+        else if (case_id == 139 || case_id == 141 || case_id == 142) { ok = await pool_roundtrip_async(ctx.net, one, two, case_id == 141, case_id == 142); }
+        else if (case_id >= 100) { ok = await persistent_async(ctx.net, one, two, case_id - 100); }
+        else { ok = persistent(ctx.net, one, two, case_id); }
+    } else if ((case_id >= 28 && case_id <= 31) || (case_id >= 128 && case_id <= 131)) {
+        let text = try ctx.environment.var("TN_HTTP_URL") else { return 5; };
+        let url = try http.Url.parse_view(text.as_slice()) else { return 6; };
+        if (case_id >= 100) { ok = await method_request_async(ctx.net, url, case_id - 100); }
+        else { ok = method_request(ctx.net, url, case_id); }
+    } else if ((case_id >= 25 && case_id <= 27) || (case_id >= 125 && case_id <= 127)) {
+        let text = try ctx.environment.var("TN_HTTP_URL") else { return 5; };
+        let url = try http.Url.parse_view(text.as_slice()) else { return 6; };
+        if (case_id >= 100) { ok = await url_request_async(ctx.net, url, case_id == 127); }
+        else { ok = url_request(ctx.net, url, case_id == 27); }
+    } else if (case_id >= 122) { ok = await upload_expect_async(ctx.net, port, case_id - 100); }
+    else if (case_id >= 112) { ok = await upload_async(ctx.net, port, case_id - 100); }
+    else if (case_id >= 100) { ok = await asynchronous(ctx.net, port, case_id - 100); }
+    else if (case_id >= 22) { ok = upload_expect(ctx.net, port, case_id); }
+    else if (case_id >= 12) { ok = upload(ctx.net, port, case_id); }
+    else { ok = blocking(ctx.net, port, case_id); }
+    if (!ok) { return 4; }
+    return 0;
+}

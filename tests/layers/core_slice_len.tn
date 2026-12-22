@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 50 §6.3.3: a `Slice<T>` view reports its element count as `len()`. The I/O
+// completion algorithms need the length of a caller-supplied borrowed buffer, and
+// a view exposed no accessor before this (`b.len()` was E0302). The length is the
+// second half of the `{ ptr, len }` view, so the lowering is a field extraction.
+function main(): void {
+    let __owner_b: [u8] = [1, 2, 3]; let b: Slice<u8> = __owner_b;
+    print(b.len());
+    let __owner_xs: [i32] = [7, 8]; let xs: Slice<i32> = __owner_xs;
+    print(xs.len());
+    let __owner_empty: [u8] = []; let empty: Slice<u8> = __owner_empty;
+    print(empty.len());
+}

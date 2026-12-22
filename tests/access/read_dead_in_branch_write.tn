@@ -1,0 +1,22 @@
+//@ run-pass
+// A11-04: a `read` binding is live only on the else path, so writing the owner in the
+// then-branch (which the read never reaches) is not a conflict. The interval region ran
+// from the definition to the last use in block order and wrongly covered the then-branch.
+
+struct P { x: i32 }
+
+function pick(c: bool): void {
+    let s = P(1);
+    let read r = s;
+    if (c) {
+        s.x = 5;
+    } else {
+        print(r.x);
+    }
+    print(s.x);
+}
+
+function main(): void {
+    pick(true);
+    pick(false);
+}

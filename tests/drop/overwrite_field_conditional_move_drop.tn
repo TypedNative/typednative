@@ -1,0 +1,37 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 16 rev 11 (rule 2, P16.5.2b; A16-09 residue 1): the field moved out on one path only
+// is guarded by its per-field drop flag at the overwrite. `run(false)` takes the path that
+// does not move: the replaced value (Handle 1) drops at the store ("1"), then "9", then the
+// new field value at the scope end ("2"): "192". `run(true)` moves the field into `x`
+// ("7"), drops `x` at the end of its block ("1"), then the store drops nothing ("9"), and
+// the new field value drops at the scope end ("2"): "7192". `print(0)` between them.
+// Expected "19207192".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct W { h: Handle }
+
+function run(c: bool): void {
+    let w = W(Handle(1));
+    if (c) {
+        let x = move(w.h);
+        print(7);
+    }
+    w.h = Handle(2);
+    print(9);
+}
+
+function main(): void {
+    run(false);
+    print(0);
+    run(true);
+}

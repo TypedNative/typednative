@@ -1,0 +1,10 @@
+// A09-05: E0804 ("assignment to an immutable binding") has no emitter under that code because
+// Phase 03 absorbed it into E0305 (CHANGELOG 2026-10-13, table row E0305). The immutable-binding
+// form that exists is a `const`, and it is rejected: E0305. If it were accepted the program
+// would print the old value (`accepts` is the defect).
+const K: i32 = 1;
+
+function main(): void {
+    K = 2;
+    print(K);
+}

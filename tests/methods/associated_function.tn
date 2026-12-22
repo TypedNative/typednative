@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 48 rev 9: an extension function declared *without* a receiver is an
+// associated function, called directly on the type (`Type.name(args)`). This is
+// the spelling the Phase 50 library surface uses for constructors
+// (`Layout.new`).
+
+struct Pt {
+    x: i32,
+    y: i32,
+}
+
+extension Pt {
+    function origin(): Pt {
+        return Pt(0, 0);
+    }
+
+    function make(x: i32, y: i32): Pt {
+        return Pt(x, y);
+    }
+}
+
+function main(): void {
+    let a = Pt.origin();
+    let b = Pt.make(3, 4);
+    print(a.x);
+    print(a.y);
+    print(b.x);
+    print(b.y);
+}

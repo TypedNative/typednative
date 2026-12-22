@@ -1,0 +1,50 @@
+//@ run-pass
+// Phase 46 rev 13: `@extraction_target` canonical extraction. A bare
+// conditional binding extracts the target variant's single payload after
+// generic substitution; `@must_handle` on the other variant requires a final
+// explicit rejection path (`else {}`). `@must_handle` is orthogonal to the
+// target: marking the target itself `@must_handle` adds no obligation for a
+// pattern that matches it.
+
+enum Outcome<T, E> {
+    @extraction_target Success(T),
+    @must_handle Failure(E),
+}
+
+enum Both {
+    @extraction_target @must_handle Data(i32),
+    @must_handle Error(i32),
+}
+
+function produce(ok: bool): Outcome<i32, string> {
+    if (ok) {
+        return Outcome.Success(42);
+    }
+    return Outcome.Failure("bad");
+}
+
+function pick(ok: bool): Both {
+    if (ok) { return Both.Data(5); }
+    return Both.Error(6);
+}
+
+function main(): void {
+    let ok = produce(true);
+    if (let value = ok) {
+        print(value);
+    } else {
+        print(-1);
+    }
+    let bad = produce(false);
+    if (let value = bad) {
+        print(value);
+    } else {
+        print(-2);
+    }
+    let d = pick(true);
+    if (let value = d) {
+        print(value);
+    } else {
+        print(-3);
+    }
+}

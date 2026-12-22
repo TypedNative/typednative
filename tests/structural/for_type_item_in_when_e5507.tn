@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 55 §2.2 item 5: the other nesting direction - an item-level `when`
+// may not contribute an item-level `for type`.
+when (true) {
+    for type T of [i32] { //~ ERROR E5507
+        function f(): i32 {
+            return 1;
+        }
+    }
+} else {
+    function f(): i32 {
+        return 2;
+    }
+}
+
+function main(): void {
+    println(f());
+}

@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1101
+// Accessing the same field with a read and a write still conflicts.
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+function f(user: User): void {
+    let read n = user.name;
+    let write w = user.name;
+    print(n);
+    print(w);
+}

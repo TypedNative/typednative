@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 47 §3/§5 + Phase 54 rev 10: a `read` view captured by a pooled `parallel for` is a
+// read access; the sum is the same on every run (checked 15 times). Output: `10`.
+import core.atomic.Atomic;
+import core.atomic.AtomicOrdering;
+
+function main(): void {
+    let __owner_items: [i32] = [1, 2, 3, 4]; let write items: Slice<i32> = __owner_items;
+    let read r = items;
+    let total = Atomic<i32>(0);
+    parallel for i in 0..4 {
+        total.fetch_add(r[i], AtomicOrdering.Relaxed);
+    }
+    print(total.load(AtomicOrdering.Acquire));
+}

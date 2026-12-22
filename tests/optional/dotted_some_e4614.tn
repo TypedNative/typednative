@@ -1,0 +1,11 @@
+//@ compile-fail
+// E4614 (phase 46 rev 27): a dotted pattern is the **user-enum** spelling.
+// `T?` tests with `some(v)` / `none`; `.some(v)` is the same test written a
+// second way, and it never covered the absent value either.
+function main(): void {
+    let o: i32? = 5;
+    match (o) {
+        .some(v) => { print(v); }, //~ ERROR E4614
+        none => { print(0); },
+    }
+}

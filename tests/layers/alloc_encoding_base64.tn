@@ -1,0 +1,162 @@
+//@ run-pass
+// Phase 51 51C (Design §8.2/§14.3): the built-in base64 codec pair, the first entry of
+// the codec inventory. The decoder is incremental — it holds the quantum in flight, so a
+// chunk boundary inside one is fine — and strict: a byte outside the standard alphabet, a
+// padded quantum that is not the end of the stream, a stream that ends mid-quantum, and a
+// non-zero trailing bit are all rejected. The encoder emits the padded tail from `final`.
+import alloc.encoding;
+import core.io;
+import alloc.encoding.Base64Decoder;
+import alloc.encoding.Base64Encoder;
+import core.encoding.Bytes;
+import core.encoding.DecodeError;
+
+// One byte per call, so every quantum boundary falls inside a step.
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// Drive the encoder codec over `data` into `out`; the produced count, or 99 on failure.
+function enc(read data: Slice<u8>, final: bool, write out: Slice<u8>, write c: Base64Encoder): usize {
+    match (c.encode(data, out, final)) {
+        Ok(step) => {
+            return step.produced;
+        },
+        Err(e) => {
+            return 99;
+        },
+    }
+}
+
+// Drive the decoder codec over `data` into `out`; the produced count, or 200 + the arm.
+function dec(read data: Slice<u8>, final: bool, write out: Slice<u8>, write c: Base64Decoder): usize {
+    match (c.decode(data, out, final)) {
+        Ok(step) => {
+            return step.produced;
+        },
+        Err(e) => {
+            match (e) {
+                .InvalidInput => {
+                    return 201;
+                },
+                .IncompleteInput => {
+                    return 202;
+                },
+                .OutputTooSmall => {
+                    return 203;
+                },
+                .Unsupported => {
+                    return 204;
+                },
+            }
+        },
+    }
+}
+
+function main(): void {
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+
+    // "foobar" -> "Zm9vYmFy": two whole quanta, no tail.
+    let __owner_payload: [u8] = [102, 111, 111, 98, 97, 114]; let payload: Slice<u8> = __owner_payload;
+    let write e1 = Base64Encoder(0, 0, 0, 0);
+    print(enc(payload, true, out, e1));
+    print(out[0]);
+    print(out[7]);
+
+    // one byte -> two padding markers; two bytes -> one.
+    let __owner_one: [u8] = [102]; let one: Slice<u8> = __owner_one;
+    let write e2 = Base64Encoder(0, 0, 0, 0);
+    print(enc(one, true, out, e2));
+    print(out[0]);
+    print(out[1]);
+    print(out[2]);
+    print(out[3]);
+    let __owner_two: [u8] = [102, 111]; let two: Slice<u8> = __owner_two;
+    let write e3 = Base64Encoder(0, 0, 0, 0);
+    print(enc(two, true, out, e3));
+    print(out[1]);
+    print(out[2]);
+    print(out[3]);
+
+    // "Zm9vYmFy" back to "foobar", then the padded shapes.
+    let __owner_text: [u8] = [90, 109, 57, 118, 89, 109, 70, 121]; let text: Slice<u8> = __owner_text;
+    let write d1 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(text, true, out, d1));
+    print(out[0]);
+    print(out[5]);
+    let __owner_pad2: [u8] = [90, 103, 61, 61]; let pad2: Slice<u8> = __owner_pad2;
+    let write d2 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(pad2, true, out, d2));
+    print(out[0]);
+    let __owner_pad1: [u8] = [90, 109, 56, 61]; let pad1: Slice<u8> = __owner_pad1;
+    let write d3 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(pad1, true, out, d3));
+    print(out[1]);
+
+    // rejected shapes
+    let __owner_bad: [u8] = [33, 33, 33, 33]; let bad: Slice<u8> = __owner_bad;
+    let write d4 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(bad, true, out, d4));
+    let __owner_tail: [u8] = [90, 103, 61, 61, 90, 103, 61, 61]; let tail: Slice<u8> = __owner_tail;
+    let write d5 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(tail, true, out, d5));
+    let __owner_cut: [u8] = [90, 103]; let cut: Slice<u8> = __owner_cut;
+    let write d6 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(cut, true, out, d6));
+    let __owner_noncanonical: [u8] = [90, 104, 61, 61]; let noncanonical: Slice<u8> = __owner_noncanonical;
+    let write d7 = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    print(dec(noncanonical, true, out, d7));
+
+    // the adapter drives the same decoder one byte at a time
+    match (alloc.encoding.Decoder<Drip, Base64Decoder, DecodeError, Bytes>.new(Drip(text, 0), Base64Decoder(0, 0, 0, 0, 0, 0, false), 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.decode(out)) {
+                Ok(step) => {
+                    print(step.produced);
+                    print(out[0]);
+                    print(out[4]);
+                },
+                Err(e) => {
+                    print(9);
+                },
+            }
+        },
+        Err(e) => {
+            print(8);
+        },
+    }
+}

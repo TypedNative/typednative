@@ -1,0 +1,32 @@
+//@ compile-fail
+//~ ERROR E2406
+// Phase 50 §3.4: `Counter` conforms to `Iterator<u8>`, so it does not satisfy
+// a bound that asks for `Iterator<i32>` — the bound's arguments are part of the
+// contract, and accepting it would let the body read the implementer's element
+// type as the bound's.
+struct Counter {
+    n: i32,
+}
+
+Counter implements Iterator<u8> {
+    function next(write self): u8? {
+        if (self.n <= 0) {
+            return none;
+        }
+        self.n = self.n - 1;
+        return 1;
+    }
+}
+
+function drain<I: Iterator<i32>>(write it: I): i32 {
+    let write n = 0;
+    while (let v = it.next()) {
+        n = n + v;
+    }
+    return n;
+}
+
+function main(): void {
+    let write c = Counter(1);
+    print(drain(c));
+}

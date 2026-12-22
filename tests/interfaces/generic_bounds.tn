@@ -1,0 +1,36 @@
+//@ run-pass
+// `<T: Drawable>` is monomorphized and statically dispatched: each instance
+// resolves `value.draw()` to the concrete implementation.
+
+interface Drawable {
+    function draw(read self): void;
+}
+
+struct Circle {
+    r: i32,
+}
+
+struct Square {
+    s: i32,
+}
+
+Circle implements Drawable {
+    function draw(read self): void {
+        print("circle");
+    }
+}
+
+Square implements Drawable {
+    function draw(read self): void {
+        print("square");
+    }
+}
+
+function render<T: Drawable>(read value: T): void {
+    value.draw();
+}
+
+function main(): void {
+    render(Circle(1));
+    render(Square(2));
+}

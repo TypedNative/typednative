@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4213
+const N: i64 = runtime_value();
+
+function runtime_value(): i64 {
+    return 1;
+}
+
+function main(): void {
+    print(N);
+}

@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E2602
+// A26-03 (phase-26 §5.2): a `class` can only extend another `class`. A struct (or
+// any non-class nominal type) in the base position is **E2602** at the base name,
+// never a silent fallback to a layout extension.
+
+struct S {
+    v: i32,
+}
+
+class C extends S {
+    w: i32,
+}
+
+function main(): void { }

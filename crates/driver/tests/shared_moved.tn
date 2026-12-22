@@ -1,0 +1,18 @@
+import std.sync;
+import alloc.string as strings;
+import alloc.collections;
+
+function after_move(): void {
+    let m = collections.Map<i32, i32>.new();
+    let box = sync.Shared<collections.Map<i32, i32>, sync.Mutex>.new(move m);
+    print(m.len()); // E0801
+}
+
+function live_view(): void {
+    let s = strings.String.new();
+    let view = s.as_slice(); // E1103
+    let box = sync.Shared<strings.String, sync.RwLock>.new(move s);
+    print(view.len());
+}
+
+function main(): void {}

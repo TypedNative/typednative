@@ -1,0 +1,187 @@
+//@ run-pass
+// Phase 50 §6.3.1: the read side of the `alloc.io` owned-buffer completion pack.
+// `read_buf` hands a reader the buffer's spare capacity and commits exactly the
+// count the read reported, so `len()` grows by the provider-proven bytes; a
+// failed read commits nothing and still hands the buffer back. `read_at_buf` is
+// the positional form and `write_at_buf` the positional counterpart of `write_buf`.
+import alloc.io;
+import core.io.Reader;
+import core.io.ReadAt;
+import core.io.WriteAt;
+import core.io.IoError;
+
+struct Source {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Source implements Reader<IoError> {
+    // Two bytes per call, so the completion's single read is observable.
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.at < self.data.len() && n < 2) {
+            buffer[n] = self.data[self.at];
+            n = n + 1;
+            self.at = self.at + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+// A failing reader: the completion reports the failure and commits nothing.
+struct Fail {
+    pad: usize,
+}
+
+Fail implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        return Err(IoError.Other);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+// A positional source: it serves from the requested absolute offset, so the
+// bytes prove the offset reached the provider.
+struct At {
+    data: Slice<u8>,
+}
+
+At implements ReadAt<IoError> {
+    function read_at(read self, offset: u64, write buffer: Slice<u8>): Result<usize, IoError> {
+        let at = try try_cast<usize>(offset) else {
+            return Ok(0);
+        };
+        let write n = 0;
+        while (n < buffer.len() && at + n < self.data.len()) {
+            buffer[n] = self.data[at + n];
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_at_vectored(read self, offset: u64, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+// A positional sink that accepts one offset only, so a wrong offset is the
+// provider's own refusal rather than a silent write.
+struct Sink {
+    pad: usize,
+}
+
+Sink implements WriteAt<IoError> {
+    function write_at(read self, offset: u64, read data: Slice<u8>): Result<usize, IoError> {
+        if (offset == 7) {
+            return Ok(data.len());
+        }
+        return Err(IoError.Other);
+    }
+
+    function write_at_vectored(read self, offset: u64, read buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+// The provider boundary: the region's bytes are written here and committed
+// exactly, mirroring a kernel read into spare capacity.
+trusted function fill(write b: alloc.io.IoByteBuffer, count: usize, v: u8): void {
+    let wr = b.spare_capacity();
+    let (raw, spare) = wr.as_raw_parts();
+    let write at = raw;
+    let write n = 0;
+    while (n < count && n < spare) {
+        at.raw_write(v);
+        at = at.raw_offset(1);
+        n = n + 1;
+    }
+    wr.commit(n);
+}
+
+function block1(): void {
+    let v = try alloc.io.IoByteBuffer.with_capacity(8) else {
+        print(8);
+        return;
+    };
+    print(v.len());
+    let write source = Source([7, 8, 9], 0);
+    match (alloc.io.read_buf<Source, IoError, alloc.io.IoByteBuffer>(source, v)) {
+        Ok(r) => {
+            print(r.count);
+            print(r.buffer.len());
+            print(r.buffer.bytes()[0]);
+            print(r.buffer.bytes()[1]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}
+
+function block2(): void {
+    let v = try alloc.io.IoByteBuffer.with_capacity(4) else {
+        print(6);
+        return;
+    };
+    let write fail = Fail(0);
+    match (alloc.io.read_buf<Fail, IoError, alloc.io.IoByteBuffer>(fail, v)) {
+        Ok(r) => {
+            print(7);
+        },
+        Err(e) => {
+            print(3);
+            print(e.count);
+            print(e.buffer.len());
+        },
+    }
+}
+
+function block3(): void {
+    let v = try alloc.io.IoByteBuffer.with_capacity(4) else {
+        print(4);
+        return;
+    };
+    let at = At([1, 2, 3, 4, 5]);
+    match (alloc.io.read_at_buf<At, IoError, alloc.io.IoByteBuffer>(at, 3, v)) {
+        Ok(r) => {
+            print(r.count);
+            print(r.buffer.len());
+            print(r.buffer.bytes()[0]);
+        },
+        Err(e) => {
+            print(5);
+        },
+    }
+}
+
+function block4(): void {
+    let v = try alloc.io.IoByteBuffer.with_capacity(4) else {
+        print(1);
+        return;
+    };
+    fill(v, 3, 5);
+    let write sink = Sink(0);
+    match (alloc.io.write_at_buf<Sink, IoError, alloc.io.IoByteBuffer>(sink, 7, v)) {
+        Ok(w) => {
+            print(w.count);
+            print(w.buffer.len());
+        },
+        Err(e) => {
+            print(2);
+        },
+    }
+}
+
+function main(): void {
+    block1();
+    block2();
+    block3();
+    block4();
+}

@@ -1,0 +1,35 @@
+/* Compile the vendored inflate amalgamation in the archive namespace.
+ * HTTP also embeds it in a separate translation unit. */
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#define z_adler32 tn_archive_z_adler32
+#define z_adler32_combine tn_archive_z_adler32_combine
+#define z_adler32_combine64 tn_archive_z_adler32_combine64
+#define z_adler32_z tn_archive_z_adler32_z
+#define z_crc32 tn_archive_z_crc32
+#define z_inflate tn_archive_z_inflate
+#define z_inflateBack tn_archive_z_inflateBack
+#define z_inflateBackEnd tn_archive_z_inflateBackEnd
+#define z_inflateBackInit_ tn_archive_z_inflateBackInit_
+#define z_inflateCodesUsed tn_archive_z_inflateCodesUsed
+#define z_inflateCopy tn_archive_z_inflateCopy
+#define z_inflateEnd tn_archive_z_inflateEnd
+#define z_inflateGetDictionary tn_archive_z_inflateGetDictionary
+#define z_inflateGetHeader tn_archive_z_inflateGetHeader
+#define z_inflateInit2_ tn_archive_z_inflateInit2_
+#define z_inflateInit_ tn_archive_z_inflateInit_
+#define z_inflateMark tn_archive_z_inflateMark
+#define z_inflatePrime tn_archive_z_inflatePrime
+#define z_inflateReset tn_archive_z_inflateReset
+#define z_inflateReset2 tn_archive_z_inflateReset2
+#define z_inflateResetKeep tn_archive_z_inflateResetKeep
+#define z_inflateSetDictionary tn_archive_z_inflateSetDictionary
+#define z_inflateSync tn_archive_z_inflateSync
+#define z_inflateSyncPoint tn_archive_z_inflateSyncPoint
+#define z_inflateUndermine tn_archive_z_inflateUndermine
+#define z_inflateValidate tn_archive_z_inflateValidate
+#define z_inflate_copyright tn_archive_z_inflate_copyright
+#define z_inflate_fast tn_archive_z_inflate_fast
+#define z_inflate_table tn_archive_z_inflate_table
+#define z_inflate_fixed tn_archive_z_inflate_fixed

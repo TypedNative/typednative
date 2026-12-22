@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 03 §5.12 items 3 and 4: a `move` in the unselected arm of a static `if` creates no
+// ownership obligation, so the value is still usable afterwards and is dropped exactly once.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        println(self.id);
+    }
+}
+
+function take(move h: Handle): void { }
+
+function main(): void {
+    let h = Handle(7);
+    if (false) {
+        take(h);
+    }
+    println(h.id);
+}

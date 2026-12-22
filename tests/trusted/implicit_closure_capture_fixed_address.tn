@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: an escaping closure captures a non-`Copy`
+// value by move (Phase 17 §5.2), so it relocates the live `@fixed_address`
+// value into the closure environment. A non-escaping read-only closure
+// captures by reference and stays accepted (`fixed_address_read_only.tn`).
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function make(): function() -> i32 {
+    let n = Fixed(1);
+    return () => {
+        return n.v;
+    };
+}
+
+function main(): void {
+    let f = make();
+    print(f());
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4307
+// An exported signature may not name a private declaration of the same module
+// (Phase 43 §33). `sibling` is imported so this file is checked as a real
+// multi-module compilation.
+import sibling;
+
+struct Hidden {
+    v: i32,
+}
+
+export function make(): Hidden {
+    return Hidden(1);
+}

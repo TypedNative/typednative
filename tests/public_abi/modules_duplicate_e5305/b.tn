@@ -1,0 +1,4 @@
+//@ run-pass
+//@ check-only: helper module imported by `main.tn`
+@abi("demo.codec", major = 1)
+export extern(public) function version(): i32 { return 2; }

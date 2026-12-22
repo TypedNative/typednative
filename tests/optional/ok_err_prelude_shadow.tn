@@ -1,0 +1,21 @@
+//@ run-pass
+// S01: a parameter may shadow a prelude name, as it may shadow `none`. A pattern
+// cannot bind `Ok`/`Err` (E0201), so the shadow is a parameter. `some` is not a
+// prelude name, so it is an ordinary identifier. A call `Ok(e)` always builds the
+// Result constructor.
+function pick(Err: i32): i32 {
+    return Err + 1;
+}
+
+function shadow_ok(Ok: i32): i32 {
+    return Ok + 1;
+}
+
+function main(): void {
+    let some = 3;
+    let none = 4;
+    print(some);
+    print(none);
+    print(pick(9));
+    print(shadow_ok(6));
+}

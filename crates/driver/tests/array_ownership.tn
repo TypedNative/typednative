@@ -1,0 +1,91 @@
+import alloc.array;
+import alloc.collections as collections;
+import alloc.string as strs;
+import core.cmp;
+import core.mem;
+import core.ops;
+
+struct Item { id: i32, data: strs.String }
+
+Item implements cmp.Comparable, ops.Drop {
+    function compare(read self, read other: Self): cmp.Ordering {
+        return self.id.compare(other.id);
+    }
+
+    trusted function drop(read self): void {
+        print("D");
+        print(self.id);
+        if (!self.data.as_slice().equals(strs.string_view("ok"))) { print("corrupt"); }
+    }
+}
+
+function item(id: i32): Item {
+    let data: strs.String = "ok";
+    return Item(id, data);
+}
+
+function exercise(): void {
+    let write a = array.Array<Item>.with_capacity(2);
+    a.push(item(3));
+    a.push(item(2));
+    // Grow while opening a gap, then shift an overlapping range.
+    let _ = a.insert(1, item(4));
+    let _ = a.insert(0, item(1));
+    match (a.insert(5, item(9))) {
+        Err(v) => { print("R"); print(v.id); },
+        Ok(_) => { print("invalid"); },
+    }
+    let key = item(2);
+    let capacity = a.capacity();
+    let start = mem.alloc_count();
+    a.reverse();
+    a.swap(0, 2);
+    a.sort();
+    if (mem.alloc_count() != start) { print("allocated"); }
+    for v of a { print(v.id); }
+    match (a.binary_search(key)) {
+        Ok(i) => { print(i); },
+        Err(_) => { print("miss"); },
+    }
+    match (a.remove(1)) {
+        some(v) => { print("M"); print(v.id); },
+        none => { print("missing"); },
+    }
+    match (a.swap_remove(0)) {
+        some(v) => { print("S"); print(v.id); },
+        none => { print("missing"); },
+    }
+    for v of a { print(v.id); }
+    a.truncate(1);
+    if (a.capacity() != capacity || a.len() != 1) { print("capacity"); }
+    a.push(item(5));
+    a.push(item(6));
+    a.truncate(0);
+    if (!a.is_empty()) { print("length"); }
+    a.push(item(7));
+}
+
+function ordered_owners(): void {
+    {
+        let m = collections.OrderedMap<i32, Item>.new();
+        m.insert(1, item(8));
+        for x of m.range(1, 2) { print(x.value.id); }
+        if (!m.remove(1)) { print("missing"); }
+    }
+    {
+        let set = collections.OrderedSet<Item>.new();
+        set.insert(item(9));
+        for key of set.iter() { print(key.id); }
+    }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    ordered_owners();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

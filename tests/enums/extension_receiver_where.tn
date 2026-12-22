@@ -1,0 +1,9 @@
+//@ compile-fail
+enum Box<T> { Full(T), Empty }
+extension<T> Box<T> where T.Size == 4 {
+    function accepted(read self): bool { return true; }
+}
+function main(): void {
+    let b = Box<bool>.Full(true);
+    let v = b.accepted(); //~ ERROR E4803
+}

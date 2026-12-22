@@ -1,0 +1,18 @@
+// A09-09 (impl-defect, baixa, closed 2026-10-21): a value definitely moved
+// before a block was reported as E0803 ("use of possibly-moved value") instead
+// of E0801 ("use of moved value") when the use crossed the block edge: the
+// block join treated the initial empty state as different from `Moved`.
+// Defect-time outcome: `check` rejects with E0803 (this cell stays
+// `rejects:E0803` in probes.tsv). Closed: `check` now rejects with E0801.
+function consume(s: string): void {
+    print(s);
+}
+
+function main(): void {
+    let x = "hi";
+    let y = x;
+    if (true) {
+        print(y);
+    }
+    print(x);
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4806
+// A non-exported named extension is not accessible from another module, even
+// through a `module.Name.method` qualification (Phase 48 §5.7, §5.8).
+import named_ext_hidden_owner;
+import named_ext_hidden_owner.Widget;
+
+function main(): void {
+    let w = Widget(1);
+    print(named_ext_hidden_owner.HiddenMath.hidden(w));
+}

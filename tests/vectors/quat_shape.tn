@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0301
+import std.math;
+function main(): void {
+    let q = math.Quat.identity();
+    let v = q.rotate(vec2(1.0));
+}

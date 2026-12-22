@@ -1,0 +1,30 @@
+//@ run-pass
+// Composite-value interpolation (Phases 7/8 rev 4, frozen Phase 7 §4.8):
+// structs render `{ name: value, ... }`, tuples `(a, b)`, array/slice
+// literals `[a, b]`, recursively, with mixed scalar and composite parts.
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+struct Container {
+    name: string,
+    p: Point,
+    ok: bool,
+}
+
+function main(): void {
+    let p = Point(1, 2);
+    print(`p=${p}`);
+    let t = (7, "s", true);
+    print(` t=${t}`);
+    let xs = [1, 2, 3];
+    print(` a=${xs}`);
+    let c = Container("dan", Point(3, 4), false);
+    print(` c=${c}`);
+    let nested = ((1, 2), [Point(5, 6)]);
+    print(` n=${nested}`);
+    let e: [i32] = [];
+    print(` e=${e}`);
+}

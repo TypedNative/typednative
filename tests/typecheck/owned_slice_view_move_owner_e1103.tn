@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E1103
+// Phase 54 rev 17 (54-B1): moving the owner while a view of it is live would
+// release the block the view reads; the move is refused, not the view.
+function main(): void {
+    let xs = [1, 2, 3];
+    let v: Slice<i32> = xs;
+    let ys = xs;
+    println(v[0]);
+    println(ys[0]);
+}

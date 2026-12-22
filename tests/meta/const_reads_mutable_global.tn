@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 42 §4 post2 (**E4213**): Layer B (a `const` initializer) is deterministic
+// over *explicit inputs*; a mutable global (`let`) is not one, and its compile-time
+// value would diverge from the runtime one. A global's **own** initializer is
+// storage (Phase 45), not Layer B, so `let b: i32 = a;` stays valid.
+let a: i32 = 1;
+const K: i32 = a; //~ ERROR E4213
+
+function main(): void {
+    print(K);
+}

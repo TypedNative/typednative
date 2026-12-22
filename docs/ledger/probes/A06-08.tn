@@ -1,0 +1,12 @@
+// A06-08 (corrigido 2026-10-20): the **nested indexed element** over a
+// local/field/program-storage array (`rows[0][1] = v`) and a nested `write`
+// parameter are lowered. This probe keeps its *defect-time* outcome
+// `rejects:E9002` (the MIR-internal refusal); the shape is not an indexable
+// place — `Pinned::get()` returns a value/`read` view — so the checker now
+// reports **E0305** at the target, never dropping the store silently.
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    let p = pin(move a);
+    p.get()[0] = 9;
+    print(p.get()[0]);
+}

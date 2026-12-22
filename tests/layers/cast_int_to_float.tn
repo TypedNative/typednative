@@ -1,0 +1,82 @@
+//@ run-pass
+// Phase 52 52B §37: the *exact* integer-to-float checked conversion — the direction §37
+// requires for the pairs whose whole source domain is not exactly representable in the
+// float destination (`i32 → f32`, `i64 → f64`, `u64 → f64`; `i16 → f32`, `u32 → f64` and
+// the rest are implicit, which Phase 03's `no implicit numeric conversion` rule still
+// owns). Exactness is §19's: the converted float must come back as the same integer, so
+// the last representable value is `some` and the first one that is not is `none`.
+//
+// Every case re-derives the integer from the accepted float, which both proves the
+// payload is the value itself and keeps each printed line an exactly-printing integer.
+// A `none` prints `-2`; a payload that would not convert back prints `-3`.
+function from_i32_f32(v: i32): void {
+    match (try_cast<f32>(v)) {
+        some(f) => {
+            match (try_cast<i32>(f)) {
+                some(b) => { print(b); },
+                none => { print(-3); },
+            }
+        },
+        none => { print(-2); },
+    }
+}
+
+function from_i64_f64(v: i64): void {
+    match (try_cast<f64>(v)) {
+        some(f) => {
+            match (try_cast<i64>(f)) {
+                some(b) => { print(b); },
+                none => { print(-3); },
+            }
+        },
+        none => { print(-2); },
+    }
+}
+
+function from_u64_f64(v: u64): void {
+    match (try_cast<f64>(v)) {
+        some(f) => {
+            match (try_cast<u64>(f)) {
+                some(b) => { print(b); },
+                none => { print(-3); },
+            }
+        },
+        none => { print(-2); },
+    }
+}
+
+function main(): void {
+    // i32 → f32: the boundary is 2^24, the width of f32's mantissa. Both signs are
+    // exact at the boundary and neither is one step past it.
+    from_i32_f32(16777216);
+    from_i32_f32(16777217);
+    from_i32_f32(-16777216);
+    from_i32_f32(-16777217);
+    from_i32_f32(0);
+    // i32's own bounds: `MAX` rounds up to 2^31 and is not representable — the value
+    // the back-conversion must not be handed — while `MIN` is a power of two.
+    from_i32_f32(2147483647);
+    from_i32_f32(-2147483648);
+
+    // i64 → f64: the boundary is 2^53. `2^53 + 1` is not exactly representable, and
+    // neither is anything above it that is odd; `2^53 + 2` is.
+    from_i64_f64(9007199254740992);
+    from_i64_f64(9007199254740993);
+    from_i64_f64(9007199254740994);
+    from_i64_f64(3);
+    // i64's `MAX` rounds up to 2^63 (out of range, not just inexact) and `MIN` is
+    // exactly representable, so only the upper bound needs the guard.
+    let max_i64: i64 = saturating_cast<i64>(1.0e30);
+    from_i64_f64(max_i64);
+    let min_i64: i64 = saturating_cast<i64>(-1.0e30);
+    from_i64_f64(min_i64);
+
+    // u64 → f64: the boundary is 2^64, and an unsigned source has no lower bound to
+    // test. 10^19 is exactly representable; `MAX` rounds up to 2^64 and is not.
+    let big_u64: u64 = saturating_cast<u64>(1.0e19);
+    from_u64_f64(big_u64);
+    let max_u64: u64 = saturating_cast<u64>(1.0e30);
+    from_u64_f64(max_u64);
+    let zero_u64: u64 = 0;
+    from_u64_f64(zero_u64);
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+//~ ERROR E4510
+// Phase 54 rev 17 (54-B1) / Phase 45 rev 22: the owned `[T]` allocates, so a
+// `static let` may not hold it (the static-storage rule, `HeapView`).
+function main(): void {
+    static let xs: [i32] = [1];
+    print(xs[0]);
+}

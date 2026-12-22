@@ -1,0 +1,14 @@
+// A54-13 (closed 2026-10-19): a closure captures a `read` copy of a view and writes the
+// owner in the same body. The serial inline form (write the owner, then read the copy) is
+// E1101; a captured copy is a live read access of its root for as long as the closure can
+// run (Phase 54 §2.1 item 5a condition 6), so the closure form is E1101 too.
+// Defect-time outcome (kept in probes.tsv): accepted. After the fix: reject E1101.
+function main(): void {
+    let write buffer: Slice<u8> = [1, 2];
+    let read c = buffer;
+    let run = () => {
+        buffer[0] = 1;
+        print(c[0]);
+    };
+    run();
+}

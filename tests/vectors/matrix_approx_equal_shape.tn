@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+
+function main(): void {
+    let a = mat<f32, 2, 3>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+    let equal = math.approx_equal(a, transpose(a));
+}

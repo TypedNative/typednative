@@ -1,0 +1,12 @@
+import std.sync;
+
+@thread_bound
+struct Bound { n: i32 }
+function bound(): void {
+    let m = sync.ConcurrentMap<i32,Bound>.new(); // E4703
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { m.contains_key(1); }
+}
+
+function main(): void {}

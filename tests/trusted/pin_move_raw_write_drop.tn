@@ -1,0 +1,51 @@
+//@ run-pass
+// A40-03 (phase-40 §5.2/§6.1, P40.5.2/P40.6.1): drop and move interacting with
+// `pin`/`unpin` and with `raw_write`, observed through a destructor that prints.
+//
+// - a pinned value drops exactly once, at the end of its owning scope (`pin(R(1))`
+//   prints 1 when `pinned` returns — the G40-2 leak);
+// - `unpin` moves the value back out with no drop in between, and the unpinned
+//   value drops once at the end (`unpinned` prints 3, 4, 2, 2);
+// - `raw_write` consumes the value it stores (nothing is dropped at the source)
+//   and overwrites the pointee without dropping the replaced value, so exactly
+//   one destructor runs for the storage (`raw_written` prints 7 then 6 — the
+//   written value, never the overwritten one).
+
+import core.ops;
+
+struct R {
+    id: i32,
+}
+
+R implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+trusted function pinned(): void {
+    let p = pin(R(1));
+    print(0);
+}
+
+trusted function unpinned(): void {
+    let p = pin(R(2));
+    print(3);
+    let u = unpin(p);
+    print(4);
+    print(u.id);
+}
+
+trusted function raw_written(): void {
+    let v = R(5);
+    let p = Ptr<R>.from_address(address_of(v));
+    p.raw_write(R(6));
+    print(7);
+}
+
+function main(): void {
+    pinned();
+    unpinned();
+    raw_written();
+    print(8);
+}

@@ -1,0 +1,19 @@
+//@ run-pass
+// Type packs: the bare constructor spelling of an empty pack. `Query()` with no
+// `<>` and no expected type infers the empty pack, exactly like `Query<>()`
+// (tests/typepack/pack.tn). Phase 35 §5.2: an empty pack is a valid pack.
+// The output is the empty pack's `names` (nothing) followed by `0`.
+
+struct Query<...Ts> {}
+
+function names<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+    }
+}
+
+function main(): void {
+    let e = Query();
+    names(e);
+    print(0);
+}

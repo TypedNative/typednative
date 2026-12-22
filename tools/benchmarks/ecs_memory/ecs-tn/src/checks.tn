@@ -1,0 +1,161 @@
+import ecs;
+
+import alloc.array;
+
+import core.testing;
+
+import core.mem;
+
+@test function capacity_is_not_length(): void {
+    let w = ecs.World.with_capacity(8, 3, 2, 1, 1);
+    testing.assert_eq(ecs.count_entities(w), 0);
+    testing.assert_eq(ecs.count_positions(w), 0);
+    testing.assert(w.entities.capacity() >= 8);
+    testing.assert(w.positions.dense.capacity() >= 3);
+    let i = 0;
+    while (i < 20) {
+        let e = w.spawn();
+        w.add_position(e, ecs.Position(1.0, 2.0));
+        i = i + 1;
+    }
+    testing.assert_eq(ecs.count_positions(w), 20);
+    testing.assert(w.positions.has(19));
+}
+
+function check_counts(n: usize, velocities: usize, players: usize, transforms: usize): void {
+    let w = ecs.build_world(n);
+    testing.assert_eq(ecs.count_entities(w), n);
+    testing.assert_eq(ecs.count_positions(w), n);
+    testing.assert_eq(ecs.count_velocities(w), velocities);
+    testing.assert_eq(ecs.count_players(w), players);
+    testing.assert_eq(ecs.count_transforms(w), transforms);
+}
+
+@test function builder_boundaries(): void {
+    check_counts(0, 0, 0, 0);
+    check_counts(1, 1, 1, 1);
+    check_counts(7, 4, 2, 1);
+    check_counts(8, 4, 2, 1);
+    check_counts(9, 5, 3, 2);
+    check_counts(33, 17, 9, 5);
+}
+
+@test function disjoint_query_and_explicit_hint(): void {
+    let w = ecs.World.with_capacity(6, 3, 3, 0, 0);
+    let i = 0;
+    while (i < 6) {
+        let e = w.spawn();
+        if (i % 2 == 0) {
+            w.add_position(e, ecs.Position(1.0, 2.0));
+        } else {
+            w.add_velocity(e, ecs.Velocity(7.0, 8.0));
+        }
+        i = i + 1;
+    }
+    {
+        let q = w.query_pv();
+        testing.assert_eq(q.len(), 0);
+        testing.assert_eq(q.pairs.capacity(), 0);
+        testing.assert(!q.has_next());
+    }
+    {
+        let q = w.query_pv_with_capacity(4);
+        testing.assert_eq(q.len(), 0);
+        testing.assert(q.pairs.capacity() >= 8);
+    }
+    w.add_velocity(0, ecs.Velocity(7.0, 8.0));
+    let q = w.query_pv_with_capacity(0);
+    testing.assert_eq(q.len(), 1);
+    ecs.movement_place(write q);
+    testing.assert_eq(ecs.position_xy(w), 8.0);
+}
+
+@test function underestimated_hint_grows(): void {
+    let w = ecs.build_world(33);
+    let q = w.query_pv_with_capacity(1);
+    testing.assert_eq(q.len(), 17);
+    testing.assert(q.pairs.capacity() >= 34);
+    let i = 0;
+    while (i < 3) {
+        q.reset();
+        ecs.movement_place(write q);
+        i = i + 1;
+    }
+    testing.assert_eq(ecs.position_xy(w), 3.0);
+}
+
+@test function capacity_avoids_repeated_growth(): void {
+    let before = mem.alloc_count();
+    {
+        let w = ecs.build_world(10000);
+        let expected_matches = ecs.count_velocities(w);
+        let q = w.query_pv_with_capacity(expected_matches);
+        testing.assert_eq(q.len(), 5000);
+        ecs.movement_place(write q);
+        testing.assert_eq(ecs.position_xy(w), 1.0);
+    }
+    // A generous budget for the fixed set of component buffers and owners,
+    // independent of the 10000 insertions. Geometric growth exceeds it.
+    testing.assert(mem.alloc_count() - before <= 32);
+}
+
+@test function oversized_query_hint_is_checked(): void {
+    testing.expect_abort("arithmetic overflow");
+    let w = ecs.World.new();
+    // This benchmark targets x86_64; two indexes per match cannot fit usize.
+    let count: usize = 9223372036854775808;
+    let q = w.query_pv_with_capacity(count);
+    print(q.len());
+}
+
+function matrix_marker(row: usize, field: usize): f32 {
+    let value = try try_cast<f32>(row * 100 + field) else {
+        testing.assert(false);
+        return 0.0;
+    };
+    return value;
+}
+
+@test function every_transform_field_is_preserved(): void {
+    let w = ecs.build_world(73);
+    {
+        let write data = w.transforms.dense.slice_mut();
+        let row = 0;
+        while (row < data.len()) {
+            let m = [0.0; 16];
+            let field = 0;
+            while (field < 16) {
+                m[field] = matrix_marker(row, field);
+                field = field + 1;
+            }
+            data[row] = ecs.Transform(m);
+            row = row + 1;
+        }
+    }
+    let i = 0;
+    while (i < 3) {
+        ecs.transform_copy(write w);
+        i = i + 1;
+    }
+    let data = w.transforms.dense.slice();
+    testing.assert_eq(data.len(), 10);
+    let at = 0;
+    while (at < data.len()) {
+        let t = data[at];
+        let j = 0;
+        while (j < 16) {
+            let increment: f32 = if (j == 0 || j == 5 || j == 10 || j == 15) {
+                3.0;
+            } else {
+                0.0;
+            };
+            let expected = matrix_marker(at, j) + increment;
+            testing.assert_eq(t.m[j], expected);
+            j = j + 1;
+        }
+        at = at + 1;
+    }
+    let empty = ecs.build_world(0);
+    ecs.transform_copy(write empty);
+    testing.assert_eq(ecs.count_transforms(empty), 0);
+}

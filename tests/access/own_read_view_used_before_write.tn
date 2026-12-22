@@ -1,0 +1,8 @@
+//@ run-pass
+// Phase 54 rev 10 (owned value with a read view): the view is used before the owner is written, so there is no conflict. Output: `1`.
+function main(): void {
+    let x: [u8] = [1, 2];
+    let read r = x;
+    print(r[0]);
+    x[0] = 3;
+}

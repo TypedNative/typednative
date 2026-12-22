@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E4602
+// G07 rev 8: at most one `else`, and it must be last. A second `else` is an
+// arm after an `else`, so it is unreachable and reports E4602 (the
+// permitted-unreachable rule applies only to the trailing fallback).
+
+enum C {
+    A,
+    B,
+}
+
+function f(read c: C): i32 {
+    match (c) {
+        .A() => { return 1; },
+        else => { return 0; },
+        else => { return 2; },
+    }
+}
+
+function main(): void {
+    print(f(C.A));
+}

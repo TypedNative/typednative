@@ -1,0 +1,17 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 I2: the `move(obj.f)` expression form is a partial field move too;
+// it neutralizes the source sub-place like the `let move` binding form.
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+function main(): void {
+    let n = 7;
+    let user = User(`name=${n}`, 42);
+    let name = move(user.name);
+    print(user.age);
+    print(name);
+}

@@ -1,0 +1,17 @@
+// A module is a file. `export` is public, `internal` is visible to this package only,
+// and an item with no modifier is private to this file.
+export struct Rect { w: i32, h: i32, }
+
+export function area(read r: Rect): i32 {
+    return scale(r.w * r.h);
+}
+
+function secret(): i32 { return 1; }        // no modifier: this file only
+
+internal function scale(x: i32): i32 {      // package-private
+    return x;
+}
+
+export extension RectMethods for Rect {     // an extension is active only where it is imported
+    function perimeter(read self): i32 { return 2 * (self.w + self.h); }
+}

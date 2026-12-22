@@ -1,0 +1,8 @@
+//@ compile-fail
+struct Box<T> { value: T }
+extension Box<bool> {
+    function flag(): bool { return true; }
+}
+function main(): void {
+    let v = Box<i32>.flag(); //~ ERROR E0303
+}

@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 41 rev 13 (BLK-3 slice 1, P41.3.8): `place` takes the address of a pointee,
+// so its argument must be `Ptr<T>` or `NonNull<T>`; anything else is E0302 (the
+// code the raw pointer accessors already use for a non-pointer operand).
+struct Cell {
+    id: i32,
+}
+
+trusted function not_a_pointer(): void {
+    let write v = place(5); //~ ERROR E0302
+    v = 1;
+}
+
+function main(): void {
+    not_a_pointer();
+}

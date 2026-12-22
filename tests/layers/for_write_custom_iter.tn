@@ -1,0 +1,56 @@
+//@ run-pass
+// BLK-3 slice 2 (Phase 24 rev 27, P24.5.6.3): `for write x of it` over the mutable iteration
+// protocol - `has_next(read self): bool` plus a place-returning `next(write self)`. The element
+// is a place, so the writes land in the array with no store-back: `continue` and `break` keep the
+// mutation (`101 20 103`) and each element is destroyed once, by its owner (`d103 d20 d101`).
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+struct Cursor {
+    base: Ptr<H>,
+    index: usize,
+    len: usize,
+}
+
+extension Cursor {
+    function has_next(read self): bool {
+        return self.index < self.len;
+    }
+
+    trusted function next(write self): write H {
+        let p = Ptr<H>.from_address(self.base.address() + self.index * 4);
+        self.index = self.index + 1;
+        return place(p);
+    }
+}
+
+trusted function main(): void {
+    let write items = [H(1), H(2), H(3)];
+    for write x of Cursor(Ptr<H>.from_address(address_of(items[0])), 0, 3) {
+        if (x.id == 2) {
+            x.id = 20;
+            continue;
+        }
+        x.id = x.id + 100;
+        if (x.id == 103) {
+            break;
+        }
+    }
+    print(items[0].id);
+    print(" ");
+    print(items[1].id);
+    print(" ");
+    print(items[2].id);
+    print(" | ");
+}

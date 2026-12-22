@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 03 §5.4: `break`/`continue` are valid only inside a loop (**E0312**).
+// The checker tracks the loop context, so a jump at statement level, or one
+// inside a closure body within a loop, is outside one and rejected.
+function main(): void {
+    break; //~ ERROR E0312
+    continue; //~ ERROR E0312
+    while (true) {
+        let f = () => {
+            break; //~ ERROR E0312
+        };
+        f();
+        break;
+    }
+}

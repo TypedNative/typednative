@@ -1,0 +1,17 @@
+// A25-02 (impl-defect, media): E2601 (more than one base) is not emitted - a second
+// base is a generic parse error instead. Defect outcome: `rejects:E0002`.
+// (E2602 now *is* emitted: see the closing commit aedc40c; E2607 still absent.)
+// CLOSED 2026-10-18 (parser/item.rs `parse_class`): a second base is now
+// `rejects:E2601`. The probes.tsv cell keeps the defect-time `rejects:E0002`.
+class B {
+}
+
+class C {
+}
+
+class D extends B, C {
+}
+
+function main(): i32 {
+    return 0;
+}

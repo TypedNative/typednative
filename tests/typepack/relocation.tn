@@ -1,0 +1,35 @@
+//@ run-pass
+// Phase 37: relocation derivation and the `relocate` move.
+
+struct Plain {
+    v: i32,
+}
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+struct HoldsPinned {
+    p: PinnedValue,
+}
+@fixed_after_pin
+struct Outer {
+    inner: Plain,
+}
+
+function main(): void {
+    print(Plain.TriviallyRelocatable);
+    print(PinnedValue.TriviallyRelocatable);
+    print(PinnedValue.Movable);
+    print(Fixed.TriviallyRelocatable);
+    print(Fixed.Movable);
+    print(HoldsPinned.TriviallyRelocatable);
+    print(HoldsPinned.Movable);
+    print(Outer.TriviallyRelocatable);
+    let p = Plain(5);
+    print(relocate(p).v);
+}

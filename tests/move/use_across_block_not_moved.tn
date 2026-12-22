@@ -1,0 +1,10 @@
+//@ run-pass
+// A value that is only read (never moved) may be used on both sides of a block
+// edge; the block join must not invent a move.
+function main(): void {
+    let x = "hi";
+    if (true) {
+        print(x);
+    }
+    print(x);
+}

@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0003
+function f() {
+    let s = "unterminated
+}

@@ -1,0 +1,21 @@
+//@ run-pass
+//@ check-only: cross-target freestanding build (thumbv7em) cannot run on the host
+//@ compile-flags: --target-triple=thumbv7em-none-eabi
+// Phase 50 I1 §2.6: the `core` modules that carry no runtime binding remain
+// available on a freestanding target; only hosted `std` facilities are
+// unavailable (E5005). A module that binds the shipped runtime reaches an FFI
+// boundary instead: `core.atomic`'s atomics, `alloc.allocator`'s entries, and
+// every owning `alloc` container that allocates through a capability
+// (`alloc.array`, `alloc.string`, `alloc.unique`, `alloc.rc`, `alloc.arc`,
+// `alloc.collections`) are `extern(native)`-backed, so importing them on a
+// target outside the two v1 profiles is E4909 (Phase 49 §3.8) — kept as the
+// boundary decision, with atomic unavailability on such a target owned by
+// Phase 47's E4714 (§2.6). See `runtime_binding_unsupported_target.tn` for that
+// half.
+import core.hash;
+import core.cmp;
+import core.iter;
+
+function main(): void {
+    print(0);
+}

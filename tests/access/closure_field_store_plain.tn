@@ -1,0 +1,17 @@
+//@ run-pass
+// A closure stores into a field of a captured by-reference struct: the write reaches the captured parameter on both
+// backends (the field store is read, updated, and written back through the environment). Output: `7`.
+struct Cell {
+    n: i32,
+}
+function bump(write c: Cell): void {
+    let run = () => {
+        c.n = 7;
+    };
+    run();
+}
+function main(): void {
+    let write c = Cell(0);
+    bump(c);
+    print(c.n);
+}

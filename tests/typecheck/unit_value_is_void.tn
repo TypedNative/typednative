@@ -1,0 +1,14 @@
+//@ run-pass
+// `void` is the unit type and `()` its value: `Ok(())` is the success of `Result<void, E>`, and a pair
+// of unit-valued bindings is accepted.
+function ok(): Result<void, i32> {
+    return Ok(());
+}
+
+function main(): void {
+    let v: void = ();
+    match (ok()) {
+        Ok(_) => print(1),
+        Err(e) => print(e),
+    }
+}

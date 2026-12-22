@@ -1,0 +1,12 @@
+//@ compile-fail
+// BLK-3 slice 3 (Phase 41 rev 15): `move self.field` is accepted by the grammar and refused by
+// the checker - the partial move of a receiver is not specified yet.
+struct Row {
+    pos: i32,
+}
+
+extension Row {
+    function take(move self.pos): void {} //~ ERROR E4110
+}
+
+function main(): void {}

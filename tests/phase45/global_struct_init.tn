@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 45 increment 8 (G12): a struct global folds at compile time and its
+// fields are program storage readable from any function. The initializer is
+// constructible without hidden runtime execution (design §4.2).
+
+struct P { v: i32, w: i32, }
+
+let origin = P(40, 2);
+let derived = origin.v + origin.w;
+
+function main(): void {
+    print(origin.v);
+    print(origin.w);
+    print(derived);
+}

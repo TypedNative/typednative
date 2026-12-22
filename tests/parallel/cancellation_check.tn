@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 47 §35.2 (the last item of the phase's surface list): `cancellation.check()` —
+// the design's explicit checkpoint. It observes whether the current task has been asked
+// to stop, and it is the producer of the transitive `CancellationObservable` effect (§8),
+// which increment A landed together with its union and classification. The request side
+// and the drop-glue obligation are increment H's, so on v1 the checkpoint observes nothing
+// and its runtime work is nothing; what it carries is the effect, which is what keeps a
+// body that may stop early from being reordered with the work around it.
+import core.cancellation;
+
+function long_work(): i32 {
+    // The explicit safepoint §35.2 names, where an implicit one would be too coarse.
+    core.cancellation.check();
+    return 7;
+}
+
+function main(): void {
+    print(long_work());
+    core.cancellation.check();
+    print(1);
+}

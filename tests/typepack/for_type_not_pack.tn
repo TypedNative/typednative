@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3501
+function main(): void {
+    for type T of i32 {
+        print(T.type_name());
+    }
+}

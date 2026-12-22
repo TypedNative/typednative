@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 47 §5 / Phase 54 rev 10 condition 6 (pooled capture classification): a pooled `parallel for` over a range that writes a local carried across iterations is E4701. The pooled body is outlined into a closure, so its captures are classified at the statement.
+function main(): void {
+    let write total = 0; //~ ERROR E4701
+    parallel for i in 0..3 {
+        total = total + 1;
+    }
+    print(total);
+}

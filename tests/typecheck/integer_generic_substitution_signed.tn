@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// A runtime numeric generic substitution applies the range rule against the
+// substituted integer type.
+function identity<T>(x: T): T { return x; }
+
+function main(): void {
+    let bad: i64 = identity(18446744073709551615);
+    print(`${bad}`);
+}

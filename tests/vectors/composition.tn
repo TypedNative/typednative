@@ -1,0 +1,24 @@
+//@ run-pass
+
+function pair(): vec2 {
+    print("P");
+    return vec2(2.0, 3.0);
+}
+
+function scalar(): f32 {
+    print("S");
+    return 1.0;
+}
+
+function main(): void {
+    let a = vec4(scalar(), pair(), scalar());
+    print(a == vec4(1.0, 2.0, 3.0, 1.0));
+    let b = vec3(pair(), 4.0);
+    print(vec4(b, 1.0) == vec4(2.0, 3.0, 4.0, 1.0));
+    print(vec4(b.xy, b.yz) == vec4(2.0, 3.0, 3.0, 4.0));
+    print(ivec4(ivec2(1, 2), 3, 4).w);
+    print(vec<f64, 3>(1.0, vec<f64, 2>(2.0, 3.0)).z);
+    print((mat3(scalar()) * b) == b);
+    let m = mat<f32, 2, 3>(pair(), pair(), pair());
+    print(m * vec3(1.0) == vec2(6.0, 9.0));
+}

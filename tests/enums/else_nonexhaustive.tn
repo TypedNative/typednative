@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0311
+// G07 rev 8: with neither explicit coverage nor an `else`/`_` fallback, the
+// `match` is non-exhaustive. `B` is not covered.
+
+enum C {
+    A,
+    B,
+}
+
+function f(read c: C): i32 {
+    match (c) {
+        .A() => { return 1; },
+    }
+}
+
+function main(): void {
+    print(f(C.A));
+}

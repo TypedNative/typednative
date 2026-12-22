@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E3510
+function main(): void {
+    print(typeid::<i32>());
+}

@@ -1,0 +1,43 @@
+//@ run-pass
+// Phase 52 52C §46: interface-to-interface `is`. Two different interfaces are not
+// statically disjoint — a value behind one may implement the other — so the answer comes
+// from the runtime identity (the itable) rather than from a fold. Folding it to `false`
+// was a silent wrong answer; only the same interface is decidable.
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+interface Tagged {
+    function tag(read self): i32;
+}
+
+class Cat implements Pet, Tagged {
+    name: i32,
+
+    function pet_id(read self): i32 {
+        return 1;
+    }
+
+    function tag(read self): i32 {
+        return 2;
+    }
+}
+
+class Dog implements Pet {
+    name: i32,
+
+    function pet_id(read self): i32 {
+        return 3;
+    }
+}
+
+function main(): void {
+    // the same interface is decidable
+    let p: Pet = Cat(1);
+    if (p is Pet) { print(1); } else { print(0); }
+    // a different one is dynamic: this value implements both
+    if (p is Tagged) { print(2); } else { print(0); }
+    // and this one implements only the first
+    let d: Pet = Dog(2);
+    if (d is Tagged) { print(9); } else { print(3); }
+}

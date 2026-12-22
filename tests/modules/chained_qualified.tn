@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: fully-qualified subdir module not copied by oracle
+// Fully-qualified paths name their modules directly: no `import` is needed,
+// and discovery loads `engine/world.tn` from the path references (Phase 43
+// §51).
+function main(): void {
+    let w: engine.world.World = engine.world.spawn(3);
+    print(engine.world.id_of(w));
+}

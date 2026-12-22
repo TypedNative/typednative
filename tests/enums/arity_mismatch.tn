@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0307
+// Enum variant arity: a fieldless variant takes no arguments, and a payload
+// variant takes exactly its declared payloads.
+
+enum Color {
+    Red,
+    Green,
+}
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function main(): void {
+    let a = Color.Red(1);
+    let b = Token.Word();
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.3: `@repr(C)` is valid only on a record or a fieldless enum; a
+// global `let` is neither.
+
+@repr(C)
+let g: i32 = 1;
+
+function main(): void {}

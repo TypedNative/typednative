@@ -1,0 +1,2832 @@
+// Fixed readers and schema for the simdjson twitter.json benchmark fixture.
+import alloc.array as arrays;
+import alloc.allocator as allocator;
+import alloc.unique as unique;
+import alloc.string as strings;
+import std.json as json;
+
+function read_text(write reader: json.TokenReader, write alloc: allocator.Allocator, token: json.Token): Result<strings.String, json.JsonError> {
+    return json.token_string_with_allocator(reader, token, write alloc);
+}
+
+function read_integer(write reader: json.TokenReader, write alloc: allocator.Allocator, token: json.Token): Result<i64, json.JsonError> {
+    return json.token_integer(reader, token);
+}
+
+function read_float(write reader: json.TokenReader, write alloc: allocator.Allocator, token: json.Token): Result<f64, json.JsonError> {
+    return json.token_float(reader, token);
+}
+
+function read_boolean(write reader: json.TokenReader, write alloc: allocator.Allocator, token: json.Token): Result<bool, json.JsonError> {
+    match (json.token_tag(token)) {
+        116 => { return Ok(true); },
+        102 => { return Ok(false); },
+        _ => { return Err(json.token_error(reader, token, json.JsonErrorKind.ExpectedValue)); },
+    }
+}
+
+function read_null(write reader: json.TokenReader, write alloc: allocator.Allocator, token: json.Token): Result<bool, json.JsonError> {
+    if (json.token_tag(token) != 110) { return Err(json.token_error(reader, token, json.JsonErrorKind.ExpectedValue)); }
+    return Ok(false);
+}
+
+function check_text(read value: strings.String): u64 {
+    let hash: u64 = 2166136261;
+    for b of value.as_slice().as_bytes() {
+        hash = wrapping_mul(hash ^ wrapping_cast<u64>(b), 16777619);
+    }
+    return hash;
+}
+
+function check_integer(value: i64): u64 { return wrapping_cast<u64>(value); }
+trusted function check_float(value: f64): u64 {
+    return Ptr<u64>.from_address(address_of(value)).raw_read();
+}
+function check_boolean(value: bool): u64 { if (value) { return 17; } return 13; }
+function check_null(value: bool): u64 { return 0; }
+
+export struct Record0 {
+    f0: f64?,
+    f1: i64?,
+    f2: strings.String?,
+    f3: strings.String?,
+    f4: strings.String?,
+    f5: strings.String?,
+    f6: i64?,
+    f7: i64?,
+    f8: strings.String?,
+}
+
+function read_0(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record0>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: f64? = none;
+    let f1: i64? = none;
+    let f2: strings.String? = none;
+    let f3: strings.String? = none;
+    let f4: strings.String? = none;
+    let f5: strings.String? = none;
+    let f6: i64? = none;
+    let f7: i64? = none;
+    let f8: strings.String? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                1243135484 => {
+                    if (json.token_key_is(reader, key, "completed_in")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_float(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                820770367 => {
+                    if (json.token_key_is(reader, key, "max_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2554531983 => {
+                    if (json.token_key_is(reader, key, "max_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3340397829 => {
+                    if (json.token_key_is(reader, key, "next_results")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4174280163 => {
+                    if (json.token_key_is(reader, key, "query")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1431611970 => {
+                    if (json.token_key_is(reader, key, "refresh_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f5 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f5 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                967958004 => {
+                    if (json.token_key_is(reader, key, "count")) {
+                        if (json.token_tag(value) == 110) {
+                            f6 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f6 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1093359867 => {
+                    if (json.token_key_is(reader, key, "since_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f7 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f7 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2581718955 => {
+                    if (json.token_key_is(reader, key, "since_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f8 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f8 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record0>.with_allocator(write alloc, Record0(f0, f1, f2, f3, f4, f5, f6, f7, f8)));
+}
+
+function check_0(read record: unique.UniquePtr<Record0>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_float(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f5) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f6) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f7) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f8) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    return sum;
+}
+
+function read_1(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<i64>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<i64>(write alloc, 0));
+    }
+    return read_1_nonempty(
+        arrays.with_allocator_capacity<i64>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_1_nonempty(move items: arrays.Array<i64>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<i64>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_integer(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_1(read value: arrays.Array<i64>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_integer(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+export struct Record2 {
+    f0: strings.String?,
+    f1: arrays.Array<i64>?,
+}
+
+function read_2(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record2>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: strings.String? = none;
+    let f1: arrays.Array<i64>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                3185987134 => {
+                    if (json.token_key_is(reader, key, "text")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4155575922 => {
+                    if (json.token_key_is(reader, key, "indices")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_1(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record2>.with_allocator(write alloc, Record2(f0, f1)));
+}
+
+function check_2(read record: unique.UniquePtr<Record2>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_1(v)); }, none => {} }
+    return sum;
+}
+
+function read_3(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record2>>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<unique.UniquePtr<Record2>>(write alloc, 0));
+    }
+    return read_3_nonempty(
+        arrays.with_allocator_capacity<unique.UniquePtr<Record2>>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_3_nonempty(move items: arrays.Array<unique.UniquePtr<Record2>>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record2>>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_2(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_3(read value: arrays.Array<unique.UniquePtr<Record2>>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_2(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+export struct Record4 {
+    f0: i64?,
+    f1: i64?,
+    f2: strings.String?,
+}
+
+function read_4(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record4>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: i64? = none;
+    let f1: i64? = none;
+    let f2: strings.String? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                4060888886 => {
+                    if (json.token_key_is(reader, key, "w")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3977000791 => {
+                    if (json.token_key_is(reader, key, "h")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3514612129 => {
+                    if (json.token_key_is(reader, key, "resize")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record4>.with_allocator(write alloc, Record4(f0, f1, f2)));
+}
+
+function check_4(read record: unique.UniquePtr<Record4>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record5 {
+    f0: unique.UniquePtr<Record4>?,
+    f1: unique.UniquePtr<Record4>?,
+    f2: unique.UniquePtr<Record4>?,
+    f3: unique.UniquePtr<Record4>?,
+}
+
+function read_5(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record5>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: unique.UniquePtr<Record4>? = none;
+    let f1: unique.UniquePtr<Record4>? = none;
+    let f2: unique.UniquePtr<Record4>? = none;
+    let f3: unique.UniquePtr<Record4>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                900716406 => {
+                    if (json.token_key_is(reader, key, "medium")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_4(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2730816652 => {
+                    if (json.token_key_is(reader, key, "small")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_4(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4088175331 => {
+                    if (json.token_key_is(reader, key, "thumb")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_4(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1271934388 => {
+                    if (json.token_key_is(reader, key, "large")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_4(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record5>.with_allocator(write alloc, Record5(f0, f1, f2, f3)));
+}
+
+function check_5(read record: unique.UniquePtr<Record5>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_4(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_4(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_4(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_4(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record6 {
+    f0: i64?,
+    f1: strings.String?,
+    f2: arrays.Array<i64>?,
+    f3: strings.String?,
+    f4: strings.String?,
+    f5: strings.String?,
+    f6: strings.String?,
+    f7: strings.String?,
+    f8: strings.String?,
+    f9: unique.UniquePtr<Record5>?,
+    f10: i64?,
+    f11: strings.String?,
+}
+
+function read_6(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record6>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: i64? = none;
+    let f1: strings.String? = none;
+    let f2: arrays.Array<i64>? = none;
+    let f3: strings.String? = none;
+    let f4: strings.String? = none;
+    let f5: strings.String? = none;
+    let f6: strings.String? = none;
+    let f7: strings.String? = none;
+    let f8: strings.String? = none;
+    let f9: unique.UniquePtr<Record5>? = none;
+    let f10: i64? = none;
+    let f11: strings.String? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                926444256 => {
+                    if (json.token_key_is(reader, key, "id")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                83194344 => {
+                    if (json.token_key_is(reader, key, "id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4155575922 => {
+                    if (json.token_key_is(reader, key, "indices")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_1(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4261472365 => {
+                    if (json.token_key_is(reader, key, "media_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                638548119 => {
+                    if (json.token_key_is(reader, key, "media_url_https")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                848251934 => {
+                    if (json.token_key_is(reader, key, "url")) {
+                        if (json.token_tag(value) == 110) {
+                            f5 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f5 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2525538607 => {
+                    if (json.token_key_is(reader, key, "display_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f6 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f6 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                320180542 => {
+                    if (json.token_key_is(reader, key, "expanded_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f7 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f7 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1361572173 => {
+                    if (json.token_key_is(reader, key, "type")) {
+                        if (json.token_tag(value) == 110) {
+                            f8 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f8 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1161159933 => {
+                    if (json.token_key_is(reader, key, "sizes")) {
+                        if (json.token_tag(value) == 110) {
+                            f9 = none;
+                        } else {
+                            let decoded = try read_5(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f9 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2347170189 => {
+                    if (json.token_key_is(reader, key, "source_status_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f10 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f10 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3019561241 => {
+                    if (json.token_key_is(reader, key, "source_status_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f11 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f11 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record6>.with_allocator(write alloc, Record6(f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11)));
+}
+
+function check_6(read record: unique.UniquePtr<Record6>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_1(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f5) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f6) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f7) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f8) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f9) { some(v) => { sum = wrapping_add(sum, check_5(v)); }, none => {} }
+    match (value.f10) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f11) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    return sum;
+}
+
+function read_7(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record6>>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<unique.UniquePtr<Record6>>(write alloc, 0));
+    }
+    return read_7_nonempty(
+        arrays.with_allocator_capacity<unique.UniquePtr<Record6>>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_7_nonempty(move items: arrays.Array<unique.UniquePtr<Record6>>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record6>>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_6(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_7(read value: arrays.Array<unique.UniquePtr<Record6>>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_6(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+function read_8(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<bool>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<bool>(write alloc, 0));
+    }
+    return read_8_nonempty(
+        arrays.with_allocator_capacity<bool>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_8_nonempty(move items: arrays.Array<bool>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<bool>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_null(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_8(read value: arrays.Array<bool>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_null(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+export struct Record9 {
+    f0: strings.String?,
+    f1: strings.String?,
+    f2: strings.String?,
+    f3: arrays.Array<i64>?,
+}
+
+function read_9(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record9>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: strings.String? = none;
+    let f1: strings.String? = none;
+    let f2: strings.String? = none;
+    let f3: arrays.Array<i64>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                848251934 => {
+                    if (json.token_key_is(reader, key, "url")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                320180542 => {
+                    if (json.token_key_is(reader, key, "expanded_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2525538607 => {
+                    if (json.token_key_is(reader, key, "display_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4155575922 => {
+                    if (json.token_key_is(reader, key, "indices")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_1(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record9>.with_allocator(write alloc, Record9(f0, f1, f2, f3)));
+}
+
+function check_9(read record: unique.UniquePtr<Record9>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_1(v)); }, none => {} }
+    return sum;
+}
+
+function read_10(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record9>>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<unique.UniquePtr<Record9>>(write alloc, 0));
+    }
+    return read_10_nonempty(
+        arrays.with_allocator_capacity<unique.UniquePtr<Record9>>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_10_nonempty(move items: arrays.Array<unique.UniquePtr<Record9>>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record9>>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_9(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_10(read value: arrays.Array<unique.UniquePtr<Record9>>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_9(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+export struct Record11 {
+    f0: strings.String?,
+    f1: strings.String?,
+    f2: i64?,
+    f3: strings.String?,
+    f4: arrays.Array<i64>?,
+}
+
+function read_11(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record11>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: strings.String? = none;
+    let f1: strings.String? = none;
+    let f2: i64? = none;
+    let f3: strings.String? = none;
+    let f4: arrays.Array<i64>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                2899798929 => {
+                    if (json.token_key_is(reader, key, "screen_name")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2369371622 => {
+                    if (json.token_key_is(reader, key, "name")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                926444256 => {
+                    if (json.token_key_is(reader, key, "id")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                83194344 => {
+                    if (json.token_key_is(reader, key, "id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4155575922 => {
+                    if (json.token_key_is(reader, key, "indices")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_1(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record11>.with_allocator(write alloc, Record11(f0, f1, f2, f3, f4)));
+}
+
+function check_11(read record: unique.UniquePtr<Record11>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_1(v)); }, none => {} }
+    return sum;
+}
+
+function read_12(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record11>>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<unique.UniquePtr<Record11>>(write alloc, 0));
+    }
+    return read_12_nonempty(
+        arrays.with_allocator_capacity<unique.UniquePtr<Record11>>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_12_nonempty(move items: arrays.Array<unique.UniquePtr<Record11>>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record11>>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_11(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_12(read value: arrays.Array<unique.UniquePtr<Record11>>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_11(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+export struct Record13 {
+    f0: arrays.Array<unique.UniquePtr<Record2>>?,
+    f1: arrays.Array<bool>?,
+    f2: arrays.Array<unique.UniquePtr<Record9>>?,
+    f3: arrays.Array<unique.UniquePtr<Record11>>?,
+    f4: arrays.Array<unique.UniquePtr<Record6>>?,
+}
+
+function read_13(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record13>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: arrays.Array<unique.UniquePtr<Record2>>? = none;
+    let f1: arrays.Array<bool>? = none;
+    let f2: arrays.Array<unique.UniquePtr<Record9>>? = none;
+    let f3: arrays.Array<unique.UniquePtr<Record11>>? = none;
+    let f4: arrays.Array<unique.UniquePtr<Record6>>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                1878266300 => {
+                    if (json.token_key_is(reader, key, "hashtags")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_3(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3064037894 => {
+                    if (json.token_key_is(reader, key, "symbols")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_8(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                76894103 => {
+                    if (json.token_key_is(reader, key, "urls")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_10(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4164229492 => {
+                    if (json.token_key_is(reader, key, "user_mentions")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_12(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4238008067 => {
+                    if (json.token_key_is(reader, key, "media")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_7(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record13>.with_allocator(write alloc, Record13(f0, f1, f2, f3, f4)));
+}
+
+function check_13(read record: unique.UniquePtr<Record13>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_3(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_8(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_10(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_12(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_7(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record14 {
+    f0: strings.String?,
+    f1: strings.String?,
+}
+
+function read_14(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record14>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: strings.String? = none;
+    let f1: strings.String? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                2028116969 => {
+                    if (json.token_key_is(reader, key, "result_type")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                124241187 => {
+                    if (json.token_key_is(reader, key, "iso_language_code")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record14>.with_allocator(write alloc, Record14(f0, f1)));
+}
+
+function check_14(read record: unique.UniquePtr<Record14>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record15 {
+    f0: arrays.Array<unique.UniquePtr<Record9>>?,
+}
+
+function read_15(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record15>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: arrays.Array<unique.UniquePtr<Record9>>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                76894103 => {
+                    if (json.token_key_is(reader, key, "urls")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_10(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record15>.with_allocator(write alloc, Record15(f0)));
+}
+
+function check_15(read record: unique.UniquePtr<Record15>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_10(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record16 {
+    f0: unique.UniquePtr<Record15>?,
+    f1: unique.UniquePtr<Record15>?,
+}
+
+function read_16(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record16>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: unique.UniquePtr<Record15>? = none;
+    let f1: unique.UniquePtr<Record15>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                879704937 => {
+                    if (json.token_key_is(reader, key, "description")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_15(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                848251934 => {
+                    if (json.token_key_is(reader, key, "url")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_15(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record16>.with_allocator(write alloc, Record16(f0, f1)));
+}
+
+function check_16(read record: unique.UniquePtr<Record16>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_15(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_15(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record17 {
+    f0: i64?,
+    f1: strings.String?,
+    f2: strings.String?,
+    f3: strings.String?,
+    f4: strings.String?,
+    f5: strings.String?,
+    f6: strings.String?,
+    f7: unique.UniquePtr<Record16>?,
+    f8: bool?,
+    f9: i64?,
+    f10: i64?,
+    f11: i64?,
+    f12: strings.String?,
+    f13: i64?,
+    f14: i64?,
+    f15: strings.String?,
+    f16: bool?,
+    f17: bool?,
+    f18: i64?,
+    f19: strings.String?,
+    f20: bool?,
+    f21: bool?,
+    f22: bool?,
+    f23: strings.String?,
+    f24: strings.String?,
+    f25: strings.String?,
+    f26: bool?,
+    f27: strings.String?,
+    f28: strings.String?,
+    f29: strings.String?,
+    f30: strings.String?,
+    f31: strings.String?,
+    f32: strings.String?,
+    f33: strings.String?,
+    f34: bool?,
+    f35: bool?,
+    f36: bool?,
+    f37: bool?,
+    f38: bool?,
+    f39: bool?,
+}
+
+function read_17(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record17>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: i64? = none;
+    let f1: strings.String? = none;
+    let f2: strings.String? = none;
+    let f3: strings.String? = none;
+    let f4: strings.String? = none;
+    let f5: strings.String? = none;
+    let f6: strings.String? = none;
+    let f7: unique.UniquePtr<Record16>? = none;
+    let f8: bool? = none;
+    let f9: i64? = none;
+    let f10: i64? = none;
+    let f11: i64? = none;
+    let f12: strings.String? = none;
+    let f13: i64? = none;
+    let f14: i64? = none;
+    let f15: strings.String? = none;
+    let f16: bool? = none;
+    let f17: bool? = none;
+    let f18: i64? = none;
+    let f19: strings.String? = none;
+    let f20: bool? = none;
+    let f21: bool? = none;
+    let f22: bool? = none;
+    let f23: strings.String? = none;
+    let f24: strings.String? = none;
+    let f25: strings.String? = none;
+    let f26: bool? = none;
+    let f27: strings.String? = none;
+    let f28: strings.String? = none;
+    let f29: strings.String? = none;
+    let f30: strings.String? = none;
+    let f31: strings.String? = none;
+    let f32: strings.String? = none;
+    let f33: strings.String? = none;
+    let f34: bool? = none;
+    let f35: bool? = none;
+    let f36: bool? = none;
+    let f37: bool? = none;
+    let f38: bool? = none;
+    let f39: bool? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                926444256 => {
+                    if (json.token_key_is(reader, key, "id")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                83194344 => {
+                    if (json.token_key_is(reader, key, "id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2369371622 => {
+                    if (json.token_key_is(reader, key, "name")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2899798929 => {
+                    if (json.token_key_is(reader, key, "screen_name")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                200649126 => {
+                    if (json.token_key_is(reader, key, "location")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                879704937 => {
+                    if (json.token_key_is(reader, key, "description")) {
+                        if (json.token_tag(value) == 110) {
+                            f5 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f5 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                848251934 => {
+                    if (json.token_key_is(reader, key, "url")) {
+                        if (json.token_tag(value) == 110) {
+                            f6 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f6 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3372870890 => {
+                    if (json.token_key_is(reader, key, "entities")) {
+                        if (json.token_tag(value) == 110) {
+                            f7 = none;
+                        } else {
+                            let decoded = try read_16(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f7 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                508850813 => {
+                    if (json.token_key_is(reader, key, "protected")) {
+                        if (json.token_tag(value) == 110) {
+                            f8 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f8 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3250111360 => {
+                    if (json.token_key_is(reader, key, "followers_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f9 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f9 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1492977446 => {
+                    if (json.token_key_is(reader, key, "friends_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f10 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f10 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2128106484 => {
+                    if (json.token_key_is(reader, key, "listed_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f11 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f11 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1463322425 => {
+                    if (json.token_key_is(reader, key, "created_at")) {
+                        if (json.token_tag(value) == 110) {
+                            f12 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f12 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3260119933 => {
+                    if (json.token_key_is(reader, key, "favourites_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f13 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f13 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3664836609 => {
+                    if (json.token_key_is(reader, key, "utc_offset")) {
+                        if (json.token_tag(value) == 110) {
+                            f14 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f14 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2730137035 => {
+                    if (json.token_key_is(reader, key, "time_zone")) {
+                        if (json.token_tag(value) == 110) {
+                            f15 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f15 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                487965468 => {
+                    if (json.token_key_is(reader, key, "geo_enabled")) {
+                        if (json.token_tag(value) == 110) {
+                            f16 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f16 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2726738117 => {
+                    if (json.token_key_is(reader, key, "verified")) {
+                        if (json.token_tag(value) == 110) {
+                            f17 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f17 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                795709847 => {
+                    if (json.token_key_is(reader, key, "statuses_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f18 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f18 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1894398805 => {
+                    if (json.token_key_is(reader, key, "lang")) {
+                        if (json.token_tag(value) == 110) {
+                            f19 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f19 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                39096925 => {
+                    if (json.token_key_is(reader, key, "contributors_enabled")) {
+                        if (json.token_tag(value) == 110) {
+                            f20 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f20 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1472889480 => {
+                    if (json.token_key_is(reader, key, "is_translator")) {
+                        if (json.token_tag(value) == 110) {
+                            f21 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f21 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4200636695 => {
+                    if (json.token_key_is(reader, key, "is_translation_enabled")) {
+                        if (json.token_tag(value) == 110) {
+                            f22 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f22 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1479093015 => {
+                    if (json.token_key_is(reader, key, "profile_background_color")) {
+                        if (json.token_tag(value) == 110) {
+                            f23 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f23 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1630174359 => {
+                    if (json.token_key_is(reader, key, "profile_background_image_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f24 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f24 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1118283457 => {
+                    if (json.token_key_is(reader, key, "profile_background_image_url_https")) {
+                        if (json.token_tag(value) == 110) {
+                            f25 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f25 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2536991252 => {
+                    if (json.token_key_is(reader, key, "profile_background_tile")) {
+                        if (json.token_tag(value) == 110) {
+                            f26 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f26 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2598804382 => {
+                    if (json.token_key_is(reader, key, "profile_image_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f27 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f27 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2275640656 => {
+                    if (json.token_key_is(reader, key, "profile_image_url_https")) {
+                        if (json.token_tag(value) == 110) {
+                            f28 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f28 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3604898015 => {
+                    if (json.token_key_is(reader, key, "profile_banner_url")) {
+                        if (json.token_tag(value) == 110) {
+                            f29 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f29 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3166633471 => {
+                    if (json.token_key_is(reader, key, "profile_link_color")) {
+                        if (json.token_tag(value) == 110) {
+                            f30 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f30 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2627017956 => {
+                    if (json.token_key_is(reader, key, "profile_sidebar_border_color")) {
+                        if (json.token_tag(value) == 110) {
+                            f31 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f31 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                771219747 => {
+                    if (json.token_key_is(reader, key, "profile_sidebar_fill_color")) {
+                        if (json.token_tag(value) == 110) {
+                            f32 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f32 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3971304164 => {
+                    if (json.token_key_is(reader, key, "profile_text_color")) {
+                        if (json.token_tag(value) == 110) {
+                            f33 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f33 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2937748713 => {
+                    if (json.token_key_is(reader, key, "profile_use_background_image")) {
+                        if (json.token_tag(value) == 110) {
+                            f34 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f34 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1345977532 => {
+                    if (json.token_key_is(reader, key, "default_profile")) {
+                        if (json.token_tag(value) == 110) {
+                            f35 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f35 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1774960702 => {
+                    if (json.token_key_is(reader, key, "default_profile_image")) {
+                        if (json.token_tag(value) == 110) {
+                            f36 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f36 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2535512472 => {
+                    if (json.token_key_is(reader, key, "following")) {
+                        if (json.token_tag(value) == 110) {
+                            f37 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f37 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                2808573961 => {
+                    if (json.token_key_is(reader, key, "follow_request_sent")) {
+                        if (json.token_tag(value) == 110) {
+                            f38 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f38 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4082295663 => {
+                    if (json.token_key_is(reader, key, "notifications")) {
+                        if (json.token_tag(value) == 110) {
+                            f39 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f39 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record17>.with_allocator(write alloc, Record17(f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31, f32, f33, f34, f35, f36, f37, f38, f39)));
+}
+
+function check_17(read record: unique.UniquePtr<Record17>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f5) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f6) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f7) { some(v) => { sum = wrapping_add(sum, check_16(v)); }, none => {} }
+    match (value.f8) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f9) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f10) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f11) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f12) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f13) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f14) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f15) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f16) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f17) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f18) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f19) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f20) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f21) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f22) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f23) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f24) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f25) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f26) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f27) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f28) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f29) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f30) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f31) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f32) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f33) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f34) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f35) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f36) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f37) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f38) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f39) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record18 {
+    f0: unique.UniquePtr<Record14>?,
+    f1: strings.String?,
+    f2: i64?,
+    f3: strings.String?,
+    f4: strings.String?,
+    f5: strings.String?,
+    f6: bool?,
+    f7: i64?,
+    f8: strings.String?,
+    f9: i64?,
+    f10: strings.String?,
+    f11: strings.String?,
+    f12: unique.UniquePtr<Record17>?,
+    f13: bool?,
+    f14: bool?,
+    f15: bool?,
+    f16: bool?,
+    f17: i64?,
+    f18: i64?,
+    f19: unique.UniquePtr<Record13>?,
+    f20: bool?,
+    f21: bool?,
+    f22: bool?,
+    f23: strings.String?,
+}
+
+function read_18(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record18>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: unique.UniquePtr<Record14>? = none;
+    let f1: strings.String? = none;
+    let f2: i64? = none;
+    let f3: strings.String? = none;
+    let f4: strings.String? = none;
+    let f5: strings.String? = none;
+    let f6: bool? = none;
+    let f7: i64? = none;
+    let f8: strings.String? = none;
+    let f9: i64? = none;
+    let f10: strings.String? = none;
+    let f11: strings.String? = none;
+    let f12: unique.UniquePtr<Record17>? = none;
+    let f13: bool? = none;
+    let f14: bool? = none;
+    let f15: bool? = none;
+    let f16: bool? = none;
+    let f17: i64? = none;
+    let f18: i64? = none;
+    let f19: unique.UniquePtr<Record13>? = none;
+    let f20: bool? = none;
+    let f21: bool? = none;
+    let f22: bool? = none;
+    let f23: strings.String? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                1713525568 => {
+                    if (json.token_key_is(reader, key, "metadata")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_14(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1463322425 => {
+                    if (json.token_key_is(reader, key, "created_at")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                926444256 => {
+                    if (json.token_key_is(reader, key, "id")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                83194344 => {
+                    if (json.token_key_is(reader, key, "id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3185987134 => {
+                    if (json.token_key_is(reader, key, "text")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                466561496 => {
+                    if (json.token_key_is(reader, key, "source")) {
+                        if (json.token_tag(value) == 110) {
+                            f5 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f5 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                407490857 => {
+                    if (json.token_key_is(reader, key, "truncated")) {
+                        if (json.token_tag(value) == 110) {
+                            f6 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f6 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                277831550 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_status_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f7 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f7 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1427627562 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_status_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f8 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f8 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1742873509 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_user_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f9 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f9 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                464322785 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_user_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f10 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f10 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                767672782 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_screen_name")) {
+                        if (json.token_tag(value) == 110) {
+                            f11 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f11 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1618501362 => {
+                    if (json.token_key_is(reader, key, "user")) {
+                        if (json.token_tag(value) == 110) {
+                            f12 = none;
+                        } else {
+                            let decoded = try read_17(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f12 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1561113986 => {
+                    if (json.token_key_is(reader, key, "geo")) {
+                        if (json.token_tag(value) == 110) {
+                            f13 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f13 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                315471400 => {
+                    if (json.token_key_is(reader, key, "coordinates")) {
+                        if (json.token_tag(value) == 110) {
+                            f14 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f14 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3369480956 => {
+                    if (json.token_key_is(reader, key, "place")) {
+                        if (json.token_tag(value) == 110) {
+                            f15 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f15 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1276267227 => {
+                    if (json.token_key_is(reader, key, "contributors")) {
+                        if (json.token_tag(value) == 110) {
+                            f16 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f16 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                584841061 => {
+                    if (json.token_key_is(reader, key, "retweet_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f17 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f17 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3587418085 => {
+                    if (json.token_key_is(reader, key, "favorite_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f18 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f18 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3372870890 => {
+                    if (json.token_key_is(reader, key, "entities")) {
+                        if (json.token_tag(value) == 110) {
+                            f19 = none;
+                        } else {
+                            let decoded = try read_13(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f19 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3938941195 => {
+                    if (json.token_key_is(reader, key, "favorited")) {
+                        if (json.token_tag(value) == 110) {
+                            f20 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f20 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                182114452 => {
+                    if (json.token_key_is(reader, key, "retweeted")) {
+                        if (json.token_tag(value) == 110) {
+                            f21 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f21 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1676446777 => {
+                    if (json.token_key_is(reader, key, "possibly_sensitive")) {
+                        if (json.token_tag(value) == 110) {
+                            f22 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f22 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1894398805 => {
+                    if (json.token_key_is(reader, key, "lang")) {
+                        if (json.token_tag(value) == 110) {
+                            f23 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f23 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record18>.with_allocator(write alloc, Record18(f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23)));
+}
+
+function check_18(read record: unique.UniquePtr<Record18>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_14(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f5) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f6) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f7) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f8) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f9) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f10) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f11) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f12) { some(v) => { sum = wrapping_add(sum, check_17(v)); }, none => {} }
+    match (value.f13) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f14) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f15) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f16) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f17) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f18) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f19) { some(v) => { sum = wrapping_add(sum, check_13(v)); }, none => {} }
+    match (value.f20) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f21) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f22) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f23) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    return sum;
+}
+
+export struct Record19 {
+    f0: unique.UniquePtr<Record14>?,
+    f1: strings.String?,
+    f2: i64?,
+    f3: strings.String?,
+    f4: strings.String?,
+    f5: strings.String?,
+    f6: bool?,
+    f7: i64?,
+    f8: strings.String?,
+    f9: i64?,
+    f10: strings.String?,
+    f11: strings.String?,
+    f12: unique.UniquePtr<Record17>?,
+    f13: bool?,
+    f14: bool?,
+    f15: bool?,
+    f16: bool?,
+    f17: i64?,
+    f18: i64?,
+    f19: unique.UniquePtr<Record13>?,
+    f20: bool?,
+    f21: bool?,
+    f22: strings.String?,
+    f23: unique.UniquePtr<Record18>?,
+    f24: bool?,
+}
+
+function read_19(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record19>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: unique.UniquePtr<Record14>? = none;
+    let f1: strings.String? = none;
+    let f2: i64? = none;
+    let f3: strings.String? = none;
+    let f4: strings.String? = none;
+    let f5: strings.String? = none;
+    let f6: bool? = none;
+    let f7: i64? = none;
+    let f8: strings.String? = none;
+    let f9: i64? = none;
+    let f10: strings.String? = none;
+    let f11: strings.String? = none;
+    let f12: unique.UniquePtr<Record17>? = none;
+    let f13: bool? = none;
+    let f14: bool? = none;
+    let f15: bool? = none;
+    let f16: bool? = none;
+    let f17: i64? = none;
+    let f18: i64? = none;
+    let f19: unique.UniquePtr<Record13>? = none;
+    let f20: bool? = none;
+    let f21: bool? = none;
+    let f22: strings.String? = none;
+    let f23: unique.UniquePtr<Record18>? = none;
+    let f24: bool? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                1713525568 => {
+                    if (json.token_key_is(reader, key, "metadata")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_14(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1463322425 => {
+                    if (json.token_key_is(reader, key, "created_at")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                926444256 => {
+                    if (json.token_key_is(reader, key, "id")) {
+                        if (json.token_tag(value) == 110) {
+                            f2 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f2 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                83194344 => {
+                    if (json.token_key_is(reader, key, "id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f3 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f3 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3185987134 => {
+                    if (json.token_key_is(reader, key, "text")) {
+                        if (json.token_tag(value) == 110) {
+                            f4 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f4 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                466561496 => {
+                    if (json.token_key_is(reader, key, "source")) {
+                        if (json.token_tag(value) == 110) {
+                            f5 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f5 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                407490857 => {
+                    if (json.token_key_is(reader, key, "truncated")) {
+                        if (json.token_tag(value) == 110) {
+                            f6 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f6 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                277831550 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_status_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f7 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f7 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1427627562 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_status_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f8 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f8 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1742873509 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_user_id")) {
+                        if (json.token_tag(value) == 110) {
+                            f9 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f9 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                464322785 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_user_id_str")) {
+                        if (json.token_tag(value) == 110) {
+                            f10 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f10 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                767672782 => {
+                    if (json.token_key_is(reader, key, "in_reply_to_screen_name")) {
+                        if (json.token_tag(value) == 110) {
+                            f11 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f11 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1618501362 => {
+                    if (json.token_key_is(reader, key, "user")) {
+                        if (json.token_tag(value) == 110) {
+                            f12 = none;
+                        } else {
+                            let decoded = try read_17(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f12 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1561113986 => {
+                    if (json.token_key_is(reader, key, "geo")) {
+                        if (json.token_tag(value) == 110) {
+                            f13 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f13 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                315471400 => {
+                    if (json.token_key_is(reader, key, "coordinates")) {
+                        if (json.token_tag(value) == 110) {
+                            f14 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f14 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3369480956 => {
+                    if (json.token_key_is(reader, key, "place")) {
+                        if (json.token_tag(value) == 110) {
+                            f15 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f15 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1276267227 => {
+                    if (json.token_key_is(reader, key, "contributors")) {
+                        if (json.token_tag(value) == 110) {
+                            f16 = none;
+                        } else {
+                            let decoded = try read_null(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f16 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                584841061 => {
+                    if (json.token_key_is(reader, key, "retweet_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f17 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f17 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3587418085 => {
+                    if (json.token_key_is(reader, key, "favorite_count")) {
+                        if (json.token_tag(value) == 110) {
+                            f18 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f18 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3372870890 => {
+                    if (json.token_key_is(reader, key, "entities")) {
+                        if (json.token_tag(value) == 110) {
+                            f19 = none;
+                        } else {
+                            let decoded = try read_13(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f19 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                3938941195 => {
+                    if (json.token_key_is(reader, key, "favorited")) {
+                        if (json.token_tag(value) == 110) {
+                            f20 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f20 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                182114452 => {
+                    if (json.token_key_is(reader, key, "retweeted")) {
+                        if (json.token_tag(value) == 110) {
+                            f21 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f21 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1894398805 => {
+                    if (json.token_key_is(reader, key, "lang")) {
+                        if (json.token_tag(value) == 110) {
+                            f22 = none;
+                        } else {
+                            let decoded = try read_text(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f22 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1258122547 => {
+                    if (json.token_key_is(reader, key, "retweeted_status")) {
+                        if (json.token_tag(value) == 110) {
+                            f23 = none;
+                        } else {
+                            let decoded = try read_18(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f23 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                1676446777 => {
+                    if (json.token_key_is(reader, key, "possibly_sensitive")) {
+                        if (json.token_tag(value) == 110) {
+                            f24 = none;
+                        } else {
+                            let decoded = try read_boolean(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f24 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record19>.with_allocator(write alloc, Record19(f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21, f22, f23, f24)));
+}
+
+function check_19(read record: unique.UniquePtr<Record19>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_14(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f2) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f3) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f4) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f5) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f6) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f7) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f8) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f9) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f10) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f11) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f12) { some(v) => { sum = wrapping_add(sum, check_17(v)); }, none => {} }
+    match (value.f13) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f14) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f15) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f16) { some(v) => { sum = wrapping_add(sum, check_null(v)); }, none => {} }
+    match (value.f17) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f18) { some(v) => { sum = wrapping_add(sum, check_integer(v)); }, none => {} }
+    match (value.f19) { some(v) => { sum = wrapping_add(sum, check_13(v)); }, none => {} }
+    match (value.f20) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f21) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    match (value.f22) { some(v) => { sum = wrapping_add(sum, check_text(v)); }, none => {} }
+    match (value.f23) { some(v) => { sum = wrapping_add(sum, check_18(v)); }, none => {} }
+    match (value.f24) { some(v) => { sum = wrapping_add(sum, check_boolean(v)); }, none => {} }
+    return sum;
+}
+
+function read_20(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record19>>, json.JsonError> {
+    if (json.token_tag(first) != 91) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let token = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(token) == 93) {
+        return Ok(arrays.with_allocator_capacity<unique.UniquePtr<Record19>>(write alloc, 0));
+    }
+    return read_20_nonempty(
+        arrays.with_allocator_capacity<unique.UniquePtr<Record19>>(write alloc, 4), write reader, write alloc, token,
+    );
+}
+
+function read_20_nonempty(move items: arrays.Array<unique.UniquePtr<Record19>>, write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<arrays.Array<unique.UniquePtr<Record19>>, json.JsonError> {
+    let token = first;
+    while (true) {
+        let item = try read_19(write reader, write alloc, token) else (let e) { return Err(e); };
+        items.push(item);
+        let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+        if (json.token_tag(separator) == 93) { break; }
+        if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+        token = try json.next_token(write reader) else (let e) { return Err(e); };
+    }
+    return Ok(items);
+}
+
+function check_20(read value: arrays.Array<unique.UniquePtr<Record19>>): u64 {
+    let elements = value.slice();
+    let i: usize = 0;
+    let sum: u64 = 7;
+    while (i < elements.len()) {
+        sum = wrapping_add(sum, check_19(elements[i]));
+        i = i + 1;
+    }
+    return sum;
+}
+
+export struct Record21 {
+    f0: arrays.Array<unique.UniquePtr<Record19>>?,
+    f1: unique.UniquePtr<Record0>?,
+}
+
+function read_21(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record21>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: arrays.Array<unique.UniquePtr<Record19>>? = none;
+    let f1: unique.UniquePtr<Record0>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                3657425719 => {
+                    if (json.token_key_is(reader, key, "statuses")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_20(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                4263789975 => {
+                    if (json.token_key_is(reader, key, "search_metadata")) {
+                        if (json.token_tag(value) == 110) {
+                            f1 = none;
+                        } else {
+                            let decoded = try read_0(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f1 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record21>.with_allocator(write alloc, Record21(f0, f1)));
+}
+
+function check_21(read record: unique.UniquePtr<Record21>): u64 {
+    let value = record.deref();
+    let sum: u64 = 5;
+    match (value.f0) { some(v) => { sum = wrapping_add(sum, check_20(v)); }, none => {} }
+    match (value.f1) { some(v) => { sum = wrapping_add(sum, check_0(v)); }, none => {} }
+    return sum;
+}
+
+export function parse(read source: strings.StringSlice, write alloc: allocator.Allocator): Result<unique.UniquePtr<Record21>, json.JsonError> {
+    let reader = json.token_reader_slice(source);
+    let first = try json.next_token(write reader) else (let e) { return Err(e); };
+    let record = try read_21(write reader, write alloc, first) else (let e) { return Err(e); };
+    try json.finish_tokens(write reader) else (let e) { return Err(e); };
+    return Ok(record);
+}
+
+export function checksum(read value: unique.UniquePtr<Record21>): u64 {
+    return check_21(value);
+}
+
+struct Record22 {
+    f0: i64?,
+}
+
+function read_22(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record22>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: i64? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                967958004 => {
+                    if (json.token_key_is(reader, key, "count")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_integer(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record22>.with_allocator(write alloc, Record22(f0)));
+}
+
+struct Record23 {
+    f0: unique.UniquePtr<Record22>?,
+}
+
+function read_23(write reader: json.TokenReader, write alloc: allocator.Allocator, first: json.Token): Result<unique.UniquePtr<Record23>, json.JsonError> {
+    if (json.token_tag(first) != 123) { return Err(json.token_error(reader, first, json.JsonErrorKind.ExpectedValue)); }
+    let f0: unique.UniquePtr<Record22>? = none;
+    let key = try json.next_token(write reader) else (let e) { return Err(e); };
+    if (json.token_tag(key) != 125) {
+        while (true) {
+            if (json.token_tag(key) != 34) { return Err(json.token_error(reader, key, json.JsonErrorKind.ExpectedKey)); }
+            let hash = try json.token_key_hash(reader, key) else (let e) { return Err(e); };
+            try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else (let e) { return Err(e); };
+            let value = try json.next_token(write reader) else (let e) { return Err(e); };
+            let matched = false;
+            match (hash) {
+                4263789975 => {
+                    if (json.token_key_is(reader, key, "search_metadata")) {
+                        if (json.token_tag(value) == 110) {
+                            f0 = none;
+                        } else {
+                            let decoded = try read_22(write reader, write alloc, value) else (let e) { return Err(e); };
+                            f0 = decoded;
+                        }
+                        matched = true;
+                    }
+                },
+                _ => {},
+            }
+            if (!matched) { try json.skip_token_value(write reader, value) else (let e) { return Err(e); }; }
+            let separator = try json.next_token(write reader) else (let e) { return Err(e); };
+            if (json.token_tag(separator) == 125) { break; }
+            if (json.token_tag(separator) != 44) { return Err(json.token_error(reader, separator, json.JsonErrorKind.ExpectedSeparator)); }
+            key = try json.next_token(write reader) else (let e) { return Err(e); };
+        }
+    }
+    return Ok(unique.UniquePtr<Record23>.with_allocator(write alloc, Record23(f0)));
+}
+
+export function parse_count(read source: strings.StringSlice, write alloc: allocator.Allocator): Result<i64?, json.JsonError> {
+    let reader = json.token_reader_slice(source);
+    let first = try json.next_token(write reader) else (let e) { return Err(e); };
+    let record = try read_23(write reader, write alloc, first) else (let e) { return Err(e); };
+    try json.finish_tokens(write reader) else (let e) { return Err(e); };
+    match (record.deref().f0) {
+        some(metadata) => { return Ok(metadata.deref().f0); },
+        none => { return Ok(none); },
+    }
+}

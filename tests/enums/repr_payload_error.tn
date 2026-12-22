@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4608
+// Phase 46: `@repr(iN|uN)` explicit discriminants are valid on **fieldless**
+// enums only; a payload-carrying enum keeps the tagged-union representation.
+
+@repr(u8)
+enum Shape {
+    Circle(i32),
+    Square(i32),
+}
+
+function main(): void {}

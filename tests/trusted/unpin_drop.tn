@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 40 §5.6 (A40-02): `unpin(p)` consumes the `Pinned<T>` handle and moves
+// the pointee back out, so the binding that receives it owns the value and runs
+// its destructor. `print(1)` then `R`'s destructor printing its field, "17".
+// Before the fix the result of a consuming `PtrRead` was not an owned producer
+// (only `Pinned::get`/`raw_read` were considered, and they borrow), so the
+// unpinned value leaked. The differential asserts byte-identical stdout on both
+// backends.
+
+import core.ops;
+
+struct R { v: i32 }
+
+R implements ops.Drop {
+    function drop(read self): void {
+        print(self.v);
+    }
+}
+
+function main(): void {
+    let p = pin(R(7));
+    let r = unpin(p);
+    print(1);
+}

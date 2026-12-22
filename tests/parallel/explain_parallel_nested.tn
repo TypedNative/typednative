@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 47 rev 70: a region nested in a node of another region names its nodes by path
+// (`N1.N0`, `N1.N1.N0`), and a top-level region after it is unaffected.
+function main(): void {
+    let a = 0;
+    let b = 0;
+    let c = 0;
+    let d = 0;
+    parallel {
+        a = 1;
+        parallel {
+            b = 2;
+            parallel {
+                c = 3;
+                d = c + 1;
+            }
+        }
+    }
+    let e = 0;
+    parallel {
+        e = 5;
+    }
+    print(a + b + c + d + e);
+}

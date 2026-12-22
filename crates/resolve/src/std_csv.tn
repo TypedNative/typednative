@@ -1,0 +1,1123 @@
+import alloc.array as arrays;
+import alloc.collections as collections;
+import std.text as text;
+import core.parse as numbers;
+import core.io;
+import alloc.string as strings;
+
+export struct CsvRow {
+    fields: arrays.Array<strings.String>,
+}
+
+export struct CsvDocument {
+    rows: arrays.Array<CsvRow>,
+}
+
+export enum CsvErrorKind {
+    InvalidUtf8,
+    UnexpectedQuote,
+    UnterminatedField,
+    ExpectedSeparator,
+    ExpectedLineFeed,
+}
+
+export struct CsvError {
+    kind: CsvErrorKind,
+    offset: usize,
+    line: usize,
+    column: usize,
+}
+
+function advance_position(read bytes: Slice<u8>, offset: usize, write line: usize, write column: usize): void {
+    for i of 0..offset {
+        if (bytes[i] == 10) {
+            line = line + 1;
+            column = 1;
+        } else {
+            column = column + 1;
+        }
+    }
+}
+
+function error_at(read bytes: Slice<u8>, kind: CsvErrorKind, offset: usize): CsvError {
+    let line: usize = 1;
+    let column: usize = 1;
+    advance_position(bytes, offset, write line, write column);
+    return CsvError(kind, offset, line, column);
+}
+
+@effect_ceiling("none")
+extern(native) function tn_csv_field_run(input: Ptr<u8>, len: usize, delimiter: i32): usize;
+
+trusted function scan_field(read input: strings.StringSlice, start: usize, delimiter: i32): usize {
+    if (start == input.len()) { return start; }
+    let bytes = input.bytes.raw_offset(wrapping_cast<i64>(start));
+    return start + tn_csv_field_run(bytes, input.len() - start, delimiter);
+}
+
+function separator(b: u8, delim: u8): bool {
+    return b == delim || b == 10 || b == 13;
+}
+
+trusted function copy_span(read input: strings.StringSlice, start: usize, end: usize): strings.String {
+    return strings.copy_utf8(input.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+}
+
+trusted function append_span(write out: strings.String, read input: strings.StringSlice, start: usize, end: usize): void {
+    if (start != end) {
+        strings.push_bytes_unchecked(write out, input.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+    }
+}
+
+// Decode quoted fields. A field with only its outer quotes is copied once.
+function quoted(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize): Result<strings.String, CsvError> {
+    pos = pos + 1;
+    let start = pos;
+    pos = scan_field(input, pos, 0);
+    if (pos == bytes.len()) { return Err(error_at(bytes, CsvErrorKind.UnterminatedField, pos)); }
+    let end = pos;
+    pos = pos + 1;
+    if (pos == bytes.len() || bytes[pos] != 34) { return Ok(copy_span(input, start, end)); }
+    let out = strings.String.with_capacity(max(8, end - start + 1));
+    append_span(write out, input, start, end);
+    while (true) {
+        let span = pos;
+        pos = pos + 1;
+        pos = scan_field(input, pos, 0);
+        if (pos == bytes.len()) { return Err(error_at(bytes, CsvErrorKind.UnterminatedField, pos)); }
+        append_span(write out, input, span, pos);
+        pos = pos + 1;
+        if (pos == bytes.len() || bytes[pos] != 34) { return Ok(out); }
+    }
+}
+
+function field(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, delim: u8): Result<strings.String, CsvError> {
+    if (pos < bytes.len() && bytes[pos] == 34) {
+        let text = try quoted(input, bytes, write pos) else (let e) { return Err(e); };
+        if (pos < bytes.len() && !separator(bytes[pos], delim)) {
+            return Err(error_at(bytes, CsvErrorKind.ExpectedSeparator, pos));
+        }
+        return Ok(text);
+    }
+    let start = pos;
+    pos = scan_field(input, pos, delim);
+    if (pos < bytes.len() && bytes[pos] == 34) {
+        return Err(error_at(bytes, CsvErrorKind.UnexpectedQuote, pos));
+    }
+    return Ok(copy_span(input, start, pos));
+}
+
+// Only typed readers retain the column indices of quoted empty strings.
+// The scratch array is reused between records. CsvRow keeps its original layout.
+function read_row(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize,
+    delim: u8, track: bool, write quotes: arrays.Array<usize>): Result<CsvRow, CsvError> {
+    if (track) { quotes.clear(); }
+    let fields = arrays.Array<strings.String>.with_capacity(4);
+    while (true) {
+        let start = pos;
+        let value = try field(input, bytes, write pos, delim) else (let e) { return Err(e); };
+        if (track && value.len() == 0 && pos > start) { quotes.push(fields.len()); }
+        fields.push(value);
+        if (pos == bytes.len()) { break; }
+        let b = bytes[pos];
+        pos = pos + 1;
+        if (b == delim) { continue; }
+        if (b == 13) {
+            if (pos == bytes.len() || bytes[pos] != 10) {
+                return Err(error_at(bytes, CsvErrorKind.ExpectedLineFeed, pos));
+            }
+            pos = pos + 1;
+        }
+        break;
+    }
+    return Ok(CsvRow(fields));
+}
+
+export function parse(read input: string): Result<CsvDocument, CsvError> {
+    return parse_slice(strings.string_view(input));
+}
+
+export function parse_slice(read input: strings.StringSlice): Result<CsvDocument, CsvError> {
+    let bytes = input.as_bytes();
+    let rows = arrays.Array<CsvRow>.new();
+    let pos: usize = 0;
+    let quotes = arrays.Array<usize>.new();
+    while (pos < bytes.len()) {
+        let row = try read_row(input, bytes, write pos, 44, false, write quotes) else return;
+        rows.push(row);
+    }
+    return Ok(CsvDocument(rows));
+}
+
+export function parse_bytes(read input: arrays.Array<u8>): Result<CsvDocument, CsvError> {
+    let bytes = input.slice();
+    let text = try strings.StringSlice.from_utf8(bytes) else (let e) {
+        match (e) { .InvalidUtf8(at) => { return Err(error_at(bytes, CsvErrorKind.InvalidUtf8, at)); } }
+    };
+    return parse_slice(text);
+}
+
+function write_field(write out: strings.String, read value: strings.StringSlice, delim: u8): void {
+    let bytes = value.as_bytes();
+    let use_simd = bytes.len() >= 32;
+    let pos: usize = 0;
+    if (use_simd) {
+        pos = scan_field(value, pos, delim);
+    } else {
+        while (pos < bytes.len() && bytes[pos] != 34 && !separator(bytes[pos], delim)) { pos = pos + 1; }
+    }
+    if (pos == bytes.len()) {
+        out.push_str(value);
+        return;
+    }
+    out.push_str(strings.string_view("\""));
+    let start: usize = 0;
+    while (pos < bytes.len()) {
+        if (use_simd) {
+            pos = scan_field(value, pos, 0);
+            if (pos == bytes.len()) { break; }
+        }
+        if (bytes[pos] == 34) {
+            append_span(write out, value, start, pos);
+            out.push_str(strings.string_view("\"\""));
+            start = pos + 1;
+        }
+        pos = pos + 1;
+    }
+    append_span(write out, value, start, bytes.len());
+    out.push_str(strings.string_view("\""));
+}
+
+export function stringify_into(write out: strings.String, read value: CsvDocument): void {
+    write_document(write out, value, 44);
+}
+
+trusted function write_row(write out: strings.String, read row: CsvRow, delim: u8): void {
+    let fields = row.fields.slice();
+    for i of 0..fields.len() {
+        if (i != 0) { strings.push_bytes_unchecked(write out, Ptr<u8>.from_address(address_of(delim)), 1); }
+        write_field(write out, fields[i].as_slice(), delim);
+    }
+    out.push_str(strings.string_view("\r\n"));
+}
+
+function write_document(write out: strings.String, read value: CsvDocument, delim: u8): void {
+    out.clear();
+    for row of value.rows.slice() { write_row(write out, row, delim); }
+}
+
+export function stringify(read value: CsvDocument): strings.String {
+    let out = strings.String.new();
+    stringify_into(write out, value);
+    return out;
+}
+
+// Keep CsvErrorKind exhaustive for existing callers. Streaming and configured
+// reads wrap syntax errors and add policy and reader lifecycle errors.
+export enum Headers { Absent, Required }
+export enum Columns { Flexible, Uniform, Fixed(usize) }
+
+export enum ReadErrorKind {
+    Syntax(CsvErrorKind),
+    InvalidDelimiter,
+    MissingHeader,
+    EmptyHeader,
+    DuplicateHeader,
+    ColumnCount,
+    Closed,
+}
+
+export struct ReadError {
+    kind: ReadErrorKind,
+    offset: usize,
+    line: usize,
+    column: usize,
+    expected: usize,
+    actual: usize,
+}
+
+function problem(kind: ReadErrorKind, offset: usize, line: usize, column: usize): ReadError {
+    return ReadError(kind, offset, line, column, 0, 0);
+}
+
+export struct Options {
+    separator_char: char,
+    header_mode: Headers,
+    column_mode: Columns,
+
+    function max_record_bytes(read self, value: usize): LimitedOptions {
+        return LimitedOptions(self, value);
+    }
+
+    function delimiter(read self, value: char): Options {
+        return Options(value, self.header_mode, self.column_mode);
+    }
+
+    function headers(read self, mode: Headers): Options {
+        return Options(self.separator_char, mode, self.column_mode);
+    }
+
+    function columns(read self, mode: Columns): Options {
+        return Options(self.separator_char, self.header_mode, mode);
+    }
+
+    function reader(read self): Result<Reader, ReadError> {
+        let sep = try delimiter_byte(self.separator_char) else return;
+        let required = false;
+        match (self.header_mode) {
+            .Required => { required = true; },
+            .Absent => {},
+        }
+        return Ok(start_reader(sep, required, self.column_mode));
+    }
+
+    function parse(read self, input: string): Result<CsvDocument, ReadError> {
+        return self.parse_slice(strings.string_view(input));
+    }
+
+    function parse_slice(read self, read input: strings.StringSlice): Result<CsvDocument, ReadError> {
+        return self.parse_bytes(input.as_bytes());
+    }
+
+    function parse_bytes(read self, read bytes: Slice<u8>): Result<CsvDocument, ReadError> {
+        let write stream = try self.reader() else return;
+        return consume(write stream, bytes, true);
+    }
+
+    function stringify_into(read self, write out: strings.String, read value: CsvDocument): Result<void, ReadError> {
+        let sep = try delimiter_byte(self.separator_char) else return;
+        write_document(write out, value, sep);
+        return Ok(());
+    }
+
+    function stringify(read self, read value: CsvDocument): Result<strings.String, ReadError> {
+        let out = strings.String.new();
+        try self.stringify_into(write out, value) else return;
+        return Ok(out);
+    }
+}
+
+// Separate types keep positional constructors and exhaustive matches on
+// ReadErrorKind source compatible for callers that never set a byte limit.
+export struct RecordLimitError {
+    offset: usize,
+    line: usize,
+    column: usize,
+    expected: usize,
+    actual: usize,
+}
+
+export enum LimitedReadError {
+    Read(ReadError),
+    RecordTooLarge(RecordLimitError),
+}
+
+export struct LimitedOptions {
+    base: Options,
+    limit: usize,
+
+    function max_record_bytes(read self, value: usize): LimitedOptions {
+        return LimitedOptions(self.base, value);
+    }
+
+    function delimiter(read self, value: char): LimitedOptions {
+        return LimitedOptions(self.base.delimiter(value), self.limit);
+    }
+
+    function headers(read self, mode: Headers): LimitedOptions {
+        return LimitedOptions(self.base.headers(mode), self.limit);
+    }
+
+    function columns(read self, mode: Columns): LimitedOptions {
+        return LimitedOptions(self.base.columns(mode), self.limit);
+    }
+
+    function reader(read self): Result<LimitedReader, ReadError> {
+        let stream = try self.base.reader() else return;
+        return Ok(LimitedReader(stream, self.limit));
+    }
+
+    function parse(read self, input: string): Result<CsvDocument, LimitedReadError> {
+        return self.parse_slice(strings.string_view(input));
+    }
+
+    function parse_slice(read self, read input: strings.StringSlice): Result<CsvDocument, LimitedReadError> {
+        return self.parse_bytes(input.as_bytes());
+    }
+
+    function parse_bytes(read self, read bytes: Slice<u8>): Result<CsvDocument, LimitedReadError> {
+        let write stream = try self.base.reader() else (let e) { return Err(LimitedReadError.Read(e)); };
+        return consume_limited(write stream, bytes, self.limit, true);
+    }
+
+    function stringify_into(read self, write out: strings.String, read value: CsvDocument): Result<void, ReadError> {
+        return self.base.stringify_into(write out, value);
+    }
+
+    function stringify(read self, read value: CsvDocument): Result<strings.String, ReadError> {
+        return self.base.stringify(value);
+    }
+}
+
+@trusted_access
+export struct LimitedReader {
+    stream: Reader,
+    limit: usize,
+
+    trusted function feed(write self, read block: Slice<u8>): Result<CsvDocument, LimitedReadError> {
+        let result = try consume_limited(write self.stream, block, self.limit, false) else (let e) {
+            self.stream.mode = ReaderState.Closed;
+            return Err(e);
+        };
+        return Ok(result);
+    }
+
+    trusted function finish(write self): Result<CsvDocument, LimitedReadError> {
+        let result = try self.stream.finish() else (let e) { return Err(LimitedReadError.Read(e)); };
+        return Ok(result);
+    }
+}
+
+export function options(): Options {
+    return Options(',', Headers.Absent, Columns.Flexible);
+}
+
+function delimiter_byte(value: char): Result<u8, ReadError> {
+    let b = text.scalar(value);
+    if (b == 0 || b > 127 || b == 10 || b == 13 || b == 34) {
+        return Err(problem(ReadErrorKind.InvalidDelimiter, 0, 1, 1));
+    }
+    return Ok(wrapping_cast<u8>(b));
+}
+
+export function reader(): Reader {
+    return start_reader(44, false, Columns.Flexible);
+}
+
+function start_reader(sep: u8, required: bool, columns: Columns): Reader {
+    return Reader(sep, required, columns, 0, 1, ReaderState.Start, arrays.Array<u8>.new());
+}
+
+export enum ReaderState { Start, Bare, Quoted, AfterQuote, Cr, Closed }
+
+function line_feeds(read bytes: Slice<u8>): usize {
+    let lines: usize = 0;
+    for b of bytes {
+        if (b == 10) { lines = lines + 1; }
+    }
+    return lines;
+}
+
+function blank(read value: strings.StringSlice): bool {
+    for b of value.as_bytes() {
+        if (b != 32 && b != 9 && b != 10 && b != 13) { return false; }
+    }
+    return true;
+}
+
+function check_header(read row: CsvRow, write bad: usize): ReadErrorKind? {
+    let names = collections.Set<strings.StringSlice>.new();
+    let fields = row.fields.slice();
+    for i of 0..fields.len() {
+        let key = fields[i].as_slice();
+        if (blank(key)) {
+            bad = i;
+            return ReadErrorKind.EmptyHeader;
+        }
+        if (!names.insert(key)) {
+            bad = i;
+            return ReadErrorKind.DuplicateHeader;
+        }
+    }
+    return none;
+}
+
+// Resolve positions only for validation errors. Skip quoted separators just
+// as the parser does. A short row points at its terminator or at EOF.
+function column_error(read input: strings.StringSlice, delim: u8, index: usize, kind: ReadErrorKind, base: usize, line: usize): ReadError {
+    let bytes = input.as_bytes();
+    let pos: usize = 0;
+    let quoted = false;
+    let count: usize = 0;
+    while (count < index && pos < bytes.len()) {
+        let b = bytes[pos];
+        if (b == 34) { quoted = !quoted; }
+        if (!quoted) {
+            if (b == 10 || b == 13) { break; }
+            if (b == delim) { count = count + 1; }
+        }
+        pos = pos + 1;
+    }
+    let row_line = line;
+    let column: usize = 1;
+    advance_position(bytes, pos, write row_line, write column);
+    return problem(kind, base + pos, row_line, column);
+}
+
+function absolute_error(read e: CsvError, offset: usize, line: usize): ReadError {
+    return problem(ReadErrorKind.Syntax(e.kind), offset + e.offset, line + e.line - 1, e.column);
+}
+
+function decode_record(read bytes: Slice<u8>, delim: u8, header: bool, write columns: Columns, offset: usize, line: usize,
+    track: bool, write quotes: arrays.Array<usize>): Result<CsvRow, ReadError> {
+    let input = try strings.StringSlice.from_utf8(bytes) else (let e) {
+        match (e) {
+            .InvalidUtf8(at) => { return Err(absolute_error(error_at(bytes, CsvErrorKind.InvalidUtf8, at), offset, line)); },
+        }
+    };
+    let pos: usize = 0;
+    let row = try read_row(input, bytes, write pos, delim, track, write quotes) else (let e) {
+        return Err(absolute_error(e, offset, line));
+    };
+    if (header) {
+        let bad: usize = 0;
+        match (check_header(row, write bad)) {
+            some(kind) => { return Err(column_error(input, delim, bad, kind, offset, line)); },
+            none => {},
+        }
+    }
+    let width = row.fields.len();
+    match (columns) {
+        .Flexible => {},
+        .Uniform => { columns = Columns.Fixed(width); },
+        .Fixed(expected) => {
+            if (width != expected) {
+                let e = column_error(input, delim, expected, ReadErrorKind.ColumnCount, offset, line);
+                return Err(ReadError(e.kind, e.offset, e.line, e.column, expected, width));
+            }
+        },
+    }
+    return Ok(row);
+}
+
+@trusted_access
+export struct Reader {
+    delim: u8,
+    need_header: bool,
+    widths: Columns,
+    offset: usize,
+    line: usize,
+    mode: ReaderState,
+    pending: arrays.Array<u8>,
+
+    trusted function feed(write self, read block: Slice<u8>): Result<CsvDocument, ReadError> {
+        let result = try consume(write self, block, false) else (let e) {
+            self.mode = ReaderState.Closed;
+            return Err(e);
+        };
+        return Ok(result);
+    }
+
+    trusted function finish(write self): Result<CsvDocument, ReadError> {
+        let result = try consume(write self, strings.string_view("").as_bytes(), true) else (let e) {
+            self.mode = ReaderState.Closed;
+            return Err(e);
+        };
+        return Ok(result);
+    }
+}
+
+// A byte after a closing quote or CR may start a multibyte scalar.
+// Report its position without interpreting this prefix as truncated UTF-8.
+trusted function unexpected(read stream: Reader, kind: CsvErrorKind): ReadError {
+    let e = error_at(stream.pending.slice(), kind, stream.pending.len() - 1);
+    return absolute_error(e, stream.offset, stream.line);
+}
+
+// Only a line ending outside quotes is free. Leave an invalid byte
+// after CR to the syntax check, even when the record is exactly full.
+function counts_toward_limit(mode: ReaderState, b: u8): bool {
+    match (mode) {
+        .Quoted => { return true; },
+        .Cr => { return false; },
+        _ => { return b != 10 && b != 13; },
+    }
+}
+
+trusted function consume_limited(write stream: Reader, read bytes: Slice<u8>, limit: usize, final_block: bool): Result<CsvDocument, LimitedReadError> {
+    let rows = arrays.Array<CsvRow>.new();
+    let quotes = arrays.Array<usize>.new();
+    let overflow = try consume_into(write stream, bytes, final_block, limit, write rows, false, write quotes) else (let e) {
+        return Err(LimitedReadError.Read(e));
+    };
+    match (overflow) {
+        some(info) => { return Err(LimitedReadError.RecordTooLarge(info)); },
+        none => { return Ok(CsvDocument(rows)); },
+    }
+}
+
+trusted function consume(write stream: Reader, read bytes: Slice<u8>, final_block: bool): Result<CsvDocument, ReadError> {
+    let rows = arrays.Array<CsvRow>.new();
+    // Without a limit the only possible failures are the original ReadErrors.
+    let quotes = arrays.Array<usize>.new();
+    try consume_into(write stream, bytes, final_block, none, write rows, false, write quotes) else return;
+    return Ok(CsvDocument(rows));
+}
+
+// Frame the input incrementally. Quoted fields may include line breaks.
+// Do not take a raw address of the caller's block: only owned bytes are
+// passed to UTF-8 validation and the native field scanner.
+trusted function consume_into(write stream: Reader, read bytes: Slice<u8>, final_block: bool,
+    max_bytes: usize?, write rows: arrays.Array<CsvRow>, one_record: bool, write quotes: arrays.Array<usize>): Result<RecordLimitError?, ReadError> {
+    match (stream.mode) {
+        .Closed => { return Err(problem(ReadErrorKind.Closed, stream.offset, stream.line, 1)); },
+        _ => {},
+    }
+    let bounded = false;
+    let limit: usize = 0;
+    match (max_bytes) {
+        some(n) => { bounded = true; limit = n; },
+        none => {},
+    }
+    for b of bytes {
+        if (bounded && stream.pending.len() >= limit && counts_toward_limit(stream.mode, b)) {
+            let line = stream.line;
+            let column: usize = 1;
+            advance_position(stream.pending.slice(), stream.pending.len(), write line, write column);
+            let error: RecordLimitError? = RecordLimitError(
+                stream.offset + stream.pending.len(), line, column, limit, stream.pending.len() + 1
+            );
+            return Ok(error);
+        }
+        stream.pending.push(b);
+        match (stream.mode) {
+            .Quoted => {
+                if (b == 34) { stream.mode = ReaderState.AfterQuote; }
+                continue;
+            },
+            .Cr => {
+                if (b != 10) { return Err(unexpected(stream, CsvErrorKind.ExpectedLineFeed)); }
+            },
+            .Start => {
+                if (b == 34) { stream.mode = ReaderState.Quoted; continue; }
+            },
+            .AfterQuote => {
+                if (b == 34) { stream.mode = ReaderState.Quoted; continue; }
+                if (!separator(b, stream.delim)) { return Err(unexpected(stream, CsvErrorKind.ExpectedSeparator)); }
+            },
+            .Bare => {
+                if (b == 34) { return Err(unexpected(stream, CsvErrorKind.UnexpectedQuote)); }
+            },
+            .Closed => {},
+        }
+        if (b == stream.delim) { stream.mode = ReaderState.Start; continue; }
+        if (b == 13) { stream.mode = ReaderState.Cr; continue; }
+        if (b != 10) { stream.mode = ReaderState.Bare; continue; }
+        let row = try record(write stream, one_record, write quotes) else return;
+        rows.push(row);
+        if (one_record) { return Ok(none); }
+    }
+    if (final_block) {
+        if (!stream.pending.is_empty()) {
+            let last = try record(write stream, one_record, write quotes) else return;
+            rows.push(last);
+        }
+        stream.mode = ReaderState.Closed;
+        if (stream.need_header) { return Err(problem(ReadErrorKind.MissingHeader, 0, 1, 1)); }
+    }
+    return Ok(none);
+}
+
+trusted function record(write stream: Reader, track: bool, write quotes: arrays.Array<usize>): Result<CsvRow, ReadError> {
+    let row = try decode_record(stream.pending.slice(), stream.delim, stream.need_header, write stream.widths, stream.offset, stream.line, track, write quotes) else return;
+    stream.offset = stream.offset + stream.pending.len();
+    stream.line = stream.line + line_feeds(stream.pending.slice());
+    stream.pending.clear();
+    stream.need_header = false;
+    stream.mode = ReaderState.Start;
+    return Ok(row);
+}
+
+// A typed decoder owns its header and uses the same record parser as Reader.
+// Only completed values from this feed are returned to the caller.
+export enum FieldErrorKind { MissingColumn, EmptyCell, InvalidValue, AmbiguousColumn }
+export struct FieldError {
+    kind: FieldErrorKind,
+    record: usize,
+    column: usize,
+    name: string,
+}
+export enum DecodeError {
+    Read(ReadError),
+    RecordTooLarge(RecordLimitError),
+    Field(FieldError),
+}
+
+export interface FromCsv {
+    function prepare_header(write header: CsvRow): Result<void, FieldError> { return Ok(()); }
+    function from_csv(read row: Row): Result<Self, FieldError>;
+}
+
+// Resolve each alias group once, before any data row, including for a
+// header-only input. Preserve the physical position for later diagnostics.
+export function bind_aliases<const N: usize>(write header: CsvRow, key: string, read aliases: [string; N]): Result<void, FieldError> {
+    let found = false;
+    let selected: usize = 0;
+    for i of 0..header.fields.len() {
+        let name = header.fields.slice()[i].as_slice();
+        let matches = name.equals(strings.string_view(key));
+        for alias of aliases {
+            if (name.equals(strings.string_view(alias))) { matches = true; break; }
+        }
+        if (matches) {
+            if (found) { return Err(FieldError(FieldErrorKind.AmbiguousColumn, 1, i + 1, key)); }
+            selected = i;
+            found = true;
+        }
+    }
+    if (found && !header.fields.slice()[selected].as_slice().equals(strings.string_view(key))) {
+        header.fields.slice_mut()[selected].clear();
+        header.fields.slice_mut()[selected].push_str(strings.string_view(key));
+    }
+    return Ok(());
+}
+
+export enum CellState { Missing, Empty, Value }
+
+@trusted_access
+export struct Row {
+    header: CsvRow,
+    cells: CsvRow,
+    record: usize,
+    quotes: arrays.Array<usize>,
+
+    function cell_state(read self, name: string): CellState {
+        let i = try self.find_column(name) else { return CellState.Missing; };
+        return state_at(self, i);
+    }
+
+    function column(read self, name: string): Result<usize, FieldError> {
+        let i = try self.find_column(name) else return;
+        if (self.cells.fields.slice()[i].len() == 0) {
+            return Err(FieldError(FieldErrorKind.EmptyCell, self.record, i + 1, name));
+        }
+        return Ok(i);
+    }
+
+    function find_column(read self, name: string): Result<usize, FieldError> {
+        let names = self.header.fields.slice();
+        let key = strings.string_view(name);
+        for i of 0..names.len() {
+            if (names[i].as_slice().equals(key)) {
+                if (i >= self.cells.fields.len()) {
+                    return Err(FieldError(FieldErrorKind.MissingColumn, self.record, i + 1, name));
+                }
+                return Ok(i);
+            }
+        }
+        return Err(FieldError(FieldErrorKind.MissingColumn, self.record, 0, name));
+    }
+
+    function text(read self, name: string): Result<strings.String, FieldError> {
+        let i = try self.column(name) else return;
+        return Ok(self.cells.fields.slice()[i].as_slice().to_string());
+    }
+}
+
+export interface FromCell {
+    function allow_empty(): bool { return false; }
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError>;
+}
+
+function state_at(read row: Row, i: usize): CellState {
+    if (row.cells.fields.slice()[i].len() != 0) { return CellState.Value; }
+    for index of row.quotes.slice() {
+        if (index == i) { return CellState.Value; }
+        if (index > i) { break; }
+    }
+    return CellState.Empty;
+}
+
+export function optional_as<T: FromCell>(read row: Row, name: string): Result<T?, FieldError> {
+    let i = try row.find_column(name) else { return Ok(none); };
+    if (state_at(row, i) is .Empty) { return Ok(none); }
+    let value = try decode_cell<T>(row, name, i) else return;
+    let present: T? = value;
+    return Ok(present);
+}
+
+export function value_as<T: FromCell>(read row: Row, name: string): Result<T, FieldError> {
+    let i = try row.find_column(name) else return;
+    if (!T.allow_empty() && (state_at(row, i) is .Empty)) {
+        return Err(FieldError(FieldErrorKind.EmptyCell, row.record, i + 1, name));
+    }
+    return decode_cell<T>(row, name, i);
+}
+
+function decode_cell<T: FromCell>(read row: Row, name: string, i: usize): Result<T, FieldError> {
+    if (row.cells.fields.slice()[i].len() == 0 && !T.allow_empty()) {
+        return Err(FieldError(FieldErrorKind.InvalidValue, row.record, i + 1, name));
+    }
+    let item = try T.from_cell(row.cells.fields.slice()[i].as_slice()) else {
+        return Err(FieldError(FieldErrorKind.InvalidValue, row.record, i + 1, name));
+    };
+    return Ok(item);
+}
+
+struct StringWords { base: usize, length: usize }
+
+// Only primitive FromText implementations see the transient string view.
+// Custom field readers receive a borrowed StringSlice instead.
+trusted function primitive<T: numbers.FromText>(read input: strings.StringSlice): Result<T, numbers.ParseError> {
+    let bytes = input.as_bytes();
+    if (bytes.len() == 0) { return Err(numbers.ParseError.Empty); }
+    let words = StringWords(address_of(bytes[0]), bytes.len());
+    let view = Ptr<string>.from_address(address_of(words)).raw_read();
+    return T.from_text(view);
+}
+
+bool implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<bool>(input);
+    }
+}
+i8 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<i8>(input);
+    }
+}
+i16 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<i16>(input);
+    }
+}
+i32 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<i32>(input);
+    }
+}
+i64 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<i64>(input);
+    }
+}
+isize implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<isize>(input);
+    }
+}
+u8 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<u8>(input);
+    }
+}
+u16 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<u16>(input);
+    }
+}
+u32 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<u32>(input);
+    }
+}
+u64 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<u64>(input);
+    }
+}
+usize implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return primitive<usize>(input);
+    }
+}
+// Match the exact non-finite spellings emitted by decimal_f64, including
+// a signed NaN. Keep ordinary numbers on the width-specific parser.
+function special_float(read input: strings.StringSlice): f64? {
+    if (input.equals(strings.string_view("inf"))) { return 1.0 / 0.0; }
+    if (input.equals(strings.string_view("-inf"))) { return -1.0 / 0.0; }
+    if (input.equals(strings.string_view("nan")) || input.equals(strings.string_view("-nan"))) {
+        return sqrt(-1.0);
+    }
+    return none;
+}
+
+f32 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        let value = try special_float(input) else { return primitive<f32>(input); };
+        return Ok(round_cast<f32>(value));
+    }
+}
+f64 implements FromCell {
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        let value = try special_float(input) else { return primitive<f64>(input); };
+        return Ok(value);
+    }
+}
+
+@trusted_access
+export struct Decoder<T: FromCsv> {
+    stream: Reader,
+    limit: usize?,
+    row: Row,
+
+    function feed(write self, read block: Slice<u8>): Result<arrays.Array<T>, DecodeError> {
+        return decode_block<T>(write self, block, false);
+    }
+
+    function finish(write self): Result<arrays.Array<T>, DecodeError> {
+        return decode_block<T>(write self, strings.string_view("").as_bytes(), true);
+    }
+}
+
+export interface DecoderOptions {
+    @effect_ceiling("none", "none") function options_for_decoding(read self): Options;
+    @effect_ceiling("none", "none") function record_limit(read self): usize?;
+}
+
+Options implements DecoderOptions {
+    function options_for_decoding(read self): Options { return self; }
+    function record_limit(read self): usize? { return none; }
+}
+
+LimitedOptions implements DecoderOptions {
+    function options_for_decoding(read self): Options { return self.base; }
+    function record_limit(read self): usize? { return self.limit; }
+}
+
+export function decoder<T: FromCsv>(read config: DecoderOptions): Result<Decoder<T>, ReadError> {
+    return start_decoder<T>(config.options_for_decoding(), config.record_limit());
+}
+
+export function limited_decoder<T: FromCsv>(read config: LimitedOptions): Result<Decoder<T>, ReadError> {
+    return start_decoder<T>(config.base, config.limit);
+}
+
+function start_decoder<T: FromCsv>(read config: Options, limit: usize?): Result<Decoder<T>, ReadError> {
+    let stream = try config.headers(.Required).reader() else return;
+    let row = Row(CsvRow(arrays.Array<strings.String>.new()), CsvRow(arrays.Array<strings.String>.new()), 0, arrays.Array<usize>.new());
+    return Ok(Decoder<T>(stream, limit, row));
+}
+
+trusted function decode_block<T: FromCsv>(write decoder: Decoder<T>, read bytes: Slice<u8>, final_block: bool): Result<arrays.Array<T>, DecodeError> {
+    let output = arrays.Array<T>.new();
+    try consume_into_typed<T>(write decoder, bytes, final_block, write output) else (let e) {
+        decoder.stream.mode = ReaderState.Closed;
+        return Err(e);
+    };
+    return Ok(output);
+}
+
+// The framer stops after a complete logical record, even when the block
+// contains many records. The first may have begun in an earlier block.
+trusted function consume_into_typed<T: FromCsv>(write decoder: Decoder<T>, read bytes: Slice<u8>,
+    final_block: bool, write output: arrays.Array<T>): Result<void, DecodeError> {
+    let rows = arrays.Array<CsvRow>.new();
+    let base = decoder.stream.offset + decoder.stream.pending.len();
+    let start: usize = 0;
+    while (true) {
+        let overflow = try consume_into(write decoder.stream, bytes[start..bytes.len()], final_block,
+            decoder.limit, write rows, true, write decoder.row.quotes) else (let e) { return Err(DecodeError.Read(e)); };
+        match (overflow) {
+            some(info) => { return Err(DecodeError.RecordTooLarge(info)); },
+            none => {},
+        }
+        let current = try rows.pop() else { return Ok(()); };
+        decoder.row.record = decoder.row.record + 1;
+        if (decoder.row.record == 1) {
+            try T.prepare_header(write current) else (let e) { return Err(DecodeError.Field(e)); };
+            decoder.row.header = current;
+        } else {
+            decoder.row.cells = current;
+            let item = try T.from_csv(decoder.row) else (let e) { return Err(DecodeError.Field(e)); };
+            output.push(item);
+        }
+        start = decoder.stream.offset - base;
+        if (start == bytes.len()) { break; }
+    }
+    return Ok(());
+}
+
+// The output schema is independent of record values, even for an empty batch.
+export interface ToCsv {
+    function csv_header(): CsvRow;
+    function to_csv(read self): CsvRow;
+    // Called only for a zero-length output field. Column is zero-based.
+    function quote_empty(read self, column: usize): bool { return false; }
+}
+
+export interface ToCell {
+    function to_cell(read self): strings.String;
+}
+
+export function row(): CsvRow {
+    return CsvRow(arrays.Array<strings.String>.new());
+}
+
+export function label(write record: CsvRow, name: string): void {
+    record.fields.push(strings.string_view(name).to_string());
+}
+
+export function put<T: ToCell>(write record: CsvRow, read value: T): void {
+    record.fields.push(value.to_cell());
+}
+
+export function put_optional<T: ToCell>(write record: CsvRow, read value: T?): void {
+    match (value) {
+        some(item) => { put<T>(write record, item); },
+        none => { record.fields.push(strings.String.new()); },
+    }
+}
+
+// Keep the original record available to distinguish none from some("").
+trusted function append_record<T: ToCsv>(write out: strings.String, read record: T,
+    sep: u8, count: usize, number: usize): Result<void, ReadError> {
+    let cells = record.to_csv();
+    if (cells.fields.len() != count) {
+        return Err(ReadError(ReadErrorKind.ColumnCount, 0, number, 1, count, cells.fields.len()));
+    }
+    let fields = cells.fields.slice();
+    for i of 0..count {
+        if (i != 0) { strings.push_bytes_unchecked(write out, Ptr<u8>.from_address(address_of(sep)), 1); }
+        if (fields[i].len() == 0 && record.quote_empty(i)) {
+            out.push_str(strings.string_view("\"\""));
+        } else {
+            write_field(write out, fields[i].as_slice(), sep);
+        }
+    }
+    out.push_str(strings.string_view("\r\n"));
+    return Ok(());
+}
+
+export enum EncodeError<E> {
+    Record(ReadError),
+    Output(io.WriteAllError<E>),
+    Closed,
+}
+
+@trusted_access
+export struct Encoder<T: ToCsv, W: io.Writer<E>, E> {
+    dest: W,
+    buffer: strings.String,
+    separator: u8,
+    columns: usize,
+    records: usize,
+    failed: bool,
+
+    trusted function writer(read self): read W { return self.dest; }
+
+    // The initial buffer contains the header, including for empty streams.
+    trusted function write_header(write self): Result<void, EncodeError<E>> {
+        if (self.failed) { return Err(EncodeError<E>.Closed); }
+        if (self.records != 0) { return Ok(()); }
+        try io.write_all<W, E>(write self.dest, self.buffer.as_slice().as_bytes()) else (let e) {
+            self.failed = true;
+            return Err(EncodeError<E>.Output(e));
+        };
+        self.records = 1;
+        return Ok(());
+    }
+
+    trusted function write_record(write self, read record: T): Result<void, EncodeError<E>> {
+        try self.write_header() else return;
+        self.buffer.clear();
+        try append_record<T>(write self.buffer, record, self.separator, self.columns, self.records + 1) else (let e) {
+            return Err(EncodeError<E>.Record(e));
+        };
+        try io.write_all<W, E>(write self.dest, self.buffer.as_slice().as_bytes()) else (let e) {
+            self.failed = true;
+            return Err(EncodeError<E>.Output(e));
+        };
+        self.records += 1;
+        return Ok(());
+    }
+}
+
+export trusted function encoder<T: ToCsv, W: io.Writer<E>, E>(move dest: W, read config: Options): Result<Encoder<T, W, E>, ReadError> {
+    let sep = try delimiter_byte(config.separator_char) else return;
+    let header = T.csv_header();
+    let out = strings.String.new();
+    write_row(write out, header, sep);
+    return Ok(Encoder<T, W, E>(move dest, move out, sep, header.fields.len(), 0, false));
+}
+
+export trusted function encode_with<T: ToCsv>(read records: arrays.Array<T>, read config: Options): Result<strings.String, ReadError> {
+    let sep = try delimiter_byte(config.separator_char) else return;
+    let header = T.csv_header();
+    let out = strings.String.new();
+    write_row(write out, header, sep);
+    let number: usize = 1;
+    for record of records.slice() {
+        number += 1;
+        try append_record<T>(write out, record, sep, header.fields.len(), number) else return;
+    }
+    return Ok(out);
+}
+
+export function encode<T: ToCsv>(read records: arrays.Array<T>): Result<strings.String, ReadError> {
+    return encode_with<T>(records, options());
+}
+
+strings.String implements ToCell, FromCell {
+    function allow_empty(): bool { return true; }
+    function to_cell(read self): strings.String { return self.as_slice().to_string(); }
+    function from_cell(read input: strings.StringSlice): Result<Self, numbers.ParseError> {
+        return Ok(input.to_string());
+    }
+}
+
+bool implements ToCell {
+    function to_cell(read self): strings.String {
+        if (self) { return strings.string_view("true").to_string(); }
+        return strings.string_view("false").to_string();
+    }
+}
+
+function signed_cell(value: i64): strings.String {
+    if (value >= 0) { return strings.decimal_u64(wrapping_cast<u64>(value)); }
+    let magnitude = strings.decimal_u64(wrapping_cast<u64>(-(value + 1)) + 1);
+    let out = strings.string_view("-").to_string();
+    out.push_str(magnitude.as_slice());
+    return out;
+}
+
+i8 implements ToCell {
+    function to_cell(read self): strings.String { return signed_cell(wrapping_cast<i64>(self)); }
+}
+
+i16 implements ToCell {
+    function to_cell(read self): strings.String { return signed_cell(wrapping_cast<i64>(self)); }
+}
+
+i32 implements ToCell {
+    function to_cell(read self): strings.String { return signed_cell(wrapping_cast<i64>(self)); }
+}
+
+i64 implements ToCell {
+    function to_cell(read self): strings.String { return signed_cell(wrapping_cast<i64>(self)); }
+}
+
+isize implements ToCell {
+    function to_cell(read self): strings.String { return signed_cell(wrapping_cast<i64>(self)); }
+}
+
+u8 implements ToCell {
+    function to_cell(read self): strings.String { return strings.decimal_u64(wrapping_cast<u64>(self)); }
+}
+
+u16 implements ToCell {
+    function to_cell(read self): strings.String { return strings.decimal_u64(wrapping_cast<u64>(self)); }
+}
+
+u32 implements ToCell {
+    function to_cell(read self): strings.String { return strings.decimal_u64(wrapping_cast<u64>(self)); }
+}
+
+u64 implements ToCell {
+    function to_cell(read self): strings.String { return strings.decimal_u64(wrapping_cast<u64>(self)); }
+}
+
+usize implements ToCell {
+    function to_cell(read self): strings.String { return strings.decimal_u64(wrapping_cast<u64>(self)); }
+}
+
+f64 implements ToCell {
+    trusted function to_cell(read self): strings.String {
+        let digits = try strings.decimal_f64(self) else { return strings.String.new(); };
+        return digits;
+    }
+}
+
+f32 implements ToCell {
+    function to_cell(read self): strings.String { return round_cast<f64>(self).to_cell(); }
+}

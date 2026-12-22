@@ -1,0 +1,44 @@
+//@ run-pass
+// A50-owning-storage-13: a method inherited from a generic super-interface is typed in the
+// *super's* parameter. `Store<T> extends Source<T>`, so `s.get()` on a `Store<i32>` value is
+// `i32` (it used to stay `T`), and `s.put(7)` checks its argument against `i32`. The same holds
+// when the receiver is a generic parameter bounded by `Store<i32>`.
+interface Source<T> {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): T;
+}
+
+interface Store<T> extends Source<T> {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function put(write self, value: T): void;
+}
+
+struct Box {
+    value: i32,
+}
+
+Box implements Store<i32> {
+    function get(read self): i32 {
+        return self.value;
+    }
+
+    function put(write self, value: i32): void {
+        self.value = value;
+    }
+}
+
+function read_twice<S: Store<i32>>(read s: S): i32 {
+    let a: i32 = s.get();
+    return a + a;
+}
+
+function main(): void {
+    let write d: Store<i32> = Box(5);
+    let n: i32 = d.get();
+    print(n);
+    print(" ");
+    d.put(7);
+    let m: i32 = d.get();
+    print(m);
+    print(" ");
+    let b = Box(4);
+    print(read_twice(b));
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 54 rev 17 (54-B1) level 2: two mutually exclusive arms allocate their
+// own `[i32]` and the drop at the join releases whichever one ran. The
+// emitted-code assertion must not read this as an unpaired allocation.
+function pick(c: bool): void {
+    let x = if (c) { [1, 2] } else { [3, 4] };
+    println(x.len());
+}
+
+function choose(c: bool): void {
+    let y = match (c) {
+        true => [5, 6, 7],
+        false => [8, 9],
+    };
+    println(y.len());
+}
+
+function main(): void {
+    pick(true);
+    choose(false);
+}

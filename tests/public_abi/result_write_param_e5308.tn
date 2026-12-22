@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a write Result parameter is a mutable view, outside the MVP.
+
+@abi("demo.fallible", major = 1)
+extern(public) function f(write r: Result<i32, u8>): i32 { return 0; }
+
+function main(): void { }

@@ -1,0 +1,298 @@
+import std.fs;
+import std.path;
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.net.http.tls.ClientSecurity;
+
+// Keep a second request blocked until the I/O owner's deadline fires.
+extern(native) function tn_blocking_worker_submit(slot: usize, entry: usize, env: usize, arg: usize): i32;
+extern(native) function tn_blocking_worker_join(handle: usize): void;
+
+trusted function hold_driver(owner: usize, stop: usize): void {
+    let clients = from_raw_parts(Ptr<http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>>.from_address(owner), 1);
+    let tokens = from_raw_parts(Ptr<core.cancellation.CancelToken>.from_address(stop), 1);
+    let reply = try clients[0].get("https://127.0.0.1:H2_PORT/hold")
+        .timeout(std.time.Duration(800000000)).send(tokens[0]) else (let err) {
+            match (err) {
+                .TimedOut => { return; },
+                _ => { tokens[0].cancel(); return; },
+            }
+        };
+    tokens[0].cancel();
+}
+
+trusted function handoff(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken, expected: usize): bool {
+    let owner = address_of(client);
+    let worker: function(usize) -> void = (stop) => hold_driver(owner, stop);
+    let pair = Ptr<usize>.from_address(address_of(worker));
+    let slot: usize = 0;
+    if (tn_blocking_worker_submit(address_of(slot), pair.raw_read(), pair.raw_offset(1).raw_read(), address_of(token)) == 0) { return false; }
+    let ok = sibling(client, token, expected);
+    tn_blocking_worker_join(slot);
+    let keep = address_of(worker);
+    return ok && !token.is_cancelled();
+}
+
+function sibling(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken, expected: usize): bool {
+    let barrier = try client.get("https://127.0.0.1:H2_PORT/started").send(token) else { return false; };
+    let body = try barrier.read_all(2) else { return false; };
+    if (barrier.status() != 200 || body.len() != expected) { return false; }
+    let next = try client.get("https://127.0.0.1:H2_PORT/sibling")
+        .timeout(std.time.Duration(3000000000)).send(token) else { return false; };
+    let data = try next.read_all(2) else { return false; };
+    return next.status() == 200 && data.len() == 2;
+}
+
+async function pair(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken): void {
+    let response = try await client.get("https://127.0.0.1:H2_PORT/pair").send_async(token)
+        else { token.cancel(); return; };
+    let body = try await response.read_all(2) else { token.cancel(); return; };
+    if (response.status() != 200 || body.len() != 2 || body.slice()[0] != 111) { token.cancel(); }
+}
+
+async function cancel_queue(read token: core.cancellation.CancelToken): void {
+    await core.task.yield_now();
+    token.cancel();
+}
+
+async function queued(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read token: core.cancellation.CancelToken, read failed: core.cancellation.CancelToken, cancel: bool): void {
+    match (await client.get("https://127.0.0.1:H2_PORT/empty").send_async(token)) {
+        Ok(reply) => { if (cancel || reply.status() != 200) { failed.cancel(); } },
+        Err(.Cancelled) => { if (!cancel) { failed.cancel(); } },
+        _ => { failed.cancel(); },
+    }
+}
+
+async function release_slot(move reply: https.AsyncSecureResponse): void {
+    await core.task.yield_now();
+    // Drop an unfinished response while another task is queued.
+}
+
+// Use a sibling on the same session to cancel only after DATA arrived.
+// The blocking worker is joined before either borrowed address can expire.
+trusted function stop_upload(owner: usize, stop: usize): void {
+    let clients = from_raw_parts(Ptr<http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>>.from_address(owner), 1);
+    let tokens = from_raw_parts(Ptr<core.cancellation.CancelToken>.from_address(stop), 1);
+    let reply = try clients[0].get("https://127.0.0.1:H2_PORT/upload/barrier").send(tokens[0]) else { return; };
+    if (reply.is_http2() && reply.status() == 204) { tokens[0].cancel(); }
+}
+
+trusted function cancel_sync_upload(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        move file: std.fs.File, read token: core.cancellation.CancelToken): bool {
+    let owner = address_of(client);
+    let worker: function(usize) -> void = (stop) => stop_upload(owner, stop);
+    let pair = Ptr<usize>.from_address(address_of(worker));
+    let slot: usize = 0;
+    if (tn_blocking_worker_submit(address_of(slot), pair.raw_read(), pair.raw_offset(1).raw_read(), address_of(token)) == 0) { return false; }
+    let cancelled = false;
+    match (client.put("https://127.0.0.1:H2_PORT/upload/cancel").file(move file).send(token)) {
+        Err(.Cancelled) => { cancelled = true; }, _ => {},
+    }
+    tn_blocking_worker_join(slot);
+    let keep = address_of(worker);
+    return cancelled && token.is_cancelled();
+}
+
+async function blocked_upload(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        move file: std.fs.File, read stop: core.cancellation.CancelToken, read failed: core.cancellation.CancelToken): void {
+    match (await client.put("https://127.0.0.1:H2_PORT/upload/cancel").file(move file).send_async(stop)) {
+        Err(.Cancelled) => {}, _ => { failed.cancel(); },
+    }
+}
+
+async function cancel_after_data(read client: http.ManagedClient<https.SecureBackend, https.SecureResponse, https.AsyncSecureResponse, https.HttpsError>,
+        read stop: core.cancellation.CancelToken, read failed: core.cancellation.CancelToken): void {
+    let reply = try await client.get("https://127.0.0.1:H2_PORT/upload/barrier").send_async(failed)
+        else { failed.cancel(); stop.cancel(); return; };
+    if (!reply.is_http2() || reply.status() != 204) { failed.cancel(); }
+    stop.cancel();
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let pem = engine_ca_pem();
+    let trust = try tls.TrustStore.from_pem(pem.as_slice().as_bytes()) else { return 2; };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return 4; };
+    let client = try http.Client.builder(ctx.net).timeout(std.time.Duration(8000000000))
+        .decompress(true).tls(https.ClientTls.new(move trust, at, none, false)).build() else { return 5; };
+    let token = core.cancellation.CancelToken.new();
+    let slow = try client.get("https://127.0.0.1:H2_PORT/slow").send(token) else { return 6; };
+    if (!slow.is_http2() || slow.status() != 200) { return 7; }
+    let fast = try await client.post("https://127.0.0.1:H2_PORT/fast").text("payload").send_async(token) else { return 8; };
+    if (!fast.is_http2() || fast.status() != 201) { return 9; }
+    let body = try await fast.read_all(2) else { return 10; };
+    if (body.len() != 2 || body.slice()[0] != 111) { return 11; }
+    let data = try slow.read_all(100000) else { return 12; };
+    if (data.len() != 100000 || data.slice()[99999] != 65) { return 13; }
+    let waiting = try client.get("https://127.0.0.1:H2_PORT/wait").send(token) else { return 14; };
+    token.cancel();
+    match (waiting.read_all(16)) {
+        Err(.Cancelled) => {}, _ => { return 15; },
+    }
+    let fresh = core.cancellation.CancelToken.new();
+    let timeout = try await client.get("https://127.0.0.1:H2_PORT/wait")
+        .timeout(std.time.Duration(300000000)).send_async(fresh) else { return 16; };
+    match (await timeout.read_all(16)) {
+        Err(.TimedOut) => {}, _ => { return 17; },
+    }
+    // A blocking driver that times out must relinquish the session.
+    let stalled = try client.get("https://127.0.0.1:H2_PORT/wait")
+        .timeout(std.time.Duration(300000000)).send(fresh) else { return 30; };
+    match (stalled.read_all(16)) {
+        Err(.TimedOut) => {}, _ => { return 31; },
+    }
+    if (!handoff(client, fresh, 2)) { return 32; }
+    if (!handoff(client, fresh, 0)) { return 33; }
+    let compressed = try client.get("https://127.0.0.1:H2_PORT/gzip").send(fresh) else { return 18; };
+    let decoded = try compressed.read_all(32) else { return 19; };
+    if (decoded.len() != 7 || decoded.slice()[0] != 100) { return 20; }
+    // Probe EOF at zero and at a full chunk, and reject one extra byte.
+    let empty = try client.get("https://127.0.0.1:H2_PORT/empty").send(fresh) else { return 34; };
+    let zero = try empty.read_all(0) else { return 35; };
+    if (zero.len() != 0) { return 36; }
+    let exact = try await client.get("https://127.0.0.1:H2_PORT/boundary").send_async(fresh) else { return 37; };
+    let block = try await exact.read_all(16384) else { return 38; };
+    if (block.len() != 16384 || block.slice()[16383] != 97) { return 39; }
+    let overflow = try client.get("https://127.0.0.1:H2_PORT/bench").send(fresh) else { return 40; };
+    match (overflow.read_all(1)) {
+        Err(.Http(.BodyLimit)) => {}, _ => { return 41; },
+    }
+    let excess = try await client.get("https://127.0.0.1:H2_PORT/bench").send_async(fresh) else { return 42; };
+    match (await excess.read_all(0)) {
+        Err(.Http(.BodyLimit)) => {}, _ => { return 43; },
+    }
+    let refused = try client.get("https://127.0.0.1:H2_PORT/refused").send(fresh) else { return 44; };
+    if (refused.status() != 200) { return 45; }
+    match (await client.get("https://127.0.0.1:H2_PORT/always-refused").send_async(fresh)) {
+        Err(.Http(.InvalidResponse)) => {}, _ => { return 46; },
+    }
+    match (client.post("https://127.0.0.1:H2_PORT/reset").text("once").send(fresh)) {
+        Err(.Http(.InvalidResponse)) => {}, _ => { return 47; },
+    }
+    let counts = try client.get("https://127.0.0.1:H2_PORT/counts").send(fresh) else { return 48; };
+    if (counts.status() != 200) { return 49; }
+    let drained = try await client.get("https://127.0.0.1:H2_PORT/drain").send_async(fresh) else { return 50; };
+    if (drained.status() != 200) { return 51; }
+    // Retain completed replies as well as 64 live streams on the new session.
+    let done = try client.get("https://127.0.0.1:H2_PORT/empty").send(fresh) else { return 52; };
+    let held = alloc.array.Array<https.SecureResponse>.with_capacity(63);
+    while (held.len() < 63) {
+        let pending = try client.get("https://127.0.0.1:H2_PORT/wait").send(fresh) else { return 53; };
+        held.push(move pending);
+    }
+    let last = try await client.get("https://127.0.0.1:H2_PORT/wait").send_async(fresh) else { return 54; };
+    match (client.get("https://127.0.0.1:H2_PORT/empty").timeout(std.time.Duration(50000000)).send(fresh)) {
+        Err(.TimedOut) => {}, _ => { return 55; },
+    }
+    let stop = core.cancellation.CancelToken.new();
+    let failed = core.cancellation.CancelToken.new();
+    concurrent {
+        spawn queued(client, stop, failed, true);
+        spawn cancel_queue(stop);
+    }
+    if (failed.is_cancelled()) { return 56; }
+    concurrent {
+        spawn queued(client, fresh, failed, false);
+        spawn release_slot(move last);
+    }
+    if (failed.is_cancelled() || done.status() != 200 || held.len() != 63) { return 57; }
+    let trust2 = try tls.TrustStore.from_pem(pem.as_slice().as_bytes()) else { return 27; };
+    let shared = try http.Client.builder(ctx.net).timeout(std.time.Duration(3000000000))
+        .max_redirects(2).retry(1, std.time.Duration(700000000))
+        .tls(https.ClientTls.new(move trust2, at, none, false)).build() else { return 28; };
+    concurrent {
+        spawn pair(shared, fresh);
+        spawn pair(shared, fresh);
+    }
+    if (fresh.is_cancelled()) { return 29; }
+    let first = try await client.get("https://127.0.0.1:H1_PORT/first").send_async(fresh) else { return 21; };
+    if (first.is_http2() || first.status() != 200) { return 22; }
+    let a = try await first.read_all(16) else { return 23; };
+    let second = try await client.get("https://127.0.0.1:H1_PORT/second").send_async(fresh) else { return 24; };
+    if (second.is_http2() || second.status() != 201) { return 25; }
+    let b = try await second.read_all(16) else { return 26; };
+    let args = ctx.environment.args();
+    let path = std.path.Path.from_text(args.slice()[1].as_slice());
+    let root = try ctx.filesystem.open_root(path.as_slice()) else { return 60; };
+    let file = try root.open_read("data.bin") else { return 61; };
+    let upload = try shared.put("https://127.0.0.1:H2_PORT/upload/file").file(move file).send(fresh) else { return 62; };
+    if (!upload.is_http2() || upload.status() != 204) { return 63; }
+    let retry = try root.open_read("data.bin") else { return 64; };
+    let retried = try await shared.put("https://127.0.0.1:H2_PORT/upload/retry").file(move retry).send_async(fresh) else { return 65; };
+    if (!retried.is_http2() || retried.status() != 204) { return 66; }
+    let empty = try root.open_read("empty.bin") else { return 67; };
+    let zero = try shared.put("https://127.0.0.1:H2_PORT/upload/empty").file(move empty).send(fresh) else { return 68; };
+    if (!zero.is_http2() || zero.status() != 204) { return 69; }
+    let attachment = try root.open_read("data.bin") else { return 70; };
+    let form = http.Multipart.new().text("note", "hello")
+        .file("attachment", "a.bin", "application/octet-stream", move attachment).text("tail", "ok");
+    let posted = try shared.post("https://127.0.0.1:H2_PORT/upload/form").multipart(move form).send(fresh) else { return 71; };
+    if (!posted.is_http2() || posted.status() != 204) { return 72; }
+    let next = try root.open_read("data.bin") else { return 73; };
+    let other = http.Multipart.new().text("note", "hello")
+        .file("attachment", "a.bin", "application/octet-stream", move next).text("tail", "ok");
+    let sent = try await shared.post("https://127.0.0.1:H2_PORT/upload/form").multipart(move other).send_async(fresh) else { return 74; };
+    if (!sent.is_http2() || sent.status() != 204) { return 75; }
+    let slow = try root.open_read("data.bin") else { return 76; };
+    match (shared.put("https://127.0.0.1:H2_PORT/upload/stall").file(move slow).timeout(std.time.Duration(300000000)).send(fresh)) {
+        Err(.TimedOut) => {}, _ => { return 77; },
+    }
+    let blocked = try root.open_read("data.bin") else { return 78; };
+    let cancel_upload = core.cancellation.CancelToken.new();
+    concurrent {
+        spawn blocked_upload(shared, move blocked, cancel_upload, failed);
+        spawn cancel_after_data(shared, cancel_upload, failed);
+    }
+    if (failed.is_cancelled()) { return 79; }
+    let unwanted = try root.open_read("data.bin") else { return 80; };
+    let early = try await shared.put("https://127.0.0.1:H2_PORT/upload/early").file(move unwanted).send_async(fresh) else { return 81; };
+    if (!early.is_http2() || early.status() != 413) { return 82; }
+    let old = try root.open_read("data.bin") else { return 83; };
+    let fallback = try client.put("https://127.0.0.1:H1_PORT/upload").file(move old).send(fresh) else { return 84; };
+    if (fallback.is_http2() || fallback.status() != 204) { return 85; }
+    let late = try root.open_read("data.bin") else { return 86; };
+    match (await shared.put("https://127.0.0.1:H2_PORT/upload/stall").file(move late)
+            .timeout(std.time.Duration(300000000)).send_async(fresh)) {
+        Err(.TimedOut) => {}, _ => { return 87; },
+    }
+    let parked = try root.open_read("data.bin") else { return 88; };
+    if (!cancel_sync_upload(shared, move parked, core.cancellation.CancelToken.new())) { return 89; }
+
+    // A 307 must replay all parts, including the original boundary.
+    let redirected = try root.open_read("data.bin") else { return 90; };
+    let parts = http.Multipart.new().text("note", "hello")
+        .file("attachment", "a.bin", "application/octet-stream", move redirected).text("tail", "ok");
+    let saved = try shared.post("https://127.0.0.1:H2_PORT/upload/redirect")
+        .multipart(move parts).send(fresh) else { return 91; };
+    if (!saved.is_http2() || saved.status() != 204) { return 92; }
+
+    let busy = try root.open_read("data.bin") else { return 93; };
+    let replay = try await shared.put("https://127.0.0.1:H2_PORT/upload/busy")
+        .file(move busy).send_async(fresh) else { return 94; };
+    if (!replay.is_http2() || replay.status() != 204) { return 95; }
+    // The retry delay exceeds the remaining request budget.
+    let budget = try root.open_read("data.bin") else { return 96; };
+    match (await shared.put("https://127.0.0.1:H2_PORT/upload/budget").file(move budget)
+            .timeout(std.time.Duration(500000000)).send_async(fresh)) {
+        Err(.TimedOut) => {}, _ => { return 97; },
+    }
+    let reset = try root.open_read("data.bin") else { return 98; };
+    match (shared.put("https://127.0.0.1:H2_PORT/upload/reset").file(move reset).send(fresh)) {
+        Err(.Http(.InvalidResponse)) => {}, _ => { return 99; },
+    }
+
+    // Change the same file after recording its Content-Length.
+    let created = try root.write_file("short.bin", strings.string_view("before").as_bytes()) else { return 100; };
+    let short = try root.open_read("short.bin") else { return 101; };
+    let pending_upload = shared.put("https://127.0.0.1:H2_PORT/upload/short").file(move short);
+    let cut = try root.write_file("short.bin", strings.string_view("x").as_bytes()) else { return 102; };
+    match (await pending_upload.send_async(fresh)) {
+        Err(.Http(.BodyLengthMismatch)) => {}, _ => { return 103; },
+    }
+    let counts = try shared.get("https://127.0.0.1:H2_PORT/upload/counts").send(fresh) else { return 104; };
+    if (!counts.is_http2() || counts.status() != 204) { return 105; }
+    return 0;
+}

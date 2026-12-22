@@ -1,0 +1,48 @@
+//@ run-pass
+// Phase 24 rev 6 (G08): overload ranking considers per-element interface-slice
+// literal coercion. An array literal of implementers ranks as an allowed
+// conversion against a `[Shape]` parameter in both a free-group overload and
+// an `extension` method-overload group, while an exact element-type match still
+// wins an integer literal.
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+class Circle {
+    r: i32,
+    function area(read self): i32 { return self.r * self.r; }
+}
+
+class Rect {
+    w: i32,
+    function area(read self): i32 { return self.w; }
+}
+
+Circle implements Shape {
+}
+
+Rect implements Shape {
+}
+
+function show_shapes(read xs: [Shape]): i32 { return xs[0].area(); }
+function show_ints(read xs: [i32]): i32 { return xs[0]; }
+function show = overload { show_shapes, show_ints };
+
+struct Canvas {
+    n: i32,
+}
+
+extension Canvas {
+    function draw_shapes(read self, xs: [Shape]): i32 { return xs[0].area(); }
+    function draw_ints(read self, xs: [i32]): i32 { return xs[0]; }
+    function draw = overload { draw_shapes, draw_ints };
+}
+
+function main(): void {
+    print(show([Circle(2), Rect(3)]));
+    print(show([7, 8]));
+    let c = Canvas(1);
+    print(c.draw([Circle(2), Rect(3)]));
+    print(c.draw([9, 10]));
+}

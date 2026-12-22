@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0301
+// P52-02: `i64 + u64` has no lossless common type (it would need more than 64 bits), so it stays a mismatch.
+function main(): void {
+    let a: i64 = 1;
+    let b: u64 = 2;
+    print(a + b);
+}

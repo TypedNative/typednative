@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 50 §2.5 / Phase 48 §5.6: an `import` of a *declaration* from a reserved
+// standard-library module resolves like an ordinary `import module.Decl` — the
+// module graph accepts the path because its parent is an embedded module, and
+// resolution binds the name. Before the reserved-root fallback the whole path was
+// reported as an unknown module (**E4301**), which made every standard-library
+// declaration import (and therefore every named extension pack) unreachable.
+import core.cmp.Ordering;
+
+function main(): void {
+    let x = Ordering.Equal;
+    match (x) {
+        .Equal => {
+            print(1);
+        },
+        .Less => {
+            print(2);
+        },
+        .Greater => {
+            print(3);
+        },
+    }
+}

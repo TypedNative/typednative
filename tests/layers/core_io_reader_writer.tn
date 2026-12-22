@@ -1,0 +1,77 @@
+//@ run-pass
+// Phase 50 §6.3 (P50-09 resolved): the `core.io` borrowed byte protocols. A user
+// type implements `Reader<IoError>` and `Writer<IoError>`; their required methods
+// are spelled `read_bytes`/`write_bytes` in v1 because §6.3.2's `read`/`write` are
+// the reserved receiver-access qualifiers, while the `*_vectored` members keep the
+// spec's names. Each protocol is driven on a concrete receiver.
+import core.io;
+import core.result;
+
+struct Store {
+    reads: usize,
+    writes: usize,
+}
+
+Store implements io.Reader<io.IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, io.IoError> {
+        self.reads = self.reads + 1;
+        return Ok(2);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return Ok(7);
+    }
+}
+
+Store implements io.Writer<io.IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, io.IoError> {
+        self.writes = self.writes + 1;
+        return Ok(1);
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return Ok(5);
+    }
+}
+
+function main(): void {
+    let write s = Store(0, 0);
+    let __owner_buffer: [u8] = [0, 0]; let buffer: Slice<u8> = __owner_buffer;
+    match (s.read_bytes(buffer)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    let __e0 = [1]; let __e1 = [2]; let __v0: Slice<u8> = __e0; let __v1: Slice<u8> = __e1; let __owner_buffers: [Slice<u8>] = [__v0, __v1]; let buffers: Slice<Slice<u8>> = __owner_buffers;
+    match (s.read_vectored(buffers)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    let __owner_data: [u8] = [1, 2, 3]; let data: Slice<u8> = __owner_data;
+    match (s.write_bytes(data)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    let __e2 = [1]; let __e3 = [2]; let __v2: Slice<u8> = __e2; let __v3: Slice<u8> = __e3; let __owner_more: [Slice<u8>] = [__v2, __v3]; let more: Slice<Slice<u8>> = __owner_more;
+    match (s.write_vectored(more)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    print(s.reads);
+    print(s.writes);
+}

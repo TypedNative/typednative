@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 17 rev 4 (A47-07): a variable passed to a `write` parameter is mutated by
+// the callee, so a non-escaping closure reading it captures it by reference.
+
+function bump(write x: i32): void {
+    x = x + 1;
+}
+
+function main(): void {
+    let write m: i32 = 1;
+    let g = () => {
+        print(m);
+    };
+    bump(m);
+    g();
+}

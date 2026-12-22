@@ -1,0 +1,22 @@
+// A41-12: `let move t = view(...)` was accepted and silently ignored the `move`
+// mark: a view owns nothing, so the binding transferred no ownership. It must be
+// E2510 (or the mark must be documented as a no-op).
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+trusted function view(read p: Ptr<H>): read H {
+    return p.raw_read();
+}
+
+trusted function main(): void {
+    let h = H(7);
+    let move t = view(Ptr<H>.from_address(address_of(h)));
+    print(t.id);
+}

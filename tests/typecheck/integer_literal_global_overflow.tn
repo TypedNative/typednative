@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0314
+
+let TOO_LARGE: u64 = 18446744073709551616;
+
+function main(): void {
+    print(TOO_LARGE);
+}

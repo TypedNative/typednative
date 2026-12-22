@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E0311
+// Match exhaustiveness over a user-defined enum: every variant must be
+// matched explicitly or covered by an irrefutable `_`/binding fallback.
+// `Blue` is not covered.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        .Red() => { return 1; },
+        .Green() => { return 2; },
+    }
+    return 0;
+}
+
+function main(): void {
+    print(name(Color.Red));
+}

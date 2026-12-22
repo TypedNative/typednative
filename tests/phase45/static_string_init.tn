@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 45 increment 8 (G12) gated a local `static let` on `ConstEligible`
+// (`!FixedAddress && !NeedsDrop`). S17 (2026-11-12) makes `string` eligible -
+// the buffer is allocator-owned and the value owns nothing - so a `string` local
+// static is accepted. The refused form is a destructor-carrying type
+// (`static_needs_drop_e4510.tn`).
+
+function main(): void {
+    static let s = "nope";
+    print(s);
+}

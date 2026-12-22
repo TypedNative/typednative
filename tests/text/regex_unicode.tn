@@ -1,0 +1,86 @@
+//@ run-pass
+import std.regex as re;
+import alloc.string as strings;
+
+function detached(): re.RegexMatch? {
+    let regex = try re.compile("(?<word>\\p{Letter}+)(?:-(?P<number>\\p{gc=Nd}+))?") else { return none; };
+    let result = try regex.find("💡 café-١٢") else { return none; };
+    return result;
+}
+
+function matches(read pattern: string, read input: string): bool {
+    let regex = try re.compile(pattern) else { return false; };
+    let result = try regex.find(input) else { return false; };
+    match (result) { some(_) => { return true; }, none => { return false; } }
+}
+
+function main(): i32 {
+    let match_value = try detached() else { return 1; };
+    let word = try match_value.capture_named("word") else { return 2; };
+    let number = try match_value.capture_named_slice(strings.string_view("number")) else { return 3; };
+    let by_index = try match_value.capture(2) else { return 4; };
+    if (word.start != 5 || word.end != 10 || number.start != 11 || number.end != 15) { return 5; }
+    if (number.start != by_index.start || number.end != by_index.end) { return 6; }
+    match (match_value.capture_named("Word")) { some(_) => { return 7; }, none => {} }
+    let rx = try re.compile("(?<a>\\p{Greek}+)(?<b>\\p{Script=Latin}+)?") else { return 8; };
+    let found = try rx.find("αβ") else { return 9; };
+    let hit = try found else { return 10; };
+    match (hit.capture_named("b")) { some(_) => { return 11; }, none => {} }
+    if (!matches("^[\\p{scx=Hira}]+$", "あー")) { return 12; }
+    if (matches("^\\p{sc=Hiragana}+$", "あー")) { return 13; }
+    if (!matches("^[\\P{L}\\p{Lu}]+$", "A١💡") || matches("^[\\P{L}\\p{Lu}]+$", "α")) { return 14; }
+    if (!matches("^\\p{ white-space }\\p{emoji}+$", "　💡")) { return 15; }
+    if (!matches("^[^\\p{L}]+$", "١💡") || matches("^[^\\p{L}]+$", "a")) { return 16; }
+    match (re.compile("é\n(?<x>a)(?<x>b)")) {
+        Err(e) => {
+            if (e.offset != 13 || e.line != 2 || e.column != 11) { return 17; }
+            match (e.kind) { .DuplicateGroupName => {}, _ => { return 18; } }
+        },
+        _ => { return 19; },
+    }
+    match (re.compile("é\\p{NotReal}")) {
+        Err(e) => {
+            if (e.offset != 5 || e.column != 6) { return 20; }
+            match (e.kind) { .UnknownProperty => {}, _ => { return 21; } }
+        },
+        _ => { return 22; },
+    }
+    match (re.compile("(?<1name>a)")) {
+        Err(e) => {
+            if (e.offset != 3) { return 23; }
+            match (e.kind) { .InvalidGroupName => {}, _ => { return 24; } }
+        },
+        _ => { return 25; },
+    }
+    if (!matches("^\\p{General_Category=uppercase-letter}\\p{M}$", "𐐀\u{301}")) { return 26; }
+    if (!matches("^\\p{Alphabetic=No}$", "💡") || matches("^\\p{Alphabetic=No}$", "é")) { return 27; }
+    if (!matches("^\\P{Alphabetic=No}$", "é") || !matches("^\\p{Script=Unknown}$", "\u{0378}")) { return 28; }
+    if (!matches("^\\p{LC}\\p{C}\\p{IsGreek}$", "é\u{0378}α")) { return 29; }
+    if (matches("^\\p{scx=Latn}$", "ー") || !matches("^\\p{scx=Kana}$", "ー")) { return 30; }
+    match (re.compile("\\p{}")) {
+        Err(e) => { match (e.kind) { .InvalidProperty => {}, _ => { return 31; } } },
+        _ => { return 32; },
+    }
+    match (re.compile("[a-\\p{L}]")) {
+        Err(e) => { match (e.kind) { .InvalidRange => {}, _ => { return 33; } } },
+        _ => { return 34; },
+    }
+    match (re.compile("\\p{sc = Bogus}")) {
+        Err(e) => {
+            if (e.offset != 8) { return 35; }
+            match (e.kind) { .UnknownProperty => {}, _ => { return 36; } }
+        },
+        _ => { return 37; },
+    }
+    let empty = try re.compile("(?<empty>)") else { return 38; };
+    let found_empty = try empty.find("") else { return 39; };
+    let empty_hit = try found_empty else { return 40; };
+    let zero = try empty_hit.capture_named("empty") else { return 41; };
+    if (zero.start != 0 || zero.end != 0) { return 42; }
+    match (re.compile("\\p{Bogus=No}")) {
+        Err(e) => { if (e.offset != 3) { return 43; } },
+        _ => { return 44; },
+    }
+    print(1);
+    return 0;
+}

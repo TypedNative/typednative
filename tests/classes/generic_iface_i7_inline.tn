@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I2 inline form): a generic class
+// that names its interface in its own declaration. Its method is instantiated per
+// class instance (C2), so the interface table is per instance too.
+
+interface Getter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): i32;
+}
+
+class Box<T> implements Getter {
+    v: T,
+
+    function get(read self): i32 {
+        return 4;
+    }
+}
+
+function main(): void {
+    let a: Getter = Box<i32>(1);
+    print(a.get());
+    let b = Box<i32>(2);
+    print(b.get());
+}

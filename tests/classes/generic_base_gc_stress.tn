@@ -1,0 +1,29 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 22 class monomorphization C5a (P22.2.c2): instances with a generic base are
+// traced through their per-instance descriptors. A collection on every allocation
+// must keep each live instance and its inherited fields intact.
+
+class B<T> {
+    a: T,
+    function get(read self): T { return self.a; }
+}
+
+class M<U> extends B<U> {
+    m: U,
+}
+
+class L extends M<i32> {
+    l: i32,
+}
+
+function main(): void {
+    let i = 0;
+    let total = 0;
+    while (i < 200) {
+        let l = L(i, i + 1, i + 2);
+        total = total + l.get() + l.m + l.l;
+        i = i + 1;
+    }
+    print(total);
+}

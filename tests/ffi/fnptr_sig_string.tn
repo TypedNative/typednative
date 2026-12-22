@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 §3.4: a function-pointer signature is itself a validated position.
+// A `string` (invariant-bearing) inside an `extern(C)` callback signature is
+// not a direct C value.
+
+extern(C) function f(read cb: extern(C) function(string) -> void): void;
+
+function main(): void {}

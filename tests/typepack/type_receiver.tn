@@ -1,0 +1,17 @@
+//@ run-pass
+// Type-as-receiver type introspection (`T.member()` and `T.Property`).
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+function main(): void {
+    let p = Position(1, 2);
+    print(Position.typeid() == Position.typeid());
+    print(Position.type_name());
+    print(i32.type_name());
+    print(Position.Size);
+    print(Position.Align);
+    print(p.x);
+}

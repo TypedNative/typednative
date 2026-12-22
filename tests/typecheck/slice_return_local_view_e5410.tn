@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): returning a view of a local owner lets the view
+// outlive the block it reads; the local is released when the function returns.
+function front(): Slice<i32> {
+    let xs = [1, 2, 3];
+    return xs;
+}
+
+function main(): void {
+    println(front().len());
+}

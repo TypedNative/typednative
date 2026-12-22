@@ -1,0 +1,8 @@
+//@ runtime-fail
+// Phase 54 rev 17 (54-B1): indexing an empty owned `[T]` is the ordinary
+// bounds-check abort; no pointer is dereferenced.
+
+function main(): void {
+    let xs: [i32] = [];
+    println(xs[0]);
+}

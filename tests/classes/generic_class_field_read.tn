@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 22 class monomorphization C4 (P22.2.c2, A08-07): a generic class
+// instance is a per-instance aggregate with its substituted field. Both
+// backends must print the same value.
+
+class Box<T> { value: T }
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(b.value);
+}

@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E5302
+// Phase 53 §2.14 item 3: @abi is required on every extern(public) function.
+
+extern(public) function f(): i32 { return 1; }
+
+function main(): void { }

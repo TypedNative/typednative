@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0314
+
+function main(): void {
+    let n: i32 = -2147483649;
+    print(n);
+}

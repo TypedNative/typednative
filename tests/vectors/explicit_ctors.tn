@@ -1,0 +1,31 @@
+//@ run-pass
+// Explicit type-argument construction for the builtin vector/matrix/SIMD
+// constructors: `vec<T, N>(…)`, `simd<T, N>(…)`, and `mat<T, R, C>(…)` lower
+// to the same value constructors as the `vecN`/`simd`/`matN` forms (Phase 42).
+
+const LANES: i64 = 4;
+const R: i64 = 2;
+const C: i64 = 3;
+
+function main(): void {
+    let v = vec<f32, 4>(1.0, 2.0, 3.0, 4.0);
+    print(v.x);
+    print(v.w);
+
+    let w = vec<f32, LANES>(5.0, 6.0, 7.0, 8.0);
+    print(w.w);
+
+    let s = simd<i32, 4>(1, 2, 3, 4);
+    print(s[0]);
+    print(reduce_add(s));
+
+    let m = mat<f32, R, C>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+    let mv = m * vec<f32, C>(1.0, 0.0, 0.0);
+    print(mv.x);
+    print(mv.y);
+
+    let g = mat<f32, 2, 2>(1.0, 2.0, 3.0, 4.0);
+    let gv = g * vec2(0.0, 1.0);
+    print(gv.x);
+    print(gv.y);
+}

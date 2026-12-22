@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 5 (matrix): a view returned by a call derived from a `read` argument is `read`, so binding it with `let write` is E1001.
+function ident(read v: Slice<u8>): Slice<u8> {
+    return v;
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    let write c = ident(x); //~ ERROR E1001
+    c[0] = 9;
+}

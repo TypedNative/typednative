@@ -1,0 +1,12 @@
+// Lesson 1 — a first program.
+// A `.tn` file is a module. `main` in the root file is the entry point.
+
+const VERSION: i32 = 1;
+
+function main(): void {
+    let name = "TypedNative";
+    let year = 2026;
+    print("hello from ");
+    println(name);
+    println(`v${VERSION} in ${year}`);
+}

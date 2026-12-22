@@ -1,0 +1,13 @@
+// A module of the package. `export` is visible to importers; `internal` only
+// inside this package; no modifier would be private to this file.
+export function greet(read name: string): string {
+    return `hello, ${name}`;
+}
+
+export function shout(read name: string): string {
+    return `HEY ${name}`;
+}
+
+internal function helper(): i32 {
+    return 1;
+}

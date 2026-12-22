@@ -1,0 +1,16 @@
+// A54-15: a consuming element move through an index is E5408 for an element that
+// is not `Copyable` or that owns storage. (S17, 2026-11-12: the element is a
+// destructor-carrying struct - a `[string; 2]` element is `Copyable` now, so
+// `let move s = a[0]` would be a copy and could not show the refusal.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function take(a: [Name; 2]): void {
+    let move s = a[0];
+    print(s.text);
+}

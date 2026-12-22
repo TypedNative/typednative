@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E2204
+// Phase 22 rev 10 (A22-03): a generic instantiation nested past the ceiling
+// (64) is **E2204**, reported at the instantiation point (the type ref).
+struct Box<T> { v: T }
+
+function depth_over_limit(read x: Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<i32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>): i32 {
+    return 1;
+}
+
+function main(): void {
+}

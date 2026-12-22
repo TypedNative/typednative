@@ -1,0 +1,13 @@
+// A50-owning-storage-04 (impl-defect, media): `Array<T>.with_capacity` /
+// `try_with_capacity` are absent (promised in phase-50 §5.5/§9.1). Defect:
+// `rejects:E3506`.
+// CLOSED 2026-10-18 (stdlib `alloc.array`): both constructors now exist, so this
+// probe is `accepts` and `tn run` prints `4`. The probes.tsv cell keeps the
+// defect-time `rejects:E3506`.
+import alloc.array;
+
+function main(): i32 {
+    let write a = alloc.array.Array<i32>.with_capacity(4);
+    print(a.capacity());
+    return 0;
+}

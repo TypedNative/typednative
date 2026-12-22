@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 41 §4.1: the dynamic call of a `read` slot is a view. Returning it as
+// an owned `H?` would give the caller a second owner, so it is E2510.
+import alloc.array;
+
+struct H { xs: alloc.array.Array<i32> }
+
+function steal(acc: alloc.array.ArrayAccess<H>): H? {
+    let x = acc.get(0);
+    return x; //~ ERROR E2510
+}
+
+function main(): void {}

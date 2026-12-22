@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 17 (54-B1): a `Slice<T>` view is **move-only** in this slice; the
+// `Copyable` view and the full alias model are G12-G14. A bare `let b = a` moves
+// the view, so reading the source afterwards is E0801. (Before the split the
+// unified `[T]`/view kind was `Copyable`, which this fixture pinned.)
+function main(): void {
+    let owner = [1, 2, 3];
+    let a: Slice<i32> = owner;
+    let b = a;
+    print(a[0]); //~ ERROR E0801
+}

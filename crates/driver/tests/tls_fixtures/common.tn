@@ -1,0 +1,53 @@
+import std.net.tls;
+import std.stdio;
+import alloc.string as strings;
+import std.net;
+import std.time;
+import std.context;
+import core.io;
+import core.ops;
+import core.cancellation;
+import alloc.array;
+
+function owned(source: string): alloc.string.String {
+    let result: alloc.string.String = source;
+    return result;
+}
+
+// Rust injects PEM literals from checked-in fixtures, never filesystem/OS trust.
+@PEM_FUNCTIONS@
+function roots(wrong: bool): Result<tls.TrustStore, tls.TlsConfigError> {
+    let pem = root_pem();
+    if (wrong) {
+        let other = wrong_root_pem();
+        return tls.TrustStore.from_pem(other.as_slice().as_bytes());
+    }
+    return tls.TrustStore.from_pem(pem.as_slice().as_bytes());
+}
+function identity(): Result<tls.ServerIdentity, tls.TlsConfigError> {
+    let chain = server_pem(); let key = server_key_pem();
+    return tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes());
+}
+function protocols(): alloc.array.Array<Slice<u8>> {
+    return alloc.array.Array<Slice<u8>>.new();
+}
+function client_config(name: string, seconds: i64, wrong: bool, read alpn: Slice<Slice<u8>>): Result<tls.TlsClientConfig, tls.TlsConfigError> {
+    let trust = try roots(wrong) else (let e) { return Err(e); };
+    let at = try tls.VerificationTime.from_unix_seconds(seconds) else (let e) { return Err(e); };
+    return tls.TlsClientConfig.new(trust, name, at, alpn);
+}
+function server_config(read alpn: Slice<Slice<u8>>): Result<tls.TlsServerConfig, tls.TlsConfigError> {
+    let cert = try identity() else (let e) { return Err(e); };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else (let e) { return Err(e); };
+    return tls.TlsServerConfig.new(cert, at, alpn);
+}
+function config_code(read e: tls.TlsConfigError): i64 {
+    return match (e) {
+        .InvalidInput => 1, .InvalidCertificate => 2, .InvalidPrivateKey => 3,
+        .KeyMismatch => 4, .Unsupported => 5, .ResourceLimit => 6,
+        .EntropyUnavailable => 7, .Provider(_) => 8,
+    };
+}
+function config_error<T>(move result: Result<T, tls.TlsConfigError>, wanted: i64): bool {
+    return match (result) { Err(e) => config_code(e) == wanted, else => false, };
+}

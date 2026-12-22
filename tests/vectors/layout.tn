@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 32: `size_of`/`align_of` make layout observable; `@repr(packed)`
+// removes inter-field padding and `@align(N)` raises a type's minimum
+// alignment.
+
+@repr(packed)
+struct Packed {
+    a: i8,
+    b: i32,
+}
+
+struct Normal {
+    a: i8,
+    b: i32,
+}
+
+@align(16)
+struct Aligned {
+    v: i32,
+}
+
+function main(): void {
+    let p = Packed(1, 2);
+    let n = Normal(3, 4);
+    let a = Aligned(5);
+
+    print(size_of(p));
+    print(align_of(p));
+    print(size_of(n));
+    print(align_of(n));
+    print(size_of(a));
+    print(align_of(a));
+}

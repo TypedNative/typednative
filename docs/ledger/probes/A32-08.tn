@@ -1,0 +1,24 @@
+// Phase 32 rev 7 (A32-08): `@repr(packed)` + `@align(N)` used to be accepted
+// with no documented winner. The canonical layout said size 16/align 16 but the
+// LLVM type stayed packed (align 1, size 9), so an array element was at stride 9
+// and a nested field at offset 1: `a[1].b` read 9 instead of 22 and `h.x.b` read
+// 4 instead of 44, while C produced the canonical answer. A packed struct's
+// alignment is 1 in LLVM, so the pair cannot be honored; it is now E3202.
+@repr(packed)
+@align(16)
+struct X {
+    a: i8,
+    b: i64,
+}
+
+struct Holder {
+    tag: i8,
+    x: X,
+}
+
+function main(): void {
+    let a = [X(1, 11), X(2, 22)];
+    print(a[1].b);
+    let h = Holder(3, X(4, 44));
+    print(h.x.b);
+}

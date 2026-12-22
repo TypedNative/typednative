@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4502
+// Phase 45 increment 8 (G12): a folded aggregate whose arity does not match
+// the struct declaration does not conform to its storage type, so the
+// initializer is rejected as not constructible at compile time.
+
+struct P { v: i32, w: i32, }
+
+let bad = P(1, 2, 3);
+
+function main(): void {}

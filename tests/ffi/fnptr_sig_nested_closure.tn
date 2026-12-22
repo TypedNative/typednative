@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 §2.6/§3.4: a nested internal closure inside an `extern(C)` callback
+// signature is not a C function pointer and is rejected at the signature.
+
+extern(C) function f(read cb: extern(C) function(function(i32) -> void) -> void): void;
+
+function main(): void {}

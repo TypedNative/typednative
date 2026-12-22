@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 52 52B (§26): `trunc(value)` removes the fractional part toward zero and
+// keeps the operand's floating-point type, so `trunc(-1.7)` is `-1.0` while
+// `floor(-1.7)` is `-2.0` — the difference that makes it the fraction operation the
+// float-to-int compositions of §27–28 name (`try_cast<i32>(trunc(value))` chooses the
+// fraction, `try_cast` chooses the range). It is component-wise for a vector, like the
+// rest of the family, and `-0.0` is preserved as IEEE requires.
+function main(): void {
+    print(trunc(3.9));
+    print(trunc(-3.9));
+    print(trunc(2.5));
+    print(floor(-3.9));
+    print(trunc(0.5));
+
+    let v = trunc(vec3(-1.7, 1.7, -0.25));
+    print(v.x);
+    print(v.y);
+    print(v.z);
+}

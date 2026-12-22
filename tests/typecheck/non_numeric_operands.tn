@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 03 §5.4a/b (P03.5.4a/b, A03-07): unary `-` requires a numeric operand,
+// `~` requires an integer, and the arithmetic operators require two numeric
+// operands. All of these used to be accepted.
+function main(): void {
+    let a = -true; //~ ERROR E0301
+    let b = -"a"; //~ ERROR E0301
+    let c = ~"a"; //~ ERROR E0301
+    let d = ~1.5; //~ ERROR E0301
+    let e = true + false; //~ ERROR E0301
+}

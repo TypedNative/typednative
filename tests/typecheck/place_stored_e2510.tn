@@ -1,0 +1,35 @@
+//@ compile-fail
+// BLK-3 slice 1 (Phase 41 rev 13): storing the place into an owning place is refused (E2510).
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Slot {
+    h: H,
+}
+
+extension Slot {
+    trusted function target(write self): write H {
+        return place(Ptr<H>.from_address(address_of(self.h)));
+    }
+}
+
+struct Box {
+    h: H,
+}
+
+function main(): void {
+    let write s = Slot(H(1));
+    let write b = Box(H(2));
+    let write v = s.target();
+    b.h = v; //~ ERROR E2510
+    print(b.h.id);
+}

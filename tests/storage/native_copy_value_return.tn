@@ -1,0 +1,112 @@
+//@ run-pass
+// P15.5.1h rev 7: values copy before the factory frame ends; owners stay owners.
+import core.mem;
+import core.testing;
+import core.ops;
+
+struct Nested { vectors: [vec<f32,4>;2], matrix: mat<f32,2,2>, lanes: simd<f32,4>, bits: mask<4>, }
+enum Choice { Empty, Value(vec<f32,4>), }
+let drops: u64 = 0;
+struct Owner { v: vec<f32,4>, }
+Owner implements ops.Drop {
+    function drop(read self): void { drops = drops + 1; }
+}
+function owner(): Owner { let value = Owner(vec4(7.0)); return value; }
+function factory(a: vec<f32,4>, b: vec<f32,4>): vec<f32,4> {
+    let value = a * 0.5 + b;
+    return value;
+}
+function matrix(seed: f32): mat<f32,2,2> {
+    let value = mat2(vec2(seed,seed+1.0),vec2(seed+2.0,seed+3.0));
+    return value;
+}
+function lanes(seed: f32): simd<f32,4> {
+    let value = simd<f32,4>(seed,seed+1.0,seed+2.0,seed+3.0);
+    return value;
+}
+function bits(seed: i32): mask<4> {
+    let value = simd(seed,seed+1,seed+2,seed+3) > simd(2,2,2,2);
+    return value;
+}
+function nested(seed: f32): Nested {
+    let value = Nested([vec4(seed),vec4(seed+1.0)],matrix(seed),lanes(seed),bits(1));
+    return value;
+}
+function choice(): Choice { let value = Choice.Value(vec4(12.0)); return value; }
+function tuple(): (vec<f32,4>,mask<4>) { let value = (vec4(13.0),bits(1)); return value; }
+trusted function addressed(): vec<f32,4> {
+    let value = vec4(3.0);
+    let ignored = mem.black_box(address_of(value));
+    return value;
+}
+trusted function projected(): vec<f32,4> {
+    let value = vec4(4.0);
+    let ignored = mem.black_box(address_of(value.x));
+    return value;
+}
+trusted function address(read value: vec<f32,4>): usize { return address_of(value); }
+function passed(): vec<f32,4> {
+    let value = vec4(5.0);
+    let ignored = mem.black_box(address(value));
+    return value;
+}
+function main(): void {
+    drops = 0;
+    let before = mem.alloc_count();
+    let a = factory(vec4(2.0,4.0,6.0,8.0),vec4(10.0,20.0,30.0,40.0));
+    let b = factory(vec4(4.0),vec4(7.0));
+    let m = matrix(2.0);
+    let s = lanes(6.0);
+    let k = bits(1);
+    let n = nested(20.0);
+    let e = choice();
+    let t = tuple();
+    testing.assert_eq(mem.alloc_count() - before, 0);
+    let mask_lanes = select(k,simd(1,1,1,1),simd(0,0,0,0));
+    let nested_mask_lanes = select(n.bits,simd(1,1,1,1),simd(0,0,0,0));
+    let i: i32 = 0;
+    while (i < 4) {
+        let expected = simd<f32,4>(11.0,22.0,33.0,44.0);
+        testing.assert_eq(a[i], expected[i]);
+        testing.assert_eq(b[i], 9.0);
+        let expected_s = simd<f32,4>(6.0,7.0,8.0,9.0);
+        testing.assert_eq(s[i], expected_s[i]);
+        testing.assert_eq(mask_lanes[i] == 1, i > 1);
+        testing.assert_eq(n.vectors[0][i], 20.0);
+        testing.assert_eq(n.vectors[1][i], 21.0);
+        testing.assert_eq(nested_mask_lanes[i] == 1, i > 1);
+        let expected_n = simd<f32,4>(20.0,21.0,22.0,23.0);
+        testing.assert_eq(n.lanes[i], expected_n[i]);
+        i = i + 1;
+    }
+    let c0 = m * vec2(1.0,0.0); let c1 = m * vec2(0.0,1.0);
+    testing.assert_eq(c0.x,2.0); testing.assert_eq(c0.y,3.0);
+    testing.assert_eq(c1.x,4.0); testing.assert_eq(c1.y,5.0);
+    let nc0 = n.matrix * vec2(1.0,0.0); let nc1 = n.matrix * vec2(0.0,1.0);
+    testing.assert_eq(nc0.x,20.0); testing.assert_eq(nc0.y,21.0);
+    testing.assert_eq(nc1.x,22.0); testing.assert_eq(nc1.y,23.0);
+    match (e) { .Value(v) => { testing.assert_eq(v.w,12.0); }, .Empty => { testing.assert(false); }, }
+    testing.assert_eq(t.0.x,13.0); testing.assert(any(t.1)); testing.assert(!all(t.1));
+    let copy_a = a; copy_a = copy_a + vec4(1.0);
+    testing.assert_eq(a.x,11.0); testing.assert_eq(copy_a.x,12.0);
+    let copy_m = m; copy_m = copy_m * 2.0;
+    let original_col = m * vec2(1.0,0.0); let copied_col = copy_m * vec2(1.0,0.0);
+    testing.assert_eq(original_col.x,2.0); testing.assert_eq(copied_col.x,4.0);
+    let copy_s = s; copy_s = copy_s + simd<f32,4>(1.0,1.0,1.0,1.0);
+    testing.assert_eq(s[0],6.0); testing.assert_eq(copy_s[0],7.0);
+    let copy_k = k; copy_k = copy_k ^ (simd(1,1,1,1) > simd(0,0,0,0));
+    let original_bits = select(k,simd(1,1,1,1),simd(0,0,0,0));
+    let copied_bits = select(copy_k,simd(1,1,1,1),simd(0,0,0,0));
+    testing.assert_eq(original_bits[0],0); testing.assert_eq(copied_bits[0],1);
+    let copy_n = n; copy_n.vectors = [vec4(99.0),vec4(98.0)];
+    testing.assert_eq(n.vectors[0].x,20.0); testing.assert_eq(copy_n.vectors[0].x,99.0);
+    let at = mem.alloc_count();
+    let x = addressed(); let y = projected(); let z = passed();
+    testing.assert_eq(mem.alloc_count() - at,3);
+    testing.assert_eq(x.w,3.0); testing.assert_eq(y.w,4.0); testing.assert_eq(z.w,5.0);
+    let owners = mem.alloc_count();
+    { let value = owner(); testing.assert_eq(value.v.w,7.0);
+      testing.assert_eq(mem.alloc_count() - owners,1); testing.assert_eq(drops,0); }
+    testing.assert_eq(drops,1);
+    println("native Copy values: no allocation; exposure and owner fences preserved");
+}

@@ -1,0 +1,82 @@
+// A snapshot of validated fields. Spans retain duplicates and wire order.
+@trusted_access
+export struct HeaderSpan {
+    name_start: usize,
+    name_end: usize,
+    value_start: usize,
+    value_end: usize,
+}
+
+// Share immutable wire bytes and already parsed spans across snapshots.
+@trusted_access
+export struct HeaderFields {
+    bytes: arc.Arc<arrays.Array<u8>>,
+    fields: arc.Arc<arrays.Array<HeaderSpan>>,
+
+    function len(read self): usize { return self.fields.deref().len(); }
+
+    function name_at(read self, index: usize): Slice<u8>? {
+        if (index >= self.fields.deref().len()) { return none; }
+        let field = self.fields.deref().slice()[index];
+        return self.bytes.deref().slice()[field.name_start..field.name_end];
+    }
+
+    function value_at(read self, index: usize): Slice<u8>? {
+        if (index >= self.fields.deref().len()) { return none; }
+        let field = self.fields.deref().slice()[index];
+        return self.bytes.deref().slice()[field.value_start..field.value_end];
+    }
+
+    function find_from(read self, name: string, start: usize): usize? {
+        let wanted = strings.string_view(name).as_bytes();
+        let i = start;
+        while (i < self.fields.deref().len()) {
+            let field = self.fields.deref().slice()[i];
+            if (header_name_equals(self.bytes.deref().slice()[field.name_start..field.name_end], wanted)) { return i; }
+            i = i + 1;
+        }
+        return none;
+    }
+}
+
+function header_fold(byte: u8): u8 {
+    if (byte >= 65 && byte <= 90) { return byte + 32; }
+    return byte;
+}
+
+function header_name_equals(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    let i: usize = 0;
+    while (i < a.len()) {
+        if (header_fold(a[i]) != header_fold(b[i])) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+internal function header_fields(move bytes: arrays.Array<u8>, skip_start_line: bool): HeaderFields {
+    let fields = arrays.Array<HeaderSpan>.new();
+    {
+        let wire = bytes.slice();
+        let start: usize = 0;
+        if (skip_start_line) {
+            while (start < wire.len() && wire[start] != 10) { start = start + 1; }
+            if (start < wire.len()) { start = start + 1; }
+        }
+        while (start < wire.len() && wire[start] != 13) {
+            let colon = start;
+            while (colon < wire.len() && wire[colon] != 58) { colon = colon + 1; }
+            if (colon == wire.len()) { break; }
+            let end = colon + 1;
+            while (end < wire.len() && wire[end] != 13) { end = end + 1; }
+            if (end == wire.len()) { break; }
+            let first = colon + 1;
+            while (first < end && (wire[first] == 32 || wire[first] == 9)) { first = first + 1; }
+            let last = end;
+            while (last > first && (wire[last - 1] == 32 || wire[last - 1] == 9)) { last = last - 1; }
+            fields.push(HeaderSpan(start, colon, first, last));
+            start = end + 2;
+        }
+    }
+    return HeaderFields(arc.Arc<arrays.Array<u8>>.new(move bytes), arc.Arc<arrays.Array<HeaderSpan>>.new(move fields));
+}

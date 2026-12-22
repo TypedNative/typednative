@@ -1,0 +1,23 @@
+// CR-ty-05 (crate-review ty P2) — CLOSED 2026-10-18 (phase 24 rev 16 -> 17).
+// phase-22 §7 defines E2201 as "infinite-size (recursive) type without
+// indirection", but the crate used E2201 for "`X` does not satisfy the bound
+// `Y`". The gap is closed: the not-satisfied generic bound is now **E2406**
+// (phase 24 §7) and E2201 stays with phase 22 for the cycle. The program below
+// is unchanged so the probe still exercises the bound path; probes.tsv keeps the
+// defect-time outcome `rejects:E2201` (reverify_gaps.py compares against it), so
+// the current observed outcome is `rejects:E2406`.
+interface Drawable {
+    function draw(read self): void;
+}
+
+struct Blob {
+    x: i32,
+}
+
+function render<T: Drawable>(read value: T): void {
+    value.draw();
+}
+
+function main(): void {
+    render(Blob(1));
+}

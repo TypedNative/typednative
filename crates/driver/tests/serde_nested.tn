@@ -1,0 +1,73 @@
+import alloc.string as s;
+import core.mem;
+import std.json as j;
+import std.toml as t;
+
+// Adjacent type markers used to give serde the wrong inner source span.
+@derive(Json, Toml)
+struct Entry { @serde(alias="label") name: s.String?? }
+
+@derive(FromJson, FromToml)
+struct Input { n: i32? ? }
+@derive(ToJson, ToToml)
+struct Output { n: i32?? }
+@derive(Json, Toml)
+struct Simple { n: i32? }
+
+function state(read entry: Entry): i32 {
+    match (entry.name) {
+        none => { return 0; },
+        some(inner) => {
+            match (inner) {
+                none => { return 1; },
+                some(v) => { if (v.as_slice().equals(s.string_view("ok"))) { return 2; } return 3; },
+            }
+        },
+    }
+}
+
+function check(input: string, want: i32): i32 {
+    let a = try j.decode<Entry>(input) else { return 1; };
+    if (state(a) != want) { return 2; }
+    let text = try j.encode<Entry>(a) else { return 3; };
+    if (want == 1 && !text.as_slice().equals(s.string_view("{\"name\":null}"))) { return 4; }
+    let b = try j.decode_slice<Entry>(text.as_slice()) else { return 5; };
+    if (state(b) != want) { return 6; }
+    let doc = try t.encode<Entry>(b) else { return 7; };
+    let c = try t.decode_slice<Entry>(doc.as_slice()) else { return 8; };
+    if (state(c) != want) { return 9; }
+    return 0;
+}
+
+function exercise(): i32 {
+    let a = check("{}", 0);
+    if (a != 0) { return a; }
+    let b = check("{\"label\":null}", 1);
+    if (b != 0) { return b + 10; }
+    let c = check("{\"name\":\"ok\"}", 2);
+    if (c != 0) { return c + 20; }
+    let old = try j.decode<Simple>("{\"n\":null}") else { return 31; };
+    match (old.n) { none => {}, _ => { return 32; } }
+    let empty: i32? = none;
+    let explicit: i32?? = empty;
+    let out = Output(explicit);
+    let jv = j.to_value<Output>(out);
+    let tv = t.to_value<Output>(out);
+    let x = try j.from_value<Input>(jv) else { return 33; };
+    let y = try t.from_value<Input>(tv) else { return 34; };
+    match (x.n) { some(none) => {}, _ => { return 35; } }
+    match (y.n) { some(none) => {}, _ => { return 36; } }
+    match (j.decode<Entry>("{\"name\":null,\"label\":\"bad\"}")) { Err(_) => {}, _ => { return 37; } }
+    match (t.decode<Entry>("label=['a','b']")) { Err(_) => {}, _ => { return 38; } }
+    match (j.decode<Entry>("{\"name\":false}")) { Err(_) => {}, _ => { return 39; } }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

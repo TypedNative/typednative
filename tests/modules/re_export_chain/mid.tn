@@ -1,0 +1,4 @@
+//@ run-pass
+//@ check-only: helper module of `re_export_chain`; re-exports from `base`.
+export import base.P;
+export import base.make;

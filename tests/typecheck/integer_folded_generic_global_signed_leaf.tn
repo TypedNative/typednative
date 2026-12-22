@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// A numeric generic substitution applies the declared field type.
+struct Box<T> { value: T, }
+
+let BAD: Box<i64> = Box(18446744073709551615);
+
+function main(): void {
+    print(`${BAD.value}`);
+}

@@ -1,0 +1,15 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Loaded through fully-qualified path references in `chained_qualified.tn`;
+// also checked standalone.
+export struct World {
+    id: i32,
+}
+
+export function spawn(id: i32): World {
+    return World(id);
+}
+
+export function id_of(read w: World): i32 {
+    return w.id;
+}

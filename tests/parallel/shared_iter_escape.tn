@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E5410
+import std.sync;
+import alloc.collections;
+
+function main(): void {
+    let shared = sync.Shared<collections.Map<i32, i32>, sync.RwLock>.new(collections.Map<i32, i32>.new());
+    let other = collections.Map<i32, i32>.new();
+    let write held = other.keys();
+    shared.read((m) => { held = m.keys(); });
+    for k of held { print(k); }
+}

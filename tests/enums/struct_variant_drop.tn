@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 46 P46.2.u2: a structured variant's payload field of a Drop type is destroyed when its
+// enum value goes out of scope, as a tuple payload's is (the same output on both backends).
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+enum Slot {
+    Full { h: Handle, tag: i32 },
+    Empty,
+}
+
+function main(): void {
+    let a = Slot.Full { h: Handle(1), tag: 7 };
+    print(2);
+}

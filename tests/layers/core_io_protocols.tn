@@ -1,0 +1,91 @@
+//@ run-pass
+// Phase 50 §6.3 (P50-09 resolved): the `core.io` allocation-free protocols that
+// the language can spell. A user type implements `ReadAt<IoError>` and
+// `Flush<IoError>`; the value dispatches dynamically through each interface, and
+// the interface's *default* `read_at_vectored` runs, calling `read_at` once per
+// buffer. `ByteLimit` and the canonical `IoError` are nameable from `core.io`.
+// `Reader<E>`/`Writer<E>` are not declared: §6.3.2 names their required methods
+// `read`/`write`, which are the reserved receiver-access qualifiers.
+import core.io;
+import core.result;
+
+struct Probe {
+    reads: i32,
+}
+
+Probe implements io.Flush<io.IoError> {
+    function flush(write self): Result<void, io.IoError> {
+        print(4);
+        // `()` is the unit value, so a unit-payload success is `Ok(())`.
+        return Ok(());
+    }
+}
+
+Probe implements io.ReadAt<io.IoError> {
+    function read_at(read self, offset: u64, write buffer: Slice<u8>): Result<usize, io.IoError> {
+        print(5);
+        return Ok(1);
+    }
+
+    // The interface declares the vectored member as required (the spec's default
+    // body spelling waits on the generic-interface default-body codegen path).
+    function read_at_vectored(read self, offset: u64, write buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        let total = 0;
+        for buffer of buffers {
+            total = total + 1;
+        }
+        print(total);
+        return Ok(total);
+    }
+}
+
+
+function main(): void {
+    let p = Probe(0);
+    let __owner_b: [u8] = [1, 2]; let b: Slice<u8> = __owner_b;
+    match (p.read_at(3, b)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    let __e0 = [1, 2]; let __e1 = [3, 4]; let __v0: Slice<u8> = __e0; let __v1: Slice<u8> = __e1; let __owner_buffers: [Slice<u8>] = [__v0, __v1]; let buffers: Slice<Slice<u8>> = __owner_buffers;
+    match (p.read_at_vectored(3, buffers)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    match (p.flush()) {
+        Ok(v) => {
+            print(6);
+        },
+        Err(e) => {
+            print(7);
+        },
+    }
+
+    match (io.ByteLimit.Limited(8)) {
+        .Limited(n) => {
+            print(n);
+        },
+        .Unlimited => {
+            print(0);
+        },
+    }
+    match (io.IoError.Interrupted) {
+        .Interrupted => {
+            print(2);
+        },
+        .Unsupported => {
+            print(3);
+        },
+        .Other => {
+            print(4);
+        },
+    }
+}

@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4605
+// Phase 46 rev 13: an `@extraction_target` must define a single canonical
+// payload; a multi-payload target is rejected (multi-payload targets are open,
+// §12.5 — no tuple is invented).
+
+enum Bad {
+    @extraction_target Pair(i32, i32),
+    Other,
+}
+
+function main(): void {}

@@ -1,0 +1,4 @@
+@test
+function retained(): void {
+    let marker = 1;
+}

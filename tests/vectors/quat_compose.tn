@@ -1,0 +1,36 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let id = math.Quat.identity();
+    let x = vec3(1.0, 0.0, 0.0);
+    let y = vec3(0.0, 1.0, 0.0);
+    let z = vec3(0.0, 0.0, 1.0);
+    let a = math.Quat.from_axis_angle(z, math.PI_F32 / 2.0) ?? id;
+    let b = math.Quat.from_axis_angle(x, math.PI_F32 / 2.0) ?? id;
+    let ab = a.then(b);
+    println(math.approx_equal(ab.rotate(x), z));
+    println(math.approx_equal(b.then(a).rotate(x), y));
+    let v = vec3(-3.0, 4.0, 1.0);
+    let tol = math.tolerance().absolute(0.00001);
+    println(math.approx_equal(ab.rotate(v), b.rotate(a.rotate(v)), tol));
+    println(math.approx_equal(ab.rotate(v), (b.to_mat3() * a.to_mat3()) * v, tol));
+    println(math.approx_equal(ab.then(ab.inverse()).rotate(v), v, tol));
+    println(math.approx_equal(id.then(ab).rotate(v), ab.then(id).rotate(v), tol));
+    let accumulated = id;
+    let i = 0;
+    while (i < 1000) {
+        accumulated = accumulated.then(ab);
+        i += 1;
+    }
+    println(abs(length(accumulated.xyzw()) - 1.0) < 0.000001);
+    let dx = vec<f64, 3>(1.0, 0.0, 0.0);
+    let dy = vec<f64, 3>(0.0, 1.0, 0.0);
+    let dz = vec<f64, 3>(0.0, 0.0, 1.0);
+    let first = math.Quat64.from_to(dx, dy) ?? math.Quat64.identity();
+    let second = math.Quat64.from_to(dy, dz) ?? math.Quat64.identity();
+    let both = first.then(second);
+    println(length(both.rotate(dx) - dz) < 1.0e-14);
+    println(length(both.inverse().rotate(dz) - dx) < 1.0e-14);
+}

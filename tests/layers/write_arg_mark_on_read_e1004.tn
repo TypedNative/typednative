@@ -1,0 +1,14 @@
+//@ compile-fail
+// S16: the mark must agree with the declaration. `peek` takes a `read` access,
+// so marking its argument `write` says the call changes a value it does not
+// change - E1004, anchored at the argument.
+struct P { v: i32 }
+
+function peek(read x: P): i32 {
+    return x.v;
+}
+
+function main(): void {
+    let p = P(1);
+    print(peek(write p)); //~ ERROR E1004
+}

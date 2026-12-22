@@ -1,0 +1,22 @@
+//@ run-pass
+// A54-16 (phase-54 §2.6.2): `try … else <expr>` is an **expression**, so the fallback
+// form is allowed as an array element and each element falls back independently:
+// `probe(0)` fails and yields 0, `probe(1)` succeeds with 5 → "05".
+//
+// This is the boundary the P54.2.6.2 decision rests on: construction is
+// left-to-right and an element can *recover*, but it cannot *exit* — the early-exit
+// spelling (`else return …`) is `E0002` (`array_element_early_exit_e0002.tn`), which
+// is why P54.2.6.2's "destroy the built prefix" path is unreachable in v1.
+
+function probe(n: i32): Result<i32, i32> {
+    if (n > 0) {
+        return Ok(5);
+    }
+    return Err(7);
+}
+
+function main(): void {
+    let a = [try probe(0) else 0, try probe(1) else 9];
+    print(a[0]);
+    print(a[1]);
+}

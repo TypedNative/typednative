@@ -1,0 +1,167 @@
+// RFC 8484 POST over HTTP/1.1 and the existing authenticated TLS transport.
+@effect_ceiling("none")
+extern(native) function tn_net_doh_request(read host: usize, read host_len: i64, read port: i64,
+                                          read path: usize, read path_len: i64, read query: usize, read query_len: i64,
+                                          read output: usize, read capacity: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_doh_response_new(): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_doh_response_feed(read handle: i64, read data: usize, read size: i64, read eof: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_doh_response_body(read handle: i64, read data: usize, read capacity: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_doh_response_close(read handle: i64): void;
+
+struct DnsHttpResponse { handle: i64 }
+
+DnsHttpResponse implements ops.Drop {
+    trusted function drop(read self): void { tn_net_doh_response_close(self.handle); }
+}
+
+trusted function doh_feed(read response: DnsHttpResponse, read data: Slice<u8>, count: usize): Result<bool, DnsTlsError> {
+    let size = try try_cast<i64>(count) else { return Err(DnsTlsError.InvalidReply); };
+    let eof: i64 = 0;
+    if (count == 0) { eof = 1; }
+    let state = tn_net_doh_response_feed(response.handle, address_of(data[0]), size, eof);
+    if (state < 0) { return Err(DnsTlsError.InvalidReply); }
+    return Ok(state == 1);
+}
+
+trusted function doh_body(read response: DnsHttpResponse): Result<array.Array<u8>, DnsTlsError> {
+    let bytes = array.Array<u8>.new();
+    bytes.resize(65535, 0);
+    let view = bytes.slice();
+    let count = tn_net_doh_response_body(response.handle, address_of(view[0]), 65535);
+    if (count < 12 || count > 65535) { return Err(DnsTlsError.InvalidReply); }
+    let length = try try_cast<usize>(count) else { return Err(DnsTlsError.InvalidReply); };
+    bytes.resize(length, 0);
+    return Ok(bytes);
+}
+
+function doh_exchange(write stream: TlsStream<net.TcpStream, net.NetError>, read request: Slice<u8>,
+                      read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<u8>, DnsTlsError> {
+    let sent: usize = 0;
+    while (sent < request.len()) {
+        let count = try stream.write_cancellable(request[sent..request.len()], token, deadline)
+            else (let error) { return Err(DnsTlsError.Tls(error)); };
+        if (count == 0) { return Err(DnsTlsError.InvalidReply); }
+        sent = sent + count;
+    }
+    let handle = tn_net_doh_response_new();
+    if (handle <= 0) { return Err(DnsTlsError.Tls(TlsError.ResourceLimit)); }
+    let response = DnsHttpResponse(handle);
+    let block = array.Array<u8>.new();
+    block.resize(4096, 0);
+    let done = false;
+    while (!done) {
+        let count = try stream.read_cancellable(write block.slice_mut(), token, deadline)
+            else (let error) { return Err(DnsTlsError.Tls(error)); };
+        done = try doh_feed(response, block.slice(), count) else (let error) { return Err(error); };
+    }
+    return doh_body(response);
+}
+
+async function doh_exchange_async(write stream: AsyncTlsStream<net.TcpStream, net.NetError>, read request: Slice<u8>,
+                                   read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<u8>, DnsTlsError> {
+    let sent: usize = 0;
+    while (sent < request.len()) {
+        let count = try await stream.write_async_cancellable(request[sent..request.len()], token, deadline)
+            else (let error) { return Err(DnsTlsError.Tls(error)); };
+        if (count == 0) { return Err(DnsTlsError.InvalidReply); }
+        sent = sent + count;
+    }
+    let handle = tn_net_doh_response_new();
+    if (handle <= 0) { return Err(DnsTlsError.Tls(TlsError.ResourceLimit)); }
+    let response = DnsHttpResponse(handle);
+    let block = array.Array<u8>.new();
+    block.resize(4096, 0);
+    let done = false;
+    while (!done) {
+        let count = try await stream.read_async_cancellable(write block.slice_mut(), token, deadline)
+            else (let error) { return Err(DnsTlsError.Tls(error)); };
+        done = try doh_feed(response, block.slice(), count) else (let error) { return Err(error); };
+    }
+    return doh_body(response);
+}
+
+@trusted_access
+export struct DnsHttpsResolver {
+    server: net.SocketAddr,
+    host: net.DomainName,
+    path: tls_text.String,
+    config: TlsClientConfig,
+
+    function new(server: net.SocketAddr, move host: net.DomainName, path: string, move roots: TrustStore,
+                 at: VerificationTime): Result<DnsHttpsResolver, TlsConfigError> {
+        let http: [u8] = [104, 116, 116, 112, 47, 49, 46, 49];
+        let protocol: Slice<u8> = http;
+        let alpn_entries: [Slice<u8>] = [protocol];
+        let alpn: Slice<Slice<u8>> = alpn_entries;
+        let config = try TlsClientConfig.new_for_domain(move roots, host, at, alpn)
+            else (let error) { return Err(error); };
+        let owned_path: tls_text.String = path;
+        return Ok(DnsHttpsResolver(server, host, owned_path, config));
+    }
+
+    trusted function request(read self, read query: Slice<u8>): Result<array.Array<u8>, DnsTlsError> {
+        let host = self.host.as_ascii();
+        let host_bytes = host.as_bytes();
+        let path = self.path.as_slice();
+        let path_bytes = path.as_bytes();
+        let path_size = try try_cast<i64>(path_bytes.len()) else { return Err(DnsTlsError.Network(net.NetError.InvalidInput)); };
+        if (path_size == 0 || path_size > 2048) { return Err(DnsTlsError.Network(net.NetError.InvalidInput)); }
+        let host_size = try try_cast<i64>(host_bytes.len()) else { return Err(DnsTlsError.Network(net.NetError.InvalidInput)); };
+        let query_size = try try_cast<i64>(query.len()) else { return Err(DnsTlsError.Network(net.NetError.InvalidInput)); };
+        let out = array.Array<u8>.new();
+        out.resize(2816, 0);
+        let view = out.slice();
+        let size = tn_net_doh_request(address_of(host_bytes[0]), host_size, self.server.port, address_of(path_bytes[0]),
+                                      path_size, address_of(query[0]), query_size, address_of(view[0]), 2816);
+        if (size <= 0 || size > 2816) { return Err(DnsTlsError.Network(net.NetError.InvalidInput)); }
+        let length = try try_cast<usize>(size) else { return Err(DnsTlsError.Network(net.NetError.InvalidInput)); };
+        out.resize(length, 0);
+        return Ok(out);
+    }
+
+    function resolve_cancellable(read self, read authority: net.NetAuthority, read name: net.DomainName, port: u16,
+                                 read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<net.SocketAddr>, DnsTlsError> {
+        let allowed = try authority.authorize_dns_server(self.server) else (let error) { return Err(DnsTlsError.Network(error)); };
+        let addresses = array.Array<net.SocketAddr>.new();
+        let family: i64 = 4;
+        while (family <= 6) {
+            let query = try dot_query(name, family, 0) else (let error) { return Err(error); };
+            let bytes = query.slice();
+            let request = try self.request(bytes[2..bytes.len()]) else (let error) { return Err(error); };
+            let transport = try authority.connect_cancellable(self.server, token, deadline)
+                else (let error) { return Err(DnsTlsError.Network(error)); };
+            let stream = try handshake_client_cancellable<net.TcpStream, net.NetError>(transport, self.config, token, deadline)
+                else (let error) { return Err(DnsTlsError.Tls(error)); };
+            let reply = try doh_exchange(write stream, request.slice(), token, deadline) else (let error) { return Err(error); };
+            let decoded = try dot_addresses(bytes, reply.slice(), family, port, write addresses) else (let error) { return Err(error); };
+            family = family + 2;
+        }
+        if (addresses.len() == 0) { return Err(DnsTlsError.Network(net.NetError.AddressNotAvailable)); }
+        return Ok(addresses);
+    }
+
+    async function resolve_async_cancellable(read self, read authority: net.NetAuthority, read name: net.DomainName, port: u16,
+                                             read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<net.SocketAddr>, DnsTlsError> {
+        let allowed = try authority.authorize_dns_server(self.server) else (let error) { return Err(DnsTlsError.Network(error)); };
+        let addresses = array.Array<net.SocketAddr>.new();
+        let family: i64 = 4;
+        while (family <= 6) {
+            let query = try dot_query(name, family, 0) else (let error) { return Err(error); };
+            let bytes = query.slice();
+            let request = try self.request(bytes[2..bytes.len()]) else (let error) { return Err(error); };
+            let transport = try await authority.connect_async_cancellable(self.server, token, deadline)
+                else (let error) { return Err(DnsTlsError.Network(error)); };
+            let stream = try await handshake_client_async_cancellable<net.TcpStream, net.NetError>(transport, self.config, token, deadline)
+                else (let error) { return Err(DnsTlsError.Tls(error)); };
+            let reply = try await doh_exchange_async(write stream, request.slice(), token, deadline) else (let error) { return Err(error); };
+            let decoded = try dot_addresses(bytes, reply.slice(), family, port, write addresses) else (let error) { return Err(error); };
+            family = family + 2;
+        }
+        if (addresses.len() == 0) { return Err(DnsTlsError.Network(net.NetError.AddressNotAvailable)); }
+        return Ok(addresses);
+    }
+}

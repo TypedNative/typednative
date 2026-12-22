@@ -1,0 +1,67 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.mem;
+import std.csv as csv;
+
+function main(): i32 {
+    let value = try csv.parse("name,detail,\r\n\"hé\",\"a,\"\"b\"\"\nlast\",ok\n") else { return 1; };
+    if (value.rows.len() != 2) { return 2; }
+    let rows = value.rows.slice();
+    if (rows[0].fields.len() != 3 || rows[1].fields.len() != 3) { return 3; }
+    let fields = rows[1].fields.slice();
+    if (!fields[0].as_slice().equals(strings.string_view("hé"))) { return 37; }
+    if (!fields[1].as_slice().equals(strings.string_view("a,\"b\"\nlast"))) { return 4; }
+    let before = mem.alloc_count();
+    let text = csv.stringify(value);
+    if (mem.alloc_count() <= before) { return 9; }
+    let out = strings.String.with_capacity(text.len());
+    let reuse_before = mem.alloc_count();
+    csv.stringify_into(write out, value);
+    if (mem.alloc_count() != reuse_before || !out.equals(text)) { return 30; }
+    let again = try csv.parse_slice(text.as_slice()) else { return 5; };
+    if (!csv.stringify(again).equals(text)) { return 6; }
+    match (csv.parse("a\r\n\"b\"c")) {
+        Err(e) => { if (e.offset != 6 || e.line != 2 || e.column != 4) { return 7; } },
+        _ => { return 8; },
+    }
+    let edge = try csv.parse("\n,\"\",") else { return 31; };
+    let edge_rows = edge.rows.slice();
+    if (edge_rows.len() != 2 || edge_rows[0].fields.len() != 1 || edge_rows[1].fields.len() != 3) { return 32; }
+    let invalid = arrays.Array<u8>.new();
+    invalid.push(10);
+    invalid.push(255);
+    match (csv.parse_bytes(invalid)) {
+        Err(e) => { if (e.offset != 1 || e.line != 2 || e.column != 1) { return 33; } },
+        _ => { return 34; },
+    }
+    let long = try csv.parse("0123456789abcdef0123456789abcdef,\"0123456789abcdef,0123456789abcdef\r\n\"\"a\"\"\"") else { return 35; };
+    let fields = long.rows.slice()[0].fields.slice();
+    if (!fields[1].as_slice().equals(strings.string_view("0123456789abcdef,0123456789abcdef\r\n\"a\""))) { return 36; }
+    let encoded = csv.stringify(long);
+    let decoded = try csv.parse_slice(encoded.as_slice()) else { return 38; };
+    if (!csv.stringify(decoded).equals(encoded)) { return 39; }
+    let empty = try csv.parse("") else { return 40; };
+    if (empty.rows.len() != 0 || csv.stringify(empty).len() != 0) { return 41; }
+    match (csv.parse("hé\"")) {
+        Err(e) => {
+            if (e.offset != 3 || e.line != 1 || e.column != 4) { return 42; }
+            match (e.kind) { .UnexpectedQuote => {}, _ => { return 43; } }
+        },
+        _ => { return 44; },
+    }
+    match (csv.parse("a\rb")) {
+        Err(e) => {
+            if (e.offset != 2 || e.line != 1 || e.column != 3) { return 45; }
+            match (e.kind) { .ExpectedLineFeed => {}, _ => { return 46; } }
+        },
+        _ => { return 47; },
+    }
+    match (csv.parse("\"a\r\nb")) {
+        Err(e) => {
+            if (e.offset != 5 || e.line != 2 || e.column != 2) { return 48; }
+            match (e.kind) { .UnterminatedField => {}, _ => { return 49; } }
+        },
+        _ => { return 50; },
+    }
+    return 0;
+}

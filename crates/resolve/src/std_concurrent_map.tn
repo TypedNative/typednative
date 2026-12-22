@@ -1,0 +1,137 @@
+// The backing array is frozen before publication. Only the owning Map within
+// one slot is mutable, and only while that slot's mutex is held.
+@trusted_access
+export struct MapPartition<K: hash.Hashable, V> {
+    lock: i32,
+    entries: collections.Map<K, V>,
+}
+
+@trusted_access
+@thread_safe
+export struct ConcurrentMap<K: hash.Hashable, V> {
+    parts: array.Array<MapPartition<K, V>>,
+}
+
+// Pass the field as a write place. Taking address_of on a projected
+// indexed expression directly can materialize a temporary.
+trusted function acquire_partition(write word: i32): Ptr<i32> {
+    let lock = Ptr<i32>.from_address(address_of(word));
+    tn_mutex_lock(lock);
+    return lock;
+}
+
+// Mix before selecting a partition so the low bits remain available
+// for the open-addressed table inside it.
+function partition_index(h: u64, count: usize): usize {
+    return (wrapping_mul(h, 7046029254386353131) >> 32) % count;
+}
+
+export extension<K: hash.Hashable, V> ConcurrentMapMethods for ConcurrentMap<K, V> {
+    function new(): ConcurrentMap<K, V> {
+        return ConcurrentMap<K, V>.with_partitions(16);
+    }
+
+    trusted function with_partitions(count: usize): ConcurrentMap<K, V> {
+        let n: usize = count;
+        if (n == 0) { n = 1; }
+        let parts = array.Array<MapPartition<K, V>>.with_capacity(n);
+        while (parts.len() < n) {
+            parts.push(MapPartition<K, V>(0, collections.Map<K, V>.new()));
+        }
+        return ConcurrentMap<K, V>(move parts);
+    }
+
+    trusted function get(read self, read key: K): V? where V.Copyable {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        match (slots[i].entries.get(key)) {
+            some(v) => {
+                let copy: V = v;
+                tn_mutex_unlock(lock);
+                return copy;
+            },
+            none => {
+                tn_mutex_unlock(lock);
+                return none;
+            },
+        }
+    }
+
+    trusted function contains_key(read self, read key: K): bool {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        let result = slots[i].entries.contains_key(key);
+        tn_mutex_unlock(lock);
+        return result;
+    }
+
+    trusted function insert(read self, move key: K, move value: V): void {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        slots[i].entries.insert(move key, move value);
+        tn_mutex_unlock(lock);
+    }
+
+    // The borrow ends before the partition is unlocked, including misses.
+    trusted function inspect(read self, read key: K, read visit: function(read V) -> void): bool {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        let found = collections.inspect_entry<K, V>(slots[i].entries, key, h, visit);
+        tn_mutex_unlock(lock);
+        return found;
+    }
+
+    // A single-element view keeps even a large inline V in its map slot.
+    trusted function inspect_view(read self, read key: K, read visit: function(read Slice<V>) -> void): bool {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        let found = collections.inspect_entry_view<K, V>(write slots[i].entries, key, h, visit);
+        tn_mutex_unlock(lock);
+        return found;
+    }
+
+    trusted function update(read self, read key: K, read apply: function(write V) -> void): bool {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        let result = collections.update_entry<K, V>(write slots[i].entries, key, h, apply);
+        tn_mutex_unlock(lock);
+        return result;
+    }
+
+    trusted function remove(read self, read key: K): bool {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        let result = collections.erase_entry<K, V>(write slots[i].entries, key, h, 0);
+        tn_mutex_unlock(lock);
+        return result;
+    }
+
+    trusted function take(read self, read key: K): V? {
+        let h = collections.hash_key_of<K>(key);
+        let i = partition_index(h, self.parts.length);
+        let write slots = from_raw_parts(self.parts.ptr, self.parts.length);
+        let lock = acquire_partition(write slots[i].lock);
+        let removed: collections.MapEntry<K, V> = undefined;
+        let found = collections.erase_entry<K, V>(write slots[i].entries, key, h, address_of(removed));
+        tn_mutex_unlock(lock);
+        if (!found) { return none; }
+        // The removed slot is ours. Dispose of its key outside the lock
+        // and transfer the remaining field exactly once.
+        K.drop_range(address_of(removed.key), 1);
+        return V.raw_read(address_of(removed.value));
+    }
+}

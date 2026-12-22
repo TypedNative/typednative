@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 52 rev 2 / A52-08, phase 50 §3.2: a primitive implements an interface, so an
+// associated function resolves on a primitive receiver exactly as on a struct
+// (`i32.zero()` was E3506; the value receiver `x.zero()` already worked).
+interface Zero {
+    function zero(read self): i32;
+    function tag(): i32;
+}
+
+struct W { x: i32 }
+
+W implements Zero {
+    function zero(read self): i32 { return self.x; }
+    function tag(): i32 { return 1; }
+}
+
+i32 implements Zero {
+    function zero(read self): i32 { return self; }
+    function tag(): i32 { return 7; }
+}
+
+function main(): void {
+    let x: i32 = 5;
+    print(x.zero());
+    print(i32.tag());
+    print(W(3).zero());
+    println(W.tag());
+}

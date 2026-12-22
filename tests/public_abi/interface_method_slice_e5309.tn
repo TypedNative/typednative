@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E5309
+// Phase 53 section 2.18: a public interface method uses only scalar, bool and enum types.
+
+interface Named {
+    function name(read self, read s: Slice<i32>): i32;
+}
+
+class N implements Named {
+    k: i32,
+    function name(read self, read s: Slice<i32>): i32 { return self.k; }
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function make(read k: i32): Named { return N(k); }
+
+function main(): void { }

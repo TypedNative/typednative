@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E1103
+// A value cannot be moved while an access to it is still active.
+
+struct User {
+    name: string,
+}
+
+function f(move u: User): void {
+    let read view = u;
+    let move owner = u;
+
+    print(view);
+}

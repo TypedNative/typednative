@@ -1,0 +1,302 @@
+import std.log as log;
+import std.time as time;
+import std.json as json;
+import std.context;
+import std.fs as fs;
+import std.path as paths;
+import alloc.string as s;
+import alloc.collections;
+import alloc.array;
+import core.cancellation as cancel;
+import core.io as io;
+import core.mem;
+import core.task as task;
+
+let calls: usize = 0;
+
+function request(): log.LogRecord {
+    calls += 1;
+    return log.message("done").failure("E", "secret").duration(time.Duration(125));
+}
+
+struct Inspector { seen: usize }
+Inspector implements log.StructuredSink {
+    function accept(write self, read event: json.JsonValue): Result<void, log.LogError> {
+        let text = try json.stringify(event) else { return Err(log.LogError.Rejected); };
+        if (text.is_empty()) { return Err(log.LogError.Rejected); }
+        self.seen += 1;
+        return Ok(());
+    }
+}
+
+enum Fault { Denied }
+struct Broken { calls: usize }
+Broken implements io.Writer<Fault> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, Fault> {
+        self.calls += 1;
+        return Err(Fault.Denied);
+    }
+    function write_vectored(write self, read data: Slice<Slice<u8>>): Result<usize, Fault> {
+        return Err(Fault.Denied);
+    }
+}
+
+function routing(): i32 {
+    let parent = log.context("net").request_id("r1").operation("GET").component("client")
+        .version("1").trace_id("t").span_id("s").protect("cause", .Mask);
+    let ctx = try parent.child("http") else { return 1; };
+    let outputs = log.fanout(log.memory().level(.Warn), log.memory().format(.JsonLines));
+    let make = () => request();
+    let ignored = outputs.lazy(ctx, .Debug, make);
+    if (calls != 0 || outputs.first.counts.filtered != 1 || outputs.second.counts.filtered != 1) { return 2; }
+    let sent = outputs.lazy(ctx, .Info, make);
+    if (calls != 1 || !outputs.first.logger.sink.buffer.is_empty()) { return 3; }
+    if (!outputs.second.logger.sink.buffer.as_slice().equals(s.string_view("{\"level\":\"INFO\",\"category\":\"net.http\",\"message\":\"done\",\"fields\":{\"request_id\":\"r1\",\"operation\":\"GET\",\"component\":\"client\",\"version\":\"1\",\"trace_id\":\"t\",\"span_id\":\"s\",\"error_code\":\"E\",\"cause\":\"[REDACTED]\",\"duration_ns\":125}}\n"))) { return 4; }
+    try outputs.first.config.reload("off,net=warn,net.http=error,net.http=debug") else { return 5; };
+    match (outputs.first.config.reload("trace,net..http=info")) {
+        Err(.InvalidCategory(_)) => {}, _ => { return 6; },
+    }
+    match (outputs.first.config.reload("error,net=bogus")) {
+        Err(.InvalidLevel(_)) => {}, _ => { return 7; },
+    }
+    if (outputs.first.enabled(log.context("network"), .Error)) { return 8; }
+    let both = outputs.lazy(ctx, .Warn, make);
+    if (calls != 2 || outputs.first.counts.written != 1 || outputs.second.counts.written != 2) { return 9; }
+    let bad = log.typed_writer<Broken, Fault>(Broken(0));
+    let pair = log.fanout(move bad, log.structured(Inspector(0)));
+    let result = pair.emit(ctx, .Info, log.message("x").elapsed(time.Instant.now()));
+    match (result.first) { Err(.DeliveryFailed(.Rejected)) => {}, _ => { return 10; }, }
+    match (pair.first.logger.sink.last) { Err(.Source(.Denied)) => {}, _ => { return 11; }, }
+    if (pair.first.counts.failed != 1 || pair.second.logger.sink.target.seen != 1) { return 12; }
+    return 0;
+}
+
+function buffering(): i32 {
+    let diagnostic = log.history(2, 18);
+    try diagnostic.info("a") else { return 13; };
+    try diagnostic.info("b") else { return 14; };
+    try diagnostic.warn("c") else { return 15; };
+    if (diagnostic.sink.bytes != 18 || diagnostic.sink.evicted != 1) { return 16; }
+    match (diagnostic.info("far too long")) { Err(.Rejected) => {}, _ => { return 17; }, }
+    let line = try diagnostic.sink.pop() else { return 18; };
+    if (diagnostic.sink.bytes != 9 || !line.as_slice().equals(s.string_view("INFO \"b\"\n"))) { return 19; }
+    let write buf = log.buffer().retain_bytes(64);
+    let logger = log.memory().json_lines();
+    let entry = log.message("a fairly long message for a small retained buffer").text("token", "secret");
+    try logger.emit_into(write buf, log.context("test").protect("token", .Mask), .Info, entry) else { return 20; };
+    if (buf.retained_bytes() > 64) { return 21; }
+    match (logger.emit_into(write buf, log.context("").max_bytes(4), .Info, entry)) {
+        Err(.ByteLimit) => {}, _ => { return 22; },
+    }
+    if (buf.retained_bytes() > 64) { return 23; }
+    return 0;
+}
+
+function queued(): i32 {
+    let token = cancel.CancelToken.signaled();
+    let forever = time.Deadline.never();
+    let q = try log.queue().max_records(3).max_bytes(4).batch_records(1).build() else { return 24; };
+    let line = s.string_view("ab");
+    try q.offer(line, token, forever) else { return 25; };
+    try q.offer(line, token, forever) else { return 26; };
+    match (q.offer(line, token, forever)) { Err(.Full) => {}, _ => { return 27; }, }
+    match (q.offer(s.string_view("abcde"), token, forever)) { Err(.TooLarge) => {}, _ => { return 28; }, }
+    match (q.flush(token, time.Deadline.after(time.Duration(1000000)))) {
+        Err(.TimedOut) => {}, _ => { return 29; },
+    }
+    let dest = log.memory();
+    try q.drain(write dest.sink, token, forever) else { return 30; };
+    try q.shutdown(token, forever) else { return 31; };
+    if (!dest.sink.buffer.as_slice().equals(s.string_view("abab"))) { return 32; }
+    let stats = q.stats();
+    if (stats.bytes != 0 || stats.depth != 0 || stats.delivered != 2 || stats.rejected != 2 || stats.batches != 2) { return 33; }
+    match (q.offer(line, token, forever)) { Err(.Closed) => {}, _ => { return 34; }, }
+    let dropq = try log.queue().max_records(1).overflow(.Discard).build() else { return 35; };
+    let ctx = log.context("").protect("token", .Mask);
+    let msg = log.message("x").text("token", "secret");
+    try dropq.submit(ctx, .Debug, msg, token, forever) else { return 36; };
+    try dropq.submit(ctx, .Info, msg, token, forever) else { return 37; };
+    match (dropq.offer(line, token, forever)) { Ok(.Discarded) => {}, _ => { return 38; }, }
+    let discarded = dropq.stats();
+    if (discarded.discarded != 1 || discarded.discarded_bytes != 2 || discarded.filtered != 1) { return 39; }
+    dest.sink.buffer.clear();
+    dropq.close();
+    try dropq.run(write dest.sink, token, forever) else { return 40; };
+    if (!dest.sink.buffer.as_slice().equals(s.string_view("INFO \"x\" {\"token\":\"[REDACTED]\"}\n"))) { return 41; }
+    let blocking = try log.queue().max_records(1).overflow(.Wait).build() else { return 42; };
+    try blocking.offer(line, token, forever) else { return 43; };
+    // Neither producer can wait for capacity, even with a Wait queue.
+    match (blocking.try_offer(line, token, forever)) { Err(.Full) => {}, _ => { return 90; }, }
+    match (blocking.try_submit(ctx, .Info, msg, token, forever)) { Err(.Full) => {}, _ => { return 91; }, }
+    if (blocking.stats().rejected != 2 || blocking.stats().accepted != 1) { return 92; }
+    match (blocking.try_offer(line, token, time.Deadline.after(time.Duration.zero()))) {
+        Err(.TimedOut) => {}, _ => { return 93; },
+    }
+    match (blocking.offer(line, token, time.Deadline.after(time.Duration(2000000)))) {
+        Err(.TimedOut) => {}, _ => { return 44; },
+    }
+    let other = cancel.CancelToken.new();
+    other.cancel();
+    match (blocking.try_submit(ctx, .Info, msg, other, forever)) { Err(.Cancelled) => {}, _ => { return 94; }, }
+    match (blocking.offer(line, other, forever)) { Err(.Cancelled) => {}, _ => { return 45; }, }
+    let bad = log.typed_writer<Broken, Fault>(Broken(0));
+    match (blocking.drain(write bad.sink, token, forever)) { Err(.SinkFailed(.Rejected)) => {}, _ => { return 46; }, }
+    match (blocking.flush(token, forever)) { Err(.SinkFailed(.Rejected)) => {}, _ => { return 47; }, }
+    if (blocking.stats().failed != 1 || bad.sink.writer.calls != 1) { return 48; }
+    return 0;
+}
+
+// live_worker runs a blocking consumer independently of the CPU pool.
+extern(native) function tn_blocking_worker_submit(slot: usize, entry: usize, env: usize, arg: usize): i32;
+extern(native) function tn_blocking_worker_join(handle: usize): void;
+
+function concurrent_delivery(): i32 {
+    let q = try log.queue().max_records(128).batch_records(16).build() else { return 49; };
+    let token = cancel.CancelToken.signaled();
+    let write lo: i64 = 0;
+    let write hi: i64 = 64;
+    parallel (grainsize: 1) for i in lo..hi {
+        if (!token.is_cancelled()) {
+            let a = q.try_offer(s.string_view("line\n"), token, time.Deadline.never());
+            let b = q.try_submit(log.context(""), .Info, log.message("x"), token, time.Deadline.never());
+        }
+    }
+    if (q.stats().accepted != 128 || token.is_cancelled()) { return 51; }
+    let stop = cancel.CancelToken.new();
+    parallel (grainsize: 1) for i in lo..hi {
+        if (q.stats().accepted == 128) { stop.cancel(); }
+    }
+    if (!stop.is_cancelled()) { return 50; }
+    q.close();
+    let out = log.memory();
+    try q.run(write out.sink, token, time.Deadline.never()) else { return 52; };
+    if (q.stats().delivered != 128 || out.sink.buffer.len() != 896 || q.stats().batches != 8) { return 81; }
+    return 0;
+}
+
+function rotating(read ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    let root = paths.Path.from_text(args.slice()[1].as_slice());
+    let dir = try ctx.filesystem.open_root(root.as_slice()) else { return 53; };
+    let foreign = paths.Path.from_str("service.log.1");
+    let existing = try dir.open(foreign, fs.Mode.Write { writes: .AtEnd, existing: .Fail, absent: .Create }) else { return 54; };
+    try existing.close() else { return 55; };
+    let logger = try log.rotation("service.log").max_bytes(9).keep_files(1).open(dir) else { return 56; };
+    try logger.info("a") else { return 57; };
+    try logger.warn("b") else { return 58; };
+    try logger.info("a long line") else { return 59; };
+    try logger.sink.reopen() else { return 60; };
+    try logger.info("c") else { return 61; };
+    let untouched = try dir.metadata(foreign) else { return 62; };
+    if (untouched.len != 0) { return 63; }
+    match (dir.metadata(paths.Path.from_str("service.log.2"))) { Err(.NotFound) => {}, _ => { return 64; }, }
+    let current = try dir.metadata(paths.Path.from_str("service.log")) else { return 65; };
+    let archive = try dir.metadata(paths.Path.from_str("service.log.4")) else { return 66; };
+    if (current.len != 9 || archive.len != 19) { return 67; }
+    let timed = try log.rotation("period.log").every(time.Duration.zero()).keep_bytes(8).open(dir) else { return 68; };
+    try timed.info("a") else { return 69; };
+    try timed.info("b") else { return 70; };
+    match (dir.metadata(paths.Path.from_str("period.log.1"))) { Err(.NotFound) => {}, _ => { return 71; }, }
+    let aged = try log.rotation("age.log").keep_for(time.Duration.zero()).open(dir) else { return 72; };
+    try aged.info("x") else { return 73; };
+    try aged.sink.rotate() else { return 74; };
+    match (dir.metadata(paths.Path.from_str("age.log.1"))) { Err(.NotFound) => {}, _ => { return 75; }, }
+    return 0;
+}
+
+function control(): i32 {
+    let ctx = log.context("app");
+    let out = log.memory();
+    let make = () => request();
+    let prior = calls;
+    let policy = log.volume(1).per_window(1, time.Duration(60000000000)).sample_every(2);
+    try policy.lazy(write out, ctx, .Debug, .Category, make) else { return 76; };
+    for i of 0..3 {
+        try policy.lazy(write out, ctx, .Info, .Category, make) else { return 77; };
+    }
+    try policy.lazy(write out, ctx, .Info, log.VolumeKey.Event("other"), make) else { return 78; };
+    let report = policy.take_summary();
+    if (calls != prior + 1 || report.filtered != 1 || report.written != 1 || report.limited != 1 ||
+        report.sampled_out != 1 || report.untracked != 1 || policy.summary.written != 0) { return 79; }
+    let clock = log.volume(1).per_window(1, time.Duration(10));
+    if (!clock.allow_at(.Category, ctx, time.Instant(0)) || clock.allow_at(.Category, ctx, time.Instant(9))
+        || !clock.allow_at(.Category, ctx, time.Instant(10))) { return 80; }
+    return 0;
+}
+
+trusted function consume_worker(address: usize): void {
+    let items = from_raw_parts(Ptr<log.Queue>.from_address(address), 1);
+    let token = cancel.CancelToken.signaled();
+    let dest = log.memory();
+    let result = items[0].run(write dest.sink, token, time.Deadline.after(time.Duration(5000000000)));
+}
+
+trusted function live_worker(): i32 {
+    let q = try log.queue().max_records(4).max_bytes(20).overflow(.Wait)
+        .batch_records(3).batch_bytes(15).batch_interval(time.Duration(10000000)).build() else { return 82; };
+    let token = cancel.CancelToken.signaled();
+    let consume: function(usize) -> void = (address) => consume_worker(address);
+    let pair = Ptr<usize>.from_address(address_of(consume));
+    let slot: usize = 0;
+    if (tn_blocking_worker_submit(address_of(slot), pair.raw_read(), pair.raw_offset(1).raw_read(), address_of(q)) == 0) { return 83; }
+    let until = time.Deadline.after(time.Duration(4000000000));
+    let ok = true;
+    for i of 0..32 {
+        match (q.offer(s.string_view("line\n"), token, until)) { Ok(.Accepted) => {}, _ => { ok = false; break; }, }
+    }
+    match (q.flush(token, until)) { Ok(_) => {}, _ => { ok = false; }, }
+    let done = q.stats().delivered;
+    match (q.shutdown(token, until)) { Ok(_) => {}, _ => { ok = false; }, }
+    tn_blocking_worker_join(slot);
+    let keep = address_of(consume);
+    if (!ok || done != 32 || q.stats().depth != 0) { return 84; }
+    return 0;
+}
+
+async function request_task(id: string, expected: string, read passed: cancel.CancelToken): void {
+    let request = log.context("http").request_id(id);
+    await task.yield_now();
+    let logger = log.memory();
+    try logger.emit(request, .Info, log.message("done")) else { return; };
+    if (logger.sink.buffer.as_slice().equals(s.string_view(expected))) { passed.cancel(); }
+}
+
+function suspended(): i32 {
+    let a = cancel.CancelToken.new();
+    let b = cancel.CancelToken.new();
+    concurrent {
+        spawn request_task("a", "INFO category=\"http\" \"done\" {\"request_id\":\"a\"}\n", a);
+        spawn request_task("b", "INFO category=\"http\" \"done\" {\"request_id\":\"b\"}\n", b);
+    }
+    if (!a.is_cancelled() || !b.is_cancelled()) { return 85; }
+    return 0;
+}
+
+function run(ctx: std.context.ProcessContext): i32 {
+    let routing_code = routing();
+    if (routing_code != 0) { return routing_code; }
+    let result_memory = buffering();
+    if (result_memory != 0) { return result_memory; }
+    let result_queue = queued();
+    if (result_queue != 0) { return result_queue; }
+    let result_concurrent = concurrent_delivery();
+    if (result_concurrent != 0) { return result_concurrent; }
+    let result_files = rotating(ctx);
+    if (result_files != 0) { return result_files; }
+    let result_volume = control();
+    if (result_volume != 0) { return result_volume; }
+    let result_live = live_worker();
+    if (result_live != 0) { return result_live; }
+    let result_suspension = suspended();
+    if (result_suspension != 0) { return result_suspension; }
+    return 0;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let code = run(ctx);
+    if (code != 0) { return code; }
+    if (mem.alloc_count() - a == mem.free_count() - f) { print("balanced"); }
+    return 0;
+}

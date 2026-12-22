@@ -1,0 +1,1 @@
+native Copy values: no allocation; exposure and owner fences preserved

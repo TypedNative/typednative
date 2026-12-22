@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4706
+// Phase 47 §27 (increment I): suspension and CPU-parallel execution do not mix, so
+// `await` is not permitted *directly* inside a CPU parallel region: the region's
+// execution-slot-local state (slot-locals, reduction views) and the CPU executor's
+// semantics are exactly what §27 keeps apart, and a nested `concurrent` there is already
+// E4705.
+async function work(): i32 {
+    return 1;
+}
+
+function main(): void {
+    parallel {
+        let v = await work();
+        print(v);
+    }
+}

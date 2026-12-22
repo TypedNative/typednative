@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4201
+type predicate DenseCompatible<T> = T.Copyable && !T.FixedAddress;
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function store<T>(value: T) where DenseCompatible<T> {
+    let keep = value;
+}
+
+function main(): void {
+    store(Fixed(1));
+}

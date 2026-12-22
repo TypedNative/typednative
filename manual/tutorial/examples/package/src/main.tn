@@ -1,0 +1,8 @@
+// The package entry point. Modules under `src` are imported by their path.
+import greeting;
+import greeting.greet as welcome;
+
+function main(): void {
+    println(welcome("package"));
+    println(greeting.shout("package"));
+}

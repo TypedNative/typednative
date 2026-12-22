@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 45 increment 10 (G12): the compatible rows of the storage access
+// matrix — read/read regions coexist, the binding loads are reads, and a
+// write or a call whose region has ended (last use) is conflict-free
+// (phase-12 §5.2: non-overlapping regions never conflict).
+
+let counter: i32 = 0;
+
+function bump(): void {
+    counter += 1;
+}
+
+function main(): void {
+    let read a = counter;
+    let read b = counter;
+    print(a);
+    print(b);
+    counter = 5;
+    print(counter);
+    bump();
+    print(counter);
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// (Phase 48 I1-A) Method generics are now expressible; the previous E0002
+// boundary moved to the frozen Phase 48 grammar. Generic-member overload
+// ranking remains increment I1-B.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Widget {
+    v: i32,
+}
+
+extension Widget {
+    function pick_c<T: Drawable>(read self, read x: T): i32 { return x.draw(); }
+    function pick_u<U>(read self, read x: U): U { return x; }
+}
+
+function main(): void {
+    let w = Widget(1);
+    print(w.pick_u(3));
+}

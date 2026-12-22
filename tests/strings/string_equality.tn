@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 03 §5.11: `==` and `!=` on `string` compare the bytes. The operands are read,
+// not moved, so both stay usable afterwards. Output: `truefalsefalsetruetruefalsetrueabcabd`.
+
+function main(): void {
+    let a: string = "abc";
+    let b: string = "abc";
+    let c: string = "abd";
+    let e: string = "";
+    print(a == b);
+    print(a == c);
+    print(a != b);
+    print(a != c);
+    print(e == "");
+    print(e == a);
+    print(a == "abc");
+    print(a);
+    print(c);
+}

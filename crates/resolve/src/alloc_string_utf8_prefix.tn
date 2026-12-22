@@ -1,0 +1,39 @@
+
+internal enum Utf8Prefix {
+    Scalar(u32, usize),
+    Incomplete,
+    Invalid(usize),
+}
+
+// A disqualifying byte is left for the next scalar. The leading-byte-specific
+// ranges exclude overlong forms, surrogates and values beyond U+10FFFF.
+internal function classify_utf8(read bytes: [u8; 4], at: usize, end: usize): Utf8Prefix {
+    if (at == end) { return Utf8Prefix.Incomplete; }
+    let lead = bytes[at];
+    if (lead < 128) { return Utf8Prefix.Scalar(wrapping_cast<u32>(lead), 1); }
+    if (lead < 194 || lead > 244) { return Utf8Prefix.Invalid(1); }
+    let length: usize = 2;
+    let value: u32 = wrapping_cast<u32>(lead & 31);
+    let lower: u8 = 128;
+    let upper: u8 = 191;
+    if (lead >= 240) {
+        length = 4;
+        value = wrapping_cast<u32>(lead & 7);
+        if (lead == 240) { lower = 144; }
+        if (lead == 244) { upper = 143; }
+    } else if (lead >= 224) {
+        length = 3;
+        value = wrapping_cast<u32>(lead & 15);
+        if (lead == 224) { lower = 160; }
+        if (lead == 237) { upper = 159; }
+    }
+    for i of 1..length {
+        if (i >= end - at) { return Utf8Prefix.Incomplete; }
+        let b = bytes[at + i];
+        if (b < lower || b > upper) { return Utf8Prefix.Invalid(i); }
+        value = (value << 6) | wrapping_cast<u32>(b & 63);
+        lower = 128;
+        upper = 191;
+    }
+    return Utf8Prefix.Scalar(value, length);
+}

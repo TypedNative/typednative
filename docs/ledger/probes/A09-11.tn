@@ -1,0 +1,10 @@
+// A09-11: a `read` parameter cannot be reassigned. Phase 03 §5.5b (rev 27): a binding declared `read`
+// is not a mutable place, so `x = 2` is E0305. It used to be accepted (harmless: the callee rebinds
+// its own copy), which contradicted "read is read-only".
+function f(read x: i32): void {
+    x = 2;
+}
+
+function main(): void {
+    f(1);
+}

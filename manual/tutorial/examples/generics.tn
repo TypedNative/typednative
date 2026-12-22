@@ -1,0 +1,83 @@
+// Lesson 6 — generics and compile-time programming.
+interface Additive { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function plus(read self, read other: Self): Self;
+}
+
+struct Vec2 { x: i32, y: i32 }
+Vec2 implements Additive {
+    function plus(read self, read other: Vec2): Vec2 {
+        return Vec2(self.x + other.x, self.y + other.y);
+    }
+}
+
+function twice<T: Additive>(read value: T): T {
+    return value.plus(value);
+}
+
+struct Buffer<const N: usize> { data: [i32; N] }
+
+function width<const N: usize>(): usize {
+    when (N <= 4) { return 32; } else { return 64; }
+}
+
+struct Query<...Ts> {}
+function arity<...Ts>(read q: Query<Ts>): usize {
+    let n: usize = 0;
+    for type T of Ts { n = n + 1; }
+    return n;
+}
+
+// An item set: the declarations that carry the `@part` attribute.
+build input parts = items_with_attribute(@part);
+
+@part
+function answer(): i32 { return 42; }
+
+@part
+struct Choice { pick: i32 }
+
+function show_parts(): void {
+    for item c of parts {
+        when (c.IsFunction) {
+            print(c.name);
+            print("=");
+            println(c());
+        } else {
+            print(c.name);
+            print(":");
+            println(c.Type.Size);
+        }
+    }
+}
+
+meta function double(x: i64): i64 { return x * 2; }
+const ANSWER: i64 = double(21);
+
+function dump<T>(read value: T): void {
+    for field f of T.Fields {
+        print(f.name);
+        print("=");
+        println(value.(f));
+    }
+}
+
+function main(): void {
+    let v = twice(Vec2(1, 2));              // T = Vec2, bound Additive
+    println(v.x);                           // 2
+
+    let b = Buffer<3>([1, 2, 3]);           // a const generic parameter
+    println(b.data.len());                  // 3
+
+    println(width<3>());                    // 32
+    println(width<8>());                    // 64
+
+    println(arity(Query<i32, f64, bool>())); // 3: one per pack element
+
+    println(ANSWER);                        // 42: folded by the meta function
+
+    dump(Vec2(3, 4));                       // x=3, then y=4
+    println(Vec2.Size);                     // 8
+    println(Vec2.field_count());            // 2
+
+    show_parts();                           // answer=42, then Choice:4
+}

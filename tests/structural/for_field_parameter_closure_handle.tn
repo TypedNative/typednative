@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 55 rev 9: a closure that captures the `for field` handle is lifted once
+// per (instantiation, field), so `f.name` is a constant in its body. It used to
+// be an internal E9002 (the old L8) because the closure body was lowered once.
+struct Row { id: i32, name: string }
+
+function names<T>(read v: T): void {
+    for field f of T.Fields {
+        let read_name: function() -> string = () => f.name;
+        println(read_name());
+    }
+}
+
+function main(): void {
+    names(Row(1, "hi"));
+}

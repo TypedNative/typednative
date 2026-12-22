@@ -1,0 +1,4 @@
+import std.net;
+function zero(write value: i64): void { value = 0; }
+function forge(write authority: net.NetAuthority): void { zero(write authority.policy); }
+function main(): void {}

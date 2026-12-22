@@ -1,0 +1,17 @@
+//@ run-pass
+struct Box<T> { value: T }
+extension<T> Box<T> {
+    function echo(value: T): T where T.Size == 4 { return value; }
+}
+struct Token {}
+extension Token {
+    function identity<U>(value: U): U where U.Size == 4 { return value; }
+}
+extension<T> Box<T> where T.Size == 4 {
+    function checked(value: T): T { return value; }
+}
+function main(): void {
+    print(Box<i32>.echo(5));
+    print(Box<i32>.checked(7));
+    print(Token.identity<i32>(8));
+}

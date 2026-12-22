@@ -1,0 +1,58 @@
+
+extern(native) function tn_blake3_open(dest: usize): i32;
+extern(native) function tn_blake3_update(handle: usize, data: usize, n: usize): i32;
+extern(native) function tn_blake3_finish(handle: usize, dest: usize, n: usize): i32;
+extern(native) function tn_blake3_release(handle: usize): void;
+
+// Unkeyed BLAKE3. A successful finish consumes the stream, including
+// zero-length output. XOF lengths are in bytes and capped as for SHAKE.
+@trusted_access
+export struct Blake3 {
+    handle: usize,
+
+    trusted function new(): Result<Blake3, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_blake3_open(address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Blake3(handle));
+    }
+
+    trusted function update(write self, read data: Slice<u8>): Result<void, CryptoError> {
+        let rc = tn_blake3_update(self.handle, address(data), data.len());
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(());
+    }
+
+    function finish(write self): Result<array.Array<u8>, CryptoError> {
+        return self.finish_xof(32);
+    }
+
+    trusted function finish_xof(write self, size: usize): Result<array.Array<u8>, CryptoError> {
+        if (size > 1048576) { return Err(CryptoError.InvalidInput); }
+        let bytes = array.Array<u8>.new();
+        match (bytes.try_resize(size, 0)) {
+            Err(_) => { return Err(CryptoError.ResourceLimit); },
+            Ok(_) => {},
+        }
+        let rc = tn_blake3_finish(self.handle, address(bytes.slice_mut()), size);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(bytes);
+    }
+}
+
+Blake3 implements ops.Drop {
+    trusted function drop(read self): void { tn_blake3_release(self.handle); }
+}
+
+export function blake3_xof(read data: Slice<u8>, size: usize): Result<array.Array<u8>, CryptoError> {
+    if (size > 1048576) { return Err(CryptoError.InvalidInput); }
+    let write state = try Blake3.new() else (let e) { return Err(e); };
+    match (state.update(data)) {
+        Err(e) => { return Err(e); },
+        Ok(_) => { return state.finish_xof(size); },
+    }
+}
+
+export function blake3(read data: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+    return blake3_xof(data, 32);
+}

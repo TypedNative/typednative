@@ -1,0 +1,24 @@
+//@ run-pass
+// A31-06 (enum payload form): a `mask<N>` payload is N bytes in memory (0 or 1,
+// alignment 1), at its canonical payload offset (spec P31.2.12a). The lanes are read
+// back through `match` after the raw byte reads. Padding bytes are not compared.
+
+enum E {
+    V(mask<9>, i32),
+    N,
+}
+
+trusted function main(): i32 {
+    let e = E.V(simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0), 0x01020304);
+    let base = address_of(e);
+    print(Ptr<u8>.from_address(base + 4).raw_read());
+    print(Ptr<u8>.from_address(base + 12).raw_read());
+    match (e) {
+        .V(m, x) => {
+            print(any(m));
+            print(x);
+        },
+        .N => { print(0); },
+    }
+    return 0;
+}

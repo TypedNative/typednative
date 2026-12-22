@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4307
+// An exported extension exposes its receiver type (Phase 43 P43.5.5, A43-03):
+// `Hidden` is private, so `export extension Ext for Hidden` leaks it.
+import sibling;
+
+struct Hidden {
+    v: i32,
+}
+
+export extension Ext for Hidden {
+    function get(read self): i32 {
+        return self.v;
+    }
+}

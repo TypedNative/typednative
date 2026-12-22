@@ -1,0 +1,12 @@
+// A @thread_bound value captured by a parallel for body is accepted (no E4702/E4703/E4711).
+@thread_bound
+struct Local {
+    v: i32,
+}
+function main(): i32 {
+    let l = Local(1);
+    parallel for i in 0..4 {
+        let x = l.v;
+    }
+    return 0;
+}

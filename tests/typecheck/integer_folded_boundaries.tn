@@ -1,0 +1,11 @@
+//@ run-pass
+
+const MAX_U8: u8 = 254 + 1;
+let MAX_I32: i32 = 2147483646 + 1;
+
+function main(): void {
+    static let MIN_I8: i8 = -127 - 1;
+    print(MAX_U8);
+    print(MAX_I32);
+    print(MIN_I8);
+}

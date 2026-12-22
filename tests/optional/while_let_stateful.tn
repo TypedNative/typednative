@@ -1,0 +1,21 @@
+//@ run-pass
+// `while let` drives a stateful, class-based iterator that yields `none` to end.
+
+class Counter {
+    remaining: i32,
+
+    function next(write self): i32? {
+        if (self.remaining <= 0) {
+            return none;
+        }
+        self.remaining = self.remaining - 1;
+        return self.remaining;
+    }
+}
+
+function main(): void {
+    let c = Counter(3);
+    while (let v = c.next()) {
+        print(v);
+    }
+}

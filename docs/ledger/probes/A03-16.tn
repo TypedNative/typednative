@@ -1,0 +1,8 @@
+function parse(text: string): Result<i32, string> {
+    return Ok(1);
+}
+
+function main(): void {
+    let n: i32 = parse("4") + 1;
+    print(n);
+}

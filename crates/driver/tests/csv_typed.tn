@@ -1,0 +1,385 @@
+import std.csv as csv;
+import std.math as math;
+import std.json as json;
+import alloc.string as s;
+import core.mem;
+import core.io;
+import core.parse;
+import alloc.array;
+
+struct User { name: s.String, age: i32 }
+User implements csv.FromCsv {
+    function from_csv(read row: csv.Row): Result<Self, csv.FieldError> {
+        let name = try row.text("name") else return;
+        let age = try csv.value_as<i32>(row, "age") else return;
+        return Ok(User(name, age));
+    }
+}
+
+struct Flag { active: bool }
+Flag implements csv.FromCell {
+    function from_cell(read text: s.StringSlice): Result<Self, parse.ParseError> {
+        if (text.equals(s.string_view("on"))) { return Ok(Flag(true)); }
+        return Err(parse.ParseError.Invalid);
+    }
+}
+
+struct Reading { flag: Flag, ok: bool, sample: f64 }
+Reading implements csv.FromCsv {
+    function from_csv(read row: csv.Row): Result<Self, csv.FieldError> {
+        let flag = try csv.value_as<Flag>(row, "flag") else return;
+        let ok = try csv.value_as<bool>(row, "ok") else return;
+        let sample = try csv.value_as<f64>(row, "value") else return;
+        return Ok(Reading(flag, ok, sample));
+    }
+}
+
+function bad(input: string, column: usize, code: i32): bool {
+    let write reader = try csv.decoder<User>(csv.options()) else { return false; };
+    match (reader.feed(s.string_view(input).as_bytes())) {
+        Err(.Field(e)) => {
+            if (e.record != 3 || e.column != column) { return false; }
+            match (e.kind) {
+                .EmptyCell => { if (code != 1) { return false; } },
+                .InvalidValue => { if (code != 2) { return false; } },
+                .MissingColumn => { if (code != 3) { return false; } },
+                .AmbiguousColumn => { return false; },
+            }
+        },
+        _ => { return false; },
+    }
+    match (reader.finish()) {
+        Err(.Read(e)) => { match (e.kind) { .Closed => { return true; }, _ => {} } },
+        _ => {},
+    }
+    return false;
+}
+
+@derive(Csv)
+struct Point { @serde(rename="user") name: s.String, score: i32, active: bool, amount: f64 }
+
+@derive(ToCsv, Json)
+@serde(rename_all="camelCase")
+struct Output { a_b: f64 }
+
+@derive(FromCsv)
+struct Input { aB: f64 }
+
+@derive(Csv)
+struct Floating { small: f32, wide: f64 }
+
+function float_cells(): i32 {
+    let values = array.Array<Floating>.new();
+    let nan = sqrt(-1.0);
+    for n of [nan, -nan, 1.0 / 0.0, -1.0 / 0.0, -0.0, 2.25] {
+        values.push(Floating(round_cast<f32>(n), n));
+    }
+    let wire = try csv.encode<Floating>(values) else { return 60; };
+    let reader = try csv.decoder<Floating>(csv.options()) else { return 61; };
+    let bytes = wire.as_slice().as_bytes();
+    let count: usize = 0;
+    for i of 0..bytes.len() {
+        let batch = try reader.feed(bytes[i..i + 1]) else { return 62; };
+        for item of batch {
+            if (count >= values.len()) { return 63; }
+            let expected = values.slice()[count].wide;
+            let small = round_cast<f64>(item.small);
+            if (math.is_nan(expected)) {
+                if (!math.is_nan(item.wide) || !math.is_nan(small)) { return 64; }
+            } else if (item.wide != expected || small != expected ||
+                math.signbit(item.wide) != math.signbit(expected) || math.signbit(small) != math.signbit(expected)) {
+                return 65;
+            }
+            count = count + 1;
+        }
+    }
+    let tail = try reader.finish() else { return 66; };
+    if (count != values.len() || tail.len() != 0) { return 67; }
+    for invalid of ["nan!", "Infinity", "+inf", "NaN", " inf", "-nan0"] {
+        match (f64.from_cell(s.string_view(invalid))) {
+            Err(.Invalid) => {},
+            _ => { return 68; },
+        }
+    }
+    return 0;
+}
+
+function guest_name(): s.String { return s.string_view("guest").to_string(); }
+
+@derive(Csv)
+@serde(rename_all="camelCase")
+struct Account {
+    @serde(alias="id", alias="old_id") user_id: i32,
+    @serde(rename="display", alias="label") name: s.String?,
+    @serde(default=7) score: i32?,
+    @serde(default_with=guest_name) owner: s.String,
+    @serde(default) active: bool,
+}
+
+@derive(ToCsv)
+struct WriteName { name: s.String? }
+
+@derive(FromCsv)
+struct ReadName { @serde(alias="name") title: s.String? }
+
+function presence(): i32 {
+    let list = array.Array<Account>.new();
+    list.push(Account(1, none, none, guest_name(), false));
+    list.push(Account(2, s.String.new(), 0, s.String.new(), true));
+    list.push(Account(3, s.string_view("a;\"b\nc").to_string(), 5, guest_name(), false));
+    let config = csv.options().delimiter(';');
+    let wire = try csv.encode_with<Account>(list, config) else { return 70; };
+    if (!wire.as_slice().equals(s.string_view("userId;display;score;owner;active\r\n1;;;guest;false\r\n2;\"\";0;;true\r\n3;\"a;\"\"b\nc\";5;guest;false\r\n"))) { return 71; }
+    let decoder = try csv.decoder<Account>(config.max_record_bytes(64)) else { return 72; };
+    let bytes = wire.as_slice().as_bytes();
+    let count: usize = 0;
+    for i of 0..bytes.len() {
+        let block = try decoder.feed(bytes[i..i + 1]) else { return 73; };
+        for entry of block {
+            if (entry.user_id == 1) {
+                match (entry.name) { none => {}, _ => { return 74; } }
+                match (entry.score) { none => {}, _ => { return 75; } }
+            } else {
+                let score = try entry.score else { return 77; };
+                match (entry.name) {
+                    some(name) => {
+                        if (entry.user_id == 2 && (name.len() != 0 || entry.owner.len() != 0 || score != 0 || !entry.active)) { return 78; }
+                        if (entry.user_id == 3 && (!name.as_slice().equals(s.string_view("a;\"b\nc")) || score != 5)) { return 79; }
+                    },
+                    none => { return 76; },
+                }
+            }
+            count = count + 1;
+        }
+    }
+    let tail = try decoder.finish() else { return 80; };
+    if (count != 3 || tail.len() != 0) { return 81; }
+
+    let old = try csv.decoder<Account>(csv.options()) else { return 82; };
+    let first = try old.feed(s.string_view("label,old_id\n\"\",42\n,43").as_bytes()) else { return 83; };
+    if (first.len() != 1 || first.slice()[0].user_id != 42 || first.slice()[0].active) { return 84; }
+    if (!first.slice()[0].owner.as_slice().equals(s.string_view("guest"))) { return 85; }
+    match (first.slice()[0].name) { some(v) => { if (v.len() != 0) { return 86; } }, none => { return 87; } }
+    match (first.slice()[0].score) { some(v) => { if (v != 7) { return 88; } }, none => { return 89; } }
+    let last = try old.finish() else { return 90; };
+    if (last.len() != 1 || last.slice()[0].user_id != 43) { return 91; }
+    match (last.slice()[0].name) { none => {}, _ => { return 92; } }
+
+    let names = array.Array<WriteName>.new();
+    names.push(WriteName(none));
+    names.push(WriteName(s.String.new()));
+    let text = try csv.encode<WriteName>(names) else { return 93; };
+    if (!text.as_slice().equals(s.string_view("name\r\n\r\n\"\"\r\n"))) { return 94; }
+    let reader = try csv.decoder<ReadName>(csv.options()) else { return 95; };
+    let result = try reader.feed(text.as_slice().as_bytes()) else { return 96; };
+    if (result.len() != 2) { return 97; }
+    match (result.slice()[0].title) { none => {}, _ => { return 98; } }
+    match (result.slice()[1].title) { some(v) => { if (v.len() != 0) { return 99; } }, none => { return 100; } }
+    return 0;
+}
+
+@derive(FromCsv)
+struct Defaults {
+    @serde(alias="legacy", default="untitled") title: s.String,
+    @serde(default=12) priority: i32,
+    @serde(default) notes: s.String,
+    @serde(default) active: bool?,
+    @serde(default="n/a") caption: s.String?,
+}
+
+function expect_error(input: string, record: usize, column: usize, name: string, expected: csv.FieldErrorKind): bool {
+    let reader = try csv.decoder<Account>(csv.options()) else { return false; };
+    match (reader.feed(s.string_view(input).as_bytes())) {
+        Err(.Field(e)) => {
+            if (e.record != record || e.column != column || e.name != name) { return false; }
+            match (expected) {
+                .AmbiguousColumn => { if (!(e.kind is .AmbiguousColumn)) { return false; } },
+                .MissingColumn => { if (!(e.kind is .MissingColumn)) { return false; } },
+                .EmptyCell => { if (!(e.kind is .EmptyCell)) { return false; } },
+                .InvalidValue => { if (!(e.kind is .InvalidValue)) { return false; } },
+            }
+        },
+        _ => { return false; },
+    }
+    match (reader.finish()) { Err(.Read(e)) => { return e.kind is .Closed; }, _ => { return false; } }
+}
+
+function default_cases(): i32 {
+    let decoder = try csv.decoder<Defaults>(csv.options()) else { return 101; };
+    let data = try decoder.feed(s.string_view("extra,legacy,priority\na\nb,,0\nc,\"\",5\n").as_bytes()) else { return 102; };
+    if (data.len() != 3 || data.slice()[0].priority != 12 || data.slice()[0].notes.len() != 0) { return 103; }
+    if (!data.slice()[0].title.as_slice().equals(s.string_view("untitled"))) { return 104; }
+    if (data.slice()[1].title.len() != 0 || data.slice()[1].priority != 0 || data.slice()[2].title.len() != 0) { return 105; }
+    match (data.slice()[0].active) { none => {}, _ => { return 106; } }
+    match (data.slice()[0].caption) {
+        some(v) => { if (!v.as_slice().equals(s.string_view("n/a"))) { return 121; } },
+        none => { return 122; },
+    }
+    let strict = try csv.decoder<Defaults>(csv.options().columns(.Uniform)) else { return 107; };
+    match (strict.feed(s.string_view("extra,priority\na\n").as_bytes())) {
+        Err(.Read(e)) => { if (!(e.kind is .ColumnCount)) { return 108; } },
+        _ => { return 109; },
+    }
+    if (!expect_error("id,userId\n", 1, 2, "userId", .AmbiguousColumn)) { return 110; }
+    if (!expect_error("id,x,old_id\n", 1, 3, "userId", .AmbiguousColumn)) { return 111; }
+    if (!expect_error("display,label,id\n", 1, 2, "display", .AmbiguousColumn)) { return 112; }
+    if (!expect_error("owner\nx\n", 2, 0, "userId", .MissingColumn)) { return 113; }
+    if (!expect_error("id,score\n1,\"\"\n", 2, 2, "score", .InvalidValue)) { return 114; }
+    if (!expect_error("id,label,score\n1,ok,0\n2,owned,bad\n", 3, 3, "score", .InvalidValue)) { return 115; }
+    if (!expect_error("label,old_id\nabc,\n", 2, 2, "userId", .EmptyCell)) { return 116; }
+    if (!expect_error("id,active\n3,\n", 2, 2, "active", .EmptyCell)) { return 117; }
+    let duplicate = try csv.decoder<Account>(csv.options()) else { return 123; };
+    match (duplicate.feed(s.string_view("id,id\n").as_bytes())) {
+        Err(.Read(e)) => { if (!(e.kind is .DuplicateHeader)) { return 124; } },
+        _ => { return 125; },
+    }
+    let absent = try csv.decoder<Account>(csv.options()) else { return 118; };
+    let input = try absent.feed(s.string_view("id\n123\n").as_bytes()) else { return 119; };
+    match (input.slice()[0].name) { none => {}, _ => { return 120; } }
+    return 0;
+}
+
+struct TinySink { bytes: array.Array<u8>, limit: usize }
+
+TinySink implements io.Writer<i32> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, i32> {
+        if (self.bytes.len() == self.limit) { return Err(42); }
+        self.bytes.push(data[0]);
+        return Ok(1);
+    }
+    function write_vectored(write self, read parts: Slice<Slice<u8>>): Result<usize, i32> { return Err(43); }
+}
+
+function streaming(): i32 {
+    let config = csv.options().delimiter(';');
+    let out = TinySink(array.Array<u8>.new(), 100);
+    let enc = try csv.encoder<WriteName, TinySink, i32>(move out, config) else { return 131; };
+    try enc.write_header() else { return 132; };
+    try enc.write_header() else { return 133; };
+    try enc.write_record(WriteName(none)) else { return 134; };
+    try enc.write_record(WriteName(s.String.new())) else { return 135; };
+    let label = s.string_view("a;\"b\n").to_string();
+    try enc.write_record(WriteName(move label)) else { return 136; };
+    let read sink = enc.writer();
+    let expected = s.string_view("name\r\n\r\n\"\"\r\n\"a;\"\"b\n\"\r\n").as_bytes();
+    if (sink.bytes.len() != expected.len()) { return 137; }
+    for i of 0..expected.len() { if (sink.bytes.slice()[i] != expected[i]) { return 138; } }
+    let partial = TinySink(array.Array<u8>.new(), 7);
+    let bad = try csv.encoder<WriteName, TinySink, i32>(move partial, config) else { return 139; };
+    match (bad.write_record(WriteName(none))) {
+        Err(.Output(.Source(42))) => {}, _ => { return 140; }
+    }
+    match (bad.write_record(WriteName(none))) {
+        Err(.Closed) => {}, _ => { return 141; }
+    }
+    return 0;
+}
+
+function exercise(): i32 {
+    let streamed = streaming();
+    if (streamed != 0) { return streamed; }
+    let defaults = default_cases();
+    if (defaults != 0) { return defaults; }
+    let check = presence();
+    if (check != 0) { return check; }
+    let code = float_cells();
+    if (code != 0) { return code; }
+    let values = array.Array<Output>.new();
+    let header = try csv.encode<Output>(values) else { return 45; };
+    if (!header.as_slice().equals(s.string_view("aB\r\n"))) { return 46; }
+    values.push(Output(12.75));
+    let dual = try csv.encode<Output>(values) else { return 47; };
+    let decoder = try csv.decoder<Input>(csv.options()) else { return 48; };
+    let parsed = try decoder.feed(dual.as_slice().as_bytes()) else { return 49; };
+    let encoded = try json.encode<Output>(values.slice()[0]) else { return 50; };
+    if (parsed.len() != 1 || parsed.slice()[0].aB != 12.75 ||
+        !encoded.as_slice().equals(s.string_view("{\"aB\":12.75}"))) { return 51; }
+    let points = array.Array<Point>.new();
+    points.push(Point(s.string_view("one;\"two").to_string(), -17, true, 1.25));
+    points.push(Point(s.String.new(), 0, false, 0.5));
+    let config = csv.options().delimiter(';');
+    let wire = try csv.encode_with<Point>(points, config) else { return 41; };
+    let readback = try csv.decoder<Point>(config) else { return 42; };
+    let data = try readback.feed(wire.as_slice().as_bytes()) else { return 43; };
+    if (data.len() != 2 || !data.slice()[0].name.equals(points.slice()[0].name)
+        || data.slice()[0].score != -17 || data.slice()[1].name.len() != 0 ||
+        !data.slice()[0].active || data.slice()[0].amount != 1.25) { return 44; }
+    let bytes = s.string_view("age;name\r\n12;\"é\nLi\"\r\n34;Bo").as_bytes();
+    let cfg = csv.options().delimiter(';').max_record_bytes(16);
+    let write reader = try csv.decoder<User>(cfg) else { return 1; };
+    let count: usize = 0;
+    for i of 0..bytes.len() {
+        let batch = try reader.feed(bytes[i..i + 1]) else { return 2; };
+        for user of batch {
+            if (user.age != 12 || !user.name.as_slice().equals(s.string_view("é\nLi"))) { return 3; }
+            count = count + 1;
+        }
+    }
+    let last = try reader.finish() else { return 4; };
+    if (count != 1 || last.len() != 1 || last.slice()[0].age != 34) { return 5; }
+    if (!bad("name,age\na,1\nb,\n", 2, 1)) { return 6; }
+    if (!bad("name,age\na,1\nb,nan\n", 2, 2)) { return 7; }
+    if (!bad("name,age\na,1\nb\n", 2, 3)) { return 8; }
+    let write missing = try csv.decoder<User>(csv.options()) else { return 9; };
+    match (missing.feed(s.string_view("name\na\n").as_bytes())) {
+        Err(.Field(e)) => { if (e.column != 0 || e.record != 2) { return 10; } },
+        _ => { return 11; },
+    }
+    let exact = cfg.max_record_bytes(8);
+    let write bounded = try csv.decoder<User>(exact) else { return 40; };
+    let head = try bounded.feed(s.string_view("age;name\n1;12345").as_bytes()) else { return 41; };
+    let ok = try bounded.feed(s.string_view("6\n2;123456").as_bytes()) else { return 42; };
+    if (head.len() != 0 || ok.len() != 1 || ok.slice()[0].age != 1) { return 43; }
+    match (bounded.feed(s.string_view("7").as_bytes())) {
+        Err(.RecordTooLarge(e)) => {
+            if (e.expected != 8 || e.actual != 9) { return 44; }
+        },
+        _ => { return 45; },
+    }
+    let write small = try csv.limited_decoder<User>(cfg.max_record_bytes(8)) else { return 12; };
+    match (small.feed(s.string_view("age;name\n9;1234567").as_bytes())) {
+        Err(.RecordTooLarge(_)) => {},
+        _ => { return 13; },
+    }
+    let write multiple = try csv.decoder<User>(csv.options().columns(.Uniform)) else { return 14; };
+    let part = try multiple.feed(s.string_view("name,age\nx,").as_bytes()) else { return 15; };
+    let many = try multiple.feed(s.string_view("1\r\ny,2\nz,3\n").as_bytes()) else { return 16; };
+    if (part.len() != 0 || many.len() != 3 || many.slice()[1].age != 2) { return 17; }
+    let rest = try multiple.finish() else { return 18; };
+    if (rest.len() != 0 || !many.slice()[0].name.as_slice().equals(s.string_view("x"))) { return 19; }
+    let write duplicate = try csv.decoder<User>(csv.options()) else { return 20; };
+    match (duplicate.feed(s.string_view("age,age\n1,2\n").as_bytes())) {
+        Err(.Read(e)) => { match (e.kind) { .DuplicateHeader => {}, _ => { return 21; } } },
+        _ => { return 22; },
+    }
+    let write empty = try csv.decoder<User>(csv.options()) else { return 23; };
+    match (empty.finish()) {
+        Err(.Read(e)) => { match (e.kind) { .MissingHeader => {}, _ => { return 24; } } },
+        _ => { return 25; },
+    }
+    let write width = try csv.decoder<User>(csv.options().columns(.Uniform)) else { return 26; };
+    match (width.feed(s.string_view("name,age\nx\n").as_bytes())) {
+        Err(.Read(e)) => { match (e.kind) { .ColumnCount => {}, _ => { return 27; } } },
+        _ => { return 28; },
+    }
+    let write samples = try csv.decoder<Reading>(csv.options()) else { return 29; };
+    let batch = try samples.feed(s.string_view("ok,value,flag\ntrue,1.25,on\n").as_bytes()) else { return 30; };
+    if (batch.len() != 1 || !batch.slice()[0].flag.active ||
+        !batch.slice()[0].ok || batch.slice()[0].sample != 1.25) { return 31; }
+    match (samples.feed(s.string_view("false,0,wrong\n").as_bytes())) {
+        Err(.Field(e)) => {
+            if (e.name != "flag" || e.record != 3 || e.column != 3) { return 32; }
+        },
+        _ => { return 33; },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let result = exercise();
+    let allocated = mem.alloc_count() - a;
+    if (allocated > 0 && allocated == mem.free_count() - f) { print("balanced"); }
+    return result;
+}

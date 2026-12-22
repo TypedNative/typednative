@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 26 front-end: explicit `virtual`/`override` are validated. (Class code
+// generation, including vtables, landed in Phase 26; the E2606 gate was retired.)
+
+class Animal {
+    name: string,
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function speak(read self): string {
+        return "animal";
+    }
+}
+
+class Dog extends Animal {
+    breed: string,
+
+    override function speak(read self): string {
+        return "dog";
+    }
+}
+
+function main(): void {
+    let a = Animal("a");
+    let d = Dog("d", "lab");
+    print(a.speak());
+    print(d.speak());
+}

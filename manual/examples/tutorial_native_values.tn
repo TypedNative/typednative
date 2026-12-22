@@ -1,0 +1,11 @@
+function main(): void {
+    let position: vec3 = vec3(1.0, 2.0, 3.0);
+    let velocity: vec3 = vec3(2.0, 0.0, -1.0);
+    let step: f32 = 2.0;
+    let next = position + velocity * step;
+    let weights = vec3(2.0, 3.0, 4.0);
+    let weighted = next * weights;
+    print(`next=${next.x},${next.y},${next.z}\n`);
+    print(`weighted=${weighted.x},${weighted.y},${weighted.z}\n`);
+    print(`original=${position.x},${position.y},${position.z}\n`);
+}

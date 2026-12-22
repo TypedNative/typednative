@@ -1,0 +1,107 @@
+import alloc.array;
+import core.ops;
+import core.result;
+
+extern(native) function tn_crypto_generate(dest: usize): i32;
+extern(native) function tn_crypto_generate_with(dest: usize, suite: i32): i32;
+extern(native) function tn_crypto_release(handle: usize): void;
+extern(native) function tn_crypto_equal(a: usize, b: usize): i32;
+extern(native) function tn_crypto_overhead(handle: usize): usize;
+extern(native) function tn_crypto_message(handle: usize, seal: i32, src: usize, n: usize, aad: usize, extra: usize, dst: usize, capacity: usize): i32;
+
+export enum CryptoError {
+    InvalidInput, ResourceLimit, RandomFailure, KeyExhausted, AuthenticationFailed, Provider, InvalidParameters,
+}
+
+export enum Aead { Aes256Gcm, Aes128Gcm, ChaCha20Poly1305, Aes256GcmSiv, XChaCha20Poly1305 }
+
+// Authenticated suite byte, nonce, ciphertext and 16-byte tag.
+// Suites 01 through 04 use 12-byte nonces. XChaCha20-Poly1305 uses 24.
+export struct SealedMessage { bytes: array.Array<u8> }
+
+function failure(code: i32): CryptoError {
+    if (code == 1) { return CryptoError.InvalidInput; }
+    if (code == 2) { return CryptoError.ResourceLimit; }
+    if (code == 3) { return CryptoError.RandomFailure; }
+    if (code == 4) { return CryptoError.KeyExhausted; }
+    if (code == 5) { return CryptoError.AuthenticationFailed; }
+    if (code == 7) { return CryptoError.InvalidParameters; }
+    return CryptoError.Provider;
+}
+
+trusted function address(read data: Slice<u8>): usize {
+    if (data.len() == 0) { return 0; }
+    return address_of(data[0]);
+}
+
+trusted function transform(handle: usize, seal: i32, read src: Slice<u8>, read aad: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+    if (aad.len() > 1048576) { return Err(CryptoError.InvalidInput); }
+    let overhead = tn_crypto_overhead(handle);
+    if (overhead == 0) { return Err(CryptoError.InvalidInput); }
+    let n = src.len();
+    if (seal == 1) {
+        if (n > 1048576) { return Err(CryptoError.InvalidInput); }
+        n = n + overhead;
+    } else {
+        if (n < overhead || n > 1048576 + overhead) { return Err(CryptoError.InvalidInput); }
+        n = n - overhead;
+    }
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(n, 0)) {
+        Err(_) => { return Err(CryptoError.ResourceLimit); },
+        Ok(_) => { },
+    }
+    let rc = tn_crypto_message(handle, seal, address(src), src.len(), address(aad), aad.len(), address(bytes.slice_mut()), n);
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(bytes);
+}
+
+// Generated only. No import, export or caller-selected nonce. Generation
+// returns Provider if the selected cipher is unavailable. Both operations return
+// KeyExhausted outside the creating process. Never restore from snapshots.
+// A key permits 65536 seal reservations, including failed attempts after
+// reservation. Opening is independent of the counter and permits replay.
+@trusted_access
+export struct Key {
+    handle: usize,
+
+    trusted function generate(): Result<Key, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_generate(address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Key(handle));
+    }
+
+    trusted function generate_with(algorithm: Aead): Result<Key, CryptoError> {
+        let suite: i32 = 0;
+        match (algorithm) {
+            .Aes256Gcm => { suite = 1; },
+            .Aes128Gcm => { suite = 2; },
+            .ChaCha20Poly1305 => { suite = 3; },
+            .Aes256GcmSiv => { suite = 4; },
+            .XChaCha20Poly1305 => { suite = 5; },
+        }
+        let handle: usize = 0;
+        let rc = tn_crypto_generate_with(address_of(handle), suite);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Key(handle));
+    }
+
+    trusted function encrypt(read self, read plain: Slice<u8>, read aad: Slice<u8>): Result<SealedMessage, CryptoError> {
+        let bytes = try transform(self.handle, 1, plain, aad) else (let e) { return Err(e); };
+        return Ok(SealedMessage(bytes));
+    }
+
+    trusted function decrypt(read self, read message: SealedMessage, read aad: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        return transform(self.handle, 0, message.bytes.slice(), aad);
+    }
+}
+
+Key implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_release(self.handle); }
+}
+
+export trusted function equal_32(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != 32 || b.len() != 32) { return false; }
+    return tn_crypto_equal(address(a), address(b)) == 1;
+}

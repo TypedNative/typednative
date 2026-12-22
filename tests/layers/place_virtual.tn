@@ -1,0 +1,24 @@
+//@ run-pass
+// BLK-3 slice 1b (Phase 41 rev 13): a `virtual`/`override` method that returns a place. The call
+// goes through the vtable, its result is a `Ptr<T>`, and `let write v` binds the object's field
+// (5 -> 15).
+class Base {
+    value: i32
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual trusted function slot(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+}
+
+class Derived extends Base {
+    override trusted function slot(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+}
+
+function main(): void {
+    let write b: Base = Derived(5); //~ NOTE P1900
+    let write v = b.slot();
+    v = v + 10;
+    print(b.value);
+}

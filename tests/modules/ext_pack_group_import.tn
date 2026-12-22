@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): a group import is one import per name, so the item
+// naming `Semaphore` reaches `std.sync` and activates its pack.
+import std.sync.{Semaphore};
+
+function main(): void {
+    let write s = Semaphore.new(1);
+    if (s.try_acquire()) {
+        print("ok");
+    } else {
+        print("err");
+    }
+}

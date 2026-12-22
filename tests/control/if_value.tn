@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 03 / RC-23: an `if` used as an expression yields the unified branch
+// value. The HIR lowering used to emit only the `Stmt::If` *statement* form,
+// whose branches discard their trailing expression, so
+// `let x: i32 = if (c) { 1 } else { 2 }` silently bound `0` on both backends.
+// The value form assigns each branch's value to a temp and yields it as the
+// block tail (MIR honours `Block { tail }`).
+
+function main(): void {
+    let c = true;
+    let x: i32 = if (c) { 1 } else { 2 };
+    print(x);
+
+    let y = if (false) { 3 } else { 4 };
+    print(y);
+
+    // A bare `else if` is a nested value `if`.
+    let z = if (false) { 5 } else if (true) { 6 } else { 7 };
+    print(z);
+
+    // A branch may run statements before its value.
+    let w = if (c) {
+        let base = 40;
+        base + 2
+    } else {
+        0
+    };
+    print(w);
+}

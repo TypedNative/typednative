@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-10 / Phase 03 §5.5b: the left side of an assignment must be a mutable place. A member read
+// off a type name (`E.A`) is a constant, not storage: it used to pass the checker and be refused
+// by MIR as an internal E9002 with no source span.
+enum E {
+    A,
+    B,
+}
+
+function main(): void {
+    E.A = E.B;
+}

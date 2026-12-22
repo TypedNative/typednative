@@ -1,0 +1,22 @@
+//@ compile-fail
+// A09-09 (phase 09 §5.2/§5.6): a value moved before a block edge and used
+// after it is definitely moved. The block join must preserve `Moved`
+// (join(bottom, Moved) = Moved) instead of collapsing it to `MaybeMoved`.
+// (S17: the value is a struct with a destructor, because `string` is
+// `Copyable` now.)
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    let x = Handle(1);
+    let y = x;
+    if (true) {
+        print(y);
+    }
+    print(x); //~ ERROR E0801
+}

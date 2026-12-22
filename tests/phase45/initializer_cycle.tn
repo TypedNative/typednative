@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4502
+// Two globals whose initializers depend on each other have no value at compile
+// time. The constant folder used to recurse until the compiler's stack was
+// exhausted (the process aborted); the cycle is now reported (audit A45-01).
+
+let a = b + 1;
+let b = a + 1;
+
+function main(): i32 {
+    print(a);
+    return 0;
+}

@@ -1,0 +1,12 @@
+//@ compile-fail
+// BLK-3 slice 1 (Phase 41 rev 13): a `-> write T` function must end in `place(..)`; returning a
+// value would be a silent copy, so it is E0301.
+struct Cell {
+    id: i32,
+}
+
+function view_of(write c: Cell): write i32 {
+    return c.id; //~ ERROR E0301
+}
+
+function main(): void {}

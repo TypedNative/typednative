@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 48 I1-C: a generic interface method with a default body is
+// monomorphized for the concrete receiver; the synthetic `Self` and the
+// method's own generics are both inferred at the call site. Output is asserted
+// by the `generic_interface_default_method` differential in
+// `crates/driver/tests/codegen.rs`.
+
+interface Tagged {
+    function tag<U>(read self, read x: U): U {
+        return x;
+    }
+}
+
+struct Item {
+    v: i32,
+}
+
+Item implements Tagged {}
+
+function main(): void {
+    let it = Item(1);
+    print(it.tag(5));
+    print(":");
+    print(it.tag("z"));
+}

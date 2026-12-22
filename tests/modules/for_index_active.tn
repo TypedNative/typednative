@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 I2: an explicitly imported named exported extension activates the
+// `for...in` index protocol hook (`len`).
+import for_index_owner;
+import for_index_owner.Row;
+import for_index_owner.RowLen;
+
+function main(): void {
+    let r = Row(2);
+    for i in r {
+        print(i);
+    }
+}

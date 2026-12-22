@@ -1,0 +1,11 @@
+//@ run-pass
+// C14 (phase 55 §2.1 item 1): `field` introduces the loop only when it is
+// followed by a name and that name by `of`, so `for field in ...` is an ordinary
+// loop over a variable named `field`.
+function main(): void {
+    let field = 4;
+    for field in 0..3 {
+        print(field);
+    }
+    println("");
+}

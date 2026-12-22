@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4212
+build input data = download("http://example.invalid");
+
+function main(): void {}

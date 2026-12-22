@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 05 §7 (**E0502**): a function whose declared return type carries a value
+// must not fall off the end of its body — some path would leave an uninitialized
+// value (it used to be UB: `unreachable` on LLVM, garbage on C).
+function empty(): i32 { //~ ERROR E0502
+}
+
+function branch(c: bool): i32 {
+    if (c) { return 1; } //~ ERROR E0502
+}
+
+function tail(): i32 {
+    let x: i32 = 1; //~ ERROR E0502
+}
+
+function main(): void {
+    print(empty() + branch(true) + tail());
+}

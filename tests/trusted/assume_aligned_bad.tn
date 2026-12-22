@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4003
+trusted function f(addr: i64): void {
+    let p = Ptr<i32>.assume_aligned(addr, 3);
+}
+
+function main(): void {}

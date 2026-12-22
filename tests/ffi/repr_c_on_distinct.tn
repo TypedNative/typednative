@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.3: `@repr(C)` is valid only on a record or a fieldless enum; a
+// `distinct` type is neither.
+
+@repr(C)
+distinct Meters = i32;
+
+function main(): void {}

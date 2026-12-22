@@ -1,0 +1,45 @@
+//@ run-pass
+// Phase 58 section 2.1: proleptic Gregorian dates, weekdays, leap years, ordering.
+import std.date as dt;
+import std.date.Date;
+import std.date.Weekday;
+
+function name(read w: Weekday): string {
+    match (w) {
+        .Sunday => { return "Sunday"; },
+        .Monday => { return "Monday"; },
+        .Tuesday => { return "Tuesday"; },
+        .Wednesday => { return "Wednesday"; },
+        .Thursday => { return "Thursday"; },
+        .Friday => { return "Friday"; },
+        .Saturday => { return "Saturday"; },
+    }
+}
+
+function must(move r: Result<Date, dt.DateError>): Date {
+    let d = try r else {
+        println("unexpected error");
+        return must(dt.date(1970, 1, 1));
+    };
+    return d;
+}
+
+function main(): void {
+    println(name(dt.weekday(must(dt.date(1970, 1, 1)))));
+    println(name(dt.weekday(must(dt.date(2000, 2, 29)))));
+    println(name(dt.weekday(must(dt.date(-1, 12, 31)))));
+    println(name(dt.weekday(must(dt.date(2026, 12, 4)))));
+    println(dt.day_of_year(must(dt.date(2024, 12, 31))));
+    println(dt.is_leap_year(1900));
+    println(dt.is_leap_year(2000));
+    println(dt.is_leap_year(2024));
+    println(dt.is_leap_year(0));
+    println(dt.days_in_month(2026, 2));
+    let a = must(dt.date(2026, 3, 1));
+    let b = must(dt.date(2026, 2, 28));
+    println(a > b);
+    println(a == must(dt.date(2026, 3, 1)));
+    println(dt.year(a));
+    println(dt.month(a));
+    println(dt.day(a));
+}

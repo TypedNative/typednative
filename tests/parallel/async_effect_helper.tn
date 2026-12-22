@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4720
+import core.task.yield_now;
+function drive<T>(move x: T): void { let y = await x; }
+function helper(): void { drive(yield_now()); }
+function main(): void { parallel { helper(); } }

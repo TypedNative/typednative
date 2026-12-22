@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 24 rev 7 (G08): frozen §5.4 validates declared bounds *before* ordering,
+// so a constrained generic whose `<T: Drawable>` bound is provably unmet is
+// filtered out and the unconstrained member wins. Previously the two members
+// tied (E2702); the bound is never silently ignored.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Plain {
+    v: i32,
+}
+
+function pick_c<T: Drawable>(read x: T): i32 { return 1; }
+function pick_u<U>(read x: U): i32 { return 2; }
+
+function pick = overload { pick_c, pick_u };
+
+function main(): void {
+    let p = Plain(7);
+    print(pick(p));
+}

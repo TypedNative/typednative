@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): importing the receiver *name* also reaches its module,
+// so the type's own pack is active (condition 2, the named-declaration clause).
+import std.sync.Semaphore;
+
+function main(): void {
+    let write s = Semaphore.new(1);
+    if (s.try_acquire()) {
+        print("ok");
+    } else {
+        print("err");
+    }
+}

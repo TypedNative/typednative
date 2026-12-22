@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 54 §2.3 item 1: a `T.Size` / `T.Align` producer in a const position
+// (an array length), evaluated from the concrete operand's layout.
+
+struct Point { x: i32, y: i32 }
+
+function main(): void {
+    let a: [u8; Point.Size] = [1, 2, 3, 4, 5, 6, 7, 8];
+    let b: [u8; Point.Align] = [9, 9, 9, 9];
+    print(a.len() + b.len());
+}

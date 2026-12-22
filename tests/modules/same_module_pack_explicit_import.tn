@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): importing a pack that is already implicit stays legal and
+// silent. The import is redundant, not an error - the activation set is a union.
+import std.sync;
+import std.sync.SemaphoreMethods;
+
+function main(): void {
+    let write s = std.sync.Semaphore.new(1);
+    if (s.try_acquire()) {
+        print("ok");
+    } else {
+        print("err");
+    }
+}

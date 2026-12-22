@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 55 §2.2 item 6 (C21): a contributed declaration that does not use the
+// loop's name collides with itself for any domain of two or more elements.
+struct A {
+    v: i32,
+}
+
+struct B {
+    v: i32,
+}
+
+for type T of [A, B] {
+    function name(): i32 { //~ ERROR E0203
+        return 1;
+    }
+}
+
+function main(): void {
+    println(name());
+}

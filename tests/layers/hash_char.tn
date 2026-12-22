@@ -1,0 +1,41 @@
+//@ run-pass
+// Phase 50 §3.5: `char implements Hashable` (and the `Equatable` half it
+// flattens). A `char` cannot name its scalar value — the language has no
+// `char` -> integer/byte conversion and Phase 52 `try_cast` admits only
+// numeric sources (E0302) — so the block discriminates through ordered
+// comparisons into ranges that drive distinct `write_u64` constants. `digest`
+// calls `value.hash(hasher)` through a `T: Hashable` static bound, which
+// passes the concrete `DefaultHasher` into the `write hasher: Hasher`
+// parameter. Equal chars agree on `equals` and on the digest; chars from
+// distinct ranges (ASCII cases, Latin-1, CJK) digest differently.
+// `core.cmp` is imported directly because a stdlib `implements` method is only
+// visible from a module that imports its defining module (`equals` is declared
+// in `core.cmp`, `hash` in `core.hash`).
+import core.hash;
+import core.cmp;
+
+function digest<T: hash.Hashable>(read value: T): u64 {
+    let write h = hash.DefaultHasher(0);
+    value.hash(h);
+    return h.finish();
+}
+
+function main(): void {
+    let a: char = 'a';
+    let b: char = 'a';
+    print(a.equals(b));
+    print(digest(a) == digest(b));
+    let c: char = 'A';
+    print(a.equals(c));
+    print(digest(a) == digest(c));
+    let d: char = '0';
+    print(digest(c) == digest(d));
+    let e1: char = 'é';
+    let e2: char = 'é';
+    print(e1.equals(e2));
+    print(digest(e1) == digest(e2));
+    print(digest(a) == digest(e1));
+    let f: char = '中';
+    print(digest(e1) == digest(f));
+    print(digest(f) == digest(f));
+}

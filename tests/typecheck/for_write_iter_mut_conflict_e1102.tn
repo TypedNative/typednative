@@ -1,0 +1,13 @@
+//@ compile-fail
+// BLK-3 slice 2 (Phase 24 rev 27): the iterator `iter_mut` returns points into the collection, so
+// the loop holds a write loan on it: a `push` in the body (which may reallocate) is E1102.
+import alloc.array;
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    a.push(1);
+    for write v of a {
+        a.push(2); //~ ERROR E1102
+        v = 5;
+    }
+}

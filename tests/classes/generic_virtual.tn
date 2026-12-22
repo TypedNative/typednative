@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4809
+// Phase 48 §5.10: no generic virtual dispatch or vtable family. A class method
+// declaring its own generics cannot be `virtual` (or `override`). This also
+// avoids the misleading override signature mismatch (E2608) that distinct
+// base/derived generic parameters would otherwise produce.
+
+class Base {
+    v: i32,
+
+    virtual function pick<T>(read self, read x: T): T {
+        return x;
+    }
+}
+
+function main(): void {
+    let b = Base(1);
+    print(b.pick(7));
+}

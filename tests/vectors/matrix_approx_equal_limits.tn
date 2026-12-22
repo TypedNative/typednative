@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+
+function main(): void {
+    let equal = math.approx_equal(mat3(1.0), mat3(1.0), 0.01);
+}

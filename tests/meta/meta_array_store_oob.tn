@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4213
+// A42-09: a store the meta evaluator cannot perform (here an index past the end) must not be skipped
+// - folding the old value would be a silently wrong constant - so the initializer is not a constant.
+meta function bad(): [u32; 2] {
+    let t: [u32; 2] = [0, 0];
+    t[5] = 1;
+    return t;
+}
+const T: [u32; 2] = bad();
+
+function main(): void {
+    print(T[0]);
+}

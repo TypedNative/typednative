@@ -1,0 +1,4 @@
+// A22-07: `function main<T>` is generic, so it has no concrete entry point.
+// Defect outcome (while open): `tn check` accepts it, and `tn run` exits 0 with
+// no output. After the fix: rejects:E2206.
+function main<T>(): void { print(7); }

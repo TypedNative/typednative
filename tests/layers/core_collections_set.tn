@@ -1,0 +1,45 @@
+//@ run-pass
+//@ check-only: iteration order depends on hash-table layout
+// Phase 50 §5.8: the v1 `Set<T>` over the §3.5 `Hashable` element, the same
+// contiguous-slot shape as `Map` (one `SetEntry<T>` block through the stored
+// capability, growth relocating the live entries with the Phase 37 move glue,
+// explicit drops for a removed element, and a borrowing `iter`). The fifth
+// insert crosses the initial capacity of 4. `with_capacity`/`try_new` are the
+// §5.8/§5.1 constructor split.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+import core.ops;
+
+function main(): void {
+    let write s = alloc.collections.Set<i32>.new();
+    print(s.insert(1));
+    print(s.insert(2));
+    print(s.insert(3));
+    print(s.insert(4));
+    print(s.insert(5));
+    print(s.insert(3));
+    print(s.len());
+    print(s.contains(4));
+    print(s.contains(9));
+    print(s.remove(1));
+    print(s.remove(1));
+    print(s.len());
+    for v of s.iter() {
+        print(v);
+    }
+    let write t = alloc.collections.Set<i32>.with_capacity(2);
+    print(t.is_empty());
+    print(t.capacity());
+    t.insert(7);
+    print(t.contains(7));
+    match (alloc.collections.Set<i32>.try_new()) {
+        Ok(u) => {
+            print(u.len());
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    print(99);
+}

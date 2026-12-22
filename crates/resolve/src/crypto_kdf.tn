@@ -1,0 +1,40 @@
+
+extern(native) function tn_crypto_hkdf(id: i32, ikm: usize, ikm_len: usize,
+    salt: usize, salt_len: usize, info: usize, info_len: usize, output: usize, length: usize): i32;
+extern(native) function tn_crypto_pbkdf2(id: i32, password: usize, password_len: usize,
+    salt: usize, salt_len: usize, iterations: u32, output: usize, length: usize): i32;
+
+// RFC 5869 extract-and-expand. The caller owns the returned secret bytes.
+// Empty salt and info are explicit empty slices. Check the 255-block
+// limit before allocating the result and again at the native boundary.
+export trusted function hkdf(read algorithm: Digest, read ikm: Slice<u8>, read salt: Slice<u8>,
+    read info: Slice<u8>, length: usize): Result<array.Array<u8>, CryptoError> {
+    if (length == 0 || length > 255 * digest_size(algorithm) || ikm.len() > 1048576 ||
+        salt.len() > 1048576 || info.len() > 1024) { return Err(CryptoError.InvalidParameters); }
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(length, 0)) {
+        Err(_) => { return Err(CryptoError.ResourceLimit); },
+        Ok(_) => { },
+    }
+    let rc = tn_crypto_hkdf(digest_id(algorithm), address(ikm), ikm.len(),
+        address(salt), salt.len(), address(info), info.len(), address(bytes.slice_mut()), length);
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(bytes);
+}
+
+// Explicit compatibility derivation only. The caller selects the iteration
+// count and owns the output. Limit total work to 10 million HMAC calls.
+export trusted function pbkdf2(read algorithm: Digest, read password: Slice<u8>, read salt: Slice<u8>,
+    iterations: u32, length: usize): Result<array.Array<u8>, CryptoError> {
+    if (iterations == 0 || iterations > 10000000 || length == 0 || length > 1024 ||
+        password.len() > 1048576 || salt.len() > 1048576) { return Err(CryptoError.InvalidParameters); }
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(length, 0)) {
+        Err(_) => { return Err(CryptoError.ResourceLimit); },
+        Ok(_) => { },
+    }
+    let rc = tn_crypto_pbkdf2(digest_id(algorithm), address(password), password.len(),
+        address(salt), salt.len(), iterations, address(bytes.slice_mut()), length);
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(bytes);
+}

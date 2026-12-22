@@ -1,0 +1,2729 @@
+import std.date as dates;
+import alloc.collections as collections;
+import alloc.array as arrays;
+import alloc.allocator as allocator;
+import alloc.string as strings;
+import alloc.scratch as scratch;
+import alloc.unique as unique;
+import std.text as text;
+import core.parse as numeric;
+
+export enum JsonValue {
+    Null,
+    Bool(bool),
+    Number(JsonNumber),
+    String(strings.String),
+    Array(arrays.Array<JsonValue>),
+    Object(arrays.Array<JsonMember>),
+}
+
+export struct JsonMember {
+    key: strings.String,
+    value: JsonValue,
+}
+
+// A validated JSON number. Keeping the spelling preserves precision and signed zero.
+@trusted_access
+export struct JsonNumber {
+    lexeme: strings.String,
+}
+
+export enum JsonErrorKind {
+    ExpectedValue,
+    ExpectedKey,
+    ExpectedColon,
+    ExpectedSeparator,
+    InvalidLiteral,
+    InvalidNumber,
+    UnterminatedString,
+    ControlInString,
+    InvalidEscape,
+    InvalidUnicode,
+    InvalidUtf8,
+    TrailingInput,
+    DepthLimit,
+}
+
+export struct JsonError {
+    kind: JsonErrorKind,
+    offset: usize,
+    line: usize,
+    column: usize,
+}
+
+export enum JsonWriteError {
+    DepthLimit,
+    DuplicateKey,
+    NonFinite,
+}
+
+export enum NonFinitePolicy { Null, Reject }
+
+const MAX_DEPTH: usize = 128;
+
+function error_at(read bytes: Slice<u8>, kind: JsonErrorKind, offset: usize): JsonError {
+    let at = position_at(bytes, offset);
+    return JsonError(kind, offset, at.line, at.column);
+}
+
+function position_at(read bytes: Slice<u8>, offset: usize): SourcePosition {
+    let line: usize = 1;
+    let column: usize = 1;
+    let i: usize = 0;
+    while (i < offset) {
+        let b = bytes[i];
+        if (b == 13 || (b == 10 && (i == 0 || bytes[i - 1] != 13))) {
+            line = line + 1;
+            column = 1;
+        } else if (b != 10) {
+            column = column + 1;
+        }
+        i = i + 1;
+    }
+    return SourcePosition(line, column);
+}
+
+function peek(read bytes: Slice<u8>, pos: usize): u8 {
+    if (pos < bytes.len()) {
+        return bytes[pos];
+    }
+    return 0;
+}
+
+@effect_ceiling("none")
+extern(native) function tn_json_space_run(read input: Ptr<u8>, read length: usize): usize;
+
+function whitespace_byte(b: u8): bool {
+    return b == 32 || b == 9 || b == 10 || b == 13;
+}
+
+function space(read bytes: Slice<u8>, write pos: usize): void {
+    while (pos < bytes.len()) {
+        if (!whitespace_byte(bytes[pos])) { return; }
+        pos = pos + 1;
+    }
+}
+
+trusted function space_padded(read bytes: Slice<u8>, write pos: usize): void {
+    let remaining = bytes.len() - pos;
+    if (remaining >= 16 && whitespace_byte(bytes[pos]) && whitespace_byte(bytes[pos + 15])) {
+        let base = Ptr<u8>.from_address(address_of(bytes[pos]));
+        pos = pos + tn_json_space_run(base, remaining);
+    } else {
+        space(bytes, write pos);
+    }
+}
+
+function consume(read bytes: Slice<u8>, write pos: usize, byte: u8): bool {
+    if (peek(bytes, pos) != byte) {
+        return false;
+    }
+    pos = pos + 1;
+    return true;
+}
+
+function literal(read bytes: Slice<u8>, write pos: usize, expected: string): bool {
+    for b of strings.string_view(expected).as_bytes() {
+        if (!consume(bytes, write pos, b)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function digit(b: u8): bool {
+    return b >= 48 && b <= 57;
+}
+
+function digits(read bytes: Slice<u8>, write pos: usize): bool {
+    let start = pos;
+    while (digit(peek(bytes, pos))) {
+        pos = pos + 1;
+    }
+    return pos != start;
+}
+
+function number(read bytes: Slice<u8>, write pos: usize): bool {
+    consume(bytes, write pos, 45);
+    if (consume(bytes, write pos, 48)) {
+        if (digit(peek(bytes, pos))) {
+            return false;
+        }
+    } else if (!digits(bytes, write pos)) {
+        return false;
+    }
+    if (consume(bytes, write pos, 46) && !digits(bytes, write pos)) {
+        return false;
+    }
+    if (consume(bytes, write pos, 101) || consume(bytes, write pos, 69)) {
+        if (!consume(bytes, write pos, 43)) {
+            consume(bytes, write pos, 45);
+        }
+        return digits(bytes, write pos);
+    }
+    return true;
+}
+
+// All callers split on ASCII JSON syntax or use the whole already-validated view.
+trusted function copy_span(read input: strings.StringSlice, start: usize, end: usize): strings.String {
+    return strings.copy_utf8(input.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+}
+
+trusted function append_span(write out: strings.String, read input: strings.StringSlice, start: usize, end: usize): void {
+    if (start != end) {
+        let source = input.bytes.raw_offset(wrapping_cast<i64>(start));
+        strings.push_bytes_unchecked(write out, source, end - start);
+    }
+}
+
+function append_literal(write out: strings.String, value: string): void {
+    out.push_str(strings.string_view(value));
+}
+
+export trusted function number_text(read value: JsonNumber): read strings.StringSlice {
+    return value.lexeme.as_slice();
+}
+
+export trusted function parse_number(read input: strings.StringSlice): Result<JsonNumber, JsonError> {
+    let bytes = input.as_bytes();
+    let pos: usize = 0;
+    if (!number(bytes, write pos) || pos != bytes.len()) {
+        return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos));
+    }
+    return Ok(JsonNumber(input.to_string()));
+}
+
+function hex_digit(b: u8): u32? {
+    let n = wrapping_cast<u32>(b);
+    if (b >= 48 && b <= 57) { return n - 48; }
+    if (b >= 65 && b <= 70) { return n - 55; }
+    if (b >= 97 && b <= 102) { return n - 87; }
+    return none;
+}
+
+function hex_quad(read bytes: Slice<u8>, write pos: usize): u32? {
+    let value: u32 = 0;
+    for i of 0..4 {
+        let d = try hex_digit(peek(bytes, pos)) else { return none; };
+        value = value * 16 + d;
+        pos = pos + 1;
+    }
+    return value;
+}
+
+function escape(read bytes: Slice<u8>, write pos: usize): Result<char, JsonError> {
+    let start = pos - 1;
+    let b = peek(bytes, pos);
+    if (pos == bytes.len()) {
+        return Err(error_at(bytes, JsonErrorKind.UnterminatedString, pos));
+    }
+    pos = pos + 1;
+    match (b) {
+        34 => { return Ok('"'); },
+        92 => { return Ok('\\'); },
+        47 => { return Ok('/'); },
+        98 => { return Ok('\u{8}'); },
+        102 => { return Ok('\u{C}'); },
+        110 => { return Ok('\n'); },
+        114 => { return Ok('\r'); },
+        116 => { return Ok('\t'); },
+        117 => {},
+        _ => { return Err(error_at(bytes, JsonErrorKind.InvalidEscape, pos - 1)); },
+    }
+    let lead = try hex_quad(bytes, write pos) else {
+        return Err(error_at(bytes, JsonErrorKind.InvalidUnicode, pos));
+    };
+    let scalar = lead;
+    if (lead >= 0xD800 && lead <= 0xDBFF) {
+        let tail_start = pos;
+        if (!consume(bytes, write pos, 92) || !consume(bytes, write pos, 117)) {
+            return Err(error_at(bytes, JsonErrorKind.InvalidUnicode, pos));
+        }
+        let tail = try hex_quad(bytes, write pos) else {
+            return Err(error_at(bytes, JsonErrorKind.InvalidUnicode, pos));
+        };
+        if (tail < 0xDC00 || tail > 0xDFFF) {
+            return Err(error_at(bytes, JsonErrorKind.InvalidUnicode, tail_start));
+        }
+        scalar = 0x10000 + (lead - 0xD800) * 1024 + tail - 0xDC00;
+    }
+    let ch = try text.from_scalar(scalar) else {
+        return Err(error_at(bytes, JsonErrorKind.InvalidUnicode, start));
+    };
+    return Ok(ch);
+}
+
+// Skip an ordinary UTF-8 run whole. Only strings containing escapes need a builder.
+function scan_string_run(read bytes: Slice<u8>, write pos: usize): void {
+    while (pos < bytes.len()) {
+        let b = bytes[pos];
+        if (b == 34 || b == 92 || b < 32) {
+            return;
+        }
+        pos = pos + 1;
+    }
+}
+
+function string_error(read bytes: Slice<u8>, pos: usize): JsonError {
+    if (pos == bytes.len()) {
+        return error_at(bytes, JsonErrorKind.UnterminatedString, pos);
+    }
+    return error_at(bytes, JsonErrorKind.ControlInString, pos);
+}
+
+@effect_ceiling("none")
+extern(native) function tn_json_string_run(read input: Ptr<u8>, read length: usize): usize;
+
+trusted function scan_string_run_with_mode(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, use_simd: bool): void {
+    let remaining = bytes.len() - pos;
+    if (use_simd && remaining >= 16) {
+        let base = input.bytes.raw_offset(wrapping_cast<i64>(pos));
+        pos = pos + tn_json_string_run(base, remaining);
+    } else {
+        scan_string_run(bytes, write pos);
+    }
+}
+
+// Return and consume a quote or backslash, leaving an error byte in place.
+function string_stop(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, use_simd: bool): u8 {
+    scan_string_run_with_mode(input, bytes, write pos, use_simd);
+    let stop = peek(bytes, pos);
+    if (stop == 34 || stop == 92) {
+        pos = pos + 1;
+    }
+    return stop;
+}
+
+// Consume the opening quote and scan to the first escape or closing quote.
+function scan_quoted(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, use_simd: bool): u8 {
+    pos = pos + 1;
+    return string_stop(input, bytes, write pos, use_simd);
+}
+
+function json_string(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, use_simd: bool): Result<strings.String, JsonError> {
+    let start = pos + 1;
+    match (scan_quoted(input, bytes, write pos, use_simd)) {
+        34 => { return Ok(copy_span(input, start, pos - 1)); },
+        92 => { return escaped_string(input, bytes, write pos, start, use_simd); },
+        _ => { return Err(string_error(bytes, pos)); },
+    }
+}
+
+// Keep the builder on the escaped path. Plain strings need just one copy.
+function escaped_string(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, start: usize, use_simd: bool): Result<strings.String, JsonError> {
+    let out = strings.String.with_capacity(max(8, pos - start));
+    try append_escaped_string(write out, input, bytes, write pos, start, use_simd) else (let e) { return Err(e); };
+    return Ok(out);
+}
+
+function append_escaped_string(write out: strings.String, read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, start: usize, use_simd: bool): Result<void, JsonError> {
+    append_span(write out, input, start, pos - 1);
+    while (true) {
+        let ch = try escape(bytes, write pos) else (let e) { return Err(e); };
+        text.push_char(write out, ch);
+        let run = pos;
+        scan_string_run_with_mode(input, bytes, write pos, use_simd);
+        append_span(write out, input, run, pos);
+        if (consume(bytes, write pos, 34)) {
+            return Ok(());
+        }
+        if (!consume(bytes, write pos, 92)) {
+            return Err(string_error(bytes, pos));
+        }
+    }
+}
+
+function json_array(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, depth: usize): Result<JsonValue, JsonError> {
+    pos = pos + 1;
+    space_padded(bytes, write pos);
+    let empty = consume(bytes, write pos, 93);
+    let items = arrays.Array<JsonValue>.with_capacity(if (empty) { 0 } else { 4 });
+    if (!empty) {
+        while (true) {
+            let item = try json_value(input, bytes, write pos, depth) else (let e) { return Err(e); };
+            items.push(item);
+            space_padded(bytes, write pos);
+            if (consume(bytes, write pos, 93)) { break; }
+            if (!consume(bytes, write pos, 44)) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedSeparator, pos));
+            }
+            space_padded(bytes, write pos);
+        }
+    }
+    return Ok(JsonValue.Array(items));
+}
+
+function json_object(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, depth: usize): Result<JsonValue, JsonError> {
+    pos = pos + 1;
+    space(bytes, write pos);
+    let empty = consume(bytes, write pos, 125);
+    let members = arrays.Array<JsonMember>.with_capacity(if (empty) { 0 } else { 4 });
+    if (!empty) {
+        while (true) {
+            if (peek(bytes, pos) != 34) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedKey, pos));
+            }
+            let key = try json_string(input, bytes, write pos, true) else (let e) { return Err(e); };
+            space(bytes, write pos);
+            if (!consume(bytes, write pos, 58)) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedColon, pos));
+            }
+            space(bytes, write pos);
+            let value = try json_value(input, bytes, write pos, depth) else (let e) { return Err(e); };
+            members.push(JsonMember(key, value));
+            space(bytes, write pos);
+            if (consume(bytes, write pos, 125)) { break; }
+            if (!consume(bytes, write pos, 44)) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedSeparator, pos));
+            }
+            space(bytes, write pos);
+        }
+    }
+    return Ok(JsonValue.Object(members));
+}
+
+function string_value(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize): Result<JsonValue, JsonError> {
+    let start = pos + 1;
+    match (scan_quoted(input, bytes, write pos, true)) {
+        34 => { return Ok(JsonValue.String(copy_span(input, start, pos - 1))); },
+        92 => { return escaped_string_value(input, bytes, write pos, start); },
+        _ => { return Err(string_error(bytes, pos)); },
+    }
+}
+
+function escaped_string_value(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, start: usize): Result<JsonValue, JsonError> {
+    let value = try escaped_string(input, bytes, write pos, start, true) else (let e) { return Err(e); };
+    return Ok(JsonValue.String(value));
+}
+
+trusted function json_value(read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize, depth: usize): Result<JsonValue, JsonError> {
+    let b = peek(bytes, pos);
+    match (b) {
+        91 => {
+            if (depth == MAX_DEPTH) { return Err(error_at(bytes, JsonErrorKind.DepthLimit, pos)); }
+            return json_array(input, bytes, write pos, depth + 1);
+        },
+        123 => {
+            if (depth == MAX_DEPTH) { return Err(error_at(bytes, JsonErrorKind.DepthLimit, pos)); }
+            return json_object(input, bytes, write pos, depth + 1);
+        },
+        34 => { return string_value(input, bytes, write pos); },
+        110 => {
+            if (literal(bytes, write pos, "null")) { return Ok(JsonValue.Null); }
+            return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos));
+        },
+        116 => {
+            if (literal(bytes, write pos, "true")) { return Ok(JsonValue.Bool(true)); }
+            return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos));
+        },
+        102 => {
+            if (literal(bytes, write pos, "false")) { return Ok(JsonValue.Bool(false)); }
+            return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos));
+        },
+        _ => {
+            if (b == 45 || digit(b)) {
+                let start = pos;
+                if (!number(bytes, write pos)) {
+                    return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos));
+                }
+                return Ok(JsonValue.Number(JsonNumber(copy_span(input, start, pos))));
+            }
+            return Err(error_at(bytes, JsonErrorKind.ExpectedValue, pos));
+        },
+    }
+}
+
+export function parse(read input: string): Result<JsonValue, JsonError> {
+    return parse_slice(strings.string_view(input));
+}
+
+export function parse_slice(read input: strings.StringSlice): Result<JsonValue, JsonError> {
+    let bytes = input.as_bytes();
+    let pos: usize = 0;
+    space_padded(bytes, write pos);
+    let value = try json_value(input, bytes, write pos, 0) else (let e) { return Err(e); };
+    space_padded(bytes, write pos);
+    if (pos != bytes.len()) {
+        return Err(error_at(bytes, JsonErrorKind.TrailingInput, pos));
+    }
+    return Ok(value);
+}
+
+export function parse_bytes(read input: arrays.Array<u8>): Result<JsonValue, JsonError> {
+    let bytes = input.slice();
+    let validated = try strings.StringSlice.from_utf8(bytes) else (let e) {
+        match (e) {
+            .InvalidUtf8(at) => { return Err(error_at(bytes, JsonErrorKind.InvalidUtf8, at)); },
+        }
+    };
+    return parse_slice(validated);
+}
+
+internal function write_string(write out: strings.String, read value: strings.StringSlice): void {
+    let hex = strings.string_view("0123456789abcdef");
+    let bytes = value.as_bytes();
+    append_literal(write out, "\"");
+    let start: usize = 0;
+    let i: usize = 0;
+    while (i < bytes.len()) {
+        scan_string_run_with_mode(value, bytes, write i, true);
+        if (i == bytes.len()) { break; }
+        let b = bytes[i];
+        if (b == 34 || b == 92 || b < 32) {
+            append_span(write out, value, start, i);
+            match (b) {
+                34 => { append_literal(write out, "\\\""); },
+                92 => { append_literal(write out, "\\\\"); },
+                8 => { append_literal(write out, "\\b"); },
+                9 => { append_literal(write out, "\\t"); },
+                10 => { append_literal(write out, "\\n"); },
+                12 => { append_literal(write out, "\\f"); },
+                13 => { append_literal(write out, "\\r"); },
+                _ => {
+                    let n = wrapping_cast<usize>(b);
+                    append_literal(write out, "\\u00");
+                    append_span(write out, hex, n / 16, n / 16 + 1);
+                    append_span(write out, hex, n % 16, n % 16 + 1);
+                },
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    append_span(write out, value, start, i);
+    append_literal(write out, "\"");
+}
+
+internal function write_object(write out: strings.String, read members: arrays.Array<JsonMember>, depth: usize): bool {
+    if (depth == MAX_DEPTH) { return false; }
+    append_literal(write out, "{");
+    let entries = members.slice();
+    let i: usize = 0;
+    while (i < entries.len()) {
+        if (i != 0) { append_literal(write out, ","); }
+        write_string(write out, entries[i].key.as_slice());
+        append_literal(write out, ":");
+        if (!write_value(write out, entries[i].value, depth + 1)) { return false; }
+        i = i + 1;
+    }
+    append_literal(write out, "}");
+    return true;
+}
+
+internal trusted function write_value(write out: strings.String, read value: JsonValue, depth: usize): bool {
+    match (value) {
+        .Null => { append_literal(write out, "null"); },
+        .Bool(flag) => {
+            if (flag) { append_literal(write out, "true"); }
+            else { append_literal(write out, "false"); }
+        },
+        .Number(n) => { out.push_str(n.lexeme.as_slice()); },
+        .String(s) => { write_string(write out, s.as_slice()); },
+        .Array(items) => {
+            if (depth == MAX_DEPTH) { return false; }
+            append_literal(write out, "[");
+            let elements = items.slice();
+            let i: usize = 0;
+            while (i < elements.len()) {
+                if (i != 0) { append_literal(write out, ","); }
+                if (!write_value(write out, elements[i], depth + 1)) { return false; }
+                i = i + 1;
+            }
+            append_literal(write out, "]");
+        },
+        .Object(members) => {
+            return write_object(write out, members, depth);
+        },
+    }
+    return true;
+}
+
+export function stringify(read value: JsonValue): Result<strings.String, JsonWriteError> {
+    let out = strings.String.new();
+    if (!write_value(write out, value, 0)) {
+        return Err(JsonWriteError.DepthLimit);
+    }
+    return Ok(out);
+}
+
+// Internal cursor for consumers that materialize their own values. The source
+// stays borrowed for the lifetime of the reader; tokens contain offsets only.
+@trusted_access
+@borrowed_resource("cursor")
+export struct TokenReader {
+    input: strings.StringSlice,
+    pos: usize,
+    depth: usize,
+    use_simd: bool,
+}
+
+@trusted_access
+export struct Token {
+    start: usize,
+    end: usize,
+    tag: u8,
+    escaped: bool,
+}
+
+internal trusted function token_reader(read input: string): read TokenReader {
+    return token_reader_slice(strings.string_view(input));
+}
+
+internal trusted function token_reader_slice(read input: strings.StringSlice): read TokenReader {
+    return TokenReader(input, 0, 0, true);
+}
+
+internal trusted function scalar_token_reader_slice(read input: strings.StringSlice): read TokenReader {
+    return TokenReader(input, 0, 0, false);
+}
+
+internal trusted function token_reader_with_simd(read input: string, use_simd: bool): read TokenReader {
+    return TokenReader(strings.string_view(input), 0, 0, use_simd);
+}
+
+export trusted function token_tag(read token: Token): u8 {
+    return token.tag;
+}
+
+export trusted function token_error(read reader: TokenReader, read token: Token, kind: JsonErrorKind): JsonError {
+    return error_at(reader.input.as_bytes(), kind, min(token.start, reader.input.len()));
+}
+
+// Tags are the leading byte of punctuation, strings and keywords. All numbers
+// use 48 ('0'), and the end of input is 0.
+export trusted function next_token(write reader: TokenReader): Result<Token, JsonError> {
+    let bytes = reader.input.as_bytes();
+    let pos = reader.pos;
+    space(bytes, write pos);
+    let start = pos;
+    let tag: u8 = peek(bytes, start);
+    if (start == bytes.len()) {
+        reader.pos = start;
+        return Ok(Token(start, start, 0, false));
+    }
+    let escaped = false;
+    match (tag) {
+        123 | 91 => {
+            if (reader.depth == MAX_DEPTH) {
+                return Err(error_at(bytes, JsonErrorKind.DepthLimit, start));
+            }
+            reader.depth = reader.depth + 1;
+            pos = pos + 1;
+        },
+        125 | 93 => {
+            if (reader.depth > 0) { reader.depth = reader.depth - 1; }
+            pos = pos + 1;
+        },
+        58 | 44 => { pos = pos + 1; },
+        34 => {
+            pos = pos + 1;
+            let stop = string_stop(reader.input, bytes, write pos, reader.use_simd);
+            escaped = stop == 92;
+            if (stop != 34) {
+                let end = stop;
+                while (end == 92) {
+                    try escape(bytes, write pos) else (let e) { return Err(e); };
+                    end = string_stop(reader.input, bytes, write pos, reader.use_simd);
+                }
+                if (end != 34) { return Err(string_error(bytes, pos)); }
+            }
+        },
+        110 => {
+            if (!literal(bytes, write pos, "null")) {
+                return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos));
+            }
+        },
+        116 => {
+            if (!literal(bytes, write pos, "true")) {
+                return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos));
+            }
+        },
+        102 => {
+            if (!literal(bytes, write pos, "false")) {
+                return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos));
+            }
+        },
+        _ => {
+            if (tag != 45 && !digit(tag)) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedValue, start));
+            }
+            if (!number(bytes, write pos)) {
+                return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos));
+            }
+            tag = 48;
+        },
+    }
+    reader.pos = pos;
+    return Ok(Token(start, pos, tag, escaped));
+}
+
+export function expect_token(write reader: TokenReader, tag: u8, kind: JsonErrorKind): Result<Token, JsonError> {
+    let token = try next_token(write reader) else (let e) { return Err(e); };
+    if (token_tag(token) != tag) { return Err(token_error(reader, token, kind)); }
+    return Ok(token);
+}
+
+// A member's colon is grammar, so consume the byte without creating a token.
+internal trusted function next_member_value(write reader: TokenReader): Result<Token, JsonError> {
+    let bytes = reader.input.as_bytes();
+    let pos = reader.pos;
+    space(bytes, write pos);
+    if (!consume(bytes, write pos, 58)) {
+        return Err(error_at(bytes, JsonErrorKind.ExpectedColon, pos));
+    }
+    reader.pos = pos;
+    return next_token(write reader);
+}
+
+// The caller owns the opening token and supplies its closing delimiter.
+// True means a comma was consumed and another item must follow.
+export trusted function token_container_more(write reader: TokenReader, close: u8): Result<bool, JsonError> {
+    let bytes = reader.input.as_bytes();
+    let pos = reader.pos;
+    space(bytes, write pos);
+    let tag = peek(bytes, pos);
+    if (tag == 44) {
+        reader.pos = pos + 1;
+        return Ok(true);
+    }
+    if ((close == 93 || close == 125) && tag == close && reader.depth > 0) {
+        reader.pos = pos + 1;
+        reader.depth = reader.depth - 1;
+        return Ok(false);
+    }
+    return Err(error_at(bytes, JsonErrorKind.ExpectedSeparator, pos));
+}
+
+internal trusted function finish_tokens(write reader: TokenReader): Result<void, JsonError> {
+    let pos = reader.pos;
+    let bytes = reader.input.as_bytes();
+    space_padded(bytes, write pos);
+    if (pos != bytes.len()) { return Err(error_at(bytes, JsonErrorKind.TrailingInput, pos)); }
+    return Ok(());
+}
+
+// Walk the entire grammar. Lexing validates strings, escapes, and numbers
+// even when the caller skips them without materializing a value.
+export function skip_token_value(write reader: TokenReader, read first: Token): Result<void, JsonError> {
+    let tag = token_tag(first);
+    if (tag == 34 || tag == 48 || tag == 110 || tag == 116 || tag == 102) {
+        return Ok(());
+    }
+    if (tag != 123 && tag != 91) {
+        return Err(token_error(reader, first, JsonErrorKind.ExpectedValue));
+    }
+    return skip_container(write reader, tag);
+}
+
+// Consume common leaf tokens without constructing a Token or recursing.
+// Keep the lexer as the authority for escapes, literals, depth and errors.
+trusted function skip_container(write reader: TokenReader, tag: u8): Result<void, JsonError> {
+    let bytes = reader.input.as_bytes();
+    let pos = reader.pos;
+    let close: u8 = if (tag == 123) { 125 } else { 93 };
+    space(bytes, write pos);
+    if (!consume(bytes, write pos, close)) {
+        while (true) {
+            if (tag == 123) {
+                let key = pos;
+                if (peek(bytes, pos) != 34 || scan_quoted(reader.input, bytes, write pos, reader.use_simd) != 34) {
+                    reader.pos = key;
+                    let name = try expect_token(write reader, 34, JsonErrorKind.ExpectedKey) else return;
+                    pos = reader.pos;
+                }
+                space(bytes, write pos);
+                if (!consume(bytes, write pos, 58)) { return Err(error_at(bytes, JsonErrorKind.ExpectedColon, pos)); }
+                space(bytes, write pos);
+            }
+            let start = pos;
+            let c = peek(bytes, pos);
+            if (c == 45 || digit(c)) {
+                if (!number(bytes, write pos)) { return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos)); }
+            } else if (c != 34 || scan_quoted(reader.input, bytes, write pos, reader.use_simd) != 34) {
+                reader.pos = start;
+                let value = try next_token(write reader) else return;
+                try skip_token_value(write reader, value) else return;
+                pos = reader.pos;
+            }
+            space(bytes, write pos);
+            if (consume(bytes, write pos, close)) { break; }
+            if (!consume(bytes, write pos, 44)) { return Err(error_at(bytes, JsonErrorKind.ExpectedSeparator, pos)); }
+            space(bytes, write pos);
+        }
+    }
+    reader.depth = reader.depth - 1;
+    reader.pos = pos;
+    return Ok(());
+}
+
+export trusted function token_string(read reader: TokenReader, read token: Token): Result<strings.String, JsonError> {
+    let bytes = reader.input.as_bytes();
+    if (!is_string_token(bytes, token)) {
+        return Err(token_error(reader, token, JsonErrorKind.ExpectedValue));
+    }
+    if (!token.escaped) {
+        return Ok(copy_span(reader.input, token.start + 1, token.end - 1));
+    }
+    let pos = token.start;
+    return json_string(reader.input, bytes, write pos, false);
+}
+
+trusted function is_string_token(read bytes: Slice<u8>, read token: Token): bool {
+    return token.tag == 34 && token.end <= bytes.len() && token.start < token.end
+        && bytes[token.start] == 34 && bytes[token.end - 1] == 34;
+}
+
+internal trusted function token_string_with_allocator(read reader: TokenReader, read token: Token, write alloc: allocator.Allocator): Result<strings.String, JsonError> {
+    let bytes = reader.input.as_bytes();
+    if (!is_string_token(bytes, token)) {
+        return Err(token_error(reader, token, JsonErrorKind.ExpectedValue));
+    }
+    let start = token.start + 1;
+    let length = token.end - 1 - start;
+    if (!token.escaped) {
+        let source = reader.input.bytes.raw_offset(wrapping_cast<i64>(start));
+        return Ok(strings.copy_utf8_with_allocator(source, length, write alloc));
+    }
+    // Decoding escapes never expands beyond the encoded byte count.
+    return fill_escaped_token_string(
+        strings.with_allocator_capacity(write alloc, length), reader.input, bytes, start,
+    );
+}
+
+// The moved owner is populated in place and dropped if escape decoding fails.
+function fill_escaped_token_string(move output: strings.String, read input: strings.StringSlice, read bytes: Slice<u8>, start: usize): Result<strings.String, JsonError> {
+    let pos = start;
+    scan_string_run(bytes, write pos);
+    if (!consume(bytes, write pos, 92)) {
+        return Err(string_error(bytes, pos));
+    }
+    try append_escaped_string(write output, input, bytes, write pos, start, false) else (let e) { return Err(e); };
+    return Ok(output);
+}
+
+function key_hash(read view: strings.StringSlice): u32 {
+    let hash: u32 = 2166136261;
+    for b of view.as_bytes() {
+        hash = wrapping_mul(hash ^ wrapping_cast<u32>(b), 16777619);
+    }
+    return hash;
+}
+
+internal trusted function token_key_hash(read reader: TokenReader, read token: Token): Result<u32, JsonError> {
+    if (token.tag == 34 && !token.escaped) {
+        let view = try reader.input.slice(token.start + 1, token.end - 1) else {
+            return Err(token_error(reader, token, JsonErrorKind.ExpectedKey));
+        };
+        return Ok(key_hash(view));
+    }
+    let key = try token_string(reader, token) else (let e) { return Err(e); };
+    return Ok(key_hash(key.as_slice()));
+}
+
+export trusted function token_key_is(read reader: TokenReader, read token: Token, expected: string): bool {
+    let name = strings.string_view(expected);
+    if (token.tag == 34 && !token.escaped) {
+        let view = try reader.input.slice(token.start + 1, token.end - 1) else { return false; };
+        return view.equals(name);
+    }
+    let key = try token_string(reader, token) else { return false; };
+    return key.as_slice().equals(name);
+}
+
+export trusted function token_integer(read reader: TokenReader, read token: Token): Result<i64, JsonError> {
+    if (token.tag != 48 || token.end > reader.input.len() || token.start >= token.end) {
+        return Err(token_error(reader, token, JsonErrorKind.ExpectedValue));
+    }
+    let bytes = reader.input.as_bytes();
+    let pos = token.start;
+    let negative = consume(bytes, write pos, 45);
+    let limit: u64 = if (negative) { 9223372036854775808 } else { 9223372036854775807 };
+    let value: u64 = 0;
+    while (pos < token.end) {
+        let b = bytes[pos];
+        if (!digit(b)) { return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos)); }
+        let d = wrapping_cast<u64>(b - 48);
+        if (value > (limit - d) / 10) {
+            return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos));
+        }
+        value = value * 10 + d;
+        pos = pos + 1;
+    }
+    if (value == 9223372036854775808) { return Ok(-9223372036854775807 - 1); }
+    let magnitude = wrapping_cast<i64>(value);
+    if (negative) { return Ok(-magnitude); }
+    return Ok(magnitude);
+}
+
+export trusted function token_float(read reader: TokenReader, read token: Token): Result<f64, JsonError> {
+    if (token.tag != 48 || token.end > reader.input.len() || token.start >= token.end) {
+        return Err(token_error(reader, token, JsonErrorKind.ExpectedValue));
+    }
+    let value = numeric.parse_f64_span(reader.input.bytes.address() + token.start, token.end - token.start);
+    if (value - value != 0.0) {
+        return Err(token_error(reader, token, JsonErrorKind.InvalidNumber));
+    }
+    return Ok(value);
+}
+
+export enum JsonDecodeError {
+    ExpectedObject,
+    MissingField(string),
+    DuplicateField(string),
+    InvalidField(string),
+    InvalidValue,
+    UnknownField(strings.String),
+}
+
+export interface ToJson {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function to_json(read self): JsonValue;
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function valid_json_keys(read tree: JsonValue, read value: Self): bool { return true; }
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function finite_json(read tree: JsonValue, read value: Self): bool { return true; }
+}
+
+export interface FromJson {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function from_json(read value: JsonValue): Result<Self, JsonDecodeError>;
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function from_json_detailed(read value: JsonValue, expected: string): Result<Self, JsonDecodeIssue> {
+        let got = try Self.from_json(value) else (let e) {
+            return Err(issue(e, expected, value_kind(value), ""));
+        };
+        return Ok(got);
+    }
+}
+
+export function to_value<T: ToJson>(read value: T): JsonValue {
+    return value.to_json();
+}
+
+export function from_value<T: FromJson>(read value: JsonValue): Result<T, JsonDecodeError> {
+    return T.from_json(value);
+}
+
+export function put_field<T: ToJson>(write fields: arrays.Array<JsonMember>, key: string, read value: T): void {
+    fields.push(JsonMember(strings.string_view(key).to_string(), value.to_json()));
+}
+
+export function put_optional<T: ToJson>(write fields: arrays.Array<JsonMember>, key: string, read value: T?): void {
+    match (value) {
+        some(field) => { put_field<T>(write fields, key, field); },
+        none => {},
+    }
+}
+
+function find_field(read fields: arrays.Array<JsonMember>, key: string): Result<usize?, JsonDecodeError> {
+    let index: usize? = none;
+    let name = strings.string_view(key);
+    let entries = fields.slice();
+    let i: usize = 0;
+    while (i < entries.len()) {
+        if (entries[i].key.as_slice().equals(name)) {
+            match (index) {
+                some(previous) => { return Err(JsonDecodeError.DuplicateField(key)); },
+                none => { index = i; },
+            }
+        }
+        i = i + 1;
+    }
+    return Ok(index);
+}
+
+function decode_present<T: FromJson>(read value: JsonValue, key: string): Result<T, JsonDecodeError> {
+    let result = try T.from_json(value) else { return Err(JsonDecodeError.InvalidField(key)); };
+    return Ok(result);
+}
+
+export function required_field<T: FromJson>(read value: JsonValue, key: string): Result<T, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            match (index) {
+                some(i) => {
+                    let entries = fields.slice();
+                    return decode_present<T>(entries[i].value, key);
+                },
+                none => { return Err(JsonDecodeError.MissingField(key)); },
+            }
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+function is_null(read value: JsonValue): bool {
+    match (value) {
+        .Null => { return true; },
+        _ => { return false; },
+    }
+}
+
+export function optional_field<T: FromJson>(read value: JsonValue, key: string): Result<T?, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            match (index) {
+                some(i) => {
+                    let entries = fields.slice();
+                    if (is_null(entries[i].value)) { return Ok(none); }
+                    let field = try decode_present<T>(entries[i].value, key) else (let e) { return Err(e); };
+                    let present: T? = field;
+                    return Ok(present);
+                },
+                none => { return Ok(none); },
+            }
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+export function field_or<T: FromJson>(read value: JsonValue, key: string, move fallback: T): Result<T, JsonDecodeError> {
+    let field = try required_field<T>(value, key) else (let error) {
+        match (error) {
+            .MissingField(_) => { return Ok(fallback); },
+            _ => { return Err(error); },
+        }
+    };
+    return Ok(field);
+}
+
+
+export enum JsonFieldPlanError {
+    TooManyFields,
+    DuplicateName(string),
+}
+
+@trusted_access
+export struct JsonFieldPlan {
+    names: [string; 64],
+    hashes: [u32; 64],
+    table: [u8; 128],
+    count: usize,
+}
+
+@trusted_access
+export struct JsonSelectedFields {
+    indices: [usize; 64],
+    seen: u64,
+    repeated: u64,
+}
+
+// A reusable key table. Hashes select candidates; equality resolves collisions.
+export function plan_fields(read names: arrays.Array<string>): Result<JsonFieldPlan, JsonFieldPlanError> {
+    if (names.len() > 64) { return Err(JsonFieldPlanError.TooManyFields); }
+    let entries = names.slice();
+    let keys: [string; 64] = [""; 64];
+    let hashes: [u32; 64] = [0; 64];
+    let table: [u8; 128] = [0; 128];
+    for i of 0..entries.len() {
+        let key = strings.string_view(entries[i]);
+        let hash = key_hash(key);
+        let slot = wrapping_cast<usize>(hash & 127);
+        while (table[slot] != 0) {
+            let previous = wrapping_cast<usize>(table[slot]) - 1;
+            if (hashes[previous] == hash && key.equals(strings.string_view(keys[previous]))) {
+                return Err(JsonFieldPlanError.DuplicateName(entries[i]));
+            }
+            slot = (slot + 1) & 127;
+        }
+        keys[i] = entries[i];
+        hashes[i] = hash;
+        table[slot] = wrapping_cast<u8>(i + 1);
+    }
+    return Ok(JsonFieldPlan(keys, hashes, table, entries.len()));
+}
+
+// The result contains indices only. Use it with the same plan and unchanged object.
+export function select_fields(read plan: JsonFieldPlan, read value: JsonValue): Result<JsonSelectedFields, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => {
+            let indices: [usize; 64] = [0; 64];
+            let seen: u64 = 0;
+            let repeated: u64 = 0;
+            let entries = fields.slice();
+            for i of 0..entries.len() {
+                let key = entries[i].key.as_slice();
+                let hash = key_hash(key);
+                let slot = wrapping_cast<usize>(hash & 127);
+                while (plan.table[slot] != 0) {
+                    let field = wrapping_cast<usize>(plan.table[slot]) - 1;
+                    if (plan.hashes[field] == hash && key.equals(strings.string_view(plan.names[field]))) {
+                        let bit = wrapping_cast<u64>(1) << wrapping_cast<u64>(field);
+                        if ((seen & bit) != 0) {
+                            repeated = repeated | bit;
+                        } else {
+                            indices[field] = i;
+                            seen = seen | bit;
+                        }
+                        break;
+                    }
+                    slot = (slot + 1) & 127;
+                }
+            }
+            return Ok(JsonSelectedFields(indices, seen, repeated));
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+function selected_index(read plan: JsonFieldPlan, read selected: JsonSelectedFields, field: usize): Result<usize?, JsonDecodeError> {
+    if (field >= plan.count) { return Err(JsonDecodeError.InvalidValue); }
+    let bit = wrapping_cast<u64>(1) << wrapping_cast<u64>(field);
+    if ((selected.repeated & bit) != 0) { return Err(JsonDecodeError.DuplicateField(plan.names[field])); }
+    if ((selected.seen & bit) == 0) { return Ok(none); }
+    return Ok(selected.indices[field]);
+}
+
+export function selected_required<T: FromJson>(read plan: JsonFieldPlan, read selected: JsonSelectedFields, read value: JsonValue, field: usize): Result<T, JsonDecodeError> {
+    let index = try selected_index(plan, selected, field) else (let e) { return Err(e); };
+    let at = try index else { return Err(JsonDecodeError.MissingField(plan.names[field])); };
+    match (value) {
+        .Object(fields) => {
+            let entries = fields.slice();
+            if (at >= entries.len()) { return Err(JsonDecodeError.InvalidValue); }
+            return decode_present<T>(entries[at].value, plan.names[field]);
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+export function selected_optional<T: FromJson>(read plan: JsonFieldPlan, read selected: JsonSelectedFields, read value: JsonValue, field: usize): Result<T?, JsonDecodeError> {
+    let index = try selected_index(plan, selected, field) else (let e) { return Err(e); };
+    let at = try index else { return Ok(none); };
+    match (value) {
+        .Object(fields) => {
+            let entries = fields.slice();
+            if (at >= entries.len()) { return Err(JsonDecodeError.InvalidValue); }
+            if (is_null(entries[at].value)) { return Ok(none); }
+            let got = try decode_present<T>(entries[at].value, plan.names[field]) else (let e) { return Err(e); };
+            let present: T? = got;
+            return Ok(present);
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+export function selected_or<T: FromJson>(read plan: JsonFieldPlan, read selected: JsonSelectedFields, read value: JsonValue, field: usize, move fallback: T): Result<T, JsonDecodeError> {
+    let got = try selected_required<T>(plan, selected, value, field) else (let error) {
+        match (error) {
+            .MissingField(_) => { return Ok(fallback); },
+            _ => { return Err(error); },
+        }
+    };
+    return Ok(got);
+}
+
+bool implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return JsonValue.Bool(self);
+    }
+
+    function from_json(read value: JsonValue): Result<bool, JsonDecodeError> {
+        match (value) {
+            .Bool(inner) => {
+                return Ok(inner);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.Date implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        let encoded = try dates.format_iso(self) else { return JsonValue.Null; };
+        return JsonValue.String(encoded);
+    }
+
+    function from_json(read value: JsonValue): Result<dates.Date, JsonDecodeError> {
+        match (value) {
+            .String(s) => {
+                let parsed = try dates.parse_iso_date_slice(s.as_slice()) else { return Err(JsonDecodeError.InvalidValue); };
+                return Ok(parsed);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.DateTime implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        let encoded = try dates.format_iso(self) else { return JsonValue.Null; };
+        return JsonValue.String(encoded);
+    }
+
+    function from_json(read value: JsonValue): Result<dates.DateTime, JsonDecodeError> {
+        match (value) {
+            .String(s) => {
+                let parsed = try dates.parse_iso_date_time_slice(s.as_slice()) else { return Err(JsonDecodeError.InvalidValue); };
+                return Ok(parsed);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.OffsetDateTime implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        let encoded = try dates.format_iso(self) else { return JsonValue.Null; };
+        return JsonValue.String(encoded);
+    }
+
+    function from_json(read value: JsonValue): Result<dates.OffsetDateTime, JsonDecodeError> {
+        match (value) {
+            .String(s) => {
+                let parsed = try dates.parse_iso_offset_slice(s.as_slice()) else { return Err(JsonDecodeError.InvalidValue); };
+                return Ok(parsed);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.Timestamp implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        let encoded = try dates.format_iso(self) else { return JsonValue.Null; };
+        return JsonValue.String(encoded);
+    }
+
+    function from_json(read value: JsonValue): Result<dates.Timestamp, JsonDecodeError> {
+        match (value) {
+            .String(s) => {
+                let parsed = try dates.parse_iso_offset_slice(s.as_slice()) else { return Err(JsonDecodeError.InvalidValue); };
+                let instant = try dates.to_timestamp(parsed) else { return Err(JsonDecodeError.InvalidValue); };
+                return Ok(instant);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+strings.String implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return JsonValue.String(self.as_slice().to_string());
+    }
+
+    function from_json(read value: JsonValue): Result<strings.String, JsonDecodeError> {
+        match (value) {
+            .String(inner) => {
+                return Ok(inner.as_slice().to_string());
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+i64 implements ToJson, FromJson {
+    trusted function to_json(read self): JsonValue {
+        return integer_value(self);
+    }
+
+    trusted function from_json(read value: JsonValue): Result<i64, JsonDecodeError> {
+        match (value) {
+            .Number(inner) => {
+                let view = inner.lexeme.as_slice();
+                let reader = token_reader_slice(view);
+                let number = try token_integer(reader, Token(0, view.len(), 48, false)) else {
+                    return Err(JsonDecodeError.InvalidValue);
+                };
+                return Ok(number);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+// The sign and magnitude of every i64 fit in 20 ASCII bytes.
+function integer_digits(value: i64, write digits: [u8; 20]): usize {
+    let start: usize = 20;
+    let magnitude = wrapping_cast<u64>(value);
+    if (value < 0) {
+        magnitude = wrapping_cast<u64>(-(value + 1)) + 1;
+    }
+    while (true) {
+        start = start - 1;
+        digits[start] = wrapping_cast<u8>(magnitude % 10) + 48;
+        magnitude = magnitude / 10;
+        if (magnitude == 0) { break; }
+    }
+    if (value < 0) {
+        start = start - 1;
+        digits[start] = 45;
+    }
+    return start;
+}
+
+trusted function integer_value(value: i64): JsonValue {
+    let digits: [u8; 20] = [0; 20];
+    let start = integer_digits(value, write digits);
+    let first = Ptr<u8>.from_address(address_of(digits)).raw_offset(wrapping_cast<i64>(start));
+    return JsonValue.Number(JsonNumber(strings.copy_utf8(first, 20 - start)));
+}
+
+// Copy the initialized suffix while its local backing array is live.
+internal trusted function write_integer(write out: strings.String, value: i64): void {
+    let digits: [u8; 20] = [0; 20];
+    let start = integer_digits(value, write digits);
+    let first = Ptr<u8>.from_address(address_of(digits)).raw_offset(wrapping_cast<i64>(start));
+    strings.push_bytes_unchecked(write out, first, 20 - start);
+}
+
+
+export enum JsonNodeKind {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array,
+    Object,
+}
+
+@trusted_access
+export struct JsonNode {
+    index: usize,
+    limit: usize,
+    member: bool,
+}
+
+@trusted_access
+export struct JsonText {
+    index: usize,
+}
+
+@trusted_access
+export struct JsonDocumentEntry {
+    start: usize,
+    length: usize,
+    next: usize,
+    tag: u8,
+}
+
+@trusted_access
+export struct JsonCompactEntry {
+    offset: u32,
+    length: u32,
+    tag: u32,
+}
+
+@trusted_access
+export struct JsonDocumentNodes {
+    compact: arrays.Array<JsonCompactEntry>,
+    wide: arrays.Array<JsonDocumentEntry>,
+    wide_offsets: bool,
+}
+
+internal function document_uses_wide_offsets(length: usize): bool {
+    return length > 4294967295;
+}
+
+trusted function document_nodes_len(read nodes: JsonDocumentNodes): usize {
+    if (nodes.wide_offsets) { return nodes.wide.len(); }
+    return nodes.compact.len();
+}
+
+trusted function compact_entry(entry: JsonDocumentEntry): JsonCompactEntry {
+    // A compact document has at most one entry per input byte. Its decoded
+    // text never expands, so offsets, counts and one-past indices all fit.
+    let offset = if (entry.tag == 91 || entry.tag == 123) { entry.next } else { entry.start };
+    return JsonCompactEntry(wrapping_cast<u32>(offset), wrapping_cast<u32>(entry.length), wrapping_cast<u32>(entry.tag));
+}
+
+trusted function document_push_node(write nodes: JsonDocumentNodes, entry: JsonDocumentEntry): void {
+    if (nodes.wide_offsets) {
+        nodes.wide.push(entry);
+    } else {
+        nodes.compact.push(compact_entry(entry));
+    }
+}
+
+trusted function document_replace_node(write nodes: JsonDocumentNodes, index: usize, entry: JsonDocumentEntry): void {
+    if (nodes.wide_offsets) {
+        let write entries = nodes.wide.slice_mut();
+        entries[index] = entry;
+    } else {
+        let write entries = nodes.compact.slice_mut();
+        entries[index] = compact_entry(entry);
+    }
+}
+
+trusted function document_node_at(read nodes: JsonDocumentNodes, index: usize): JsonDocumentEntry {
+    if (nodes.wide_offsets) { return nodes.wide.slice()[index]; }
+    let value = nodes.compact.slice()[index];
+    let tag = wrapping_cast<u8>(value.tag);
+    let offset = wrapping_cast<usize>(value.offset);
+    let length = wrapping_cast<usize>(value.length);
+    if (tag == 91 || tag == 123) {
+        return JsonDocumentEntry(0, length, offset, tag);
+    }
+    return JsonDocumentEntry(offset, length, index + 1, tag);
+}
+
+const DOCUMENT_DECODED_STRING: u8 = 1;
+
+@trusted_access
+export struct JsonDocument {
+    // Field drops run in reverse order so arena-backed buffers are released
+    // before the arena at its stable address.
+    arena: unique.UniquePtr<scratch.ArenaAllocator>,
+    entries: JsonDocumentNodes,
+    index: arrays.Array<u64>,
+    source: strings.String,
+    decoded: strings.String,
+}
+
+export function parse_document(read input: string): Result<JsonDocument, JsonError> {
+    return parse_document_slice(strings.string_view(input));
+}
+
+
+
+
+export function parse_document_slice(read input: strings.StringSlice): Result<JsonDocument, JsonError> {
+    return parse_document_input(input, none);
+}
+
+export function parse_document_owned(move input: strings.String): Result<JsonDocument, JsonError> {
+    return parse_document_input(strings.string_view(""), move input);
+}
+
+export function reparse_document(write doc: JsonDocument, read input: string): Result<void, JsonError> {
+    return reparse_document_slice(write doc, strings.string_view(input));
+}
+
+export trusted function reparse_document_slice(write doc: JsonDocument, read input: strings.StringSlice): Result<void, JsonError> {
+    doc.entries.compact.clear();
+    doc.entries.wide.clear();
+    doc.entries.wide_offsets = document_uses_wide_offsets(input.len());
+    doc.decoded.clear();
+    doc.source.clear();
+    build_document_index(write doc.index, input);
+    try fill_document(write doc.entries, write doc.decoded, input, doc.index.ptr.address()) else (let e) {
+        // Keep the buffers for a retry and expose a valid null document.
+        doc.entries.compact.clear();
+        doc.entries.wide.clear();
+        doc.decoded.clear();
+        document_push_node(write doc.entries, JsonDocumentEntry(0, 0, 1, 110));
+        return Err(e);
+    };
+    doc.source.push_str(input);
+    return Ok(());
+}
+
+trusted function parse_document_input(read input: strings.StringSlice, move owned: strings.String?): Result<JsonDocument, JsonError> {
+    let text = match (owned) {
+        some(source) => source.as_slice(),
+        none => input,
+    };
+    // Room for the initial node table, decoded text, and any copied input.
+    let estimated = max(16, min(65536, text.len() / 20));
+    let index_words = structural_word_count(text.len());
+    let text_bytes = min(text.len(), 1048576);
+    let decoded_capacity = min(65536, text_bytes / 8);
+    let source_bytes = min(input.len(), 1048576);
+    let wide = document_uses_wide_offsets(text.len());
+    let entry_size = if (wide) { JsonDocumentEntry.size_of() } else { JsonCompactEntry.size_of() };
+    let chunk = max(4096, estimated * entry_size + source_bytes + decoded_capacity + index_words * 8);
+    let write system = allocator.SystemAllocator();
+    let arena = unique.UniquePtr<scratch.ArenaAllocator>.with_allocator(
+        write system, scratch.ArenaAllocator.new(chunk),
+    );
+    let write storage = arena.deref_write();
+    let index = arrays.with_allocator_capacity<u64>(write storage, index_words);
+    let count = build_document_index(write index, text);
+    let capacity = max(1, min(65536, count));
+    let compact = arrays.with_allocator_capacity<JsonCompactEntry>(write storage, if (wide) { 0 } else { capacity });
+    let large = arrays.with_allocator_capacity<JsonDocumentEntry>(write storage, if (wide) { capacity } else { 0 });
+    let entries = JsonDocumentNodes(compact, large, wide);
+    let decoded = strings.with_allocator_capacity(write storage, decoded_capacity);
+    // Join the parse outcomes before returning so the owned document is built
+    // directly into the result. Returning a named intermediate promotes it.
+    return match (fill_document(write entries, write decoded, text, index.ptr.address())) {
+        Ok(_) => {
+            let source = try owned else strings.copy_utf8_with_allocator(input.bytes, input.len(), write storage);
+            let doc = JsonDocument(arena, entries, index, source, decoded);
+            Ok(doc)
+        },
+        Err(e) => Err(e),
+    };
+}
+
+@effect_ceiling("none")
+extern(native) function tn_json_structural_index(read source: usize, read length: usize, read output: usize): usize;
+
+@effect_ceiling("none")
+extern(native) function tn_json_next_structural(read index: usize, read length: usize, read pos: usize): usize;
+
+struct DocumentReader {
+    input: strings.StringSlice,
+    pos: usize,
+    depth: usize,
+    index: usize,
+}
+
+function structural_word_count(length: usize): usize {
+    return length / 64 + (if (length % 64 == 0) { 0 } else { 1 });
+}
+
+trusted function build_document_index(write index: arrays.Array<u64>, read input: strings.StringSlice): usize {
+    let count = structural_word_count(input.len());
+    if (count > index.capacity()) {
+        index.clear();
+        index.reserve(count);
+    }
+    // The array owns raw scratch capacity. C initializes all words before the
+    // grammar pass reads them; the array has no live elements to drop.
+    return tn_json_structural_index(input.bytes.address(), input.len(), index.ptr.address());
+}
+
+internal trusted function document_structural_test(input: string): usize {
+    let text = strings.string_view(input);
+    let length = text.len();
+    let index = arrays.Array<u64>.with_capacity(structural_word_count(length));
+    build_document_index(write index, text);
+    let count: usize = 0;
+    let pos: usize = 0;
+    while (pos < length) {
+        pos = tn_json_next_structural(index.ptr.address(), length, pos);
+        if (pos == length) { break; }
+        count = count + 1;
+        pos = pos + 1;
+    }
+    return count;
+}
+
+trusted function document_space(read bytes: Slice<u8>, write pos: usize, index: usize): void {
+    if (pos < bytes.len() && whitespace_byte(bytes[pos])) {
+        pos = pos + 1;
+        if (pos < bytes.len() && whitespace_byte(bytes[pos])) {
+            pos = tn_json_next_structural(index, bytes.len(), pos);
+        }
+    }
+}
+
+trusted function fill_document(write nodes: JsonDocumentNodes, write decoded: strings.String, read input: strings.StringSlice, index: usize): Result<void, JsonError> {
+    let reader = DocumentReader(input, 0, 0, index);
+    try document_value(write nodes, write decoded, write reader) else (let e) { return Err(e); };
+    let bytes = input.as_bytes();
+    let pos = reader.pos;
+    document_space(bytes, write pos, index);
+    if (pos != bytes.len()) {
+        return Err(error_at(bytes, JsonErrorKind.TrailingInput, pos));
+    }
+    return Ok(());
+}
+
+@effect_ceiling("none")
+extern(native) function tn_json_utf8_prefix(read address: usize, read length: usize): usize;
+
+
+
+export trusted function parse_document_bytes(read input: arrays.Array<u8>): Result<JsonDocument, JsonError> {
+    let length = input.len();
+    if (length == 0) {
+        return Err(error_at(input.slice(), JsonErrorKind.ExpectedValue, 0));
+    }
+    let base = input.ptr.address();
+    let valid = tn_json_utf8_prefix(base, length);
+    if (valid != length) {
+        return Err(error_at(input.slice(), JsonErrorKind.InvalidUtf8, valid));
+    }
+    return parse_document_input(strings.StringSlice(Ptr<u8>.from_address(base), length), none);
+}
+
+trusted function document_string_node(write nodes: JsonDocumentNodes, write decoded: strings.String, read input: strings.StringSlice, read bytes: Slice<u8>, write pos: usize): Result<void, JsonError> {
+    let start = pos + 1;
+    let stop = scan_quoted(input, bytes, write pos, true);
+    if (stop == 34) {
+        document_push_node(write nodes, JsonDocumentEntry(start, pos - 1 - start, document_nodes_len(nodes) + 1, 34));
+        return Ok(());
+    }
+    if (stop != 92) { return Err(string_error(bytes, pos)); }
+    let offset = decoded.len();
+    try append_escaped_string(write decoded, input, bytes, write pos, start, true) else (let e) { return Err(e); };
+    document_push_node(write nodes, JsonDocumentEntry(offset, decoded.len() - offset, document_nodes_len(nodes) + 1, DOCUMENT_DECODED_STRING));
+    return Ok(());
+}
+
+trusted function document_value(write nodes: JsonDocumentNodes, write decoded: strings.String, write reader: DocumentReader): Result<void, JsonError> {
+    let bytes = reader.input.as_bytes();
+    let pos = reader.pos;
+    document_space(bytes, write pos, reader.index);
+    let start = pos;
+    let tag = peek(bytes, start);
+    match (tag) {
+        123 | 91 => {
+            if (reader.depth == MAX_DEPTH) { return Err(error_at(bytes, JsonErrorKind.DepthLimit, pos)); }
+            reader.pos = pos + 1;
+            reader.depth = reader.depth + 1;
+            return document_container(write nodes, write decoded, write reader, tag);
+        },
+        34 => {
+            try document_string_node(write nodes, write decoded, reader.input, bytes, write pos) else (let e) { return Err(e); };
+            reader.pos = pos;
+            return Ok(());
+        },
+        110 | 116 | 102 => {
+            let word = match (tag) { 110 => "null", 116 => "true", _ => "false", };
+            if (!literal(bytes, write pos, word)) { return Err(error_at(bytes, JsonErrorKind.InvalidLiteral, pos)); }
+        },
+        _ => {
+            if (tag != 45 && !digit(tag)) { return Err(error_at(bytes, JsonErrorKind.ExpectedValue, pos)); }
+            if (!number(bytes, write pos)) { return Err(error_at(bytes, JsonErrorKind.InvalidNumber, pos)); }
+            tag = 48;
+        },
+    }
+    reader.pos = pos;
+    document_push_node(write nodes, JsonDocumentEntry(start, pos - start, document_nodes_len(nodes) + 1, tag));
+    return Ok(());
+}
+
+trusted function document_container(write nodes: JsonDocumentNodes, write decoded: strings.String, write reader: DocumentReader, tag: u8): Result<void, JsonError> {
+    let at = document_nodes_len(nodes);
+    document_push_node(write nodes, JsonDocumentEntry(0, 0, at + 1, tag));
+    let object = tag == 123;
+    let close: u8 = if (object) { 125 } else { 93 };
+    let count: usize = 0;
+    let bytes = reader.input.as_bytes();
+    document_space(bytes, write reader.pos, reader.index);
+    if (consume(bytes, write reader.pos, close)) {
+        reader.depth = reader.depth - 1;
+        return Ok(());
+    }
+
+    while (true) {
+        if (object) {
+            if (peek(bytes, reader.pos) != 34) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedKey, reader.pos));
+            }
+            try document_string_node(write nodes, write decoded, reader.input, bytes, write reader.pos) else (let e) { return Err(e); };
+            document_space(bytes, write reader.pos, reader.index);
+            if (!consume(bytes, write reader.pos, 58)) {
+                return Err(error_at(bytes, JsonErrorKind.ExpectedColon, reader.pos));
+            }
+        }
+        try document_value(write nodes, write decoded, write reader) else (let e) { return Err(e); };
+        count = count + 1;
+        document_space(bytes, write reader.pos, reader.index);
+        if (consume(bytes, write reader.pos, close)) {
+            reader.depth = reader.depth - 1;
+            break;
+        }
+        if (!consume(bytes, write reader.pos, 44)) {
+            return Err(error_at(bytes, JsonErrorKind.ExpectedSeparator, reader.pos));
+        }
+        document_space(bytes, write reader.pos, reader.index);
+    }
+    let end = document_nodes_len(nodes);
+    document_replace_node(write nodes, at, JsonDocumentEntry(0, count, end, tag));
+    return Ok(());
+}
+
+export trusted function document_root(read doc: JsonDocument): JsonNode {
+    return JsonNode(0, document_nodes_len(doc.entries), false);
+}
+
+// Node indices are relative to the document that created them.
+export trusted function document_kind(read doc: JsonDocument, node: JsonNode): JsonNodeKind {
+    if (node.index >= document_nodes_len(doc.entries)) { return JsonNodeKind.Null; }
+    match (document_node_at(doc.entries, node.index).tag) {
+        116 | 102 => { return JsonNodeKind.Bool; },
+        48 => { return JsonNodeKind.Number; },
+        34 | 1 => { return JsonNodeKind.String; },
+        91 => { return JsonNodeKind.Array; },
+        123 => { return JsonNodeKind.Object; },
+        _ => { return JsonNodeKind.Null; },
+    }
+}
+
+export trusted function document_bool(read doc: JsonDocument, node: JsonNode): bool? {
+    if (node.index >= document_nodes_len(doc.entries)) { return none; }
+    match (document_node_at(doc.entries, node.index).tag) {
+        116 => { return true; },
+        102 => { return false; },
+        _ => { return none; },
+    }
+}
+
+export trusted function document_len(read doc: JsonDocument, node: JsonNode): usize {
+    if (node.index >= document_nodes_len(doc.entries)) { return 0; }
+    let entry = document_node_at(doc.entries, node.index);
+    if (entry.tag == 123 || entry.tag == 91) { return entry.length; }
+    return 0;
+}
+
+export trusted function document_first(read doc: JsonDocument, node: JsonNode): JsonNode? {
+    if (node.index >= document_nodes_len(doc.entries)) { return none; }
+    let entry = document_node_at(doc.entries, node.index);
+    if (entry.tag == 123 && entry.length > 0) { return JsonNode(node.index + 2, entry.next, true); }
+    if (entry.tag == 91 && entry.length > 0) { return JsonNode(node.index + 1, entry.next, false); }
+    return none;
+}
+
+export trusted function document_next(read doc: JsonDocument, node: JsonNode): JsonNode? {
+    if (node.index >= document_nodes_len(doc.entries)) { return none; }
+    let next = document_node_at(doc.entries, node.index).next + (if (node.member) { 1 } else { 0 });
+    if (next >= node.limit || next >= document_nodes_len(doc.entries)) { return none; }
+    return JsonNode(next, node.limit, node.member);
+}
+
+trusted function document_text_at(read doc: JsonDocument, index: usize): read strings.StringSlice? {
+    if (index >= document_nodes_len(doc.entries)) { return none; }
+    let entry = document_node_at(doc.entries, index);
+    if (entry.tag == DOCUMENT_DECODED_STRING) {
+        return doc.decoded.as_slice().slice(entry.start, entry.start + entry.length);
+    }
+    if (entry.tag == 34 || entry.tag == 48) {
+        return doc.source.as_slice().slice(entry.start, entry.start + entry.length);
+    }
+    return none;
+}
+
+
+export trusted function document_text(read doc: JsonDocument, node: JsonNode): JsonText? {
+    if (node.index >= document_nodes_len(doc.entries)) { return none; }
+    let tag = document_node_at(doc.entries, node.index).tag;
+    if (tag != 34 && tag != 48 && tag != DOCUMENT_DECODED_STRING) { return none; }
+    return JsonText(node.index);
+}
+
+export trusted function document_key(read doc: JsonDocument, node: JsonNode): JsonText? {
+    if (!node.member || node.index == 0 || node.index >= document_nodes_len(doc.entries)) { return none; }
+    return document_text(doc, JsonNode(node.index - 1, 0, false));
+}
+
+export trusted function document_text_len(read doc: JsonDocument, text: JsonText): usize {
+    let view = try document_text_at(doc, text.index) else { return 0; };
+    return view.len();
+}
+
+export trusted function document_text_byte(read doc: JsonDocument, text: JsonText, offset: usize): u8? {
+    let view = try document_text_at(doc, text.index) else { return none; };
+    return view.get(offset);
+}
+
+export trusted function document_text_equals(read doc: JsonDocument, text: JsonText, read other: strings.StringSlice): bool {
+    let view = try document_text_at(doc, text.index) else { return false; };
+    return view.equals(other);
+}
+
+export trusted function document_text_copy(read doc: JsonDocument, text: JsonText): strings.String? {
+    let view = try document_text_at(doc, text.index) else { return none; };
+    return view.to_string();
+}
+
+export trusted function document_text_hash(read doc: JsonDocument, text: JsonText, seed: u64): u64? {
+    let view = try document_text_at(doc, text.index) else { return none; };
+    let hash = seed;
+    for b of view.as_bytes() {
+        hash = wrapping_mul(hash ^ wrapping_cast<u64>(b), 1099511628211);
+    }
+    return hash;
+}
+
+export trusted function document_text_append(write out: strings.String, read doc: JsonDocument, text: JsonText): bool {
+    let view = try document_text_at(doc, text.index) else { return false; };
+    out.push_str(view);
+    return true;
+}
+
+export function stringify_into(write out: strings.String, read value: JsonValue): Result<void, JsonWriteError> {
+    out.clear();
+    if (!write_value(write out, value, 0)) {
+        out.clear();
+        return Err(JsonWriteError.DepthLimit);
+    }
+    return Ok(());
+}
+
+export function stringify_document(read doc: JsonDocument): strings.String {
+    let out = strings.String.with_capacity(min(doc.source.len(), 1048576));
+    write_document_node(write out, doc, 0);
+    return out;
+}
+
+export function stringify_document_into(write out: strings.String, read doc: JsonDocument): void {
+    out.clear();
+    write_document_node(write out, doc, 0);
+}
+
+trusted function write_document_node(write out: strings.String, read doc: JsonDocument, index: usize): void {
+    let entry = document_node_at(doc.entries, index);
+    match (entry.tag) {
+        1 | 34 => {
+            let text = try document_text_at(doc, index) else { return; };
+            write_string(write out, text);
+        },
+        48 => {
+            let text = try document_text_at(doc, index) else { return; };
+            out.push_str(text);
+        },
+        110 => { append_literal(write out, "null"); },
+        116 => { append_literal(write out, "true"); },
+        102 => { append_literal(write out, "false"); },
+        91 | 123 => {
+            let object = entry.tag == 123;
+            append_literal(write out, if (object) { "{" } else { "[" });
+            let child = index + 1;
+            for i of 0..entry.length {
+                if (i != 0) { append_literal(write out, ","); }
+                if (object) {
+                    let key = try document_text_at(doc, child) else { return; };
+                    write_string(write out, key);
+                    append_literal(write out, ":");
+                    child = child + 1;
+                }
+                write_document_node(write out, doc, child);
+                child = document_node_at(doc.entries, child).next;
+            }
+            append_literal(write out, if (object) { "}" } else { "]" });
+        },
+        _ => {},
+    }
+}
+
+i8 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<i8, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<i8>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+u8 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<u8, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<u8>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+i16 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<i16, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<i16>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+u16 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<u16, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<u16>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+i32 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<i32, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<i32>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+u32 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<u32, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<u32>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+export function to_array<T: ToJson>(read items: arrays.Array<T>): JsonValue {
+    let values = arrays.Array<JsonValue>.with_capacity(items.len());
+    let view = items.slice();
+    let i: usize = 0;
+    while (i < view.len()) {
+        values.push(to_value<T>(view[i]));
+        i = i + 1;
+    }
+    return JsonValue.Array(values);
+}
+
+export function from_array<T: FromJson>(read value: JsonValue): Result<arrays.Array<T>, JsonDecodeError> {
+    match (value) {
+        .Array(items) => {
+            let out = arrays.Array<T>.with_capacity(items.len());
+            let view = items.slice();
+            let i: usize = 0;
+            while (i < view.len()) {
+                let item = try from_value<T>(view[i]) else (let err) { return Err(err); };
+                out.push(move item);
+                i = i + 1;
+            }
+            return Ok(out);
+        },
+        _ => { return Err(JsonDecodeError.InvalidValue); },
+    }
+}
+
+export function new_fields(capacity: usize): arrays.Array<JsonMember> {
+    return arrays.Array<JsonMember>.with_capacity(capacity);
+}
+
+export function put_array<T: ToJson>(write fields: arrays.Array<JsonMember>, key: string, read items: arrays.Array<T>): void {
+    fields.push(JsonMember(strings.string_view(key).to_string(), to_array<T>(items)));
+}
+
+export function required_array<T: FromJson>(read value: JsonValue, key: string): Result<arrays.Array<T>, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            let at = try index else { return Err(JsonDecodeError.MissingField(key)); };
+            let entries = fields.slice();
+            let items = try from_array<T>(entries[at].value) else { return Err(JsonDecodeError.InvalidField(key)); };
+            return Ok(items);
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+export function variant_fields(tag: string, capacity: usize): arrays.Array<JsonMember> {
+    return tagged_fields("variant", tag, capacity);
+}
+
+// Expose the wrapper entries to generated validators without requiring
+// consumers to import alloc.array for its slice extension.
+export function variant_entries(read fields: arrays.Array<JsonMember>): Slice<JsonMember> {
+    return fields.slice();
+}
+
+export function tagged_fields(key: string, tag: string, capacity: usize): arrays.Array<JsonMember> {
+    let fields = new_fields(capacity);
+    let name = strings.string_view(tag).to_string();
+    put_field<strings.String>(write fields, key, name);
+    return fields;
+}
+
+export function variant_name(read value: JsonValue): Result<strings.String, JsonDecodeError> {
+    return required_field<strings.String>(value, "variant");
+}
+
+export function variant_is(read name: strings.String, tag: string): bool {
+    return name.as_slice().equals(strings.string_view(tag));
+}
+
+export function encode_array<T>(read items: arrays.Array<T>, read encode: function(read T) -> JsonValue): JsonValue {
+    let out = arrays.Array<JsonValue>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        out.push(encode(items.slice()[i]));
+        i = i + 1;
+    }
+    return JsonValue.Array(out);
+}
+
+function decode_items<T>(read items: arrays.Array<JsonValue>, read decode: function(read JsonValue) -> Result<T, JsonDecodeError>): Result<arrays.Array<T>, JsonDecodeError> {
+    let out = arrays.Array<T>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        let item = try decode(items.slice()[i]) else (let e) { return Err(e); };
+        out.push(move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function decode_array<T>(read value: JsonValue, read decode: function(read JsonValue) -> Result<T, JsonDecodeError>): Result<arrays.Array<T>, JsonDecodeError> {
+    match (value) {
+        .Array(items) => { return decode_items<T>(items, decode); },
+        _ => { return Err(JsonDecodeError.InvalidValue); },
+    }
+}
+
+export function put_value(write fields: arrays.Array<JsonMember>, key: string, move value: JsonValue): void {
+    fields.push(JsonMember(strings.string_view(key).to_string(), move value));
+}
+
+export function decode_optional<T>(read value: JsonValue, key: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeError>): Result<T?, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            let at = try index else { return Ok(none); };
+            if (is_null(fields.slice()[at].value)) { return Ok(none); }
+            let got = try decode(fields.slice()[at].value) else { return Err(JsonDecodeError.InvalidField(key)); };
+            let present: T? = got;
+            return Ok(present);
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+export function decode_required<T>(read value: JsonValue, key: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeError>): Result<T, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            let at = try index else { return Err(JsonDecodeError.MissingField(key)); };
+            let got = try decode(fields.slice()[at].value) else { return Err(JsonDecodeError.InvalidField(key)); };
+            return Ok(got);
+        },
+        _ => { return Err(JsonDecodeError.ExpectedObject); },
+    }
+}
+
+export function encode_map<T>(read items: collections.Map<strings.String, T>, read encode: function(read T) -> JsonValue): JsonValue {
+    let fields = new_fields(items.len());
+    put_flat_map<T>(write fields, items, encode);
+    return JsonValue.Object(fields);
+}
+
+export function put_flat_map<T>(write fields: arrays.Array<JsonMember>, read items: collections.Map<strings.String, T>, read encode: function(read T) -> JsonValue): void {
+    let i: usize = 0;
+    while (i < items.len()) {
+        match (items.entry(i)) {
+            some(entry) => {
+                fields.push(JsonMember(entry.key.as_slice().to_string(), encode(entry.value)));
+            },
+            none => { break; },
+        }
+        i = i + 1;
+    }
+}
+
+function decode_entries<T>(read fields: arrays.Array<JsonMember>, read decode: function(read JsonValue) -> Result<T, JsonDecodeError>): Result<collections.Map<strings.String, T>, JsonDecodeError> {
+    let out = collections.Map<strings.String, T>.with_capacity(fields.len());
+    let i: usize = 0;
+    while (i < fields.len()) {
+        if (out.contains_key(fields.slice()[i].key)) { return Err(JsonDecodeError.InvalidValue); }
+        let item = try decode(fields.slice()[i].value) else (let e) { return Err(e); };
+        out.insert(fields.slice()[i].key.as_slice().to_string(), move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function decode_map<T>(read value: JsonValue, read decode: function(read JsonValue) -> Result<T, JsonDecodeError>): Result<collections.Map<strings.String, T>, JsonDecodeError> {
+    match (value) {
+        .Object(fields) => { return decode_entries<T>(fields, decode); },
+        _ => { return Err(JsonDecodeError.InvalidValue); },
+    }
+}
+
+f64 implements ToJson, FromJson {
+    function finite_json(read tree: JsonValue, read value: Self): bool {
+        return value - value == 0.0;
+    }
+
+    trusted function to_json(read self): JsonValue {
+        // ToJson is infallible. Match the JSON null convention for nonfinite numbers.
+        if (self - self != 0.0) { return JsonValue.Null; }
+        let digits = try strings.decimal_f64(self) else { return JsonValue.Null; };
+        return JsonValue.Number(JsonNumber(digits));
+    }
+
+    trusted function from_json(read value: JsonValue): Result<f64, JsonDecodeError> {
+        match (value) {
+            .Number(n) => {
+                let view = n.lexeme.as_slice();
+                let reader = token_reader_slice(view);
+                let x = try token_float(reader, Token(0, view.len(), 48, false)) else { return Err(JsonDecodeError.InvalidValue); };
+                return Ok(x);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+f32 implements ToJson, FromJson {
+    function finite_json(read tree: JsonValue, read value: Self): bool {
+        return value - value == 0.0;
+    }
+
+    function to_json(read self): JsonValue { return to_value<f64>(round_cast<f64>(self)); }
+
+    function from_json(read value: JsonValue): Result<f32, JsonDecodeError> {
+        let n = try from_value<f64>(value) else (let e) { return Err(e); };
+        let x = round_cast<f32>(n);
+        if ((n - n == 0.0 && x - x != 0.0) || (n != 0.0 && x == 0.0)) { return Err(JsonDecodeError.InvalidValue); }
+        return Ok(x);
+    }
+}
+
+export function put_fixed<T: ToJson, const N: usize>(write fields: arrays.Array<JsonMember>, key: string, read items: [T; N]): void {
+    let values = arrays.Array<JsonValue>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        values.push(to_value<T>(items[i]));
+        i = i + 1;
+    }
+    put_value(write fields, key, JsonValue.Array(values));
+}
+
+export function required_fixed<T: FromJson, const N: usize>(read value: JsonValue, key: string): Result<[T; N], JsonDecodeError> {
+    let items = try required_array<T>(value, key) else (let e) { return Err(e); };
+    let out = try arrays.into_fixed<T, N>(move items) else { return Err(JsonDecodeError.InvalidField(key)); };
+    return Ok(out);
+}
+
+export function encode_fixed<T, const N: usize>(read items: [T; N], read encode: function(read T) -> JsonValue): JsonValue {
+    let out = arrays.Array<JsonValue>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        out.push(encode(items[i]));
+        i = i + 1;
+    }
+    return JsonValue.Array(out);
+}
+
+export function read_fixed<T, const N: usize>(read value: JsonValue, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<[T; N], JsonDecodeIssue> {
+    let items = try read_array<T>(value, decode) else (let err) { return Err(err); };
+    let received = items.len();
+    let out = try arrays.into_fixed<T, N>(move items) else {
+        let detail = issue(JsonDecodeError.InvalidValue, "fixed length", "wrong length", "");
+        detail.expected_length = size_of<[u8; N]>();
+        detail.actual_length = received;
+        return Err(move detail);
+    };
+    return Ok(out);
+}
+
+// Keep the indirect call outside the borrow opened by the optional match.
+function encode_present<T>(read item: T, read encode: function(read T) -> JsonValue): JsonValue {
+    return encode(item);
+}
+
+export function encode_option<T>(read item: T?, read encode: function(read T) -> JsonValue): JsonValue {
+    match (item) {
+        none => { return JsonValue.Null; },
+        some(x) => { return encode_present<T>(x, encode); },
+    }
+}
+
+export function read_option<T>(read value: JsonValue, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<T?, JsonDecodeIssue> {
+    if (is_null(value)) { return Ok(none); }
+    let x = try decode(value) else (let err) { return Err(err); };
+    let present: T? = x;
+    return Ok(present);
+}
+
+export enum PathSegment { Key(strings.String), Index(usize) }
+
+// One-based byte column. No reference to the input survives conversion.
+export struct SourcePosition { line: usize, column: usize }
+
+export struct JsonDecodeIssue {
+    path: strings.String,
+    expected: string,
+    actual: string,
+    cause: JsonDecodeError,
+    outer: string?,
+    segments: arrays.Array<PathSegment>,
+    expected_length: usize?,
+    actual_length: usize?,
+    position: SourcePosition?,
+}
+
+function value_kind(read value: JsonValue): string {
+    match (value) {
+        .Null => { return "Null"; },
+        .Number(_) => { return "Number"; },
+        .String(_) => { return "String"; },
+        .Bool(_) => { return "Bool"; },
+        .Array(_) => { return "Array"; },
+        .Object(_) => { return "Object"; },
+    }
+}
+
+// Ordinary names keep dot notation. Quote one literal segment when its
+// spelling could instead describe multiple keys or an array index.
+function path_key(read key: strings.StringSlice): strings.String {
+    let bytes = key.as_bytes();
+    let quote = bytes.len() == 0;
+    for i of 0..bytes.len() {
+        let b = bytes[i];
+        if (b == 46 || b == 91 || b == 93 || b == 34 || b == 92 || b < 32 || b == 127) {
+            quote = true;
+            break;
+        }
+    }
+    if (!quote) { return key.to_string(); }
+    let out = strings.string_view("[").to_string();
+    write_string(write out, key);
+    out.push_str(strings.string_view("]"));
+    return out;
+}
+
+function field_issue(move cause: JsonDecodeError, expected: string, actual: string, key: string): JsonDecodeIssue {
+    return key_issue(strings.string_view(key).to_string(), expected, actual, move cause);
+}
+
+function issue(move cause: JsonDecodeError, expected: string, actual: string, path: string): JsonDecodeIssue {
+    if (path != "") { return key_issue(strings.string_view(path).to_string(), expected, actual, move cause); }
+    return JsonDecodeIssue(strings.String.new(), expected, actual, move cause, none, arrays.Array<PathSegment>.new(), none, none, none);
+}
+
+function key_issue(move key: strings.String, expected: string, actual: string, move cause: JsonDecodeError): JsonDecodeIssue {
+    let parts = arrays.Array<PathSegment>.new();
+    let label = path_key(key.as_slice());
+    parts.push(PathSegment.Key(move key));
+    return JsonDecodeIssue(move label, expected, actual, move cause, none, move parts, none, none, none);
+}
+
+// A strict decoder can return a key that disappears with the input tree.
+function copy_cause(read cause: JsonDecodeError): JsonDecodeError {
+    match (cause) {
+        .ExpectedObject => { return JsonDecodeError.ExpectedObject; },
+        .MissingField(k) => { return JsonDecodeError.MissingField(k); },
+        .DuplicateField(k) => { return JsonDecodeError.DuplicateField(k); },
+        .InvalidField(k) => { return JsonDecodeError.InvalidField(k); },
+        .InvalidValue => { return JsonDecodeError.InvalidValue; },
+        .UnknownField(k) => { return JsonDecodeError.UnknownField(k.as_slice().to_string()); },
+    }
+}
+
+export function short_error(read detail: JsonDecodeIssue): JsonDecodeError {
+    // Retain the actual unknown key even when an outer field adds context.
+    match (detail.cause) {
+        .UnknownField(k) => { return JsonDecodeError.UnknownField(k.as_slice().to_string()); },
+        _ => {},
+    }
+    match (detail.outer) {
+        some(key) => { return JsonDecodeError.InvalidField(key); },
+        none => { return copy_cause(detail.cause); },
+    }
+}
+
+function prepend_key(move key: strings.String, read detail: JsonDecodeIssue, outer: string?): JsonDecodeIssue {
+    let label = path_key(key.as_slice());
+    return prepend_path(move label, PathSegment.Key(move key), detail, outer);
+}
+
+function prepend_path(move path: strings.String, move part: PathSegment, read detail: JsonDecodeIssue, outer: string?): JsonDecodeIssue {
+    if (detail.path.len() > 0 && detail.path.as_slice().as_bytes()[0] != 91) {
+        path.push_str(strings.string_view("."));
+    }
+    path.push_str(detail.path.as_slice());
+    let parts = arrays.Array<PathSegment>.with_capacity(detail.segments.len() + 1);
+    parts.push(move part);
+    for segment of detail.segments.slice() {
+        match (segment) {
+            .Index(i) => { parts.push(PathSegment.Index(i)); },
+            .Key(k) => { parts.push(PathSegment.Key(k.as_slice().to_string())); },
+        }
+    }
+    return JsonDecodeIssue(move path, detail.expected, detail.actual, copy_cause(detail.cause), outer,
+        move parts, detail.expected_length, detail.actual_length, none);
+}
+
+function index_path(i: usize): strings.String {
+    let path = strings.string_view("[").to_string();
+    let digits = strings.decimal_u64(wrapping_cast<u64>(i));
+    path.push_str(digits.as_slice());
+    path.push_str(strings.string_view("]"));
+    return path;
+}
+
+export function from_value_detailed<T: FromJson>(read value: JsonValue): Result<T, JsonDecodeIssue> {
+    return T.from_json_detailed(value, T.type_name());
+}
+
+export function read_leaf<T: FromJson>(read value: JsonValue, expected: string): Result<T, JsonDecodeIssue> {
+    return T.from_json_detailed(value, expected);
+}
+
+export function read_required<T>(read value: JsonValue, key: string, expected: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<T, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(field_issue(e, expected, "duplicate", key)); };
+            let at = try index else { return Err(field_issue(JsonDecodeError.MissingField(key), expected, "missing", key)); };
+            let got = try decode(fields.slice()[at].value) else (let err) {
+                return Err(prepend_key(strings.string_view(key).to_string(), err, key));
+            };
+            return Ok(got);
+        },
+        _ => { return Err(issue(JsonDecodeError.ExpectedObject, "Object", value_kind(value), "")); },
+    }
+}
+
+export function read_optional<T>(read value: JsonValue, key: string, expected: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<T?, JsonDecodeIssue> {
+    return optional_member<T>(value, key, expected, decode, true);
+}
+
+// For a nested optional the inner codec must see an explicit null.
+export function read_present_optional<T>(read value: JsonValue, key: string, expected: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<T?, JsonDecodeIssue> {
+    return optional_member<T>(value, key, expected, decode, false);
+}
+
+function optional_member<T>(read value: JsonValue, key: string, expected: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>, null_is_absent: bool): Result<T?, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(field_issue(e, expected, "duplicate", key)); };
+            let at = try index else { return Ok(none); };
+            if (null_is_absent && is_null(fields.slice()[at].value)) { return Ok(none); }
+            let got = try decode(fields.slice()[at].value) else (let err) {
+                return Err(prepend_key(strings.string_view(key).to_string(), err, key));
+            };
+            let present: T? = got;
+            return Ok(present);
+        },
+        _ => { return Err(issue(JsonDecodeError.ExpectedObject, "Object", value_kind(value), "")); },
+    }
+}
+
+export function read_default<T>(read value: JsonValue, key: string, expected: string, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>, move fallback: T): Result<T, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(field_issue(e, expected, "duplicate", key)); };
+            let at = try index else { return Ok(fallback); };
+            let got = try decode(fields.slice()[at].value) else (let err) {
+                return Err(prepend_key(strings.string_view(key).to_string(), err, key));
+            };
+            return Ok(got);
+        },
+        _ => { return Err(issue(JsonDecodeError.ExpectedObject, "Object", value_kind(value), "")); },
+    }
+}
+
+function read_array_items<T>(read items: arrays.Array<JsonValue>, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<arrays.Array<T>, JsonDecodeIssue> {
+    let out = arrays.Array<T>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        let item = try decode(items.slice()[i]) else (let e) {
+            return Err(prepend_path(index_path(i), PathSegment.Index(i), e, none));
+        };
+        out.push(move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function read_array<T>(read value: JsonValue, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<arrays.Array<T>, JsonDecodeIssue> {
+    match (value) {
+        .Array(items) => { return read_array_items<T>(items, decode); },
+        _ => { return Err(issue(JsonDecodeError.InvalidValue, "Array", value_kind(value), "")); },
+    }
+}
+
+function read_map_items<T, const N: usize>(read fields: arrays.Array<JsonMember>, read names: [string; N], read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<collections.Map<strings.String, T>, JsonDecodeIssue> {
+    let out = collections.Map<strings.String, T>.with_capacity(fields.len());
+    let i: usize = 0;
+    while (i < fields.len()) {
+        if (listed<N>(fields.slice()[i].key.as_slice(), names)) {
+            i = i + 1;
+            continue;
+        }
+        let key = fields.slice()[i].key.as_slice().to_string();
+        if (out.contains_key(key)) {
+            return Err(key_issue(key.as_slice().to_string(), "unique key", "duplicate", JsonDecodeError.InvalidValue));
+        }
+        let item = try decode(fields.slice()[i].value) else (let e) {
+            return Err(prepend_key(key.as_slice().to_string(), e, none));
+        };
+        out.insert(move key, move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function read_map<T>(read value: JsonValue, read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<collections.Map<strings.String, T>, JsonDecodeIssue> {
+    return read_flat_map<T, 0>(value, [], decode);
+}
+
+export function read_optional_flat_map<T, const N: usize>(read value: JsonValue, read names: [string; N], read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<collections.Map<strings.String, T>?, JsonDecodeIssue> {
+    let items = try read_flat_map<T, N>(value, names, decode) else (let e) { return Err(e); };
+    if (items.len() == 0) { return Ok(none); }
+    let present: collections.Map<strings.String, T>? = move items;
+    return Ok(present);
+}
+
+export function read_flat_map<T, const N: usize>(read value: JsonValue, read names: [string; N], read decode: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<collections.Map<strings.String, T>, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => { return read_map_items<T, N>(fields, names, decode); },
+        _ => { return Err(issue(JsonDecodeError.InvalidValue, "Object", value_kind(value), "")); },
+    }
+}
+
+export function read_tag(read value: JsonValue): Result<strings.String, JsonDecodeIssue> {
+    return read_discriminant(value, "variant");
+}
+
+export function read_discriminant(read value: JsonValue, key: string): Result<strings.String, JsonDecodeIssue> {
+    return read_required<strings.String>(value, key, "String", (read x: JsonValue) => read_leaf<strings.String>(x, "String"));
+}
+
+export function unknown_discriminant(key: string): JsonDecodeIssue {
+    return field_issue(JsonDecodeError.InvalidField(key), "known variant", "unknown variant", key);
+}
+
+export function unmatched_variant(): JsonDecodeIssue {
+    return issue(JsonDecodeError.InvalidValue, "one matching variant", "no match", "");
+}
+
+export function external_tag(read value: JsonValue): Result<strings.String, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => {
+            if (fields.len() != 1) { return Err(unmatched_variant()); }
+            return Ok(fields.slice()[0].key.as_slice().to_string());
+        },
+        _ => { return Err(issue(JsonDecodeError.ExpectedObject, "Object", value_kind(value), "")); },
+    }
+}
+
+// The accumulator owns the only match so far. Returning an ambiguity
+// releases both candidates. A failed attempt cannot consume the input.
+export function try_variant<T>(read value: JsonValue, move previous: T?, read attempt: function(read JsonValue) -> Result<T, JsonDecodeIssue>): Result<T?, JsonDecodeIssue> {
+    let candidate = try attempt(value) else { return Ok(previous); };
+    match (previous) {
+        some(_) => { return Err(issue(JsonDecodeError.InvalidValue, "one matching variant", "ambiguous", "")); },
+        none => {},
+    }
+    let choice: T? = move candidate;
+    return Ok(choice);
+}
+
+export function unknown_tag(): JsonDecodeIssue {
+    return issue(JsonDecodeError.InvalidField("variant"), "known variant", "unknown variant", "variant");
+}
+
+u64 implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return JsonValue.Number(JsonNumber(strings.decimal_u64(self)));
+    }
+
+    function from_json(read value: JsonValue): Result<u64, JsonDecodeError> {
+        match (value) {
+            .Number(number) => {
+                let view = number.lexeme.as_slice();
+                if (view.equals(strings.string_view("-0"))) { return Ok(0); }
+                let n = try strings.parse_decimal_u64(view) else { return Err(JsonDecodeError.InvalidValue); };
+                return Ok(n);
+            },
+            _ => { return Err(JsonDecodeError.InvalidValue); },
+        }
+    }
+}
+
+usize implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<u64>(wrapping_cast<u64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<usize, JsonDecodeError> {
+        let n = try from_value<u64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<usize>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+isize implements ToJson, FromJson {
+    function to_json(read self): JsonValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_json(read value: JsonValue): Result<isize, JsonDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<isize>(n) else { return Err(JsonDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+// Resolve a single input spelling before decoding the field. Even equal
+// values supplied under two names are a duplicate, independent of order.
+export function select_key<const N: usize>(read value: JsonValue, key: string, read aliases: [string; N]): Result<string, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => {
+            let selected = key;
+            let found = false;
+            let i: usize = 0;
+            while (i < fields.len()) {
+                let name = fields.slice()[i].key.as_slice();
+                let matched = name.equals(strings.string_view(key));
+                let k: usize = 0;
+                while (!matched && k < aliases.len()) {
+                    if (name.equals(strings.string_view(aliases[k]))) {
+                        selected = aliases[k];
+                        matched = true;
+                    }
+                    k = k + 1;
+                }
+                if (matched) {
+                    if (found) { return Err(field_issue(JsonDecodeError.DuplicateField(key), "one field", "duplicate", key)); }
+                    found = true;
+                }
+                i = i + 1;
+            }
+            return Ok(selected);
+        },
+        _ => { return Err(issue(JsonDecodeError.ExpectedObject, "Object", value_kind(value), "")); },
+    }
+}
+
+function listed<const N: usize>(read key: strings.StringSlice, read names: [string; N]): bool {
+    let k: usize = 0;
+    while (k < names.len()) {
+        if (key.equals(strings.string_view(names[k]))) { return true; }
+        k = k + 1;
+    }
+    return false;
+}
+
+// Validate the emitted subtree without calling a custom converter or
+// skip predicate again. Missing fields were omitted by the encoder.
+export function finite_leaf<T: ToJson>(read tree: JsonValue, read item: T): bool {
+    return T.finite_json(tree, item);
+}
+
+export function valid_leaf<T: ToJson>(read tree: JsonValue, read item: T): bool {
+    return T.valid_json_keys(tree, item);
+}
+
+function check_pair<T>(read tree: JsonValue, read item: T, read check: function(read JsonValue, read T) -> bool): bool {
+    return check(tree, item);
+}
+
+export function valid_field<T>(read tree: JsonValue, key: string, read item: T, read check: function(read JsonValue, read T) -> bool): bool {
+    match (tree) {
+        .Object(fields) => {
+            let found = try find_field(fields, key) else { return false; };
+            match (found) {
+                some(i) => { return check_pair<T>(fields.slice()[i].value, item, check); },
+                none => { return true; },
+            }
+        },
+        _ => { return false; },
+    }
+}
+
+// put_flat_map emits a contiguous run in entry order. Seek the first
+// key once, then zip the run, including when embedded in a larger object.
+export function valid_map<T>(read tree: JsonValue, read items: collections.Map<strings.String, T>, read check: function(read JsonValue, read T) -> bool): bool {
+    match (tree) {
+        .Object(fields) => {
+            let i: usize = 0;
+            let offset: usize = 0;
+            while (i < items.len()) {
+                match (items.entry(i)) {
+                    some(entry) => {
+                        while (offset < fields.len() && !fields.slice()[offset].key.as_slice().equals(entry.key.as_slice())) {
+                            offset = offset + 1;
+                        }
+                        if (offset == fields.len() || !check_pair<T>(fields.slice()[offset].value, entry.value, check)) { return false; }
+                        offset = offset + 1;
+                    },
+                    none => { return false; },
+                }
+                i = i + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+export function valid_array<T>(read tree: JsonValue, read items: arrays.Array<T>, read check: function(read JsonValue, read T) -> bool): bool {
+    match (tree) {
+        .Array(values) => {
+            if (items.len() != values.len()) { return false; }
+            let i: usize = 0;
+            while (i < items.len()) {
+                if (!check_pair<T>(values.slice()[i], items.slice()[i], check)) { return false; }
+                i = i + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+export function valid_fixed<T, const N: usize>(read tree: JsonValue, read items: [T; N], read check: function(read JsonValue, read T) -> bool): bool {
+    match (tree) {
+        .Array(values) => {
+            if (items.len() != values.len()) { return false; }
+            let i: usize = 0;
+            while (i < items.len()) {
+                if (!check_pair<T>(values.slice()[i], items[i], check)) { return false; }
+                i = i + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+export function valid_option<T>(read tree: JsonValue, read item: T?, read check: function(read JsonValue, read T) -> bool): bool {
+    match (item) {
+        none => { return true; },
+        some(x) => { return check_pair<T>(tree, x, check); },
+    }
+}
+
+export function flat_keys_available<T, const N: usize>(read items: collections.Map<strings.String, T>, read names: [string; N]): bool {
+    let i: usize = 0;
+    while (i < items.len()) {
+        match (items.entry(i)) {
+            some(entry) => { if (listed<N>(entry.key.as_slice(), names)) { return false; } },
+            none => { return false; },
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Presence of a key (including null or an alias) activates the entire group.
+export function has_flat_key<const N: usize>(read value: JsonValue, read names: [string; N]): bool {
+    return has_key_matching<N>(value, names, true);
+}
+
+export function has_extra_key<const N: usize>(read value: JsonValue, read names: [string; N]): bool {
+    return has_key_matching<N>(value, names, false);
+}
+
+function has_key_matching<const N: usize>(read value: JsonValue, read names: [string; N], known: bool): bool {
+    match (value) {
+        .Object(fields) => {
+            let i: usize = 0;
+            while (i < fields.len()) {
+                if (listed<N>(fields.slice()[i].key.as_slice(), names) == known) { return true; }
+                i = i + 1;
+            }
+        },
+        _ => {},
+    }
+    return false;
+}
+
+export function validate_keys<const N: usize>(read value: JsonValue, read names: [string; N], strict: bool): Result<void, JsonDecodeIssue> {
+    match (value) {
+        .Object(fields) => {
+            let i: usize = 0;
+            while (strict && i < fields.len()) {
+                let key = fields.slice()[i].key.as_slice();
+                if (!listed<N>(key, names)) {
+                    return Err(key_issue(key.to_string(), "declared field", "unknown field", JsonDecodeError.UnknownField(key.to_string())));
+                }
+                i = i + 1;
+            }
+            return Ok(());
+        },
+        _ => { return Err(issue(JsonDecodeError.ExpectedObject, "Object", value_kind(value), "")); },
+    }
+}
+
+export enum JsonReadError {
+    Syntax(JsonError),
+    Conversion(JsonDecodeIssue),
+}
+
+// Use the same conversion interfaces for derived and handwritten types.
+export function encode_with<T: ToJson>(read value: T, policy: NonFinitePolicy): Result<strings.String, JsonWriteError> {
+    let tree = to_value<T>(value);
+    if (!T.valid_json_keys(tree, value)) { return Err(JsonWriteError.DuplicateKey); }
+    match (policy) {
+        .Reject => { if (!T.finite_json(tree, value)) { return Err(JsonWriteError.NonFinite); } },
+        .Null => {},
+    }
+    return stringify(tree);
+}
+
+export function encode<T: ToJson>(read value: T): Result<strings.String, JsonWriteError> {
+    let tree = to_value<T>(value);
+    if (!T.valid_json_keys(tree, value)) { return Err(JsonWriteError.DuplicateKey); }
+    return stringify(tree);
+}
+
+
+// Replay the validated input only for conversion errors. Match decoded keys,
+// never the presentation form of the path (which can itself contain dots).
+trusted function source_position(read text: strings.StringSlice, read parts: Slice<PathSegment>): SourcePosition? {
+    let reader = token_reader_slice(text);
+    let current = try next_token(write reader) else { return none; };
+    for part of parts {
+        match (part) {
+            .Key(key) => {
+                if (current.tag != 123) { return none; }
+                while (true) {
+                    let name = try next_token(write reader) else { return none; };
+                    if (name.tag != 34) { return none; }
+                    let decoded = try token_string(reader, name) else { return none; };
+                    let child = try next_member_value(write reader) else { return none; };
+                    if (decoded.as_slice().equals(key.as_slice())) {
+                        current = child;
+                        break;
+                    }
+                    try skip_token_value(write reader, child) else { return none; };
+                    let more = try token_container_more(write reader, 125) else { return none; };
+                    if (!more) { return none; }
+                }
+            },
+            .Index(index) => {
+                if (current.tag != 91) { return none; }
+                for i of 0..index {
+                    let child = try next_token(write reader) else { return none; };
+                    try skip_token_value(write reader, child) else { return none; };
+                    let more = try token_container_more(write reader, 93) else { return none; };
+                    if (!more) { return none; }
+                }
+                current = try next_token(write reader) else { return none; };
+                if (current.tag == 93) { return none; }
+            },
+        }
+    }
+    return position_at(text.as_bytes(), current.start);
+}
+
+export function decode<T: FromJson>(read text: string): Result<T, JsonReadError> {
+    return decode_slice<T>(strings.string_view(text));
+}
+
+export function decode_slice<T: FromJson>(read text: strings.StringSlice): Result<T, JsonReadError> {
+    let tree = try parse_slice(text) else (let syntax) { return Err(JsonReadError.Syntax(syntax)); };
+    let decoded = try from_value_detailed<T>(tree) else (let issue) {
+        let detail = issue;
+        match (detail.cause) {
+            .DuplicateField(_) | .MissingField(_) => {},
+            _ => { detail.position = source_position(text, detail.segments.slice()); },
+        }
+        return Err(JsonReadError.Conversion(detail));
+    };
+    return Ok(decoded);
+}
+
+export interface FromTokens {
+    function from_tokens(write reader: TokenReader, read root: Token): Result<Self, JsonError>;
+}
+
+// Check grammar independently of the projection. A callback may ignore a
+// subtree but cannot accidentally accept malformed or trailing input.
+export function decode_direct_slice<T: FromTokens>(read input: strings.StringSlice): Result<T, JsonError> {
+    let check = token_reader_slice(input);
+    let first = try next_token(write check) else return;
+    try skip_token_value(write check, first) else return;
+    try finish_tokens(write check) else return;
+    let reader = token_reader_slice(input);
+    let root = try next_token(write reader) else return;
+    let value = try T.from_tokens(write reader, root) else return;
+    try finish_tokens(write reader) else return;
+    return Ok(value);
+}
+
+export function decode_direct<T: FromTokens>(read input: string): Result<T, JsonError> {
+    return decode_direct_slice<T>(strings.string_view(input));
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3002
+// Phase 30 §2.14 (rev 4): a `mat` element is an integer, unsigned integer or
+// float kind; a `string` element is a type error.
+
+function main(): void {
+    let m = mat<string, 2, 2>("a", "b", "c", "d");
+    print(1);
+}

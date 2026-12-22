@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 46 rev 29: `Name { ... }` without the leading dot is not a pattern; it
+// was accepted and never matched. A structured variant is `.Name { ... }`.
+enum Mode { Read, Write { existing: i32 } }
+
+function code(m: Mode): i32 {
+    match (m) {
+        .Read => { return 0; },
+        Write { existing: x } => { return x; }, //~ ERROR E0401
+        else => { return 9; },
+    }
+}
+
+function main(): void {
+    println(code(Mode.Read));
+}

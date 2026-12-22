@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 54 rev 10 (owner use under a live write view): a write view created outside a loop, used in each iteration, with an owner read between the uses, is E1101 (an owner use while a write view is live is an access, Phase 54 rev 10 condition 5 and condition 3 regions).
+function main(): void {
+    let __owner_buf: [u8] = [1, 2, 3]; let write buf: Slice<u8> = __owner_buf; //~ ERROR E1101
+    let write v = buf;
+    let write i = 0;
+    while (i < 2) {
+        v[i] = 9;
+        print(buf[0]);
+        i = i + 1;
+    }
+}

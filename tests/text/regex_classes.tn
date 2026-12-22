@@ -1,0 +1,70 @@
+//@ run-pass
+import std.regex as re;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function main(): i32 {
+    if (!detects("^[[:alpha:][:digit:]_]+$", "Ab9_", true) ||
+        !detects("^[[:alpha:]]+$", "é", false) ||
+        !detects("^[[:^space:]]+$", "abc", true) ||
+        !detects("^[[:^space:]]+$", "a\t", false)) { return 1; }
+    if (!detects("^[[:ascii:][:blank:][:cntrl:][:graph:][:print:][:punct:][:xdigit:][:word:][:alnum:]]+$", "34?#", true) ||
+        !detects("(?i)^[[:lower:]]$", "Q", true) ||
+        !detects("^[[:upper:]]$", "q", false)) { return 2; }
+    if (!detects("^[a-z&&[^aeiou]]+$", "bcd", true) ||
+        !detects("^[a-z&&[^aeiou]]+$", "bca", false) ||
+        !detects("^[\\p{L}--[\\p{Latin}]]+$", "αβ", true) ||
+        !detects("^[\\p{L}--[\\p{Latin}]]+$", "aα", false)) { return 3; }
+    if (!detects("^[ab&&bc--c[x-z]]$", "b", true) ||
+        !detects("^[ab&&bc--c[x-z]]$", "c", false) ||
+        !detects("^[ab&&b--b[b]]$", "b", false) ||
+        !detects("^[[a-z--[aeiou]][0-9]]+$", "z1", true) ||
+        !detects("^[[a-z--[aeiou]][0-9]]+$", "z1a", false)) { return 4; }
+    if (!detects("(?i)^[a-z--aeiou]$", "B", true) ||
+        !detects("(?i)^[a-z--aeiou]$", "A", false) ||
+        !detects("(?i)^[^k]$", "K", false)) { return 5; }
+    if (!detects("^[-a&]+$", "-a&", true) ||
+        !detects("^[\\Q[]&&--\\E]+$", "[]&-", true) ||
+        !detects("^[\\[\\]\\-\\-]+$", "[]--", true) ||
+        !detects("^[[]$", "[", true)) { return 6; }
+    if (!detects("^(?>[a-z--[aeiou]])\\d$", "b2", true) ||
+        !detects("^(?=[[:digit:]])[[:alnum:]]$", "7", true)) { return 7; }
+
+    match (re.compile("é\n[a&&]")) {
+        Err(e) => {
+            if (e.offset != 5 || e.line != 2 || e.column != 3) { return 8; }
+            match (e.kind) { .UnexpectedToken => {}, _ => { return 9; } }
+        },
+        _ => { return 10; },
+    }
+    match (re.compile("[[:fake:]]")) {
+        Err(e) => { if (e.offset != 3) { return 11; } },
+        _ => { return 12; },
+    }
+    match (re.compile("[a-[bc]]")) {
+        Err(e) => {
+            if (e.offset != 2) { return 13; }
+            match (e.kind) { .InvalidRange => {}, _ => { return 14; } }
+        },
+        _ => { return 15; },
+    }
+    if (!detects("^[[:blank:]]$", "\t", true) ||
+        !detects("^[[:blank:]]$", "\n", false) ||
+        !detects("^[[:xdigit:]]$", "F", true) ||
+        !detects("^[[:xdigit:]]$", "G", false)) { return 16; }
+    match (re.compile("[[:alpha:]-z]")) {
+        Err(e) => { if (e.offset != 10) { return 17; } },
+        _ => { return 18; },
+    }
+    if (!detects("^[\\p{L}\\p{M}]+$", "áβ", true) ||
+        !detects("^[\\p{L}\\p{M}]+$", "a1", false) ||
+        !detects("^(?>[^\\p{L}\\p{M}]+)$", "💡1", true) ||
+        !detects("^(?>[^\\p{L}\\p{M}]+)$", "💡́", false) ||
+        !detects("(?i)^[\\p{Lu}\\p{M}]+$", "ḱ", true)) { return 19; }
+    print(1);
+    return 0;
+}

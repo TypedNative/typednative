@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0303
+// Phase 03's "exactly once": a repeated field is rejected rather than silently taking the
+// last value.
+struct Opts {
+    workers: i32,
+    require: bool,
+}
+
+function main(): void {
+    let o: Opts = Opts { workers: 1, workers: 2, require: true };
+    print(o.workers);
+}

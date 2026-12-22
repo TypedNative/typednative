@@ -1,0 +1,13 @@
+// The class object in LLVM was allocated `class_size + 8` without aligning the
+// first field after the vtable, so a `vec4` field's store/load was a misaligned
+// `movaps` (the defect: `crash`). A34-01 recorded `class_align` and used it at
+// the alloc; both backends now print `71` (the `P1900` storage note is stderr).
+class V {
+    p: vec4,
+    n: i32,
+}
+function main(): void {
+    let v = V(vec4(1.0, 2.0, 3.0, 4.0), 7);
+    print(v.n);
+    print(v.p.x);
+}

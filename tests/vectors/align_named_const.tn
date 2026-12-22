@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E3201
+// A32-10 / P32.2.27: an attribute argument is checked before name resolution,
+// so `@align` takes the value written directly. A named `const` is rejected with
+// a message that says so, instead of "requires a constant integer" (the argument
+// *is* a constant; the problem is that it is a name).
+
+const PAGE: usize = 16;
+
+@align(PAGE)
+struct Bad {
+    v: i32,
+}
+
+function main(): void {}

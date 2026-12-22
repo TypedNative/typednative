@@ -1,0 +1,13 @@
+//@ run-pass
+// D7: a `let read` binding is still an ordinary `read` argument, and a plain `let` is lent as `write`.
+function peek(read x: i32): i32 { return x; }
+function bump(write x: i32): void { x = x + 1; }
+
+function main(): void {
+    let read r = 1;
+    print(peek(r));
+    let w = 1;
+    bump(w);
+    print(w);
+    print("\n");
+}

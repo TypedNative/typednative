@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4915
+// Phase 49 §2.7: a foreign global has foreign-owned storage and cannot carry a
+// TypedNative initializer.
+
+extern(C) let bad: i32 = 5;
+
+function main(): void {}

@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E2101
+// A region value must not escape its region.
+
+function f(): string {
+    region {
+        let s = `a`;
+        return s;
+    }
+}

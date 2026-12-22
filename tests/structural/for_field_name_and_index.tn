@@ -1,0 +1,15 @@
+//@ run-pass
+// C12 (phase 55 §2.1 item 4): `f.name` is the declared name and `f.index` the
+// position in the domain's order, counted from 0.
+struct P { x: i32, y: i32 }
+
+function main(): void {
+    let p = P(7, 8);
+    for field f of P.Fields {
+        print(f.name);
+        print(":");
+        print(f.index);
+        print("=");
+        println(p.(f));
+    }
+}

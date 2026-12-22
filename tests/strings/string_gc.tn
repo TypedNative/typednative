@@ -1,0 +1,20 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 03 §5.11: with a collection on every allocation, the heap operands of an
+// equality and of `len` stay live. Output: `203` (20 equal pairs, then the length of "k19").
+
+function main(): void {
+    let i = 0;
+    let same = 0;
+    let x: string = "";
+    while (i < 20) {
+        x = `k${i}`;
+        let y: string = `k${i}`;
+        if (x == y) {
+            same = same + 1;
+        }
+        i = i + 1;
+    }
+    print(same);
+    print(x.len());
+}

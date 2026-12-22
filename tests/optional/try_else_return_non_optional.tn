@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0301
+// `else return` on `T?` propagates `none`, which is invalid when the enclosing
+// function does not return an optional.
+function f(x: i32?): i32 {
+    let v = try x else return;
+    return v;
+}

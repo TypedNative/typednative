@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E1103
+// A41-14: a view of a `read` array parameter stored in an aggregate and returned by value is a
+// loan on the argument, like a returned `Slice<T>`: moving the owner while the aggregate lives
+// would release the block the view reads.
+struct V { s: Slice<i64> }
+
+function makev(read a: [i64]): V {
+    return V { s: a };
+}
+
+function main(): void {
+    let a: [i64] = [7, 8];
+    let h = makev(a);
+    let b = a;
+    println(b[0]);
+    println(h.s[0]);
+}

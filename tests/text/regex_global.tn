@@ -1,0 +1,81 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+import alloc.string as strings;
+
+function boundary_cases(): i32 {
+    let empty = try re.compile("") else { return 30; };
+    let pieces = try empty.split_slice(strings.string_view("é")) else { return 31; };
+    let parts = pieces.slice();
+    if (parts.len() != 3 || parts[0].len() != 0 || parts[2].len() != 0) { return 32; }
+    if (!parts[1].as_slice().equals(strings.string_view("é"))) { return 33; }
+    let empty_input = try empty.find_all("") else { return 34; };
+    if (empty_input.len() != 1 || empty_input.slice()[0].span.start != 0) { return 35; }
+    let repeat = try re.compile("a*") else { return 36; };
+    let adjacent = try repeat.find_all("aaaé") else { return 37; };
+    if (adjacent.len() != 2 || adjacent.slice()[1].span.start != 5) { return 38; }
+    let word = try re.compile("x|\\ba") else { return 39; };
+    let words = try word.find_all("xabc xa") else { return 40; };
+    if (words.len() != 2 || words.slice()[1].span.start != 5) { return 41; }
+    let absent = try re.compile("z") else { return 42; };
+    let not_split = try absent.split("") else { return 43; };
+    if (not_split.len() != 1 || not_split.slice()[0].len() != 0) { return 44; }
+    let not_replaced = try absent.replace_slice(strings.string_view("é"), strings.string_view("$$")) else { return 45; };
+    if (!not_replaced.as_slice().equals(strings.string_view("é"))) { return 46; }
+    let gone = try repeat.replace_all_slice(strings.string_view("aaaé"), strings.string_view("")) else { return 47; };
+    if (!gone.as_slice().equals(strings.string_view("é"))) { return 48; }
+    match (repeat.replace("aaa", "$99")) {
+        Err(e) => { match (e) { .UnknownCapture(n) => { if (n != 0) { return 49; } }, _ => { return 50; } } },
+        _ => { return 51; },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let rx = try re.compile("(?<word>\\p{L}+)(?:=(\\d+))?") else { return 1; };
+    let matches = try rx.find_all("💡é=12; α") else { return 2; };
+    if (matches.len() != 2) { return 3; }
+    let hits = matches.slice();
+    let second = try hits[1].capture_named("word") else { return 4; };
+    if (hits[0].span.start != 4 || hits[0].span.end != 9 || second.start != 11 || second.end != 13) { return 5; }
+    let first = try rx.replace("é=12; α", "${word}:$2/$$:$0") else { return 6; };
+    if (!first.as_slice().equals(strings.string_view("é:12/$:é=12; α"))) { return 7; }
+    let all = try rx.replace_all("é=12; α", "$word=[${2}]") else { return 8; };
+    if (!all.as_slice().equals(strings.string_view("é=[12]; α=[]"))) { return 9; }
+    let delimiter = try re.compile("(,)") else { return 10; };
+    let pieces = try delimiter.split(",é,,💡,") else { return 11; };
+    if (pieces.len() != 5) { return 12; }
+    let fields = pieces.slice();
+    if (fields[0].len() != 0 || !fields[1].as_slice().equals(strings.string_view("é")) ||
+        fields[2].len() != 0 || !fields[3].as_slice().equals(strings.string_view("💡")) || fields[4].len() != 0) { return 13; }
+    let empty = try re.compile("") else { return 14; };
+    let boundaries = try empty.find_all_slice(strings.string_view("é💡")) else { return 15; };
+    if (boundaries.len() != 3 || boundaries.slice()[1].span.start != 2 || boundaries.slice()[2].span.end != 6) { return 16; }
+    let all_empty = try empty.replace_all("é💡", "-") else { return 17; };
+    if (!all_empty.as_slice().equals(strings.string_view("-é-💡-"))) { return 18; }
+    let anchored = try re.compile("^.|.$") else { return 19; };
+    let edges = try anchored.find_all("abc") else { return 20; };
+    if (edges.len() != 2 || edges.slice()[1].span.start != 2) { return 21; }
+    match (rx.replace("é", "💡$missing")) {
+        Err(e) => {
+            match (e) {
+                .UnknownCapture(offset) => { if (offset != 4) { return 22; } },
+                _ => { return 23; },
+            }
+        },
+        _ => { return 24; },
+    }
+    match (rx.replace("!", "a${word")) {
+        Err(e) => {
+            match (e) {
+                .InvalidTemplate(offset) => { if (offset != 1) { return 25; } },
+                _ => { return 26; },
+            }
+        },
+        _ => { return 27; },
+    }
+    let boundary_status = boundary_cases();
+    if (boundary_status != 0) { return boundary_status; }
+    print(1);
+    return 0;
+}

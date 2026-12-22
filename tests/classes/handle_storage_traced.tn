@@ -1,0 +1,20 @@
+//@ run-pass
+//@ compile-flags: --explain-memory
+//@ expect-stdout: lifetime: traced
+// Phase 27 rev 5 (G08): a class handle owns a GC-managed object, so an
+// `owner` binding is classified `Heap + Traced` (not `Stack`/`Owned`), matching
+// the landed class runtime (`tn_gc_alloc_desc` + Phase 18 precise descriptor).
+
+class Counter {
+    n: i32,
+}
+
+function make(): Counter {
+    let c = Counter(7);
+    return c;
+}
+
+function main(): void {
+    let x = make();
+    print(x.n);
+}

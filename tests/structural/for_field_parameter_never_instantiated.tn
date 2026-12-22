@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 55 \u00a72.1 item 7 (rev 9): the body is checked *at each instantiation*, so a
+// generic that is never instantiated has no loop to check - the body below would
+// not type-check for any field, and the program still compiles (L6).
+function never<T>(read v: T): i32 {
+    let n = 0;
+    for field f of T.Fields {
+        n = n + v.(f).missing_member();
+    }
+    return n;
+}
+
+function main(): void {
+    println("ok");
+}

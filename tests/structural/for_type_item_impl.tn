@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 55 §2.2 item 2 (I2, C22): an item-level `for type` contributes its
+// items once per element. Each copy names the element type, so the two
+// `implements` blocks are independent and both conformances exist.
+interface Zero {
+    function zero(): Self;
+}
+
+struct A {
+    v: i32,
+}
+
+struct B {
+    v: i32,
+}
+
+for type T of [A, B] {
+    T implements Zero {
+        function zero(): T {
+            return T(0);
+        }
+    }
+}
+
+function main(): void {
+    let a = A.zero();
+    let b = B.zero();
+    println(a.v);
+    println(b.v);
+}

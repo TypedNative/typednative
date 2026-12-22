@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 54 §2.8 / the indexed access-ref path: a `read`/`write` argument of an
+// element binds the element *place* (not a copy), so the callee acts on the
+// element. Both backends agree — the LLVM lowering steps into the array
+// aggregate, as the C backend already did.
+
+class C { x: i32 }
+
+function peek(read c: C): i32 {
+    return c.x;
+}
+
+function bump(write c: C): void {
+    c.x = c.x + 10;
+}
+
+function main(): void {
+    let a: [C; 2] = [C(1), C(2)];
+    print(peek(a[0]));
+    bump(a[1]);
+    print(a[1].x);
+}

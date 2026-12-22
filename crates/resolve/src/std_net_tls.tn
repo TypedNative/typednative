@@ -1,0 +1,754 @@
+import std.net as net;
+import std.time as time;
+import core.cancellation as cancel;
+import core.ops as ops;
+import core.io as cio;
+import alloc.array as array;
+import core.task as task;
+import alloc.string as tls_text;
+
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_time_check(seconds: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_trust_system(): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_trust_require_crls(trust: i64, input: usize, length: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_trust_new(pem: i64, bytes: usize, length: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_identity_new(pem: i64, chain: usize, chain_len: usize, key: usize, key_len: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_clone(handle: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_release(handle: i64): void;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_client_config(roots: i64, name: usize, name_len: usize, seconds: i64, alpn: usize, alpn_len: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_server_config(identity: i64, seconds: i64, alpn: usize, alpn_len: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_client_config_options(roots: i64, name: usize, name_len: usize, seconds: i64, alpn: usize, alpn_len: usize, identity: i64, resume: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_client_config_ip(roots: i64, ip: usize, ip_len: usize, seconds: i64, alpn: usize, alpn_len: usize, identity: i64, resume: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_server_slot_new(config: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_server_slot_replace(slot: i64, config: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_server_slot_snapshot(slot: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_server_config_routed(identity: i64, seconds: i64, alpn: usize,
+    alpn_len: usize, roots: i64, resume: i64, routes: usize, count: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_server_config_options(identity: i64, seconds: i64, alpn: usize, alpn_len: usize, roots: i64, resume: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_session_reused(context: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_last_code(): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_context_new(config: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_set_budget(context: i64, token: i64, absolute_ns: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_handshake(context: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_read(context: i64, maximum: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_write(context: i64, bytes: usize, length: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_shutdown(context: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_result_count(context: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_feed(context: i64, bytes: usize, length: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_eof(context: i64): void;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_poison(context: i64): void;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_output_count(context: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_output_copy(context: i64, bytes: usize, maximum: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_read_copy(context: i64, bytes: usize, maximum: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_alpn_count(context: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_tls_input_idle(context: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_tls_alpn_copy(context: i64, bytes: usize, maximum: usize): i64;
+
+export enum TlsConfigError {
+    InvalidInput, InvalidCertificate, InvalidPrivateKey, KeyMismatch,
+    Unsupported, ResourceLimit, EntropyUnavailable, Provider(i32),
+}
+
+export enum TlsError<E> {
+    InvalidInput, InvalidState, TimedOut, Cancelled, CertificateInvalid,
+    UntrustedIssuer, NameMismatch, CertificateExpired, CertificateNotYetValid,
+    CertificateRevoked, RevocationUnavailable, UnrecognizedName, NoApplicationProtocol, ProtocolError, UnexpectedEof,
+    EntropyUnavailable, ResourceLimit, Transport(E), Provider(i32),
+}
+
+// A checked fixed UTC instant or an explicit wall-clock policy.
+@trusted_access
+export struct VerificationTime {
+    seconds: i64,
+
+    function system_clock(): VerificationTime {
+        // The native configuration snapshots this clock when a handshake starts.
+        return VerificationTime(0 - 1);
+    }
+
+    trusted function from_unix_seconds(value: i64): Result<VerificationTime, TlsConfigError> {
+        if (value < 0 || value > 32535215999) { return Err(TlsConfigError.InvalidInput); }
+        let checked = tn_tls_time_check(value);
+        if (checked < 0) { return Err(config_error(checked)); }
+        return Ok(VerificationTime(value));
+    }
+}
+
+trusted function config_error(code: i64): TlsConfigError {
+    if (code == 0 - 1) { return TlsConfigError.InvalidInput; }
+    if (code == 0 - 2) { return TlsConfigError.InvalidCertificate; }
+    if (code == 0 - 3) { return TlsConfigError.InvalidPrivateKey; }
+    if (code == 0 - 4) { return TlsConfigError.KeyMismatch; }
+    if (code == 0 - 5) { return TlsConfigError.Unsupported; }
+    if (code == 0 - 6) { return TlsConfigError.ResourceLimit; }
+    if (code == 0 - 7) { return TlsConfigError.EntropyUnavailable; }
+    let detail = try try_cast<i32>(tn_tls_last_code()) else { return TlsConfigError.Provider(0); };
+    return TlsConfigError.Provider(detail);
+}
+
+// Native code borrows only this synchronous view. Empty inputs use a null pointer.
+@trusted_access
+trusted function bytes_address(read bytes: Slice<u8>): usize {
+    if (bytes.len() == 0) { return 0; }
+    return address_of(bytes[0]);
+}
+
+function packed_der(read entries: Slice<Slice<u8>>, max_count: usize, max_total: usize): Result<array.Array<u8>, TlsConfigError> {
+    if (entries.len() == 0) { return Err(TlsConfigError.InvalidInput); }
+    if (entries.len() > max_count) { return Err(TlsConfigError.ResourceLimit); }
+    let total: usize = 0;
+    for entry of entries {
+        if (entry.len() > 262144 || entry.len() > max_total - total) { return Err(TlsConfigError.ResourceLimit); }
+        total = total + entry.len();
+    }
+    let result = array.Array<u8>.new();
+    let allocated = try result.try_reserve(total + entries.len() * 4) else { return Err(TlsConfigError.ResourceLimit); };
+    for entry of entries {
+        let shift: usize = 24;
+        while (true) {
+            let byte = try try_cast<u8>((entry.len() >> shift) & 255) else { return Err(TlsConfigError.ResourceLimit); };
+            result.push(byte);
+            if (shift == 0) { break; }
+            shift = shift - 8;
+        }
+        for byte of entry { result.push(byte); }
+    }
+    return Ok(result);
+}
+
+function packed_alpn(read protocols: Slice<Slice<u8>>): Result<array.Array<u8>, TlsConfigError> {
+    let total: usize = 0;
+    for protocol of protocols {
+        if (protocol.len() == 0 || protocol.len() > 255) { return Err(TlsConfigError.InvalidInput); }
+        if (protocol.len() + 1 > 65535 - total) { return Err(TlsConfigError.ResourceLimit); }
+        total = total + protocol.len() + 1;
+    }
+    let result = array.Array<u8>.new();
+    let allocated = try result.try_reserve(total) else { return Err(TlsConfigError.ResourceLimit); };
+    for protocol of protocols {
+        let size = try try_cast<u8>(protocol.len()) else { return Err(TlsConfigError.InvalidInput); };
+        result.push(size);
+        for byte of protocol { result.push(byte); }
+    }
+    return Ok(result);
+}
+
+@trusted_access
+export struct TrustStore {
+    handle: i64,
+
+    trusted function from_system(): Result<TrustStore, TlsConfigError> {
+        let handle = tn_tls_trust_system();
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TrustStore(handle));
+    }
+    trusted function from_pem(read bytes: Slice<u8>): Result<TrustStore, TlsConfigError> {
+        let handle = tn_tls_trust_new(1, bytes_address(bytes), bytes.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TrustStore(handle));
+    }
+    trusted function from_der(read entries: Slice<Slice<u8>>): Result<TrustStore, TlsConfigError> {
+        let packed = try packed_der(entries, 256, 16777216) else (let e) { return Err(e); };
+        let handle = tn_tls_trust_new(0, bytes_address(packed.slice()), packed.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TrustStore(handle));
+    }
+    trusted function with_required_crls(read self, read lists: Slice<Slice<u8>>): Result<TrustStore, TlsConfigError> {
+        let packed = try packed_der(lists, 64, 8388608) else (let error) { return Err(error); };
+        let handle = tn_tls_trust_require_crls(self.handle, bytes_address(packed.slice()), packed.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TrustStore(handle));
+    }
+    trusted function clone(read self): Result<TrustStore, TlsConfigError> {
+        let handle = tn_tls_clone(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TrustStore(handle));
+    }
+}
+TrustStore implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+@trusted_access
+export struct ServerIdentity {
+    handle: i64,
+
+    trusted function from_pem(read chain: Slice<u8>, read key: Slice<u8>): Result<ServerIdentity, TlsConfigError> {
+        let handle = tn_tls_identity_new(1, bytes_address(chain), chain.len(), bytes_address(key), key.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(ServerIdentity(handle));
+    }
+    trusted function from_der(read chain: Slice<Slice<u8>>, read key: Slice<u8>): Result<ServerIdentity, TlsConfigError> {
+        let packed = try packed_der(chain, 16, 1048576) else (let e) { return Err(e); };
+        let handle = tn_tls_identity_new(0, bytes_address(packed.slice()), packed.len(), bytes_address(key), key.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(ServerIdentity(handle));
+    }
+    trusted function clone(read self): Result<ServerIdentity, TlsConfigError> {
+        let handle = tn_tls_clone(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(ServerIdentity(handle));
+    }
+}
+ServerIdentity implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+@trusted_access
+export struct ClientIdentity {
+    handle: i64,
+
+    trusted function from_pem(read chain: Slice<u8>, read key: Slice<u8>): Result<ClientIdentity, TlsConfigError> {
+        let handle = tn_tls_identity_new(1, bytes_address(chain), chain.len(), bytes_address(key), key.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(ClientIdentity(handle));
+    }
+    trusted function from_der(read chain: Slice<Slice<u8>>, read key: Slice<u8>): Result<ClientIdentity, TlsConfigError> {
+        let packed = try packed_der(chain, 16, 1048576) else (let e) { return Err(e); };
+        let handle = tn_tls_identity_new(0, bytes_address(packed.slice()), packed.len(), bytes_address(key), key.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(ClientIdentity(handle));
+    }
+    trusted function clone(read self): Result<ClientIdentity, TlsConfigError> {
+        let handle = tn_tls_clone(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(ClientIdentity(handle));
+    }
+}
+ClientIdentity implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+@trusted_access
+export struct TlsClientConfig {
+    handle: i64,
+
+    trusted function new(move roots: TrustStore, expected_dns_name: string, at: VerificationTime, read alpn: Slice<Slice<u8>>): Result<TlsClientConfig, TlsConfigError> {
+        let packed = try packed_alpn(alpn) else (let e) { return Err(e); };
+        // A string descriptor is read only during this call; native state owns its copy.
+        let words = Ptr<usize>.from_address(address_of(expected_dns_name));
+        let handle = tn_tls_client_config(roots.handle, words.raw_read(), words.raw_offset(1).raw_read(), at.seconds, bytes_address(packed.slice()), packed.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsClientConfig(handle));
+    }
+    trusted function new_with_options(move roots: TrustStore, expected_dns_name: string, at: VerificationTime, read alpn: Slice<Slice<u8>>, read client_identity: ClientIdentity?, resume: bool): Result<TlsClientConfig, TlsConfigError> {
+        let packed = try packed_alpn(alpn) else (let e) { return Err(e); };
+        let words = Ptr<usize>.from_address(address_of(expected_dns_name));
+        let identity: i64 = match (client_identity) { some(value) => value.handle, none => 0, };
+        let resume_flag: i64 = 0;
+        if (resume) { resume_flag = 1; }
+        let handle = tn_tls_client_config_options(roots.handle, words.raw_read(), words.raw_offset(1).raw_read(), at.seconds, bytes_address(packed.slice()), packed.len(), identity, resume_flag);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsClientConfig(handle));
+    }
+
+    trusted function new_for_domain(move roots: TrustStore, read name: net.DomainName, at: VerificationTime, read alpn: Slice<Slice<u8>>): Result<TlsClientConfig, TlsConfigError> {
+        let identity: ClientIdentity? = none;
+        return TlsClientConfig.new_for_domain_with_options(move roots, name, at, alpn, identity, false);
+    }
+    trusted function new_for_domain_with_options(move roots: TrustStore, read name: net.DomainName, at: VerificationTime, read alpn: Slice<Slice<u8>>, read client_identity: ClientIdentity?, resume: bool): Result<TlsClientConfig, TlsConfigError> {
+        return client_config_for_name(move roots, name.as_ascii(), at, alpn, client_identity, resume);
+    }
+
+    trusted function new_for_ip(move roots: TrustStore, read address: net.SocketAddr, at: VerificationTime, read alpn: Slice<Slice<u8>>): Result<TlsClientConfig, TlsConfigError> {
+        return TlsClientConfig.new_for_ip_with_options(move roots, address, at, alpn, none, false);
+    }
+
+    trusted function new_for_ip_with_options(move roots: TrustStore, read address: net.SocketAddr, at: VerificationTime,
+            read alpn: Slice<Slice<u8>>, read client_identity: ClientIdentity?, resume: bool): Result<TlsClientConfig, TlsConfigError> {
+        let bytes = address.address_bytes();
+        let size: usize = match (address.family) { .V4 => 4, .V6 => 16, };
+        let packed = try packed_alpn(alpn) else (let error) { return Err(error); };
+        let identity: i64 = match (client_identity) { some(value) => value.handle, none => 0, };
+        let resume_flag: i64 = 0;
+        if (resume) { resume_flag = 1; }
+        let handle = tn_tls_client_config_ip(roots.handle, bytes_address(bytes.slice()), size, at.seconds,
+            bytes_address(packed.slice()), packed.len(), identity, resume_flag);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsClientConfig(handle));
+    }
+
+    trusted function clone(read self): Result<TlsClientConfig, TlsConfigError> {
+        let handle = tn_tls_clone(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsClientConfig(handle));
+    }
+}
+internal trusted function client_config_for_name(move roots: TrustStore, read name: tls_text.StringSlice,
+        at: VerificationTime, read alpn: Slice<Slice<u8>>, read client_identity: ClientIdentity?,
+        resume: bool): Result<TlsClientConfig, TlsConfigError> {
+    let bytes = name.as_bytes();
+    let packed = try packed_alpn(alpn) else (let error) { return Err(error); };
+    let identity: i64 = match (client_identity) { some(value) => value.handle, none => 0, };
+    let resume_flag: i64 = 0;
+    if (resume) { resume_flag = 1; }
+    let handle = tn_tls_client_config_options(roots.handle, bytes_address(bytes), bytes.len(), at.seconds,
+        bytes_address(packed.slice()), packed.len(), identity, resume_flag);
+    if (handle < 0) { return Err(config_error(handle)); }
+    return Ok(TlsClientConfig(handle));
+}
+TlsClientConfig implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+export struct TlsServerRoute {
+    name: net.DomainName,
+    identity: ServerIdentity,
+    client_roots: TrustStore?,
+}
+
+@trusted_access
+export struct TlsServerConfig {
+    handle: i64,
+
+    trusted function new(move identity: ServerIdentity, at: VerificationTime, read alpn: Slice<Slice<u8>>): Result<TlsServerConfig, TlsConfigError> {
+        let packed = try packed_alpn(alpn) else (let e) { return Err(e); };
+        let handle = tn_tls_server_config(identity.handle, at.seconds, bytes_address(packed.slice()), packed.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfig(handle));
+    }
+    trusted function new_with_options(move identity: ServerIdentity, at: VerificationTime, read alpn: Slice<Slice<u8>>, read client_roots: TrustStore?, resume: bool): Result<TlsServerConfig, TlsConfigError> {
+        let packed = try packed_alpn(alpn) else (let e) { return Err(e); };
+        let roots: i64 = match (client_roots) { some(value) => value.handle, none => 0, };
+        let resume_flag: i64 = 0;
+        if (resume) { resume_flag = 1; }
+        let handle = tn_tls_server_config_options(identity.handle, at.seconds, bytes_address(packed.slice()), packed.len(), roots, resume_flag);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfig(handle));
+    }
+
+    trusted function new_routed(move default_identity: ServerIdentity, at: VerificationTime,
+            read alpn: Slice<Slice<u8>>, read default_client_roots: TrustStore?, resume: bool,
+            read routes: Slice<TlsServerRoute>): Result<TlsServerConfig, TlsConfigError> {
+        if (routes.len() == 0 || routes.len() > 64) { return Err(TlsConfigError.InvalidInput); }
+        let packed = try packed_alpn(alpn) else (let error) { return Err(error); };
+        let words = array.Array<usize>.new();
+        let reserved = try words.try_reserve(routes.len() * 4)
+            else { return Err(TlsConfigError.ResourceLimit); };
+        for route of routes {
+            let name = route.name.as_ascii().as_bytes();
+            let roots: i64 = match (route.client_roots) { some(value) => value.handle, none => 0, };
+            words.push(bytes_address(name));
+            words.push(name.len());
+            words.push(wrapping_cast<usize>(route.identity.handle));
+            words.push(wrapping_cast<usize>(roots));
+        }
+        let named = words.slice();
+        let roots: i64 = match (default_client_roots) { some(value) => value.handle, none => 0, };
+        let resume_flag: i64 = 0;
+        if (resume) { resume_flag = 1; }
+        let handle = tn_tls_server_config_routed(default_identity.handle, at.seconds,
+            bytes_address(packed.slice()), packed.len(), roots, resume_flag, address_of(named[0]), routes.len());
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfig(handle));
+    }
+
+    trusted function clone(read self): Result<TlsServerConfig, TlsConfigError> {
+        let handle = tn_tls_clone(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfig(handle));
+    }
+}
+TlsServerConfig implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+@trusted_access
+export struct TlsServerConfigSlot {
+    handle: i64,
+
+    trusted function new(read initial: TlsServerConfig): Result<TlsServerConfigSlot, TlsConfigError> {
+        let handle = tn_tls_server_slot_new(initial.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfigSlot(handle));
+    }
+
+    trusted function replace(read self, read config: TlsServerConfig): Result<void, TlsConfigError> {
+        let result = tn_tls_server_slot_replace(self.handle, config.handle);
+        if (result < 0) { return Err(config_error(result)); }
+        return Ok(());
+    }
+
+    trusted function snapshot(read self): Result<TlsServerConfig, TlsConfigError> {
+        let handle = tn_tls_server_slot_snapshot(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfig(handle));
+    }
+
+    trusted function clone(read self): Result<TlsServerConfigSlot, TlsConfigError> {
+        let handle = tn_tls_clone(self.handle);
+        if (handle < 0) { return Err(config_error(handle)); }
+        return Ok(TlsServerConfigSlot(handle));
+    }
+}
+
+TlsServerConfigSlot implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+trusted function stream_error<E>(code: i64): TlsError<E> {
+    if (code == 0 - 1) { return TlsError.InvalidInput; }
+    if (code == 0 - 2) { return TlsError.InvalidState; }
+    if (code == 0 - 3) { return TlsError.TimedOut; }
+    if (code == 0 - 4) { return TlsError.Cancelled; }
+    if (code == 0 - 5) { return TlsError.CertificateInvalid; }
+    if (code == 0 - 6) { return TlsError.UntrustedIssuer; }
+    if (code == 0 - 7) { return TlsError.NameMismatch; }
+    if (code == 0 - 8) { return TlsError.CertificateExpired; }
+    if (code == 0 - 9) { return TlsError.CertificateNotYetValid; }
+    if (code == 0 - 10) { return TlsError.UnrecognizedName; }
+    if (code == 0 - 11) { return TlsError.NoApplicationProtocol; }
+    if (code == 0 - 12) { return TlsError.ProtocolError; }
+    if (code == 0 - 13) { return TlsError.UnexpectedEof; }
+    if (code == 0 - 14) { return TlsError.EntropyUnavailable; }
+    if (code == 0 - 15) { return TlsError.ResourceLimit; }
+    if (code == 0 - 18) { return TlsError.CertificateRevoked; }
+    if (code == 0 - 19) { return TlsError.RevocationUnavailable; }
+    let detail = try try_cast<i32>(tn_tls_last_code()) else { return TlsError.Provider(0); };
+    return TlsError.Provider(detail);
+}
+
+function checkpoint<E>(read token: cancel.CancelToken, deadline: time.Deadline): Result<void, TlsError<E>> {
+    if (token.is_cancelled()) { return Err(TlsError.Cancelled); }
+    if (deadline.remaining().as_nanos() == 0) { return Err(TlsError.TimedOut); }
+    return Ok(());
+}
+
+// Owns the context even before authentication. Its native snapshot outlives config borrows.
+@trusted_access
+export struct TlsState { handle: i64 }
+TlsState implements ops.Drop {
+    trusted function drop(read self): void { tn_tls_release(self.handle); }
+}
+
+@trusted_access
+trusted function byte_subview(read bytes: Slice<u8>, start: usize, end: usize): Slice<u8> {
+    return from_raw_parts(Ptr<u8>.from_address(address_of(bytes[start])), end - start);
+}
+
+// Private bridge: both public stream families use the exact same protocol pump.
+// Blocking adapters return ready tasks; asynchronous adapters await their transport.
+interface TlsDriverTransport<E> {
+    @effect_ceiling("none", "may_suspend,opaque_io")
+    function driver_read(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): task.Task<Result<usize, E>>;
+    @effect_ceiling("none", "may_suspend,opaque_io")
+    function driver_write(write self, read buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): task.Task<Result<usize, E>>;
+    @effect_ceiling("none", "may_suspend,opaque_io")
+    function driver_flush(write self, read token: cancel.CancelToken, deadline: time.Deadline): task.Task<Result<void, E>>;
+}
+
+@trusted_access
+trusted async function tls_drain_output<T: TlsDriverTransport<E>, E>(write transport: T, handle: i64, write output: array.Array<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, TlsError<E>> {
+    let emitted = false;
+    while (tn_tls_output_count(handle) > 0) {
+        emitted = true;
+        let budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+        let copied = tn_tls_output_copy(handle, bytes_address(output.slice()), output.len());
+        if (copied < 0) { return Err(stream_error<E>(copied)); }
+        let count = try try_cast<usize>(copied) else { return Err(TlsError.ProtocolError); };
+        if (count == 0 || count > output.len()) { return Err(TlsError.ProtocolError); }
+        let sent: usize = 0;
+        while (sent < count) {
+            let budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+            let part = byte_subview(output.slice(), sent, count);
+            let n = try await transport.driver_write(part, token, deadline) else (let e) { return Err(TlsError.Transport(e)); };
+            if (n == 0 || n > count - sent) { return Err(TlsError.ProtocolError); }
+            sent = sent + n;
+        }
+    }
+    if (emitted) {
+        let budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+        let flushed = try await transport.driver_flush(token, deadline) else (let e) { return Err(TlsError.Transport(e)); };
+    }
+    return Ok(());
+}
+
+
+// This pump keeps all language pointers scoped to a synchronous native call.
+// Native owns ciphertext/plaintext across retries; the transport remains a generic T.
+@trusted_access
+trusted async function tls_pump<T: TlsDriverTransport<E>, E>(write transport: T, handle: i64, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+    let initial_budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+    let input = array.Array<u8>.new();
+    let output = array.Array<u8>.new();
+    let in_ready = try input.try_resize(16384, 0) else { return Err(TlsError.ResourceLimit); };
+    let out_ready = try output.try_resize(16384, 0) else { return Err(TlsError.ResourceLimit); };
+    while (true) {
+        let before = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+        let bound = tn_tls_set_budget(handle, token.handle, deadline.nanos);
+        if (bound < 0) { return Err(stream_error<E>(bound)); }
+        let step: i64 = 0;
+        if (operation == 0) { step = tn_tls_handshake(handle); }
+        if (operation == 1) { step = tn_tls_read(handle, maximum); }
+        if (operation == 2) { step = tn_tls_write(handle, bytes_address(data), data.len()); }
+        if (operation == 3) { step = tn_tls_shutdown(handle); }
+        let after = checkpoint<E>(token, deadline);
+        if (step < 0) {
+            let original = stream_error<E>(step);
+            if (operation == 0) {
+                // Alert delivery is cleanup under the same budget; its failure
+                // cannot replace the original authentication/protocol finding.
+                let cleanup = await tls_drain_output<T, E>(write transport, handle, write output, token, deadline);
+            }
+            return Err(original);
+        }
+        let checked = try after else (let e) { return Err(e); };
+        // Drain before requesting input or publishing success, even if the provider
+        // completed locally without another network read.
+        let drained = try await tls_drain_output<T, E>(write transport, handle, write output, token, deadline) else (let e) { return Err(e); };
+        if (step == 0) {
+            let final_budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+            let count = tn_tls_result_count(handle);
+            if (count < 0) { return Err(stream_error<E>(count)); }
+            let n = try try_cast<usize>(count) else { return Err(TlsError.ProtocolError); };
+            if (operation == 1 && n > maximum) { return Err(TlsError.ProtocolError); }
+            if (operation == 2 && (n == 0 || n > data.len())) { return Err(TlsError.ProtocolError); }
+            return Ok(n);
+        }
+        if (step == 1) {
+            let n = try await transport.driver_read(write input.slice_mut(), token, deadline) else (let e) { return Err(TlsError.Transport(e)); };
+            if (n > input.len()) { return Err(TlsError.ProtocolError); }
+            if (n == 0) {
+                tn_tls_eof(handle);
+            } else {
+                let fed = tn_tls_feed(handle, bytes_address(input.slice()), n);
+                if (fed < 0) { return Err(stream_error<E>(fed)); }
+                let accepted = try try_cast<usize>(fed) else { return Err(TlsError.ProtocolError); };
+                if (accepted != n) { return Err(TlsError.ProtocolError); }
+            }
+        } else {
+            if (step != 2 && step != 3) { return Err(TlsError.ProtocolError); }
+        }
+    }
+}
+
+
+@trusted_access
+export struct TlsStream<T: net.Transport<E>, E> {
+    inner: array.Array<T>,
+    state: TlsState,
+    poisoned: bool,
+    write_closed: bool,
+    shutdown_complete: bool,
+
+    @trusted_access
+    trusted function pump(write self, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let handle = self.state.handle;
+        return await tls_pump<TlsStream<T, E>, E>(write self, handle, operation, data, maximum, token, deadline);
+    }
+
+    @trusted_access
+    trusted function operate(write self, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let n = try self.pump(operation, data, maximum, token, deadline) else (let e) {
+            self.poisoned = true; tn_tls_poison(self.state.handle); return Err(e);
+        };
+        return Ok(n);
+    }
+
+    trusted function session_reused(read self): bool {
+        return tn_tls_session_reused(self.state.handle) != 0;
+    }
+
+    trusted function negotiated_alpn(read self): array.Array<u8>? {
+        let size = tn_tls_alpn_count(self.state.handle);
+        if (size <= 0) { return none; }
+        let n = try try_cast<usize>(size) else { return none; };
+        let bytes = array.Array<u8>.new();
+        bytes.resize(n, 0);
+        let copied = tn_tls_alpn_copy(self.state.handle, bytes_address(bytes.slice()), n);
+        if (copied != size) { return none; }
+        return bytes;
+    }
+
+    function read_until(write self, write buffer: Slice<u8>, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.read_cancellable(write buffer, token, deadline);
+    }
+    function write_until(write self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.write_cancellable(data, token, deadline);
+    }
+    function flush_until(write self, deadline: time.Deadline): Result<void, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.flush_cancellable(token, deadline);
+    }
+    function shutdown_write(write self): Result<void, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.shutdown_write_cancellable(token, time.Deadline.never());
+    }
+    function shutdown_write_until(write self, deadline: time.Deadline): Result<void, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.shutdown_write_cancellable(token, deadline);
+    }
+}
+
+TlsStream<T, E> implements net.Transport<TlsError<E>>, cio.Reader<TlsError<E>>, cio.Writer<TlsError<E>>, cio.Flush<TlsError<E>> {
+    trusted function input_idle(read self): bool {
+        return tn_tls_input_idle(self.state.handle) != 0 && self.inner.slice()[0].input_idle();
+    }
+    trusted function read_cancellable(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        if (self.poisoned) { return Err(TlsError.InvalidState); }
+        if (buffer.len() == 0) { return Ok(0); }
+        let empty = array.Array<u8>.new();
+        let n = try self.operate(1, empty.slice(), buffer.len(), token, deadline) else (let e) { return Err(e); };
+        let copied = tn_tls_read_copy(self.state.handle, bytes_address(buffer), buffer.len());
+        if (copied < 0) { self.poisoned = true; tn_tls_poison(self.state.handle); return Err(stream_error<E>(copied)); }
+        let count = try try_cast<usize>(copied) else { self.poisoned = true; tn_tls_poison(self.state.handle); return Err(TlsError.ProtocolError); };
+        if (count != n || count > buffer.len()) { self.poisoned = true; tn_tls_poison(self.state.handle); return Err(TlsError.ProtocolError); }
+        return Ok(count);
+    }
+    trusted function write_cancellable(write self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        if (self.poisoned || self.write_closed) { return Err(TlsError.InvalidState); }
+        if (data.len() == 0) { return Ok(0); }
+        return self.operate(2, data, 0, token, deadline);
+    }
+    trusted function flush_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, TlsError<E>> {
+        if (self.poisoned) { return Err(TlsError.InvalidState); }
+        // Every successful pump already flushed its records, including a buffered T.
+        return Ok(());
+    }
+    trusted function shutdown_write_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, TlsError<E>> {
+        if (self.poisoned) { return Err(TlsError.InvalidState); }
+        if (self.shutdown_complete) { return Ok(()); }
+        self.write_closed = true;
+        let empty = array.Array<u8>.new();
+        let sent = try self.operate(3, empty.slice(), 0, token, deadline) else (let e) { return Err(e); };
+        let flushed = try self.flush_cancellable(token, deadline) else (let e) { return Err(e); };
+        let closed = try self.inner.slice_mut()[0].shutdown_write_cancellable(token, deadline) else (let e) {
+            self.poisoned = true; tn_tls_poison(self.state.handle); return Err(TlsError.Transport(e));
+        };
+        self.shutdown_complete = true;
+        return Ok(());
+    }
+    function close(move self): Result<void, TlsError<E>> {
+        let transport = try self.inner.pop() else { return Err(TlsError.InvalidState); };
+        let closed = try transport.close() else (let e) { return Err(TlsError.Transport(e)); };
+        return Ok(());
+    }
+
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.read_cancellable(write buffer, token, time.Deadline.never());
+    }
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.write_cancellable(data, token, time.Deadline.never());
+    }
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, TlsError<E>> {
+        if (self.poisoned) { return Err(TlsError.InvalidState); }
+        let total: usize = 0;
+        for part of buffers {
+            let n = try self.read_bytes(write part) else (let e) {
+                if (total == 0) { return Err(e); } return Ok(total);
+            };
+            total = total + n;
+            if (n < part.len()) { return Ok(total); }
+
+        }
+        return Ok(total);
+    }
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, TlsError<E>> {
+        if (self.poisoned || self.write_closed) { return Err(TlsError.InvalidState); }
+        let total: usize = 0;
+        for part of buffers {
+            let n = try self.write_bytes(part) else (let e) {
+                if (total == 0) { return Err(e); } return Ok(total);
+            };
+            total = total + n;
+            if (n < part.len()) { return Ok(total); }
+
+        }
+        return Ok(total);
+    }
+    function flush(write self): Result<void, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return self.flush_cancellable(token, time.Deadline.never());
+    }
+}
+
+// A declared destructor also seals partial field moves (Phase28 §13.6).
+// Field glue owns cleanup; this hook must not release either field twice.
+TlsStream<T, E> implements ops.Drop {
+    @trusted_access
+    trusted function drop(read self): void { }
+}
+
+@trusted_access
+trusted function handshake_with<T: net.Transport<E>, E>(move transport: T, config: i64, read token: cancel.CancelToken, deadline: time.Deadline): Result<TlsStream<T, E>, TlsError<E>> {
+    let checked = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+    let handle = tn_tls_context_new(config);
+    if (handle < 0) { return Err(stream_error<E>(handle)); }
+    let state = TlsState(handle);
+    let slot = array.Array<T>.new();
+    let inserted = try slot.try_push(transport) else { return Err(TlsError.ResourceLimit); };
+    let stream = TlsStream<T, E>(slot, state, false, false, false);
+    let empty = array.Array<u8>.new();
+    let authenticated = try stream.operate(0, empty.slice(), 0, token, deadline) else (let e) { return Err(e); };
+    return Ok(stream);
+}
+
+export trusted function handshake_client_cancellable<T: net.Transport<E>, E>(move transport: T, read config: TlsClientConfig, read token: cancel.CancelToken, deadline: time.Deadline): Result<TlsStream<T, E>, TlsError<E>> {
+    return handshake_with<T, E>(transport, config.handle, token, deadline);
+}
+export trusted function handshake_server_cancellable<T: net.Transport<E>, E>(move transport: T, read config: TlsServerConfig, read token: cancel.CancelToken, deadline: time.Deadline): Result<TlsStream<T, E>, TlsError<E>> {
+    return handshake_with<T, E>(transport, config.handle, token, deadline);
+}
+export function handshake_client_until<T: net.Transport<E>, E>(move transport: T, read config: TlsClientConfig, deadline: time.Deadline): Result<TlsStream<T, E>, TlsError<E>> {
+    let token = cancel.CancelToken.new();
+    return handshake_client_cancellable<T, E>(transport, config, token, deadline);
+}
+export function handshake_server_until<T: net.Transport<E>, E>(move transport: T, read config: TlsServerConfig, deadline: time.Deadline): Result<TlsStream<T, E>, TlsError<E>> {
+    let token = cancel.CancelToken.new();
+    return handshake_server_cancellable<T, E>(transport, config, token, deadline);
+}
+export function handshake_client<T: net.Transport<E>, E>(move transport: T, read config: TlsClientConfig): Result<TlsStream<T, E>, TlsError<E>> {
+    return handshake_client_until<T, E>(transport, config, time.Deadline.never());
+}
+export function handshake_server<T: net.Transport<E>, E>(move transport: T, read config: TlsServerConfig): Result<TlsStream<T, E>, TlsError<E>> {
+    return handshake_server_until<T, E>(transport, config, time.Deadline.never());
+}
+
+TlsStream<T, E> implements TlsDriverTransport<E> {
+    async function driver_read(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, E> {
+        return self.inner.slice_mut()[0].read_cancellable(write buffer, token, deadline);
+    }
+    async function driver_write(write self, read buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, E> {
+        return self.inner.slice_mut()[0].write_cancellable(buffer, token, deadline);
+    }
+    async function driver_flush(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, E> {
+        return self.inner.slice_mut()[0].flush_cancellable(token, deadline);
+    }
+}

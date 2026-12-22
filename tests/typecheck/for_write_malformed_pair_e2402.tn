@@ -1,0 +1,23 @@
+//@ compile-fail
+// BLK-3 slice 2 (Phase 24 rev 27): a place-returning `next` without `has_next` is a malformed
+// mutable iteration protocol (E2402), not a by-value iterator.
+struct Cell {
+    id: i32,
+}
+
+struct Walker {
+    cell: Cell,
+}
+
+extension Walker {
+    trusted function next(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.cell.id)));
+    }
+}
+
+function main(): void {
+    let write w = Walker(Cell(1));
+    for write x of w { //~ ERROR E2402
+        x = 2;
+    }
+}

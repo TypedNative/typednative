@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E2701
+// No candidate matches the argument types.
+
+function h_i32(read value: i32): void {
+    print(value);
+}
+
+function h = overload {
+    h_i32
+};
+
+function main(): void {
+    h("x");
+}

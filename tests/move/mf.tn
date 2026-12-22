@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: a `move self` receiver consumes the receiver.
+// A live `@fixed_address` value cannot be moved, so `n.take()` is E4010 even
+// though the method is non-generic and declared by an extension.
+@fixed_address
+struct Node {
+    v: i32,
+}
+
+extension Node {
+    function take(move self): i32 {
+        return self.v;
+    }
+}
+
+function main(): void {
+    let n = Node(1);
+    print(n.take());
+}

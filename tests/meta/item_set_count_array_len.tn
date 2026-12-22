@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 55 §2.3 item 3 (C23): `.count` is a `usize` compile-time constant, so it
+// is valid as an array length.
+build input items = items_with_attribute(@marker);
+
+@marker
+struct A {
+    x: i32,
+}
+
+@marker
+struct B {
+    y: i32,
+}
+
+function main(): void {
+    let xs: [i32; items.count] = [10, 20];
+    println(xs[0]);
+    println(xs[1]);
+}

@@ -1,0 +1,30 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2508
+// Phase 28 I7: after a payload is moved out of a local enum on one arm, the
+// aggregate is partially moved at the join, so using it as a whole (a later
+// match re-reads the scrutinee) reports E2508. (S17: the payload is non-`Copy`
+// because of its destructor; a `string` payload is `Copyable` now.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+enum Token {
+    Word(Name),
+    Number(i32),
+}
+
+function f(move t: Token): void {
+    match (t) {
+        .Word(move s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+    match (t) {
+        .Word(s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+}

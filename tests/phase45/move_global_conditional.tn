@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4509
+// Phase 45 increment 6: the `if` without `else` moves the storage on one
+// path only, so at the join the read may observe `Moved` storage.
+
+let g: i32 = 0;
+
+function main(): void {
+    let go = true; // a local: `if (true)` would be a static `if` (Phase 03 §5.12)
+    if (go) {
+        let taken: i32 = move g;
+        print(taken);
+    }
+    print(g);
+}

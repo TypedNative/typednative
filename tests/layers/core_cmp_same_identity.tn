@@ -1,0 +1,36 @@
+//@ run-pass
+// S18 (3/3), phase 50 rev 102: `cmp.same(a, b)` is the named **identity** test
+// for class handles; equality stays `==`/`equals`. A value type is copied into
+// each `read` parameter, so `same` is not a value test (it answers false even
+// for the same local) - that is pinned here so the difference is explicit.
+import core.cmp;
+
+struct Point {
+    x: i32,
+}
+
+Point implements cmp.Equatable {
+    function equals(read self, read other: Self): bool {
+        return self.x == other.x;
+    }
+}
+
+class Box {
+    tag: i32,
+}
+
+function main(): void {
+    let a = Box(1);
+    let alias = a;
+    let other = Box(1);
+    // Identity: one object, two handles.
+    if (cmp.same(a, alias)) { print(1); } else { print(0); }
+    if (cmp.same(a, other)) { print(1); } else { print(0); }
+    // A value type: the arguments are copies, so identity says no.
+    let p = Point(1);
+    let q = Point(1);
+    if (cmp.same(p, p)) { print(1); } else { print(0); }
+    // Equality is the value question, and it says yes.
+    if (p == q) { print(1); } else { print(0); }
+    print("\n");
+}

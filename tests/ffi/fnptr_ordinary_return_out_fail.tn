@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 P49.3.4.9 (rev 13, A49-12): a `bool` return type of a `let` function-pointer type
+// fails the outbound Return cell (E4905).
+
+function main(): void {
+    let f: extern(C) function(i32) -> bool;
+}

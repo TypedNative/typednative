@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 §2.4: a const-parameter predicate on a const-generic extension
+// (`where N > 0`), evaluated after substitution at the receiver's instantiation.
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+extension<const N: usize> Buf<N> where N > 0 {
+    function first(self): i32 { return self.data[0]; }
+}
+
+function main(): void {
+    let b = Buf<3>([10, 20, 30]);
+    print(b.first());
+}

@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 24 rev 7 (G08): frozen §5.4 orders `exact concrete > constrained
+// generic > allowed conversion > unconstrained generic`. A `<T: Drawable>`
+// member therefore beats an unconstrained `<U>` member for a `Drawable`
+// argument (previously an E2702 tie). Output is locked by the C/LLVM
+// differential in `crates/driver/tests/codegen.rs`.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Shape {
+    v: i32,
+}
+
+Shape implements Drawable {
+    function draw(read self): i32 { return self.v; }
+}
+
+function pick_c<T: Drawable>(read x: T): i32 { return 1; }
+function pick_u<U>(read x: U): i32 { return 2; }
+
+function pick = overload { pick_c, pick_u };
+
+function main(): void {
+    let s = Shape(7);
+    print(pick(s));
+}

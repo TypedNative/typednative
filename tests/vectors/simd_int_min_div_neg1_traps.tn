@@ -1,0 +1,8 @@
+//@ runtime-fail
+// A30-11 (Phase 30 rev 8): `MIN / -1` in any lane of a signed integer vector traps.
+function main(): void {
+    let n: simd<i32, 4> = simd(8, 9, -2147483648, 11);
+    let d: simd<i32, 4> = simd(2, 3, -1, 1);
+    let q = n / d;
+    print(q[0]);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5402
+// A54-06 (phase-54 §2.2.2 / §4): the v1 const-generic domain is `usize`, so a
+// signed const argument (`-1`) is **E5402**, reported at the argument. The rule
+// had only a Rust unit test; this is the `.tn` half the phase's §7 asks for.
+
+function pick<T, const N: usize>(read x: T): T {
+    return x;
+}
+
+function main(): void {
+    print(pick<i32, -1>(1));
+}

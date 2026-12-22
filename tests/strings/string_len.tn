@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 03 §5.11: `string.len()` is the byte length, read without consuming the
+// receiver. A multi-byte character counts each of its bytes: "é" is 2 bytes.
+// Output: `304233abc` (print emits no newline).
+
+function main(): void {
+    let s: string = "abc";
+    print(s.len());
+    print("".len());
+    let n = 4;
+    let t: string = `x${n}yz`;
+    print(t.len());
+    print("é".len());
+    print(s.len());
+    print(s.clone().len());
+    print(s);
+}

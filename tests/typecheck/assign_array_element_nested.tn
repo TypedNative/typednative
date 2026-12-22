@@ -1,0 +1,25 @@
+//@ run-pass
+// A06-08: a **nested** indexed store (`rows[i][j] = v`) over a local array of
+// arrays is represented in MIR by the same read-modify-write the field/global
+// bases use: the element is read into a temporary, the bounds-checked
+// `IndexSet` is applied, and the updated element is written back with the
+// indexed-store routine itself, recursively — so any depth works (`a[i][j][k]`).
+// Before this it was refused with E9002. A runtime index is bounds-checked
+// against the static length `N` at each level.
+
+function main(): void {
+    // Two levels.
+    let rows: [[i32; 3]; 2] = [[1, 2, 3], [4, 5, 6]];
+    rows[1][0] = 9;
+    print(rows[1][0]); print(rows[1][1]); print(rows[0][0]);
+
+    // Three levels (recursion, not a special case).
+    let cube: [[[i32; 2]; 2]; 2] = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
+    cube[1][0][0] = 9;
+    print(cube[1][0][0]); print(cube[1][0][1]); print(cube[0][0][0]);
+
+    // Runtime indices at every level.
+    let grid: [[i32; 2]; 2] = [[0, 0], [0, 0]];
+    for i in 0..2 { for j in 0..2 { grid[i][j] = i * 10 + j; } }
+    for i in 0..2 { for j in 0..2 { print(grid[i][j]); } }
+}

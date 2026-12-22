@@ -1,0 +1,29 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 46 P46.2.u2: a structured variant's heap payload (a `string` field) stays live across
+// collections. Every allocation collects here, so the payload must be traced through the
+// structured variant's field the same way a tuple payload is.
+
+enum Msg {
+    Text { body: string, n: i32 },
+    Blank,
+}
+
+function make(n: i32): string {
+    return `m=${n}`;
+}
+
+function main(): void {
+    let kept = Msg.Text { body: make(1), n: 1 };
+    for i of 2..5 {
+        let m = Msg.Text { body: make(i), n: i };
+        match (m) {
+            .Text { body: let b, n: let k } => { print(b); print(k); },
+            .Blank => { print(-1); },
+        }
+    }
+    match (kept) {
+        .Text { body: let b, n: let k } => { print(b); print(k); },
+        .Blank => { print(-2); },
+    }
+}

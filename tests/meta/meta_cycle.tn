@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4210
+meta function forever(x: i64): i64 {
+    return forever(x);
+}
+
+const N: i64 = forever(1);
+
+function main(): void {
+    print(N);
+}

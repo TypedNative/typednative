@@ -1,0 +1,100 @@
+import std.archive;
+import alloc.array;
+import core.encoding;
+import core.result;
+
+function integers(): i32 {
+    let limits = archive.Limits.default();
+    let data = array.Array<i64>.new();
+    data.resize(1024, -3);
+    data.push(12);
+    data.push(-3);
+    data.push(12);
+    let wire = try archive.pack_i64(data.slice(), limits) else { return 1; };
+    let exact = limits.max_output_bytes(8216).max_working_bytes(512);
+    let count = try archive.count_i64(wire.slice(), -3, exact) else { return 2; };
+    if (count != 1025) { return 3; }
+    let sum = try archive.sum_i64(wire.slice(), exact) else { return 4; };
+    let value = try sum else { return 5; };
+    if (value != -3051) { return 6; }
+    match (archive.count_i64(wire.slice(), 12, exact.max_output_bytes(8215))) {
+        Ok(_) => { return 7; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 8; } },
+    }
+    match (archive.sum_i64(wire.slice(), exact.max_working_bytes(511))) {
+        Ok(_) => { return 9; },
+        Err(e) => { if (!(e is .MemoryLimit)) { return 10; } },
+    }
+    match (archive.count_f64(wire.slice(), 0.0, limits)) {
+        Ok(_) => { return 11; },
+        Err(e) => { if (!(e is .InvalidFormat)) { return 12; } },
+    }
+    let wide: [i64; 3] = [-9223372036854775807 - 1, 9223372036854775807, 1];
+    let packed = try archive.pack_i64(wide[..], limits) else { return 13; };
+    let hit = try archive.count_i64(packed.slice(), wide[0], limits) else { return 14; };
+    let total = try archive.sum_i64(packed.slice(), limits) else { return 15; };
+    let zero = try total else { return 16; };
+    if (hit != 1 || zero != 0) { return 17; }
+
+    // Lane-major evaluation would see -1 before +1 and miss this overflow.
+    let ordered: [i64; 129] = [0; 129];
+    ordered[0] = 9223372036854775807;
+    ordered[1] = 1;
+    ordered[128] = -1;
+    let overflow = try archive.pack_i64(ordered[..], limits) else { return 18; };
+    let checked = try archive.sum_i64(overflow.slice(), limits) else { return 19; };
+    match (checked) { some(_) => { return 20; }, none => {}, }
+    let empty = try archive.pack_i64(wide[0..0], limits) else { return 21; };
+    let none_found = try archive.count_i64(empty.slice(), 0, limits.max_output_bytes(0)) else { return 22; };
+    if (none_found != 0) { return 23; }
+    return 0;
+}
+
+function floats(): i32 {
+    let limits = archive.Limits.default();
+    let data = array.Array<f64>.new();
+    data.resize(1023, 0.0);
+    // The final three values of the fold straddle a block boundary.
+    data.push(10000000000000000.0);
+    data.push(-10000000000000000.0);
+    data.push(1.0);
+    let packed = try archive.pack_f64(data.slice(), limits) else { return 24; };
+    let exact = limits.max_working_bytes(1024).max_output_bytes(8208);
+    let sum = try archive.sum_f64(packed.slice(), exact) else { return 25; };
+    if (sum != 1.0) { return 26; }
+    let order = encoding.ByteOrder.Little;
+    let negative_zero: [u8; 8] = [0,0,0,0,0,0,0,128];
+    let nan_bits: [u8; 8] = [1,2,3,4,5,6,248,127];
+    let nan_value = encoding.decode_f64(nan_bits, order);
+    let values: [f64; 6] = [encoding.decode_f64(negative_zero, order), 0.0, nan_value, 12.34, 12.34, 1.0];
+    let wire = try archive.pack_f64(values[..], limits) else { return 27; };
+    let zeros = try archive.count_f64(wire.slice(), 0.0, exact) else { return 28; };
+    let nans = try archive.count_f64(wire.slice(), nan_value, exact) else { return 29; };
+    let prices = try archive.count_f64(wire.slice(), 12.34, exact) else { return 30; };
+    if (zeros != 2 || nans != 0 || prices != 2) { return 31; }
+    match (archive.count_f64(wire.slice(), 0.0, limits.max_working_bytes(1023))) {
+        Ok(_) => { return 32; },
+        Err(e) => { if (!(e is .MemoryLimit)) { return 33; } },
+    }
+    match (archive.sum_f64(wire.slice()[0..19], limits)) {
+        Ok(_) => { return 34; },
+        Err(e) => { if (!(e is .Truncated)) { return 35; } },
+    }
+    let last = wire.len() - 1;
+    let write damaged = wire.slice_mut();
+    damaged[last] = damaged[last] ^ 1;
+    match (archive.sum_f64(damaged, limits)) {
+        Ok(_) => { return 36; },
+        Err(e) => { if (!(e is .Integrity)) { return 37; } },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let a = integers();
+    if (a != 0) { return a; }
+    let b = floats();
+    if (b != 0) { return b; }
+    print("ok");
+    return 0;
+}

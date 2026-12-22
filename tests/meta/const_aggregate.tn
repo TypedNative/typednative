@@ -1,0 +1,20 @@
+//@ run-pass
+// A42-09: a `const` may hold a folded aggregate - a struct, a tuple or a fixed array. It is immutable
+// program storage: a reference reads it like a global (`TABLE[i]` with a runtime index, `P.b`), and it
+// is never inlined per use.
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+const P: Pair = Pair(3, 4);
+const TABLE: [u32; 4] = [10, 20, 30, 40];
+const PAIRS: [Pair; 2] = [Pair(5, 6), Pair(7, 8)];
+
+function main(): void {
+    print(TABLE[2]);
+    print(P.b);
+    let i = 3;
+    print(TABLE[i]);
+    print(PAIRS[1].a);
+}

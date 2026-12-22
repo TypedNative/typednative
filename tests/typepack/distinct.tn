@@ -1,0 +1,20 @@
+//@ run-pass
+// `distinct Name = Base`: ABI-equal to the base, type-distinct from it and from
+// other distinct types.
+
+distinct Entity = u64;
+distinct Handle = u64;
+
+function main(): void {
+    let x: u64 = 5;
+    let e = Entity.distinct(x);
+    print(e.underlying());
+
+    print(Entity.Size);
+    print(Entity.Align);
+    print(Entity.type_name());
+    print(Handle.type_name());
+
+    print(Entity.typeid() == Handle.typeid());
+    print(Entity.typeid() == u64.typeid());
+}

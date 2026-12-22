@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 1): `place = expr` consumes a non-Copy local `expr`, as
+// `let` does. The source `h` is moved into `a`, so it is not dropped at scope
+// end; only the replaced value (Handle 1) and the final `a` (Handle 2) drop.
+// Before rev 11 the assignment copied `h`, so Handle 2 was dropped twice ("1922").
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a = Handle(1);
+    let h = Handle(2);
+    a = h;
+    print(9);
+}

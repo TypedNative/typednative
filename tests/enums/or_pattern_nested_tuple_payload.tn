@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 46 rev 12: an or-pattern nested in a tuple nested in a variant payload.
+// The decision tree descends variant -> tuple element -> variant, projecting a
+// `Payload` then a `TupleField`, and binds `n` from the tuple's second element.
+
+enum Inner {
+    A,
+    B,
+}
+
+enum Pair {
+    P((Inner, i32)),
+    Q,
+}
+
+function f(read p: Pair): i32 {
+    match (p) {
+        .P((.A() | .B(), n)) => { return n; },
+        .Q() => { return -1; },
+    }
+}
+
+function main(): void {
+    print(f(Pair.P((Inner.A, 5))));
+    print(f(Pair.P((Inner.B, 6))));
+    print(f(Pair.Q));
+}

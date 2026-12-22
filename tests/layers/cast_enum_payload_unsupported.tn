@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 52 52B §53: `try_cast<Enum>(integer)` applies only to a *fieldless* enum with an
+// explicit integer representation. A payload-carrying enum gains no integer construction
+// through this mechanism, so the target is rejected rather than guessed at. (A fieldless
+// enum with no `@repr` is rejected the same way: without an explicit representation there
+// is no integer domain to check the input against.)
+enum Shape { Circle(i32), Square(i32) }
+
+function main(): void {
+    let raw: u32 = 0;
+    let shape = try_cast<Shape>(raw);
+}

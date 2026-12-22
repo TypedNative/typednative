@@ -1,0 +1,46 @@
+//@ run-pass
+// A25-04 / Phase 25 §5.5: the identity of two class handles is
+// `address_of(a) == address_of(b)`. The address is the object's, not the
+// binding's, so the same object compares equal through two parameters and
+// through an upcast view, while two objects with equal fields do not; the
+// address stays the same across collections (the collector is non-moving).
+
+class Animal {
+    n: i32,
+}
+
+class Dog extends Animal {
+}
+
+function same_dog(read a: Dog, read b: Dog): bool {
+    return address_of(a) == address_of(b);
+}
+
+function same_view(read a: Animal, read b: Dog): bool {
+    return address_of(a) == address_of(b);
+}
+
+function flag(read b: bool): void {
+    if (b) { print(1); } else { print(0); }
+}
+
+function addr(read x: Dog): usize {
+    return address_of(x);
+}
+
+function main(): void {
+    let d = Dog(1);
+    let e = Dog(1);
+    flag(same_dog(d, d));
+    flag(same_dog(d, e));
+    flag(same_view(d, d));
+    flag(same_view(e, d));
+
+    let before = addr(d);
+    let i = 0;
+    while (i < 5000) {
+        let junk = Dog(i);
+        i = i + 1;
+    }
+    flag(before == addr(d));
+}

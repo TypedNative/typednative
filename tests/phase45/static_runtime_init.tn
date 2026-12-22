@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4502
+// Phase 45 increment 3: a local-static initializer requiring runtime execution
+// is rejected (`static` never becomes hidden first-use initialization).
+
+function connect(): i32 {
+    return 1;
+}
+
+function open(): void {
+    static let db: i32 = connect();
+}
+
+function main(): void {}

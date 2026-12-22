@@ -1,0 +1,19 @@
+//@ compile-fail
+// Phase 20 §5.2 (`let managed [read|write|move] x`) gives the declaration a
+// **single** access slot. Two access modifiers are therefore syntactically
+// invalid, and the parser's generic **E0002** is the correct outcome. The form
+// used to be accepted silently with the last modifier winning. Checked here:
+// `read write`, `write read`, `read move`, `write move`, storage plus two
+// access modifiers, and a parameter.
+function param(read write x: i32): i32 {
+    return x;
+}
+
+function main(): void {
+    let read write a = 1; //~ ERROR E0002
+    let write read b = 2; //~ ERROR E0002
+    let read move c = 3; //~ ERROR E0002
+    let write move d = 4; //~ ERROR E0002
+    let managed read write e = 5; //~ ERROR E0002
+    print(param(a + b + c + d + e));
+}

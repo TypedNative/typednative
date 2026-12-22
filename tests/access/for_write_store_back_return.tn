@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 13 §5.4b (rev 4, A13-02): a `return` writes every enclosing
+// `for write ... of` element back before the function returns.
+
+function scan(write xs: [i32]): i32 {
+    for write x of xs {
+        x = x + 10;
+        if (x == 12) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+function main(): void {
+    let xs = [1, 2, 3, 4];
+    print(scan(xs));
+    for v of xs {
+        print(v);
+    }
+}

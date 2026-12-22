@@ -1,0 +1,215 @@
+import core.encoding as encoding;
+import core.io;
+import core.result;
+
+// One byte per transfer. Stop at limit, or fail at a specified cursor.
+struct Pipe {
+    data: [u8; 12],
+    pos: usize,
+    limit: usize,
+    fail_at: usize,
+}
+
+Pipe implements io.Reader<i32> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, i32> {
+        if (self.pos == self.fail_at) { return Err(73); }
+        if (self.pos == self.limit || buffer.len() == 0) { return Ok(0); }
+        buffer[0] = self.data[self.pos];
+        self.pos = self.pos + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(98);
+    }
+}
+
+Pipe implements io.Writer<i32> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, i32> {
+        if (self.pos == self.fail_at) { return Err(74); }
+        if (self.pos == self.limit || data.len() == 0) { return Ok(0); }
+        // Validate against independent wire bytes on each short write.
+        if (data[0] != self.data[self.pos]) { return Err(75); }
+        self.pos = self.pos + 1;
+        return Ok(1);
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(99);
+    }
+}
+
+function fixed(): i32 {
+    let big = encoding.ByteOrder.Big;
+    let little = encoding.ByteOrder.Little;
+    let pair: [u8; 2] = [255, 254];
+    if (encoding.decode_i16(pair, big) != -2 || encoding.decode_u16(pair, little) != 65279) { return 1; }
+    let neg = encoding.encode_i32(-2147483647, little);
+    if (neg[0] != 1 || neg[3] != 128 || encoding.decode_i32(neg, little) != -2147483647) { return 2; }
+    let wide: [u8; 8] = [128, 0, 0, 0, 0, 0, 0, 1];
+    if (encoding.decode_i64(wide, big) != -9223372036854775807) { return 3; }
+    if (encoding.decode_u64(wide, little) != 72057594037928064) { return 4; }
+
+    // Compare raw bits rather than numeric equality for negative zero and NaN.
+    let zero: [u8; 4] = [128, 0, 0, 0];
+    let reversed = encoding.encode_f32(encoding.decode_f32(zero, big), little);
+    if (encoding.decode_u32(reversed, little) != 2147483648) { return 5; }
+    let nan: [u8; 8] = [127, 248, 0, 0, 0, 0, 0, 37];
+    let payload = encoding.encode_f64(encoding.decode_f64(nan, big), little);
+    if (encoding.decode_u64(payload, little) != 9221120237041090597) { return 6; }
+    return 0;
+}
+
+function vectors(): i32 {
+    let zero = encoding.encode_varuint(0);
+    if (zero.len != 1 || zero.bytes[0] != 0) { return 10; }
+    let small = encoding.encode_varuint(127);
+    if (small.len != 1 || small.bytes[0] != 127) { return 11; }
+    let next = encoding.encode_varuint(128);
+    if (next.len != 2 || next.bytes[0] != 128 || next.bytes[1] != 1) { return 12; }
+    let wire: [u8; 4] = [229, 142, 38, 42];
+    match (encoding.decode_varuint(wire[..])) {
+        Ok(word) => { if (word.value != 624485 || word.len != 3) { return 13; } },
+        Err(e) => { return 14; },
+    }
+    let signed = encoding.encode_varint(-65);
+    if (signed.len != 2 || signed.bytes[0] != 129 || signed.bytes[1] != 1) { return 15; }
+    let max: u64 = 18446744073709551615;
+    let min: i64 = -9223372036854775807 - 1;
+    if (encoding.zigzag(min) != max || encoding.unzigzag(max - 1) != 9223372036854775807) { return 16; }
+    let full = encoding.encode_varuint(max);
+    if (full.len != 10 || full.bytes[9] != 1) { return 17; }
+    let i: usize = 0;
+    while (i < 9) {
+        if (full.bytes[i] != 255) { return 18; }
+        i = i + 1;
+    }
+    match (encoding.decode_varint(full.bytes[..])) {
+        Ok(word) => { if (word.value != min || word.len != 10) { return 19; } },
+        Err(e) => { return 20; },
+    }
+    return 0;
+}
+
+function malformed(read data: Slice<u8>): i32 {
+    match (encoding.decode_varuint(data)) {
+        Ok(word) => { return 0; },
+        Err(e) => {
+            match (e) {
+                .Truncated => { return 1; },
+                .Overlong => { return 2; },
+                .Overflow => { return 3; },
+            }
+        },
+    }
+}
+
+function streams(): i32 {
+    let write p = Pipe([172, 2, 1, 254, 255, 0, 0, 0, 0, 0, 0, 0], 0, 12, 13);
+    match (io.write_varuint<Pipe, i32>(write p, 300)) {
+        Ok(done) => {},
+        Err(e) => { return 31; },
+    }
+    match (io.write_varint<Pipe, i32>(write p, -1)) {
+        Ok(done) => {},
+        Err(e) => { return 32; },
+    }
+    match (io.write_i16<Pipe, i32>(write p, -2, encoding.ByteOrder.Little)) {
+        Ok(done) => {},
+        Err(e) => { return 33; },
+    }
+    if (p.pos != 5) { return 34; }
+    p.pos = 0;
+    match (io.read_varuint<Pipe, i32>(write p)) {
+        Ok(n) => { if (n != 300 || p.pos != 2) { return 35; } },
+        Err(e) => { return 36; },
+    }
+    match (io.read_varint<Pipe, i32>(write p)) {
+        Ok(n) => { if (n != -1 || p.pos != 3) { return 37; } },
+        Err(e) => { return 38; },
+    }
+    match (io.read_i16<Pipe, i32>(write p, encoding.ByteOrder.Little)) {
+        Ok(n) => { if (n != -2 || p.pos != 5) { return 39; } },
+        Err(e) => { return 40; },
+    }
+    let write wide = Pipe([128, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], 0, 8, 13);
+    match (io.write_i64<Pipe, i32>(write wide, -9223372036854775807, encoding.ByteOrder.Big)) {
+        Ok(done) => { if (wide.pos != 8) { return 50; } },
+        Err(e) => { return 51; },
+    }
+    wide.pos = 0;
+    match (io.read_u64<Pipe, i32>(write wide, encoding.ByteOrder.Big)) {
+        Ok(n) => { if (n != 9223372036854775809 || wide.pos != 8) { return 52; } },
+        Err(e) => { return 53; },
+    }
+    wide.pos = 0;
+    match (io.read_f32<Pipe, i32>(write wide, encoding.ByteOrder.Big)) {
+        Ok(n) => {
+            wide.pos = 0;
+            match (io.write_f32<Pipe, i32>(write wide, n, encoding.ByteOrder.Big)) {
+                Ok(done) => { if (wide.pos != 4) { return 54; } },
+                Err(e) => { return 55; },
+            }
+        },
+        Err(e) => { return 56; },
+    }
+    return 0;
+}
+
+function read_error(write p: Pipe): i32 {
+    match (io.read_varuint<Pipe, i32>(write p)) {
+        Ok(n) => { return 0; },
+        Err(e) => {
+            match (e) {
+                .UnexpectedEof => { return 1; },
+                .Source(code) => { return code; },
+                .Invalid(reason) => { return 2; },
+            }
+        },
+    }
+}
+
+function write_error(write p: Pipe): i32 {
+    match (io.write_varuint<Pipe, i32>(write p, 300)) {
+        Ok(done) => { return 0; },
+        Err(e) => {
+            match (e) {
+                .WriteZero => { return 1; },
+                .Source(code) => { return code; },
+            }
+        },
+    }
+}
+
+function main(): i32 {
+    let a = fixed();
+    if (a != 0) { return a; }
+    let b = vectors();
+    if (b != 0) { return b; }
+    let c = streams();
+    if (c != 0) { return c; }
+
+    let write bad: [u8; 10] = [128; 10];
+    if (malformed(bad[..0]) != 1 || malformed(bad[..9]) != 1) { return 41; }
+    if (malformed(bad[..]) != 3) { return 42; }
+    bad[9] = 2;
+    if (malformed(bad[..]) != 3) { return 43; }
+    bad[1] = 0;
+    if (malformed(bad[..]) != 2) { return 44; }
+
+    let write p = Pipe([128; 12], 0, 12, 13);
+    if (read_error(write p) != 2 || p.pos != 10) { return 45; }
+    p.pos = 0;
+    p.data[0] = 172;
+    p.limit = 1;
+    if (read_error(write p) != 1 || p.pos != 1) { return 46; }
+    p.pos = 0;
+    if (write_error(write p) != 1 || p.pos != 1) { return 47; }
+    p.pos = 0;
+    p.fail_at = 1;
+    if (read_error(write p) != 73 || p.pos != 1) { return 48; }
+    p.pos = 0;
+    if (write_error(write p) != 74 || p.pos != 1) { return 49; }
+    print("ok");
+    return 0;
+}

@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b; A16-09 residue 3): assigning a whole `write` parameter
+// replaces the caller's value. The callee drops the replaced value (Handle 1) before the
+// store ("1"); the caller still owns the new value and drops it at its scope end ("2"),
+// with the print in between ("9"). Output "192". Before the fix the parameter was treated as
+// an owner, which broke the code generation of the store and dropped the new value in the
+// callee.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function set(write h: Handle): void {
+    h = Handle(2);
+}
+
+function main(): void {
+    let write a = Handle(1);
+    set(a);
+    print(9);
+}

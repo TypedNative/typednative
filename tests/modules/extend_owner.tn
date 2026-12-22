@@ -1,0 +1,14 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Defines an exported named `extension` block. `Counter` and `CounterExt` share
+// this module, so importing it activates the pack with no separate import
+// (Phase 48 §5.6 rev 15, S20).
+export struct Counter {
+    value: i32
+}
+
+export extension CounterExt for Counter {
+    function bumped(read self): i32 {
+        return self.value + 1;
+    }
+}

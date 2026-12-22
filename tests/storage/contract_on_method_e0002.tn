@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0002
+// A45-08 (phase 45 rev 18): a resource-state contract on a method of an `extension` is deferred and is a syntax error, not silently accepted.
+let db: i32 = 0;
+struct S { v: i32 }
+extension S {
+    function f(read self): void requires db is live { }
+}
+function main(): void { }

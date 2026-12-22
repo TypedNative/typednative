@@ -1,0 +1,11 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 3: an escaping closure allocates a managed environment.
+function make(): function() -> i32 {
+    let n = 41;
+    return () => n; //~ ERROR E2004
+}
+
+function main(): void {
+    print(make()());
+}

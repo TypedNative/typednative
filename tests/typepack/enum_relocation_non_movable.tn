@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E3701
+// Phase 37 / G21: an enum whose payload contains a `@fixed_address` value is
+// non-movable, so `relocate` is rejected exactly as for the equivalent struct.
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+enum HolderFixed {
+    F(Fixed),
+    N(i32),
+}
+
+function main(): void {
+    let f = HolderFixed.F(Fixed(1));
+    let g = relocate(f);
+    print(1);
+}

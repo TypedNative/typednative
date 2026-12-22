@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4307
+// `sibling` is imported so this is a real multi-module compilation, and the
+// exported `where` clause names a private same-module predicate (Phase 43 §33).
+import sibling;
+
+type predicate Internal<T> = T.Copyable;
+
+export function store<T>(value: T) where Internal<T> {
+    let keep = value;
+}

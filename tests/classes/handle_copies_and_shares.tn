@@ -1,0 +1,21 @@
+//@ run-pass
+// S14 / Phase 25 §5.1: a class handle is **Copyable** - assignment and parameter
+// passing copy the handle, and the object is shared (the collector owns it).
+// `let b = a;` leaves `a` usable, `b.v = 5` is visible through `a`, and the same
+// handle can be passed any number of times. stdout: 5, 5, 5.
+class Node {
+    v: i32,
+}
+
+function show(n: Node): void {
+    print(n.v);
+}
+
+function main(): void {
+    let a = Node(1);
+    let b = a;
+    b.v = 5;
+    print(a.v);
+    show(a);
+    show(a);
+}

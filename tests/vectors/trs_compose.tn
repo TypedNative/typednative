@@ -1,0 +1,35 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let p = vec3(1.0, 2.0, -1.0);
+    let parts = math.Trs.identity();
+    println(math.transform_point(parts.to_mat4(), p) == p);
+    let t = vec3(7.0, -8.0, 3.0);
+    let s = vec3(2.0, 3.0, -4.0);
+    let q = math.Quat.from_axis_angle(vec3(0.0, 0.0, 1.0), math.PI_F32 / 2.0) ?? math.Quat.identity();
+    let m = math.compose_trs(t, q, s);
+    let tol = math.tolerance().absolute(0.000005);
+    println(math.approx_equal(math.transform_point(m, p), vec3(1.0, -6.0, 7.0), tol));
+    println(math.approx_equal(math.transform_direction(m, p), q.rotate(p * s), tol));
+    println(m[3] == vec4(t, 1.0) && m.row(3) == vec4(0.0, 0.0, 0.0, 1.0));
+    parts.rotation = q;
+    parts.translation = t;
+    parts.scale = s;
+    println(parts.to_mat4()[1] == m[1] && parts.to_mat4()[3] == m[3]);
+    let flat = math.compose_trs(t, q, vec3(0.0, 2.0, 3.0));
+    println(math.transform_point(flat, vec3(1.0, 0.0, 0.0)) == t);
+    let origin = vec2(5.0, -2.0);
+    let planar = math.compose_trs(origin, math.PI_F32 / 2.0, vec2(2.0, -3.0));
+    println(math.approx_equal(math.transform_point(planar, vec2(1.0, 2.0)), vec2(11.0, 0.0), tol));
+    println(math.transform_point(math.PlanarTrs.identity().to_mat3(), origin) == origin);
+    let dx = vec<f64, 3>(1.0, 0.0, 0.0);
+    let d = math.Trs64.identity();
+    d.translation = dx * 1.0e10;
+    d.scale = dx;
+    println(math.transform_point(d.to_mat4(), dx).x == 10000000001.0);
+    let u = vec<f64, 2>(3.0, 4.0);
+    let h = math.compose_trs(u, 0.0, u);
+    println(math.transform_point(h, u) == vec<f64, 2>(12.0, 20.0));
+}

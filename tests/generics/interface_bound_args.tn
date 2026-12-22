@@ -1,0 +1,52 @@
+//@ run-pass
+// Phase 50 §3.4: a parameterized interface bound's *arguments* are part of the
+// contract, so the check reads the implementer's `implements` clause
+// instantiation. A matching nominal implementer, a primitive implementer, and a
+// bound written with an enclosing parameter all satisfy their bounds (a
+// mismatch is E2406: tests/generics/interface_bound_args_mismatch.tn).
+import core.cmp.Equatable;
+
+struct Counter {
+    n: i32,
+}
+
+Counter implements Iterator<i32> {
+    function next(write self): i32? {
+        if (self.n <= 0) {
+            return none;
+        }
+        self.n = self.n - 1;
+        return 7;
+    }
+}
+
+function drain<I: Iterator<i32>>(write it: I): i32 {
+    let write n = 0;
+    while (let v = it.next()) {
+        n = n + v;
+    }
+    return n;
+}
+
+function count<I: Iterator<T>, T>(write it: I): i32 {
+    let write n = 0;
+    while (let v = it.next()) {
+        n = n + 1;
+    }
+    return n;
+}
+
+function same<T: Equatable>(a: T, b: T): bool {
+    return a.equals(b);
+}
+
+function main(): void {
+    let write c = Counter(2);
+    print(drain(c));
+    let write d = Counter(3);
+    // The bound carries the sibling parameter `T`, so the call uses the v1
+    // explicit spelling (an *inferred* instantiation of a bound-carried
+    // parameter has no emitted instance — recorded at rev 48).
+    print(count<Counter, i32>(d));
+    print(same<i32>(4, 4));
+}

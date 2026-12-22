@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4005
+// P40.4.7 (A40-14): E4005 follows the structural `T.FixedAddress` property,
+// so a by-value holder of a `@fixed_address` value can never become freely
+// movable, even though `H` has no own attribute.
+@fixed_address
+struct F {
+    v: i32,
+}
+
+struct H {
+    f: F,
+}
+
+function main(): void {
+    let pinned = pin(H(F(1)));
+    let unpinned = unpin(pinned);
+    print(unpinned.f.v);
+}

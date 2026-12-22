@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a), constructors: a struct that holds a view field carries the view's owner, so the owner written while the struct is still read conflicts: E1101. (Previously accepted: the synthesized view access was gated to slice-typed locals.)
+struct V {
+    v: Slice<u8>,
+}
+function main(): void {
+    let write inner: Slice<u8> = [1, 2];
+    let write s = V(inner[0..2]);
+    inner[1] = 5;
+    print(s.v[0]);
+}

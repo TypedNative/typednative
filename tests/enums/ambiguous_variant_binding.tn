@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E4601
+// Phase 46 rev 15: a bare binding at the root of a conditional pattern whose
+// name matches a scrutinee-enum variant is an ambiguous-looking variant name.
+// The binding still binds; write `.Rejected` to test the variant.
+
+enum Decision {
+    Accepted,
+    Rejected,
+}
+
+function probe(read d: Decision): void {
+    if (let Rejected = d) {
+        print(1);
+    } else {
+        print(0);
+    }
+}
+
+function main(): void {
+    probe(Decision.Accepted);
+}

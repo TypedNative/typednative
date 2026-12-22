@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 22 class monomorphization C4: 100000 instances of a generic class in a
+// loop complete on both backends (the per-instance descriptor is registered).
+
+class Box<T> { value: T }
+
+function main(): void {
+    let i = 0;
+    let total = 0;
+    while (i < 100000) {
+        let b = Box<i32>(i);
+        total = total + 1;
+        i = i + 1;
+    }
+    print(total);
+}

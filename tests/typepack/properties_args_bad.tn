@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3603
+@fixed_after_pin(1)
+struct A { v: i32 }
+
+function main(): void {}

@@ -1,0 +1,15 @@
+//@ run-pass
+// Tuples: construction, element access (`t.0`), and returning a tuple.
+
+function pair(): (i32, i32) {
+    return (4, 5);
+}
+
+function main(): void {
+    let t = (1, "hi", 3);
+    print(t.0);
+    print(t.1);
+    print(t.2);
+    let p = pair();
+    print(p.0 + p.1);
+}

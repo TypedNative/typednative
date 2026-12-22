@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 50 §3.3: `RangeFull` is the fieldless form, so it takes no endpoint
+// and carries no argument (`struct RangeFull {}`). It is nameable like the rest
+// of the family and is a zero-sized value — the same placeholder byte the unit
+// uses — so a signature can take one, while `..@@ works as a bound either way.
+function whole(r: RangeFull): i32 {
+    return 4;
+}
+
+function main(): void {
+    print(whole(..));
+    let s: [i32] = [1, 2, 3];
+    let all = s[..];
+    print(all.len());
+}

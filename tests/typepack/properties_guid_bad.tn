@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3601
+@type_guid(42)
+struct A { v: i32 }
+
+function main(): void {}

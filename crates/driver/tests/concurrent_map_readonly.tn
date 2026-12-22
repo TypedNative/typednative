@@ -1,0 +1,13 @@
+import std.sync;
+import alloc.string as s;
+
+struct Value { text: s.String }
+function clear(write text: s.String): void { text.clear(); }
+
+function main(): void {
+    let m = sync.ConcurrentMap<i32, Value>.new();
+    m.inspect(1, (read v) => { v.text.clear(); }); // E1001
+    m.inspect(1, (v) => { clear(write v.text); }); // E1001
+    m.inspect_view(1, (v) => { v[0].text.clear(); }); // E1001
+    m.inspect(1, (write v) => { v.text.clear(); }); // E0301
+}

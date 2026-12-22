@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4719
+// Phase 47 increment H0: `break` cannot leave a `parallel for` (the iterations are unordered);
+// `continue` and a `break` of an inner loop stay legal.
+function main(): void {
+    parallel for i in 0..4 {
+        if (i == 3) {
+            break;
+        }
+    }
+}

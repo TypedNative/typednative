@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4301
+// A module path with no backing source file is rejected with the searched
+// root and the expected file path.
+import does_not_exist;

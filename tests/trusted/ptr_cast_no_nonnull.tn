@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 50 P50-I3-R1 (§4.2): `Ptr<T>.cast<U>` does **not** establish
+// non-nullness, so its `Ptr<U>` result is not a `NonNull<U>`.
+
+trusted function f(addr: i64): void {
+    let p = Ptr<i32>.from_address(addr);
+    let n: NonNull<i32> = p.cast<i32>();
+}
+
+function main(): void {}

@@ -1,0 +1,14 @@
+// A03-19: `is` accepts an enum or optional scrutinee (P03.5.4g lists them as
+// testable) but the LLVM backend emits a runtime test only for class and
+// interface values and returns a constant `false` for the rest. Defect outcome:
+// both tests below print 0 although each is true (`prints:00`). The fix is the
+// tag test (planned after the open gaps are closed), which makes it `prints:11`.
+enum Shape { Circle(i32), Square(i32), }
+class Dog { n: i32, }
+
+function main(): void {
+    let s = Shape.Circle(1);
+    if (s is Shape) { print(1); } else { print(0); }
+    let some: Dog? = Dog(1);
+    if (some is Dog) { print(1); } else { print(0); }
+}

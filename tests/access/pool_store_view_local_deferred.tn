@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (d) is part of the deferred `Copyable` view model
+// (G12-G14). With the move-only view of 54-B1 the original store of a named view
+// (`rows[i] = v`) moves the view on the serial schedule (E0803), while the pooled
+// schedule rejects the live write view (E4701); the fixture now pins the pooled
+// verdict and records the dispatch dependence of the deferred model.
+function main(): void {
+    let __owner_base: [i32] = [4, 5, 6, 7]; let read base: Slice<i32> = __owner_base;
+    let __e0 = [1, 2]; let __e1 = [3, 4]; let __v0: Slice<i32> = __e0; let __v1: Slice<i32> = __e1; let __owner_rows: [Slice<i32>] = [__v0, __v1]; let write rows: Slice<Slice<i32>> = __owner_rows; //~ ERROR E4701
+    let hi: i64 = 1;
+    parallel for i in 0..hi {
+        rows[i] = base[0..4];
+    }
+    print(rows[0][0]);
+}

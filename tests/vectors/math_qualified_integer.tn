@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3001
+
+import std.math;
+
+function main(): void {
+    let x = math.tan(4 + 5);
+}

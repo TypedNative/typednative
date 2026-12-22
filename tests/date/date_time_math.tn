@@ -1,0 +1,81 @@
+//@ run-pass
+// Phase 58 sections 2.1-2.4: DateTime and Timestamp, wall-clock arithmetic, exact differences.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateTime;
+import std.date.Timestamp;
+import std.date.DateError;
+
+function day(y: i32, m: u8, d: u8): Date {
+    let r = try dt.date(y, m, d) else {
+        println("bad date");
+        return day(1970, 1, 1);
+    };
+    return r;
+}
+
+function at(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8): DateTime {
+    let r = try dt.date_time(day(y, mo, d), h, mi, s) else {
+        println("bad time");
+        return at(1970, 1, 1, 0, 0, 0);
+    };
+    return r;
+}
+
+function show(read v: DateTime): void {
+    let d = dt.date_of(v);
+    print(`${dt.year(d)}-${dt.month(d)}-${dt.day(d)} ${dt.hour(v)}:${dt.minute(v)}:${dt.second(v)}.${dt.nanosecond(v)}`);
+    println("");
+}
+
+function show_r(move r: Result<DateTime, DateError>): void {
+    let v = try r else (let e) {
+        match (e) {
+            .OutOfRange => { println("OutOfRange"); },
+            .InvalidTime => { println("InvalidTime"); },
+            _ => { println("other"); },
+        }
+        return;
+    };
+    show(v);
+}
+
+function show_t(move r: Result<Timestamp, DateError>): void {
+    let t = try r else (let e) {
+        match (e) {
+            .OutOfRange => { println("OutOfRange"); },
+            _ => { println("other"); },
+        }
+        return;
+    };
+    println(`${dt.unix_seconds(t)} ${dt.nanosecond(t)} ${dt.unix_millis(t)}`);
+    show(dt.to_utc(t));
+}
+
+function main(): void {
+    show_t(dt.timestamp_from_unix_seconds(0));
+    show_t(dt.timestamp_from_unix_millis(-1));
+    show_t(dt.timestamp_from_unix_seconds(9223372036854775807));
+    show_r(dt.add_hours(at(2026, 12, 31, 23, 0, 0), 2));
+    show_r(dt.add_minutes(at(2026, 3, 1, 0, 0, 0), -1));
+    show_r(dt.add_days(at(2026, 1, 31, 10, 30, 0), 1));
+    show_r(dt.add_months(at(2026, 1, 31, 10, 30, 0), 1));
+    show_r(dt.add_nanos(at(2026, 1, 1, 0, 0, 0), -1));
+    show_r(dt.date_time(day(2026, 1, 1), 24, 0, 0));
+    show_r(dt.date_time(day(2026, 1, 1), 23, 60, 0));
+    show_r(dt.date_time_nanos(day(2026, 1, 1), 1, 2, 3, 1000000000));
+    show(dt.start_of_day(at(2026, 5, 5, 13, 14, 15)));
+    show(dt.end_of_day(at(2026, 5, 5, 13, 14, 15)));
+    println(dt.difference_in_hours(at(2026, 3, 8, 12, 0, 0), at(2026, 3, 8, 1, 30, 0)));
+    println(dt.difference_in_hours(at(2026, 3, 8, 1, 30, 0), at(2026, 3, 8, 12, 0, 0)));
+    println(dt.difference_in_minutes(at(2026, 3, 8, 12, 0, 0), at(2026, 3, 8, 1, 30, 0)));
+    println(dt.difference_in_seconds(at(2026, 3, 8, 0, 0, 1), at(2026, 3, 8, 0, 0, 0)));
+    let t0 = try dt.from_utc(at(2026, 1, 1, 0, 0, 0)) else { return; };
+    let t1 = try dt.add_millis(t0, 1500) else { return; };
+    println(dt.difference_in_millis(t1, t0));
+    println(dt.difference_in_seconds(t0, t1));
+    println(dt.unix_seconds(t0));
+    println(t1 > t0);
+    println(dt.is_before(at(2026, 1, 1, 0, 0, 0), at(2026, 1, 1, 0, 0, 1)));
+    println(dt.is_same_day(at(2026, 1, 1, 0, 0, 0), at(2026, 1, 1, 23, 59, 59)));
+}

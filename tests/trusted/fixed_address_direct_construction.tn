@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 40 P40.4.10 / design §13: `@fixed_address` prevents moving a live
+// value, not direct construction. `return Fixed(...)` and `let x = Fixed(...)`
+// construct at the destination and stay accepted.
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function direct(): Fixed {
+    return Fixed(5);
+}
+
+function main(): void {
+    let n = Fixed(1);
+    print(n.v);
+    print("|");
+    print(direct().v);
+    print("|");
+    let m = Fixed(2);
+    print(m.v);
+    print("|");
+}

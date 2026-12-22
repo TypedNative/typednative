@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 54 rev 10 (loop isolation, accepted): the same pattern without a loop. Output: `2`.
+function main(): void {
+    let __owner_buf: [u8] = [1, 2, 3]; let write buf: Slice<u8> = __owner_buf;
+    let write v = buf;
+    v[0] = 9;
+    let go = true; // a local: `if (true)` would be a static `if` (Phase 03 §5.12)
+    if (go) {
+        print(buf[1]);
+    } else {
+        print(v[0]);
+    }
+}

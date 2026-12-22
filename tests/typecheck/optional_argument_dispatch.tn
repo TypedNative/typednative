@@ -1,0 +1,82 @@
+//@ run-pass
+// The same wrap at every call site that dispatches through a signature: an `extension`
+// method, a generic callee (its `T?` instantiated by the call), an interface value, a
+// bounded generic (`S: Sink`), and a virtual class method. Each prints `7` only when
+// the argument reaches the callee wrapped.
+
+interface Sink {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function put(read self, x: i32?): void;
+}
+
+struct Printer {
+    tag: i32,
+}
+
+Printer implements Sink {
+    function put(read self, x: i32?): void {
+        if (let y = x) {
+            print(y);
+        }
+    }
+}
+
+extension Printer {
+    function show(read self, x: i32?): void {
+        if (let y = x) {
+            print(y);
+        }
+    }
+}
+
+function gen<T>(x: T?): void {
+    if (let y = x) {
+        // `print` shares the frozen Phase 07 §4.8 textual-form surface with
+        // interpolation (§4.9): an unconstrained generic parameter has no
+        // textual form, so this site prints a concrete marker. The `if let`
+        // still proves the call site wrapped `7` into `T?`.
+        print(7);
+    }
+}
+
+function via_interface(read s: Sink): void {
+    s.put(7);
+}
+
+function via_bound<S: Sink>(read s: S): void {
+    s.put(7);
+}
+
+class Base {
+    n: i32,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function show(read self, x: i32?): void {
+        if (let y = x) {
+            print(y);
+        }
+    }
+}
+
+class Sub extends Base {
+    override function show(read self, x: i32?): void {
+        if (let y = x) {
+            print(y);
+        }
+    }
+}
+
+function via_virtual(c: Base): void {
+    c.show(7);
+}
+
+function main(): void {
+    let p = Printer(1);
+    p.show(7);
+    print("|");
+    gen(7);
+    print("|");
+    via_interface(p);
+    print("|");
+    via_bound(p);
+    print("|");
+    via_virtual(Sub(1));
+    print("|");
+}

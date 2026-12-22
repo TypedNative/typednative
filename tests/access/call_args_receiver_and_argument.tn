@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 12 §5.7: the receiver is the first argument. A `write self` receiver and a `read`
+// argument that reads a field of the receiver overlap.
+struct P {
+    x: i32,
+    y: i32,
+}
+
+extension P {
+    function bump_with(write self, read other: i32): void {
+        self.x = self.x + other;
+    }
+}
+
+function main(): void {
+    let write p: P = P { x: 1, y: 2 };
+    p.bump_with(p.x);
+    print(p.x);
+}

@@ -1,0 +1,19 @@
+//@ run-pass
+// A06-08: a nested indexed store through a **field** base
+// (`b.rows[i][j] = v`). The field array is copied into temporaries, the
+// bounds-checked `IndexSet` updates the element, and the updated arrays are
+// written back (recursively) into the field — the same shape the field and
+// global bases already used, extended to an indexed-element base.
+
+struct Bag { rows: [[i32; 3]; 2] }
+
+function main(): void {
+    let b = Bag([[1, 2, 3], [4, 5, 6]]);
+    b.rows[1][0] = 9;
+    print(b.rows[1][0]); print(b.rows[1][1]); print(b.rows[0][0]);
+
+    // A runtime index writes every element.
+    let c = Bag([[0, 0, 0], [0, 0, 0]]);
+    for i in 0..2 { for j in 0..3 { c.rows[i][j] = i * 10 + j; } }
+    for i in 0..2 { for j in 0..3 { print(c.rows[i][j]); } }
+}

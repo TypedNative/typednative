@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 17 rev 4 (A47-07): a non-escaping closure nested in an escaping closure
+// cannot borrow a variable the escaping closure holds by value. The inner capture
+// stays by value (no E9002), so the result is the value taken at creation: 1.
+
+function make(): function() -> void {
+    let write n: i32 = 1;
+    let g = () => {
+        let h = () => {
+            print(n);
+        };
+        h();
+    };
+    n = 5;
+    return g;
+}
+
+function main(): void {
+    let g = make();
+    g();
+}

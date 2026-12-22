@@ -1,0 +1,34 @@
+//@ run-pass
+//@ check-only: `main` takes parameters (E5101 on build by design) and its `while let` over an always-some `pop` never terminates - a HIR-lowering fixture
+//@ compile-flags: --emit-hir
+// HIR lowers loops and conditional bindings without diagnostics.
+
+struct User {
+    name: string,
+}
+
+function pop(n: i32): i32? {
+    return n;
+}
+
+function main(xs: [i32], user: User?, n: i32): void {
+    for value of xs {
+        print(value);
+    }
+    for index in xs {
+        print(index);
+    }
+    while (let item = pop(n)) {
+        print(item);
+    }
+    if (let found = user) {
+        print(found);
+    }
+    let total = 0;
+    while (true) {
+        if (total > 10) {
+            break;
+        }
+        total += 1;
+    }
+}

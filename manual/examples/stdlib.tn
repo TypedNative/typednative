@@ -1,0 +1,59 @@
+// The library layers: core (no allocation), alloc (heap), std (hosted).
+import core.iter_adapters.IteratorMethods;
+import core.iter;
+import core.ops;
+import core.mem;
+import alloc.array;
+import alloc.collections;
+import alloc.rc;
+import std.sync;
+
+struct Handle { id: i32, }
+Handle implements ops.Drop {
+    function drop(read self): void { println(`drop${self.id}`); }
+}
+
+function sum(write it: Iterator<i32>): i32 {
+    let write total = 0;
+    while (let v = it.next()) { total = total + v; }
+    return total;
+}
+
+function main(): void {
+    // alloc.array: a growable array.
+    let write numbers = alloc.array.Array<i32>.new();
+    numbers.push(1); numbers.push(2); numbers.push(3); numbers.push(4);
+    print(numbers.len()); print(" ");
+
+    // core.iter: lazy adapters, activated by importing IteratorMethods.
+    print(sum(numbers.iter().map((v: i32) => v * 2).take(2)));      // 2 + 4 = 6
+    print(" ");
+    print(numbers.iter().fold(0, (x: i32, y: i32) => x + y));       // 10
+    print(" ");
+
+    // alloc.collections: Map and Set, insertion order kept.
+    let write ages = alloc.collections.Map<i32, i32>.new();
+    ages.insert(1, 30); ages.insert(2, 40); ages.insert(1, 31);
+    print(ages.len());
+    match (ages.get(1)) { some(v) => { print(v); }, none => { print("-"); }, }
+    print(ages.contains_key(3));
+    print(" ");
+
+    // core.mem: swap two places.
+    let write left = 1;
+    let write right = 2;
+    core.mem.swap(left, right);
+    print(left); print(right); print(" ");
+
+    // alloc.rc: shared ownership; the value drops when the last owner goes.
+    let write owner = alloc.rc.Rc<Handle>.new(Handle(7));
+    let write weak = owner.downgrade();
+    print(owner.strong_count());
+    print(" ");
+
+    // std.sync: a Mutex-protected value, accessed through closures.
+    let write shared = std.sync.Shared<i32, std.sync.Mutex>.new(40);
+    shared.write((write value) => { value += 2; });
+    shared.read((value) => { print(value); });
+    print("\n");
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 55 §2.1 item 8: a structural loop is unrolled, so a jump would skip the
+// remaining iterations; `break` is E3504.
+struct P { x: i32, y: i32 }
+
+function main(): void {
+    for field f of P.Fields {
+        break; //~ ERROR E3504
+    }
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E1001
+// Phase 25 rev 4 (G08): `b` borrows `c`, so both handles share an alias
+// group. Storing through `c` while the `read` access on `b` is live mutates
+// the same object and is rejected.
+
+class Counter { n: i32, }
+
+function main(): void {
+    let c = Counter(0);
+    let read b = c;
+    c.n = 1;
+    print(b.n);
+}

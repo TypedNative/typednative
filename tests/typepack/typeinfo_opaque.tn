@@ -1,0 +1,11 @@
+//@ compile-fail
+@opaque
+@repr(C)
+struct Opaque { }
+
+function main(): i32 {
+    //~ ERROR E3801
+    let t = Opaque.typeinfo();
+    print(0);
+    return 0;
+}

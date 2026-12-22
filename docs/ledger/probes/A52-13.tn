@@ -1,0 +1,7 @@
+// A52-13: `==` on `unknown` values passes the checker and fails in clang (E0803).
+// Fixed = rejected by the checker (E0301).
+function main(): void {
+    let a: unknown = 7;
+    let b = a;
+    print(b == b);
+}

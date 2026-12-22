@@ -1,0 +1,8 @@
+//@ compile-fail
+function main(): i32 {
+    //~ ERROR E3606
+    @fixed_after_pin
+    let x: i32 = 1;
+    print(x);
+    return 0;
+}

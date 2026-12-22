@@ -1,0 +1,29 @@
+//@ run-pass
+// A37-07 (phase 37 rev 8, P37.6.4): a `Slice`/`OwnedSlice` descriptor is inline
+// `(ptr, len)` and its elements are not moved with it, so an element's
+// `@fixed_after_pin` does not make the descriptor fixed. Inline containers keep
+// the property.
+@fixed_after_pin
+struct P {
+    v: i32,
+}
+
+struct BySlice {
+    items: Slice<P>,
+}
+
+struct ByOwnedSlice {
+    items: [P],
+}
+
+struct ByArray {
+    items: [P; 2],
+}
+
+function main(): void {
+    print(BySlice.FixedAfterPin);
+    print("|");
+    print(ByOwnedSlice.FixedAfterPin);
+    print("|");
+    print(ByArray.FixedAfterPin);
+}

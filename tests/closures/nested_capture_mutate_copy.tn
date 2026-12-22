@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 17, Phase 54 rev 9 condition 7 (d): a nested closure mutates a field of a `Copy` struct that the
+// enclosing closure captured. The outer variable must change.
+struct Cell {
+    n: i32,
+}
+function main(): void {
+    let write c = Cell(0);
+    let run = () => {
+        let inner = () => {
+            c.n = 7;
+        };
+        inner();
+    };
+    run();
+    print(c.n);
+}

@@ -1,0 +1,34 @@
+//@ run-pass
+// A46-08 (phase-46 §6.6, P46.6.6c): destruction happens exactly once on every path,
+// including an **early exit** from an arm. The `.A(h)` arm returns without using
+// `h`, so `h`'s destructor runs on that path before the return prints 1 — the
+// program prints 5 (the drop) then 1 (the returned value). A path that leaked `h`
+// would print only 1, and one that dropped it twice would print 5 twice.
+
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+enum E {
+    A(Handle),
+    B,
+}
+
+function f(move e: E): i32 {
+    match (e) {
+        .A(h) => { return 1; },
+        .B => { return 2; },
+    }
+}
+
+function main(): void {
+    print(f(E.A(Handle(5))));
+}

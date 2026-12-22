@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 03 §5.2: "unify fields pairwise" — an array's length is a field, so
+// `[i32; 3]` is not `[i32; 4]`. `unify` used to ignore the length, so a longer
+// array was accepted where a shorter one was expected (a soundness bug: the
+// callee's C/LLVM type then disagreed with the argument's).
+function takes3(xs: [i32; 3]): void { print(xs[0]); }
+
+function main(): void {
+    let a: [i32; 4] = [1, 2, 3, 4];
+    takes3(a); //~ ERROR E0301
+}

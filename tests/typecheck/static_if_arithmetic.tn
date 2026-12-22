@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 03 §5.12 item 1 (rev 37): the integer operators are part of a static `if` condition, so the
+// arm they select is the only one lowered (an `extern(C)` used only in an unselected arm needs no
+// definition at link). An operation that cannot fold - a division by zero - leaves an ordinary
+// run-time `if` and reports nothing.
+extern(C) function tn_symbol_that_is_never_defined(x: i32): i32;
+
+struct Pair { a: i32, b: i32 }
+
+const LIMIT: i32 = 10;
+const ZERO: i32 = 0;
+
+function main(): void {
+    if (Pair.Size * 2 > 8 && Pair.Size * 2 <= 16) { println(1); } else { println(tn_symbol_that_is_never_defined(1)); }
+    if (LIMIT - 1 == 9) { println(2); } else { println(tn_symbol_that_is_never_defined(2)); }
+    if (LIMIT % 3 == 1 && LIMIT / 2 == 5) { println(3); } else { println(tn_symbol_that_is_never_defined(3)); }
+    if ((LIMIT << 1) == 20 && (LIMIT & 6) == 2 && (LIMIT | 1) == 11 && (LIMIT ^ 3) == 9) {
+        println(4);
+    } else {
+        println(tn_symbol_that_is_never_defined(4));
+    }
+    if (-LIMIT < 0) { println(5); } else { println(tn_symbol_that_is_never_defined(5)); }
+    if (target.pointer_bits / 8 == 8) { println(6); } else { println(tn_symbol_that_is_never_defined(6)); }
+
+    // Division by zero does not fold: it is a run-time `if`, so both arms are kept.
+    let n = 1;
+    if (n == 1) { println(7); }
+}

@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E4418
+function main(): void {
+}

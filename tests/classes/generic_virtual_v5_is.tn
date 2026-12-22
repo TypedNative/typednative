@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 22 class monomorphization C5b (P22.2.c2, V5): a runtime `is` test on a
+// generic class target. The candidates include the generic instances that derive
+// from the target (`L` extends `M<i32>`), matched by their own vtables.
+
+class B<T> {
+    a: T,
+}
+
+class M<U> extends B<U> {
+    m: U,
+}
+
+class L extends M<i32> {
+    l: i32,
+}
+
+function main(): void {
+    let b: B<i32> = L(1, 2, 3);
+    if (b is M<i32>) { print(1); } else { print(0); }
+    if (b is L) { print(1); } else { print(0); }
+    let c: B<i32> = B<i32>(9);
+    if (c is M<i32>) { print(1); } else { print(0); }
+    let d: M<i32> = M<i32>(4, 5);
+    if (d is L) { print(1); } else { print(0); }
+}

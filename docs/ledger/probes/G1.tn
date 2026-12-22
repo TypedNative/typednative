@@ -1,0 +1,10 @@
+// G1: `match` over `Optional` skipped exhaustiveness, so an arm missing `none`
+// was accepted and its body could run for a `none` value. While the gap was
+// open this probe was accepted; it is now E0311.
+function main(): i32 {
+    let o: i32? = 1;
+    match (o) {
+        some(x) => { print(x); },
+    }
+    return 0;
+}

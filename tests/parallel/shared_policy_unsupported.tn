@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4718
+// Phase 47 §19 (increment F): the `Policy` argument of `Shared<T, Policy>` chooses the
+// runtime lock the compiler emits, so a policy the compiler does not know is rejected
+// rather than silently locked as a `Mutex` - the shape rev 26 turned from a silent
+// wrong answer into a refusal for receivers.
+import std.sync;
+import std.sync.Shared;
+
+struct Loose {
+}
+
+function main(): void {
+    let write stats = Shared<i32, Loose>.new(0);
+    stats.read((value) => {
+        print(value);
+    });
+}

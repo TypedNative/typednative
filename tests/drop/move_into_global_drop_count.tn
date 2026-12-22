@@ -1,0 +1,35 @@
+//@ run-pass
+// CR-mir-03 / RC-04: a local moved into a global's program storage (`g = move h`)
+// transfers the drop obligation to the global, so the moved-from `h` must not be
+// dropped. The drop elaboration reads `mir::stmt_operands`, which now surfaces the
+// stored value for `GlobalStore`/`StaticStore`; before the fix `h`'s drop flag was
+// never cleared and it was dropped again at the end of its block. `drops` counts
+// destructor runs: the control `c` drops once, so stdout is `1`; before the fix
+// the moved-from `h` dropped too and stdout was `2`. (A local `static let` cannot
+// hold a `NeedsDrop` type — E4510 — so the static store has no drop-count form;
+// its value operand is still surfaced by the shared walker.)
+import core.ops;
+
+let drops: i32 = 0;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        drops = drops + 1;
+    }
+}
+
+let g: Handle = undefined;
+
+function main(): void {
+    {
+        let h = Handle(1);
+        g = move h;
+    }
+    {
+        let c = Handle(2);
+    }
+    print(drops);
+    let taken_g = move g;
+}

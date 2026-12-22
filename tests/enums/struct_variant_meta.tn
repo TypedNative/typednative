@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 46 rev 14 (D3): the compile-time introspection surface `E.variant_count()` and
+// `E.variant_index_of("V")` counts and indexes a structured variant like any other variant.
+
+enum Shape {
+    Dot,
+    Move { x: i32, y: i32 },
+    Line(i32),
+}
+
+function main(): void {
+    print(Shape.variant_count());
+    print(Shape.variant_index_of("Move"));
+    print(Shape.variant_index_of("Line"));
+}

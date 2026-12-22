@@ -1,0 +1,120 @@
+
+extern(native) function tn_archive_fsst_open(rows: usize, output: u64, memory: u64,
+    entries: u64, entry: u64, dest: usize): i32;
+extern(native) function tn_archive_fsst_close(handle: usize): void;
+extern(native) function tn_archive_fsst_sample(handle: usize, src: usize, n: usize): i32;
+extern(native) function tn_archive_fsst_train(handle: usize, last: i32): void;
+extern(native) function tn_archive_fsst_encode(handle: usize, src: usize, n: usize,
+    dest: usize, capacity: usize): i32;
+extern(native) function tn_archive_fsst_size(handle: usize): usize;
+extern(native) function tn_archive_fsst_header(handle: usize, rows: usize, dest: usize, n: usize): i32;
+extern(native) function tn_archive_fsst_finish(handle: usize, dest: usize, n: usize): i32;
+extern(native) function tn_archive_fsst_parse(src: usize, n: usize, output: u64, memory: u64,
+    entries: u64, entry: u64, dest: usize, rows_out: usize): i32;
+extern(native) function tn_archive_fsst_decode(handle: usize, src: usize, n: usize,
+    dest: usize, capacity: usize, made: usize): i32;
+
+struct FsstState { handle: usize }
+FsstState implements ops.Drop {
+    trusted function drop(read self): void { tn_archive_fsst_close(self.handle); }
+}
+
+function fsst_error(code: i32): ArchiveError {
+    if (code == 3) { return ArchiveError.Truncated; }
+    if (code == 4) { return ArchiveError.Integrity; }
+    if (code == 5) { return ArchiveError.OutputLimit; }
+    if (code == 6) { return ArchiveError.MemoryLimit; }
+    return ArchiveError.InvalidFormat;
+}
+
+trusted function fsst_address(read bytes: Slice<u8>): usize {
+    if (bytes.len() == 0) { return 0; }
+    return address_of(bytes[0]);
+}
+
+function fsst_buffer(n: usize): Result<array.Array<u8>, ArchiveError> {
+    if (n == 0) { return Ok(array.Array<u8>.new()); }
+    let bytes = try array.Array<u8>.try_with_capacity(n) else { return Err(ArchiveError.MemoryLimit); };
+    match (bytes.try_resize(n, 0)) {
+        Err(_) => { return Err(ArchiveError.MemoryLimit); },
+        Ok(_) => { return Ok(bytes); },
+    }
+}
+
+// Binary strings preserve every byte, including embedded NULs and invalid UTF-8.
+// Limits.output bounds the full TFS1 column. Entry limits apply to the original rows.
+export trusted function pack_strings(read rows: Slice<Slice<u8>>, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    let handle: usize = 0;
+    let opened = tn_archive_fsst_open(rows.len(), limits.output, limits.memory,
+        limits.entries, limits.entry_bytes, address_of(handle));
+    if (opened != 0) { return Err(fsst_error(opened)); }
+    let state = FsstState(handle);
+    for pass of 0..4 {
+        for i of 0..rows.len() {
+            let rc = tn_archive_fsst_sample(state.handle, fsst_address(rows[i]), rows[i].len());
+            if (rc != 0) { return Err(fsst_error(rc)); }
+        }
+        let last: i32 = 0;
+        if (pass == 3) { last = 1; }
+        tn_archive_fsst_train(state.handle, last);
+    }
+    for i of 0..rows.len() {
+        let rc = tn_archive_fsst_encode(state.handle, fsst_address(rows[i]), rows[i].len(), 0, 0);
+        if (rc != 0) { return Err(fsst_error(rc)); }
+    }
+    let n = tn_archive_fsst_size(state.handle);
+    if (n == 0) { return Err(ArchiveError.OutputLimit); }
+    let bytes = try fsst_buffer(n) else (let e) { return Err(e); };
+    let header = tn_archive_fsst_header(state.handle, rows.len(), fsst_address(bytes.slice_mut()), n);
+    if (header != 0) { return Err(fsst_error(header)); }
+    for i of 0..rows.len() {
+        let rc = tn_archive_fsst_encode(state.handle, fsst_address(rows[i]), rows[i].len(),
+            fsst_address(bytes.slice_mut()), n);
+        if (rc != 0) { return Err(fsst_error(rc)); }
+    }
+    let done = tn_archive_fsst_finish(state.handle, fsst_address(bytes.slice_mut()), n);
+    if (done != 0) { return Err(fsst_error(done)); }
+    return Ok(bytes);
+}
+
+// Validate the entire column first. Output counts the sum of decoded bytes.
+// The row count and 64 bytes of working budget per row also bound empty strings.
+export trusted function unpack_strings(read data: Slice<u8>, read limits: Limits): Result<array.Array<array.Array<u8>>, ArchiveError> {
+    let handle: usize = 0;
+    let count: usize = 0;
+    let opened = tn_archive_fsst_parse(fsst_address(data), data.len(), limits.output, limits.memory,
+        limits.entries, limits.entry_bytes, address_of(handle), address_of(count));
+    if (opened != 0) { return Err(fsst_error(opened)); }
+    let state = FsstState(handle);
+    let rows = try array.Array<array.Array<u8>>.try_with_capacity(count) else {
+        return Err(ArchiveError.MemoryLimit);
+    };
+    for i of 0..count {
+        let n: usize = 0;
+        let measured = tn_archive_fsst_decode(state.handle, fsst_address(data), data.len(), 0, 0, address_of(n));
+        if (measured != 0) { return Err(fsst_error(measured)); }
+        let bytes = try fsst_buffer(n) else (let e) { return Err(e); };
+        if (n != 0) {
+            let rc = tn_archive_fsst_decode(state.handle, fsst_address(data), data.len(),
+                fsst_address(bytes.slice_mut()), n, address_of(n));
+            if (rc != 0) { return Err(fsst_error(rc)); }
+        }
+        match (rows.try_push(bytes)) {
+            Err(_) => { return Err(ArchiveError.MemoryLimit); },
+            Ok(_) => { },
+        }
+    }
+    return Ok(rows);
+}
+
+extern(native) function tn_archive_fsst_count(src: usize, n: usize, output: u64, memory: u64,
+    entries: u64, entry: u64, needle: usize, size: usize, result: usize): i32;
+
+// Exact binary equality, including empty strings and embedded zeroes.
+export trusted function count_strings(read data: Slice<u8>, read needle: Slice<u8>, read limits: Limits): Result<u64, ArchiveError> {
+    let matches: usize = 0;
+    let rc = tn_archive_fsst_count(fsst_address(data), data.len(), limits.output, limits.memory,
+        limits.entries, limits.entry_bytes, fsst_address(needle), needle.len(), address_of(matches));
+    if (rc != 0) { return Err(fsst_error(rc)); }
+    return Ok(wrapping_cast<u64>(matches));
+}

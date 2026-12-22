@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 27: an interface used as a value type. `describe(read shape: Shape)`
+// receives a fat pointer `{data, itable}`, and `shape.area()` dispatches through
+// the itable at runtime.
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+class Rect {
+    w: i32,
+    h: i32,
+
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+class Square {
+    s: i32,
+
+    function area(read self): i32 {
+        return self.s * self.s;
+    }
+}
+
+Rect implements Shape {
+}
+
+Square implements Shape {
+}
+
+function describe(read shape: Shape): i32 {
+    return shape.area();
+}
+
+function main(): void {
+    let r = Rect(3, 4);
+    let s = Square(5);
+    print(describe(r));
+    print(describe(s));
+}

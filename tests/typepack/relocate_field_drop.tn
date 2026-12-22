@@ -1,0 +1,32 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 37 §6.6: `relocate(obj.field)` consumes the field, so the destination
+// owns the relocated value and the source sub-place is neutralized — exactly as
+// `move(obj.field)` does (Phase 28 I2). Before the fix the operand lowered
+// through `lower_operand`, which copies a projection into a `Field` temp that
+// `produced_owned` treats as a borrowed view: the destination was never a drop
+// obligation (the relocated value leaked) while the source sub-place stayed
+// owned. Here `r` owns `Inner(Handle(7))` and `o.inner` is reinitialized to
+// `Inner(Handle(9))`; at scope exit the two drop in reverse declaration order
+// (`r` then `o`), each exactly once: "0" + "7" + "9" = "079".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Inner { h: Handle }
+
+struct Outer { inner: Inner }
+
+function main(): void {
+    let o = Outer(Inner(Handle(7)));
+    let r = relocate(o.inner);
+    o.inner = Inner(Handle(9));
+    print(0);
+}

@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 54 §2.1 item 1 / §2.3 item 5: a generic function instantiated at two
+// const arguments creates two concrete instances, and the two spellings
+// (`f<i32, 3>` / `f<i32, 4>`) must not collapse to one. Byte-identical stdout is
+// asserted by the codegen differential in `crates/driver/tests/codegen.rs`
+// (`const_generic_call_differential`); this fixture keeps the surface
+// type-checked in the directive suite.
+
+function f<T, const N: usize>(x: T): T {
+    return x;
+}
+
+function main(): void {
+    print(f<i32, 3>(1) + f<i32, 4>(2));
+}

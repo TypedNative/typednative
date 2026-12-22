@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 49 §2.1/§5.4: `extern(native)` is a valid ABI name, and the narrow v1
+// native direct set (integer scalars, `Ptr<T>`) is accepted.
+//
+// SPEC-GAP: codegen still emits `extern(native)` with the C convention (see the
+// SPEC-GAP markers in the backends). `NativeAbiKey` artifact metadata and the
+// E4913/E4914 pre-execution compatibility check are implemented (Phase 49A
+// §5.3/§5.4, `pkg::native` + `build::native`); genuine cross-artifact
+// absent/mismatch requires a separately compiled native provider artifact,
+// which this compiler does not yet produce.
+
+extern(native) function native_add(read a: i32, read b: i32): i32;
+
+function main(): void {
+    print(1);
+}

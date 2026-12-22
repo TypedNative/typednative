@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 45 increment 8 (G12): program-storage field writes. `g.field = v`
+// through a global lowers as read-modify-write over existing statements
+// (previously such stores were silently dropped); compound assignment
+// reads the field first and writes the aggregate back.
+
+struct P { v: i32, w: i32, }
+
+let cell: P;
+
+function main(): void {
+    cell = P(1, 2);
+    cell.v = 5;
+    cell.w += 10;
+    print(cell.v);
+    print(cell.w);
+}

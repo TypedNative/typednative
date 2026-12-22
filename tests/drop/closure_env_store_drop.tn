@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b; A16-09 residue 3): an assignment to a captured binding
+// inside a closure replaces the captured value, which is always live when the closure body
+// runs, so the replaced value (Handle 1) drops at the store ("1"). Then "9", then the new
+// captured value (Handle 2) at the scope end of `main` ("2"). Output "192".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write h = Handle(1);
+    let g = () => {
+        h = Handle(2);
+    };
+    g();
+    print(9);
+}

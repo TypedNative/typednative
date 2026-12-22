@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 17 rev 4 (A47-07): a `write` parameter read by a non-escaping closure is
+// captured by reference. The environment holds the parameter's address, so the
+// closure sees the later write, and the caller's variable holds it too.
+
+function f(write n: i32): void {
+    let g = () => {
+        print(n);
+    };
+    n = 5;
+    g();
+}
+
+function main(): void {
+    let write c: i32 = 1;
+    f(c);
+    print(c);
+}

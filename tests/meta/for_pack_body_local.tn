@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 55 (rev 8): a type-pack loop (`for type U of Us`) is unrolled at
+// monomorphization, and each expansion is now its own MIR block, so a local
+// declared in the body drops once per element.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+struct Query<...Ts> { }
+
+function visit<...Ts>(q: Query<Ts>): void {
+    for type U of Ts {
+        let h = Handle(next());
+        print(size_of<U>());
+        print(".");
+    }
+    println("");
+}
+
+function main(): void {
+    visit(Query<i32, i64>());
+}

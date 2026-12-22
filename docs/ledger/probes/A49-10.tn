@@ -1,0 +1,11 @@
+// G10: `move(G)` of a foreign global passed as an argument is accepted; it should be E4915 (only the binding form is rejected).
+@symbol("global_counter")
+extern(C) let global_counter: i32;
+
+function take(v: i32): void {
+    print(v);
+}
+
+function main(): void {
+    take(move(global_counter));
+}

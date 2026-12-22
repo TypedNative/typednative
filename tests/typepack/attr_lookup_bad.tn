@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3504
+struct A {
+    v: i32,
+}
+
+function main(): void {
+    print(A.has_attr(0));
+}

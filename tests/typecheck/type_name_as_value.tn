@@ -1,0 +1,25 @@
+//@ compile-fail
+// Phase 02 §7 (**E0205**): a type name is not a value. `i32`, `string`, an enum
+// `E`, a struct `P` and a generic type parameter `T` in a value position used to
+// resolve to the type itself and pass silently (a struct name even resolved to the
+// struct's type, so `P + 1` was accepted). A generic parameter is
+// `DefKind::GenericParam`, which the type-receiver form `T.member()` uses, so it
+// is reported here rather than through `is_type_def_kind`.
+enum E { A, B }
+struct P { x: i32 }
+
+function generic<T>(value: T): void {
+    let y = T; //~ ERROR E0205
+    let keep = value;
+}
+
+function main(): void {
+    print(i32); //~ ERROR E0205
+    let s = string; //~ ERROR E0205
+    let e = E; //~ ERROR E0205
+    let p = P; //~ ERROR E0205
+    print(s);
+    print(e);
+    print(p);
+    generic(1);
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 40 P40.4.10: `read self` and `write self` borrow a `@fixed_address`
+// receiver; they do not move it, so both stay accepted.
+@fixed_address
+struct Node {
+    v: i32,
+}
+
+extension Node {
+    function read_v(read self): i32 {
+        return self.v;
+    }
+    function bump(write self): void {
+        self.v = self.v + 1;
+    }
+}
+
+function main(): void {
+    let n = Node(7);
+    print(n.read_v());
+    n.bump();
+    print(n.read_v());
+}

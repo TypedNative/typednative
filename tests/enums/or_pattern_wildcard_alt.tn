@@ -1,0 +1,22 @@
+//@ run-pass
+// A wildcard alternative inside an or-pattern (`Off() | _`) covers the whole
+// outer domain for the remaining arms.
+
+enum Flag {
+    On,
+    Off,
+    Unknown,
+}
+
+function bit(read f: Flag): i32 {
+    match (f) {
+        .On() => { return 1; },
+        .Off() | _ => { return 0; },
+    }
+}
+
+function main(): void {
+    print(bit(Flag.On));
+    print(bit(Flag.Off));
+    print(bit(Flag.Unknown));
+}

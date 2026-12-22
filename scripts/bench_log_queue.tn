@@ -1,0 +1,70 @@
+// First line: allocations for 1000 protected records using a retained buffer.
+// Subsequent rows: wall ns through producer join, cumulative acquisition ns,
+// and successful drain. Discard the first row of timings as warmup.
+// Two producers submit 2048 lines each. No file I/O in the timed region.
+import std.log as log;
+import std.time as time;
+import alloc.string as s;
+import core.cancellation as cancel;
+import core.mem;
+
+// Exercise the runtime's blocking workers, as in the subprocess tests.
+// The queue and function values live through all joins. Only the queue's
+// synchronized, read-receiver API is used across threads.
+extern(native) function tn_blocking_worker_submit(slot: usize, entry: usize, env: usize, arg: usize): i32;
+extern(native) function tn_blocking_worker_join(handle: usize): void;
+
+trusted function worker(address: usize): void {
+    let items = from_raw_parts(Ptr<log.Queue>.from_address(address), 1);
+    let token = cancel.CancelToken.signaled();
+    for i of 0..2048 {
+        try items[0].offer(s.string_view("line\n"), token, time.Deadline.after(time.Duration(3000000000))) else { return; };
+    }
+}
+
+trusted function concurrent_delivery(): i32 {
+    let q = try log.queue().max_records(4096).batch_records(16).build() else { return 49; };
+    let token = cancel.CancelToken.signaled();
+    let produce: function(usize) -> void = (address) => worker(address);
+    let pair = Ptr<usize>.from_address(address_of(produce));
+    let start = time.Instant.now();
+    let slot: usize = 0;
+    if (tn_blocking_worker_submit(address_of(slot), pair.raw_read(), pair.raw_offset(1).raw_read(), address_of(q)) == 0) { return 50; }
+    worker(address_of(q));
+    tn_blocking_worker_join(slot);
+    let keep = address_of(produce);
+    if (q.stats().accepted != 4096) { return 51; }
+    print(start.elapsed().as_nanos()); print(" "); print(q.stats().lock_wait_ns); print(" ");
+    q.close();
+    let out = log.memory();
+    try q.run(write out.sink, token, time.Deadline.never()) else { return 52; };
+    if (q.stats().delivered != 4096 || out.sink.buffer.len() != 20480 || q.stats().batches != 256) { return 81; }
+    return 0;
+}
+
+struct Counter { calls: usize }
+Counter implements log.Sink {
+    function emit(write self, read line: s.StringSlice): Result<void, log.LogError> {
+        self.calls += 1;
+        return Ok(());
+    }
+}
+
+function main(): i32 {
+    let ctx = log.context("net.http").protect("private", .Mask);
+    let payload = log.message("request").text("private", "secret").put("status", 200);
+    let logger = log.to(Counter(0)).json_lines();
+    let write buf = log.buffer().retain_bytes(384);
+    let before = mem.alloc_count();
+    for i of 0..1000 {
+        try logger.emit_into(write buf, ctx, .Info, payload) else { return 1; };
+    }
+    if (logger.sink.calls != 1000) { return 2; }
+    println(mem.alloc_count() - before);
+    for j of 0..6 {
+        let status = concurrent_delivery();
+        if (status != 0) { return status; }
+        println(1);
+    }
+    return 0;
+}

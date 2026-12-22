@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 is part of the deferred `Copyable` view model (G12-G14).
+// With the move-only view of 54-B1, `let c = buffer` moves the view, so writing `buffer`
+// afterwards is E0801; the fixture pins that move-only rule.
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let c = buffer;
+    buffer[0] = 1; //~ ERROR E0801
+    print(c[0]);
+}

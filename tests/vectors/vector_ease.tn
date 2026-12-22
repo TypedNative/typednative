@@ -1,0 +1,25 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    println(math.ease(0.25, math.Easing.Quad, math.EaseMode.In) == 0.0625);
+    println(math.ease(0.25, math.Easing.Quad, math.EaseMode.Out) == 0.4375);
+    println(math.ease(0.25, math.Easing.Quad, math.EaseMode.InOut) == 0.125);
+    let tiny: f32 = 1.0e-10;
+    println(math.ease(tiny, math.Easing.Linear, math.EaseMode.Out) == tiny);
+    println(math.ease(tiny, math.Easing.Circ, math.EaseMode.Out) > 0.0);
+    let t = vec4(-1.0, 0.25, 0.75, 2.0);
+    println(math.ease(t, math.Easing.Cubic, math.EaseMode.InOut) == vec4(0.0, 0.0625, 0.9375, 1.0));
+    println(math.ease(0.5, math.Easing.Quart, math.EaseMode.In) == 0.0625);
+    println(math.ease(0.5, math.Easing.Quint, math.EaseMode.Out) == 0.96875);
+    println(math.approx_equal(math.ease(0.5, math.Easing.Sine, math.EaseMode.InOut), 0.5));
+    println(math.ease(0.5, math.Easing.Expo, math.EaseMode.In) == 0.03125);
+    println(math.approx_equal(math.ease(0.6, math.Easing.Circ, math.EaseMode.In), 0.2));
+    println(math.ease(0.25, math.Easing.Back, math.EaseMode.In) < 0.0);
+    println(math.ease(0.15, math.Easing.Elastic, math.EaseMode.Out) > 1.0);
+    println(math.approx_equal(math.ease(6.0 / 11.0, math.Easing.Bounce, math.EaseMode.Out), 0.75));
+    let v = vec<f64, 3>(0.0, 0.5, 1.0);
+    println(math.ease(v, math.Easing.Elastic, math.EaseMode.InOut) == v);
+    println(math.is_nan(math.ease(0.0 / 0.0, math.Easing.Linear, math.EaseMode.In)));
+}

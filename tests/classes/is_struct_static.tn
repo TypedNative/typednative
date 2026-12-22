@@ -1,0 +1,12 @@
+//@ run-pass
+// D1: a struct scrutinee tested against its own type is true, against another struct or another instantiation false.
+struct P { a: i32, }
+struct Q { a: i32, }
+struct B<T> { v: T, }
+
+function main(): void {
+    let p = P(1);
+    print(p is P); print(" "); print(p is Q); print(" ");
+    let b: B<i32> = B(1);
+    print(b is B<i32>); print(" "); print(b is B<bool>); print("\n");
+}

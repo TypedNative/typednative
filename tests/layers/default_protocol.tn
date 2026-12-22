@@ -1,0 +1,40 @@
+//@ run-pass
+// A52-08 (Phase 52 rev 2, 52A): `core.default.Default` is the library protocol for a semantically valid
+// default value (not a zero fill). `default()` has no receiver, so it is an associated function: it is
+// called on the type (`Config.default()`) and through a bound (`T.default()`).
+import core.default;
+import core.default.Default;
+
+struct Config {
+    retries: i32,
+    verbose: bool,
+}
+
+Config implements Default {
+    function default(): Config {
+        return Config(3, false);
+    }
+}
+
+struct Counter {
+    n: i32,
+}
+
+Counter implements Default {
+    function default(): Counter {
+        return Counter(0);
+    }
+}
+
+function fresh<T: Default>(): T {
+    return T.default();
+}
+
+function main(): void {
+    let c = Config.default();
+    let d: Counter = fresh<Counter>();
+    let e: Config = fresh<Config>();
+    print(c.retries);
+    print(d.n);
+    print(e.retries);
+}

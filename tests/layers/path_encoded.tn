@@ -1,0 +1,95 @@
+//@ run-pass
+// Phase 51 rev 23 (section 2.13): a path converts to and from another text encoding only through
+// a `core.encoding` codec, the built-in UTF-16LE one or a codec the application supplies.
+import std.path.Path;
+import std.path.PathSlice;
+import std.path.PathEncodingError;
+import std.path.path_from_encoded;
+import std.path.path_encode;
+import core.encoding;
+import alloc.encoding.Utf16LeDecoder;
+import alloc.encoding.Utf16LeEncoder;
+import alloc.array;
+
+// A user codec: Latin-1 bytes to UTF-8 (every byte below 0x80 is itself, the rest two bytes).
+export struct Latin1Decoder {
+    seen: usize,
+}
+
+Latin1Decoder implements encoding.DecodeCodec<encoding.DecodeError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, encoding.DecodeError> {
+        let write at_in: usize = 0;
+        let write at_out: usize = 0;
+        while (at_in < input.len()) {
+            let b = input[at_in];
+            if (b < 0x80) {
+                if (at_out + 1 > output.len()) {
+                    return Ok(encoding.DecodeStep(at_in, at_out, encoding.DecodeStatus.NeedOutput));
+                }
+                output[at_out] = b;
+                at_out = at_out + 1;
+            } else {
+                if (at_out + 2 > output.len()) {
+                    return Ok(encoding.DecodeStep(at_in, at_out, encoding.DecodeStatus.NeedOutput));
+                }
+                output[at_out] = 0xC0 | (b >> 6);
+                output[at_out + 1] = 0x80 | (b & 0x3F);
+                at_out = at_out + 2;
+            }
+            at_in = at_in + 1;
+        }
+        return Ok(encoding.DecodeStep(at_in, at_out, encoding.DecodeStatus.Finished));
+    }
+}
+
+function show(read r: Result<Path, PathEncodingError>): void {
+    match (r) {
+        Ok(p) => { println(p.len()); },
+        Err(_) => { println(-1); },
+    }
+}
+
+function main(): void {
+    // UTF-16LE "h", U+00E9: four bytes in, three UTF-8 bytes out.
+    let wide = alloc.array.Array<u8>.new();
+    wide.push(0x68);
+    wide.push(0x00);
+    wide.push(0xE9);
+    wide.push(0x00);
+    let write d = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    show(path_from_encoded<Utf16LeDecoder, encoding.DecodeError, encoding.Utf8Text>(wide.slice(), write d));
+    // An odd byte count ends inside a unit.
+    let odd = alloc.array.Array<u8>.new();
+    odd.push(0x68);
+    odd.push(0x00);
+    odd.push(0xE9);
+    let write d2 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    show(path_from_encoded<Utf16LeDecoder, encoding.DecodeError, encoding.Utf8Text>(odd.slice(), write d2));
+    // The way back: "h" and U+00E9 as UTF-16LE.
+    let p = Path.from_str("h\u{e9}");
+    let write e = Utf16LeEncoder(0, 0, 0, 0, 0);
+    match (path_encode<Utf16LeEncoder, encoding.EncodeError, encoding.Utf8Text>(p.as_slice(), write e)) {
+        Ok(bytes) => { println(bytes.len()); },
+        Err(_) => { println(-1); },
+    }
+    // A path with no text form cannot be encoded.
+    let raw = alloc.array.Array<u8>.new();
+    raw.push(0xFF);
+    let bad = Path.from_bytes(raw.slice());
+    let write e2 = Utf16LeEncoder(0, 0, 0, 0, 0);
+    match (path_encode<Utf16LeEncoder, encoding.EncodeError, encoding.Utf8Text>(bad.as_slice(), write e2)) {
+        Ok(_) => { println("encoded"); },
+        Err(err) => {
+            match (err) {
+                .NotText => { println("not-text"); },
+                _ => { println("other"); },
+            }
+        },
+    }
+    // The user codec: Latin-1 'c', 0xE9 is "c" + U+00E9, three bytes.
+    let latin = alloc.array.Array<u8>.new();
+    latin.push(0x63);
+    latin.push(0xE9);
+    let write l = Latin1Decoder(0);
+    show(path_from_encoded<Latin1Decoder, encoding.DecodeError, encoding.Bytes>(latin.slice(), write l));
+}

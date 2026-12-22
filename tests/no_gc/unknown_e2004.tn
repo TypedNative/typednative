@@ -1,0 +1,7 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 3: boxing into `unknown` allocates a collector box.
+function main(): void {
+    let u: unknown = 7; //~ ERROR E2004
+    print(7);
+}

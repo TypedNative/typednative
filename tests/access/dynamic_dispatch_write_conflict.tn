@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 23 rev 3 / Phase 27 rev 5 (G08): a mutating (`write self`)
+// dynamically-dispatched method still conflicts with a live aliased `read`
+// access. The receiver effect is bounded by the dispatch contract (a `read`
+// contract is read-only; `write`/`move`/no explicit access is read+modify),
+// so only real conflicts are reported. The static receiver type is `Base`
+// while `Sub` overrides `scale`, so the call is a `VirtualCall`.
+class Base {
+    n: i32,
+    virtual function scale(write self): void { self.n = self.n + 1; }
+}
+
+class Sub extends Base {
+    override function scale(write self): void { self.n = self.n + 2; }
+}
+
+function call_it(c: Base): void {
+    let read b = c;
+    c.scale();
+    print(b.n);
+}
+
+function main(): void {
+    call_it(Sub(1));
+}

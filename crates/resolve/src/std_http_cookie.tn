@@ -1,0 +1,85 @@
+// Optional, shared, in-memory store. The native lock covers only snapshots
+// and updates. Each attempt builds fresh wire headers for its actual URL.
+@effect_ceiling("none")
+extern(native) function tn_http_jar_new(): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_jar_clone(id: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_jar_drop(id: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_jar_clear(id: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_jar_set(id: usize, host: usize, h: usize, target: usize, t: usize, secure: i64, value: usize, n: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_jar_header(id: usize, host: usize, h: usize, target: usize, t: usize, secure: i64, output: usize, cap: usize): i64;
+
+@trusted_access
+export struct CookieJar {
+    handle: usize,
+
+    trusted function new(): Result<CookieJar, SendError<u8>> {
+        let id = tn_http_jar_new();
+        if (id == 0) { return Err(SendError.ResourceLimit); }
+        return Ok(CookieJar(id));
+    }
+
+    trusted function clone(read self): CookieJar { return CookieJar(tn_http_jar_clone(self.handle)); }
+    trusted function clear(read self): void { tn_http_jar_clear(self.handle); }
+}
+
+CookieJar implements ops.Drop {
+    trusted function drop(read self): void { tn_http_jar_drop(self.handle); }
+}
+
+internal trusted function save_cookies(read jar: CookieJar, read url: Url, read fields: HeaderFields): void {
+    if (jar.handle == 0) { return; }
+    let host = url.hostname().as_bytes();
+    let target = url.target().as_bytes();
+    let secure: i64 = 0;
+    if (url_scheme_id(url.scheme()) == 2) { secure = 1; }
+    let at: usize = 0;
+    while (at < fields.len()) {
+        let index = try fields.find_from("Set-Cookie", at) else { return; };
+        let value = try fields.value_at(index) else { return; };
+        if (value.len() > 0) {
+            tn_http_jar_set(jar.handle, address_of(host[0]), host.len(), address_of(target[0]), target.len(),
+                secure, address_of(value[0]), value.len());
+        }
+        at = index + 1;
+    }
+}
+
+function append_literal(write bytes: arrays.Array<u8>, value: string): void {
+    for b of strings.string_view(value).as_bytes() { bytes.push(b); }
+}
+
+trusted function attach_headers(write url: Url, read builder: RequestBuilder): Result<void, HttpError<net.NetError>> {
+    if (builder.max_headers > 1048576 || builder.max_headers < 16) { return Err(HttpError.HeaderLimit); }
+    if (builder.jar.handle != 0 && !contains_header(builder.fields, "Cookie")) {
+        let secure: i64 = 0;
+        if (url_scheme_id(url.scheme()) == 2) { secure = 1; }
+        let cookies = arrays.Array<u8>.new();
+        cookies.resize(builder.max_headers, 0);
+        let n: i64 = 0;
+        {
+            let host = url.hostname().as_bytes();
+            let target = url.target().as_bytes();
+            let out = cookies.slice_mut();
+            n = tn_http_jar_header(builder.jar.handle, address_of(host[0]), host.len(), address_of(target[0]),
+                target.len(), secure, address_of(out[0]), out.len());
+        }
+        let count = try try_cast<usize>(n) else { return Err(HttpError.HeaderLimit); };
+        if (count > 0) {
+            append_literal(write url.extra, "Cookie: ");
+            for b of cookies.slice()[0..count] { url.extra.push(b); }
+            append_literal(write url.extra, "\r\n");
+        }
+    }
+    if (builder.upload.boundary.len() > 0) {
+        if (contains_header(builder.fields, "Content-Type")) { return Err(HttpError.InvalidRequest); }
+        append_literal(write url.extra, "Content-Type: multipart/form-data; boundary=");
+        for b of builder.upload.boundary.slice() { url.extra.push(b); }
+        append_literal(write url.extra, "\r\n");
+    }
+    return Ok(());
+}

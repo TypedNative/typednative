@@ -1,0 +1,68 @@
+//@ compile-fail
+//~ ERROR E2511
+// Struct-`data` frame escape (Phase 27 rev 8, P27.5.6.4): the rev 4 rule only
+// saw simple values. A struct-backed interface value that reaches a `return`
+// through an aggregate, an interface-typed parameter, a closure capture, or a
+// call that launders it now reports E2511 (no heap promotion). Class
+// implementers stay accepted (heap-stable `data`).
+
+interface Shape {
+    function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+class Circle {
+    r: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+struct Holder {
+    s: Shape,
+}
+
+// Aggregate: the returned `Holder` carries a struct-backed interface field.
+function escape_aggregate(): Holder {
+    let r = Rect(2, 3);
+    let h = Holder(r);
+    return h;
+}
+
+// Parameter: an interface-typed parameter has unknown provenance.
+function escape_param(read s: Shape): Shape {
+    return s;
+}
+
+// Closure: the returned closure captures a struct-backed interface value.
+function escape_closure(): function() -> i32 {
+    let s: Shape = Rect(1, 1);
+    return () => s.area();
+}
+
+// Call chain: a frame-backed value crosses the call boundary, so the callee may
+// hand that frame `data` straight back.
+function make(read s: Shape): Shape {
+    return Circle(1);
+}
+
+function escape_call(): Shape {
+    let r = Rect(1, 1);
+    return make(r);
+}
+
+function main(): void {
+}

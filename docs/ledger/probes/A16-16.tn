@@ -1,0 +1,31 @@
+// A16-16: `return <local with a destructor>` still runs the destructor in the callee when another
+// local was declared earlier. A16-15 placed the move's flag clear at the end of the block, but the
+// scope-end drops of the block sit in a trailing run (reverse declaration order), so a local
+// declared before the returned one ends after it and the clear landed after the returned local's
+// drop. The caller then received a value the callee had already dropped.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    trusted function drop(read self): void {
+        print(`d`);
+        print(self.id);
+        print(` `);
+    }
+}
+
+function via_local(): H {
+    let earlier: i32 = 7;
+    let h = H(2);
+    return h;
+}
+
+function main(): void {
+    let x = via_local();
+    print(`live `);
+    print(x.id);
+    print(` `);
+}

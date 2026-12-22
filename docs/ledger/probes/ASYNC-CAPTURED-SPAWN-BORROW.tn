@@ -1,0 +1,10 @@
+import core.task.yield_now;
+struct Value { n: i32 }
+async function work(write a: Value, write b: Slice<i32>): i32 {
+    await yield_now(); b[0] = a.n; return b[0];
+}
+function main(): void {
+    let a = Value(7); let b: [i32] = [0];
+    concurrent { spawn { println(await work(write a, write b)); }; }
+    println(b[0]);
+}

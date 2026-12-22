@@ -1,0 +1,17 @@
+//@ run-pass
+// S17 (2026-11-12): a `string` is a copyable handle to a buffer the allocator
+// owns and never frees per value, so assigning one out of `region {}` moves
+// nothing out of the arena and the place cannot dangle. `region_store_copy_ok.tn`
+// is the same rule for a scalar; the three escaping forms stay E2101 for a value
+// that does move (`region_store_escape.tn`, `region_store_fresh_escape.tn`,
+// `region_store_push_escape.tn`).
+
+function main(): i32 {
+    let outer = "x";
+    region {
+        let s = `a${"b"}c`;
+        outer = s;
+    }
+    print(outer);
+    return 0;
+}

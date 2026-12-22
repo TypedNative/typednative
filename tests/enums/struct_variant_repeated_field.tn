@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0303
+// Phase 46 P46.2.u2: a field given twice in a structured-variant construction is the
+// struct-literal repeated-field error.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function main(): void {
+    let s = Shape.Move { x: 1, x: 2, y: 3 };
+}

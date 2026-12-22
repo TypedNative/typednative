@@ -1,0 +1,16 @@
+//@ compile-fail
+// BLK-3 slice 2 (Phase 24 rev 27): the element is a place with a loan on the iterator that lives
+// to its last use, so advancing the iterator by hand while the element is still used is E1102.
+import alloc.array;
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    a.push(1);
+    a.push(2);
+    let write it = a.iter_mut();
+    for write v of it {
+        let write w = it.next(); //~ ERROR E1102
+        w = 6;
+        v = 5;
+    }
+}

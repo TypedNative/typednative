@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 47 §20 (increment F, rev 30): `compare_exchange(expected, desired)` — the
+// conditional whole-value update. It is the operation the F row recorded as missing: the
+// runtime ships the primitive and `core.atomic` wraps it as `cas_usize`, but nothing
+// outside that internal wrapper could reach it, and only for `usize`. The compiler-known
+// operation is the same shape and the same answer (`bool`), over any integer element, and
+// it carries its ordering like the other whole-value operations.
+import core.atomic.Atomic;
+import core.atomic.AtomicOrdering;
+
+function main(): void {
+    let a = Atomic<i32>(5);
+
+    // A matching expectation exchanges and reports it.
+    print(a.compare_exchange(5, 7));
+    print(a.load());
+    // A stale expectation changes nothing and reports that.
+    print(a.compare_exchange(5, 9));
+    print(a.load());
+
+    // The operation carries its ordering like the others.
+    print(a.compare_exchange(7, 11, AtomicOrdering.AcqRel));
+    print(a.load());
+
+    // Any integer element, not only the wrapper's `usize`.
+    let b = Atomic<u64>(1);
+    print(b.compare_exchange(2, 9));
+    print(b.load());
+
+    // And the canonical lock-free update loop it exists for.
+    let counter = Atomic<i32>(0);
+    let write seen: i32 = 0;
+    let write done: i32 = 0;
+    while (done < 3) {
+        seen = counter.load();
+        if (counter.compare_exchange(seen, seen + 1)) {
+            done += 1;
+        }
+    }
+    print(counter.load());
+    print(done);
+}

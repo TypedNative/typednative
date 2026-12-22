@@ -1,0 +1,4 @@
+//@ compile-fail
+@group_attr() //~ ERROR E3212
+struct Pair {x:i32,}
+function main():void {}

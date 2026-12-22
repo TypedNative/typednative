@@ -1,0 +1,27 @@
+//@ run-pass
+// Rev82: CPU work records values; output runs after the join, preserving the oracle.
+// Phase 47 §4/§4.1 (increment G, the scope-surface half): one surface `spawn`, resolved
+// by the nearest enclosing structured scope — a `parallel` region makes it a CPU DAG
+// work item, a `concurrent` block makes it a cooperative child task. CPU work records
+// its result before the join; async children enqueue and join before the final print.
+function helper(mark: i32): void {
+    print(mark);
+}
+
+let cpu_mark: i32 = 0;
+function cpu_helper(mark: i32): void { cpu_mark = mark; }
+function main(): void {
+    let __owner_out: [i32] = [0, 0]; let write out: Slice<i32> = __owner_out;
+    parallel {
+        spawn { out[0] = 1; };
+        spawn cpu_helper(2);
+    }
+    print(cpu_mark);
+    print(out[0]);
+
+    concurrent {
+        spawn helper(3);
+        spawn { helper(4); };
+    }
+    print(5);
+}

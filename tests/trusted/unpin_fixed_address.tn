@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4005
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function f(): i32 {
+    let p = pin(Fixed(1));
+    return unpin(p).v;
+}
+
+function main(): void {}

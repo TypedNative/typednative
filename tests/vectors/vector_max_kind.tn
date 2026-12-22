@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+
+function main(): void {
+    let n = max(vec2(0.0), simd<f32, 2>(1.0, 2.0));
+}

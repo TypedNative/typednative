@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 rev 15 (S20): a type whose packs live in a *different* module. The
+// pair exists so the negative fixtures keep pinning "importing the containing
+// module does not activate a pack" for a foreign pack.
+export struct Widget {
+    value: i32,
+    n: i32,
+}

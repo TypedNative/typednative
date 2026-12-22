@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3303
+@fast_math
+struct Bad {
+    v: i32,
+}
+
+function main(): void {}

@@ -1,0 +1,5 @@
+function main(): void {
+    let name: string = "typednative";
+    let shout = name.to_upper();
+    print(shout);
+}

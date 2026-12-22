@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0314
+
+const MAX: i64 = 9223372036854775807;
+
+function main(): void {
+    static let BAD: i64 = MAX + 1;
+    print(BAD);
+}

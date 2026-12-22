@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 50 I2 §3.3/§9.4: the bounded range endpoint rules. `Range<T>` is empty
+// when `start >= end` and never reversed; `RangeInclusive<T>` reaches its end.
+// These run through the built-in `for` lowering; iterating a bound descriptor
+// is rejected (see `range_bound_descriptor*.tn`).
+
+function count_exclusive(lo: i32, hi: i32): i32 {
+    let n: i32 = 0;
+    for i in lo..hi {
+        n = n + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    // `start == end` and `start > end` are both empty (not reversed, no error).
+    print(count_exclusive(0, 0));
+    print(count_exclusive(5, 1));
+    // `..=` reaches the endpoint.
+    let n: i32 = 0;
+    for i in 0..=3 {
+        n = n + 1;
+    }
+    print(n);
+}

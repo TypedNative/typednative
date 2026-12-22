@@ -1,0 +1,10 @@
+// Investigation-only repro: check accepts; pinned LLVM build emits array/slice type mismatch.
+struct Inline { words: [u64; 2], }
+trusted function observe(read value: Inline): void {
+    let p = address_of(value.words[0]);
+    println(p != 0);
+}
+function main(): void {
+    let value = Inline([9; 2]);
+    observe(value);
+}

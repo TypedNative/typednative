@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 41 rev 16 (P41.3.10): a dynamic view carries the receiver loan, so a
+// `write self` call (`push`) on the owner while the view is live is E1101.
+import alloc.array;
+
+struct H { xs: alloc.array.Array<i32> }
+
+function conflict(acc: alloc.array.ArrayAccess<H>): void {
+    let x = acc.get(0); //~ ERROR E1101
+    acc.push(H(alloc.array.Array<i32>.new()));
+    let keep = x;
+}
+
+function main(): void {}

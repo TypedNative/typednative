@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// Literal-operand unsigned overflow (the rev-8 fixture used a `const` ref).
+const OVER: u64 = 18446744073709551615 + 1;
+
+function main(): void {
+    print(`${OVER}`);
+}

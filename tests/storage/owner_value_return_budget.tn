@@ -1,0 +1,32 @@
+//@ run-pass
+import alloc.array;
+import alloc.allocator;
+import core.mem;
+struct Owner { rows: array.Array<i32>, tag: i32, }
+function bare(seed: i32): array.Array<i32> {
+    let rows = array.Array<i32>.with_capacity(4);
+    rows.push(seed); rows.push(seed+1); rows.push(seed+2);
+    return rows;
+}
+function root(seed: i32): Owner {
+    let result = Owner(array.Array<i32>.with_capacity(4),seed);
+    return result;
+}
+function direct(seed: i32): Owner {
+    return Owner(array.Array<i32>.with_capacity(4),seed);
+}
+function check(ok: bool): void { if (!ok) { allocator.abort_fatal(); } }
+function main(): void {
+    let at = mem.alloc_count();
+    {
+        let rows = bare(17);
+        println(mem.alloc_count()-at);
+        let view = rows.slice();
+        check(view.len() == 3 && view[0] == 17 && view[1] == 18 && view[2] == 19);
+    }
+    at = mem.alloc_count();
+    { let value = root(23); println(mem.alloc_count()-at); check(value.tag == 23 && value.rows.len() == 0 && value.rows.capacity() == 4); }
+    at = mem.alloc_count();
+    { let value = direct(29); println(mem.alloc_count()-at); check(value.tag == 29 && value.rows.len() == 0 && value.rows.capacity() == 4); }
+    println("owner budget: bare, named root, direct root fields passed");
+}

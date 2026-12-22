@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 47 §20 (increment F): `Atomic<T>` — a value updated by whole atomic
+// operations. They are compiler-known primitives rather than library calls, so a
+// `parallel for` iteration may update one without the cross-iteration rejection:
+// `counter.fetch_add(1)` is exactly the remedy E4701 names (the reducer of
+// `parallel_reduce.tn` is the other). v1 runs one slot, so the count is the number
+// of iterations, and each operation carries its ordering as an immediate.
+import core.atomic.Atomic;
+import core.atomic.AtomicOrdering;
+
+function main(): void {
+    let processed = Atomic<u64>(0);
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        processed.fetch_add(1);
+    }
+    print(processed.load());
+    // The explicit ordering set is part of the operation's immediate, so both
+    // backends spell it (`relaxed` accumulates, `acquire` reads the result).
+    let flag = Atomic<i32>(0);
+    let write lo: i32 = 0;
+    let write hi: i32 = 2;
+    parallel for i in lo..hi {
+        flag.fetch_add(1, AtomicOrdering.Relaxed);
+    }
+    print(flag.load(AtomicOrdering.Acquire));
+    flag.store(9, AtomicOrdering.Release);
+    print(flag.load());
+}

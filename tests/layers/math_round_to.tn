@@ -1,0 +1,39 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.round_to(2.5, 0, .HalfEven) == 2.0);
+    println(math.round_to(3.5, 0, .HalfEven) == 4.0);
+    println(math.round_to(-2.5, 0, .HalfAwayFromZero) == -3.0);
+    println(math.round_to(-1.125, 2, .HalfEven) == -1.12);
+    println(math.round_to(1.125, 2, .HalfAwayFromZero) == 1.13);
+    println(math.round_to(-1.125, 2, .Floor) == -1.13);
+    println(math.round_to(-1.125, 2, .Ceil) == -1.12);
+    println(math.round_to(-1.125, 2, .Trunc) == -1.12);
+    println(math.round_to(123.4567, 2, .HalfEven) == 123.46);
+    // The binary64 inputs lie just below the decimal midpoints.
+    println(math.round_to(1.005, 2, .HalfAwayFromZero) == 1.0);
+    println(math.round_to(2.675, 2, .HalfEven) == 2.67);
+    println(math.round_to(1.1250000000000002, 2, .HalfEven) == 1.13);
+    println(math.round_to(1.1249999999999998, 2, .HalfAwayFromZero) == 1.12);
+    println(math.signbit(math.round_to(-0.0, 7, .Floor)));
+    println(math.signbit(math.round_to(-0.003, 2, .Ceil)));
+    println(math.round_to(math.F64_MAX, 18, .Ceil) == math.F64_MAX);
+    println(math.round_to(math.F64_MIN_POSITIVE, 18, .Ceil) == 1.0e-18);
+    println(math.round_to(1.25e-24, 24, .HalfEven) == 1.0e-24);
+    println(math.round_to(1.0e-300, 5000, .Trunc) == 1.0e-300);
+    let tiny = math.F64_MIN_POSITIVE / 4503599627370496.0;
+    println(math.round_to(tiny, 323, .Ceil) == tiny * 2.0);
+    println(math.round_to(tiny, 324, .Trunc) == tiny);
+    let small: f32 = 1.25e-20;
+    let unit: f32 = 1.0e-20;
+    println(math.round_to(small, 20, .Trunc) == unit);
+    let infinity = math.F64_MAX * 2.0;
+    println(math.is_nan(math.round_to(infinity - infinity, 2, .Trunc)));
+    println(math.round_to(-infinity, 0, .HalfEven) == -infinity);
+    let x: f32 = -1.125;
+    let rounded: f32 = math.round_to(x, 2, .HalfEven);
+    let expected: f32 = -1.12;
+    println(rounded == expected);
+    println(round(2.5) == 3.0 && round(-2.5) == -3.0);
+}

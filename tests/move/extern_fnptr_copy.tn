@@ -1,0 +1,19 @@
+//@ run-pass
+//@ check-only: an `extern(C)` function pointer cannot be called without a native provider; this fixture pins only the copy classification (no runtime output)
+// Phase 49 §2.6 / CR-ty-07: an `extern(ABI)` function pointer (`C`/`Native`) is
+// a plain non-owning machine pointer. It is `Copyable` and a `Copy` value, so a
+// copy leaves the source usable and a `where T.Copyable` bound accepts it.
+// Before the unification `tables::is_copy` answered `false` (the source read
+// was E0801) while `type_copyable_of` answered `true`.
+function store<T>(value: T) where T.Copyable {
+    let keep = value;
+}
+
+extern(C) let handler: extern(C) function(i32) -> void;
+
+function main(): void {
+    let a = handler;
+    let b = a;
+    store(a);
+    store(b);
+}

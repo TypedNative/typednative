@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 25 rev 4 (G08): two independent constructions never share an alias
+// group, so a store through one object while reading the other stays clean.
+// (Flow-based grouping: no false positive from mere same-typedness.)
+
+class Counter { n: i32, }
+
+function main(): void {
+    let c1 = Counter(0);
+    let c2 = Counter(0);
+    let read x = c1.n;
+    c2.n = 1;
+    print(x);
+}

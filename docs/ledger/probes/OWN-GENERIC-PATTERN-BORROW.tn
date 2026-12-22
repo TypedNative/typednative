@@ -1,0 +1,15 @@
+import core.ops;
+struct Mark { id: i32 }
+Mark implements core.ops.Drop {
+    function drop(read self): void { println(self.id); }
+}
+function forward<E>(move result: Result<usize, E>): Result<usize, E> {
+    match (move result) {
+        Ok(n) => { return Ok(n); },
+        Err(error) => { return Err(error); },
+    }
+}
+function main(): void {
+    let result = forward<Mark>(Err(Mark(7)));
+    println("done");
+}

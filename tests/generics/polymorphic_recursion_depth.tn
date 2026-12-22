@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2204
+// A22-08 (phase-22 §8/§9.5): polymorphic recursion (`f<T>` instantiating
+// `f<Box<T>>`) has no finite instantiation set. It is diagnosed with **E2204**
+// ("instantiation depth exceeds the limit") at the recursive call instead of
+// looping, hanging, or silently stopping at the cache's depth cap.
+
+struct Box<T> {
+    item: T,
+}
+
+function nest<T>(x: T): i32 {
+    return nest(Box(x));
+}
+
+function main(): void {
+    print(nest(1));
+}

@@ -1,0 +1,137 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TypedNative package manifest",
+  "description": "The declarative metadata of a TypedNative package (`package.tn.json`).",
+  "type": "object",
+  "required": ["name", "version"],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "The package name. A reserved layer name (`core`, `alloc`, `std`) needs the matching `layer`."
+    },
+    "version": {
+      "type": "string",
+      "description": "The package version."
+    },
+    "description": {
+      "type": "string"
+    },
+    "license": {
+      "type": "string"
+    },
+    "repository": {
+      "type": "string"
+    },
+    "private": {
+      "type": "boolean",
+      "default": false
+    },
+    "compiler": {
+      "type": "string",
+      "description": "A compiler version requirement, for example `^0.1`."
+    },
+    "layer": {
+      "type": "string",
+      "enum": ["core", "alloc", "std"],
+      "description": "The package's declared standard-library layer."
+    },
+    "files": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "workspaces": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "semantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "partial_moves": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept a projected move (`let move f = obj.f`) in this package's sources."
+        },
+        "strict_memory": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report the implicit managed fallback as E2001 instead of the P1900 performance note."
+        },
+        "no_gc": {
+          "type": "boolean",
+          "default": false,
+          "description": "Build this package without the tracing collector."
+        }
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "root_dir": {
+          "type": "string",
+          "description": "Package-relative directory scanned for native tests."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Per-test timeout in seconds."
+        },
+        "max_threads": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of tests run at once."
+        },
+        "test_mode": {
+          "type": "string",
+          "enum": ["sequential", "parallel"]
+        }
+      }
+    },
+    "dependencies": {
+      "$ref": "#/definitions/dependencies"
+    },
+    "devDependencies": {
+      "$ref": "#/definitions/dependencies"
+    },
+    "buildDependencies": {
+      "$ref": "#/definitions/dependencies"
+    }
+  },
+  "definitions": {
+    "dependency": {
+      "oneOf": [
+        {
+          "type": "string",
+          "description": "A version requirement, for example `^1.2`."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "package": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "workspace": {
+              "type": "boolean"
+            }
+          }
+        }
+      ]
+    },
+    "dependencies": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/definitions/dependency"
+      }
+    }
+  }
+}

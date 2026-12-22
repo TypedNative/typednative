@@ -1,0 +1,21 @@
+[package]
+name = "typednative-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TypedNative language server (LSP v1, Phase 56)"
+
+[dependencies]
+analysis = { path = "../../crates/analysis" }
+diag = { path = "../../crates/diag" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
+tower-lsp-server = "=0.22.0"
+tower = "=0.4.13"
+
+[dev-dependencies]
+diag = { path = "../../crates/diag", features = ["test-cancellation"] }
+futures-util = "=0.3.34"
+test-support = { path = "../../crates/test-support" }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "io-std", "sync", "time"] }

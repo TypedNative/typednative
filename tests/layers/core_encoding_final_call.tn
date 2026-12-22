@@ -1,0 +1,55 @@
+//@ run-pass
+import core.encoding as core;
+
+struct Hold {
+    byte: u8,
+    calls: usize,
+}
+Hold implements core.DecodeCodec<core.DecodeError, core.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<core.DecodeStep, core.DecodeError> {
+        self.calls = self.calls + 1;
+        if (!final) {
+            self.byte = input[0];
+            return Ok(core.DecodeStep(1, 0, core.DecodeStatus.NeedInput));
+        }
+        output[0] = self.byte;
+        return Ok(core.DecodeStep(0, 1, core.DecodeStatus.Finished));
+    }
+}
+Hold implements core.EncodeCodec<core.EncodeError, core.Bytes> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<core.EncodeStep, core.EncodeError> {
+        self.calls = self.calls + 1;
+        if (!final) {
+            self.byte = input[0];
+            return Ok(core.EncodeStep(1, 0, core.EncodeStatus.NeedInput));
+        }
+        output[0] = self.byte;
+        return Ok(core.EncodeStep(0, 1, core.EncodeStatus.Finished));
+    }
+}
+
+struct Immediate { calls: usize, }
+Immediate implements core.DecodeCodec<core.DecodeError, core.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<core.DecodeStep, core.DecodeError> {
+        self.calls = self.calls + 1;
+        return Ok(core.DecodeStep(input.len(), 0, core.DecodeStatus.Finished));
+    }
+}
+
+function main(): i32 {
+    let source: [u8] = [65];
+    let input: Slice<u8> = source;
+    let target: [u8] = [0];
+    let write output: Slice<u8> = target;
+    let hold = Hold(0, 0);
+    let decoded = try core.decode_into<Hold, core.DecodeError, core.Bytes>(write hold, input, write output) else { return 1; };
+    if (decoded.consumed != 1 || decoded.produced != 1 || output[0] != 65 || hold.calls != 2) { return 2; }
+    let sender = Hold(0, 0);
+    let encoded = try core.encode_into<Hold, core.EncodeError, core.Bytes>(write sender, input, write output) else { return 3; };
+    if (encoded.consumed != 1 || encoded.produced != 1 || output[0] != 65 || sender.calls != 2) { return 4; }
+    let immediate = Immediate(0);
+    let finished = try core.decode_into<Immediate, core.DecodeError, core.Bytes>(write immediate, input, write output) else { return 5; };
+    if (finished.consumed != 1 || immediate.calls != 1) { return 6; }
+    print(1);
+    return 0;
+}

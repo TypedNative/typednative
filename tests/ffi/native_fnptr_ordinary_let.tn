@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4912
+// D2/A49-13 (P49.3.4.9 rev 15): an `extern(native)` function-pointer type in an
+// ordinary `let` annotation is checked against the narrow native set
+// (P49.5.4.3); `bool` is outside it.
+function main(): void {
+    let f: extern(native) function(bool) -> i32;
+}

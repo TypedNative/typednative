@@ -1,0 +1,12 @@
+//@ compile-fail
+// C5 (phase 55 §2.1 item 5): the base of a projection must have the domain type
+// of the loop that binds the handle.
+struct P { x: i32 }
+struct Q { x: i32 }
+
+function main(): void {
+    let q = Q(1);
+    for field f of P.Fields {
+        println(q.(f)); //~ ERROR E5503
+    }
+}

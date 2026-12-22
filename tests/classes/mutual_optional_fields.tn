@@ -1,0 +1,33 @@
+//@ run-pass
+// Mutual recursion through optional class fields: `A` has `B?` and `B` has
+// `A?`. Each optional is a pointer-payload aggregate, so neither class needs
+// the other's full definition on the C backend.
+
+class A {
+    id: i32,
+    b: B?,
+}
+
+class B {
+    id: i32,
+    a: A?,
+}
+
+function main(): void {
+    let b2 = B(4, none);
+    let a1 = A(3, b2);
+    let b1 = B(2, a1);
+    let a0 = A(1, b1);
+    let total = 0;
+    let cur: A? = a0;
+    while (let x = cur) {
+        total = total + x.id;
+        if (let y = x.b) {
+            total = total + y.id;
+            cur = y.a;
+        } else {
+            cur = none;
+        }
+    }
+    print(total);
+}

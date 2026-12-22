@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 12 §5.5 (conservative per-element access): a `read` binding of an
+// indexed element is a live access on the base, so an element store through the
+// owner while the binding is live conflicts (E1101). A12-01 / RC-20.
+function main(): i32 {
+    let xs = [1, 2, 3];
+    let read r = xs[0]; //~ ERROR E1101
+    xs[0] = 9;
+    print(r);
+    return 0;
+}

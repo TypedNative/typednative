@@ -1,0 +1,21 @@
+//@ run-pass
+//@ check-only: no main entry point - a resolution fixture
+// Forward references and shadowing resolve cleanly.
+
+function first(): void {
+    second();
+}
+
+function second(): void {
+    let x = 1;
+    let x = x + 1;
+    let y = x;
+}
+
+struct Later {
+    value: i32,
+}
+
+function make(value: i32): Later {
+    return Later(value);
+}

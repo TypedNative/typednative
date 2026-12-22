@@ -1,0 +1,7 @@
+//@ run-pass
+// CR-lexer-01 (crate-review lexer P2): a well-formed `\xHH` escape still lexes
+// to the byte it names (the E0005 diagnostic is only for a missing hex digit).
+function main(): void {
+    let s = "\x41\x42";
+    print(s);
+}

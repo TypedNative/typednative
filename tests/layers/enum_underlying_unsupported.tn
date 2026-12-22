@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E3902
+// Phase 52 52B §51–§53: `underlying()` reads a *representation*, so it applies exactly where
+// one exists — a `distinct` type or a fieldless `@repr` enum. A payload-carrying enum has no
+// such representation (§53 keeps it out of the integer mechanism entirely), so the read is
+// rejected rather than guessed at; the same holds for a fieldless enum without `@repr`.
+enum Shape { Circle(i32), Square(i32) }
+
+function main(): void {
+    let s = Shape.Circle(1);
+    print(s.underlying());
+}

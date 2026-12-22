@@ -1,0 +1,155 @@
+name: Phase 51 on Windows and Linux, networking on Linux
+on:
+  workflow_call:
+    inputs:
+      stress:
+        type: boolean
+        default: false
+      conformance:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      stress:
+        description: Run the child and pipeline stress matrix
+        type: boolean
+        default: false
+      conformance:
+        description: Run external HTTP/2 conformance with h2spec
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - ".github/workflows/process-net-linux.yml"
+      - "crates/resolve/src/std_process*"
+      - "crates/resolve/src/std_http*"
+      - "crates/resolve/src/std_net*"
+      - "crates/resolve/src/stdlib.rs"
+      - "crates/runtime-c/**"
+      - "crates/driver/tests/os_*"
+      - "crates/link/src/**"
+      - "crates/test-support/src/dns_stub.rs"
+      - "crates/driver/tests/network_profiles/**"
+      - "tests/net_dns/**"
+      - "crates/driver/tests/net*"
+      - "crates/driver/tests/websocket*"
+      - "crates/driver/tests/http*"
+      - "crates/driver/tests/tls*"
+      - "crates/driver/tests/tls_fixtures/**"
+      - "scripts/test_phase51.py"
+      - "scripts/phase51/**"
+      - "scripts/qemu_linux.py"
+      - "tests/layers/std_cli_parser.*"
+      - "scripts/test_process_linux.py"
+      - "scripts/process_linux/**"
+      - "scripts/linux_matrix.py"
+      - "scripts/cargo_checkout.py"
+      - "scripts/test_cargo_checkout.py"
+      - "third_party/tls/**"
+      - "third_party/cares/**"
+      - "third_party/nghttp2/**"
+      - "third_party/zlib/**"
+
+permissions:
+  contents: read
+concurrency:
+  group: process-net-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      TN_TEST_TN: ${{ github.workspace }}/target/release/tn
+      TN_RUNTIME_CACHE_DIR: ${{ github.workspace }}/target/tn_incr-rt
+      TN_TLS_PROVIDER_DIR: ${{ github.workspace }}/third_party/tls
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cargo build --locked -p driver --release --bin tn
+      - name: Check checkout isolation and TLS build coordination
+        run: |
+          python3 scripts/test_cargo_checkout.py
+          python3 scripts/cargo_checkout.py test --locked -p link --lib tls_build_
+      - name: Check Phase 51 and CLI in all four LLVM profiles
+        run: python3 scripts/test_phase51.py --release
+      - name: Check native network providers
+        run: cargo test --locked -p runtime-c --test http2 --test http_framing --test tls --test tls_configs --test tls_metrics
+      - name: Run process matrix
+        run: |
+          python3 scripts/test_process_linux.py --out "$RUNNER_TEMP/process" ${{ inputs.stress && '--stress' || '' }}
+          sh "$RUNNER_TEMP/process/run.sh"
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check Phase 51 and CLI in all four LLVM profiles
+        shell: pwsh
+        run: |
+          $install = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$install\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          clang --version
+          python scripts/test_phase51.py --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python scripts/cargo_checkout.py test --locked --release -p driver --test stdlib_ownership -- --test-threads=4
+
+  network:
+    name: Linux network ${{ matrix.opt }} (GC and no-GC)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        opt:
+          - "-O0"
+          - "-O2"
+    env:
+      TN_NET_OPT: ${{ matrix.opt }}
+      TN_TEST_TN: ${{ github.workspace }}/target/release/tn
+      TN_RUNTIME_CACHE_DIR: ${{ github.workspace }}/target/tn_incr-rt
+      TN_TLS_PROVIDER_DIR: ${{ github.workspace }}/third_party/tls
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check native compiler and loopback peer dependencies
+        run: |
+          clang --version
+          node --version
+          cargo build --locked -p driver --release --bin tn
+      - name: Test TCP, UDP, DNS and local sockets
+        run: |
+          cargo test --locked --release -p driver --no-fail-fast \
+            --test net --test net_adapters --test net_contracts --test net_split \
+            --test net_udp --test net_unix --test net_idna --test net_dns \
+            --test net_dns_async --test net_dns_cancel -- --test-threads=1
+      - name: Test HTTP and WebSocket clients and servers
+        run: |
+          cargo test --locked --release -p driver --no-fail-fast \
+            --test http_builder --test http_client --test http_policies --test http_redirect \
+            --test http_server --test http_upload --test http_url \
+            --test websocket_client --test websocket_server -- --test-threads=1
+      - name: Test HTTPS, ALPN, CONNECT, fallback and HTTP/2 with Node
+        run: cargo test --locked --release -p driver --test tls -- https_ owning_transport_error_ --test-threads=1 --nocapture
+      - name: Test asynchronous TLS cancellation, ownership and cleanup
+        run: cargo test --locked --release -p driver --test tls_async -- --test-threads=1 --nocapture
+      - name: Run external conformance
+        if: inputs.conformance
+        env:
+          H2SPEC_SHA256: "157ee0de702e01ad40e752dbf074b366027e550c8e7504f9450da2809e279318"
+        run: |
+          set -eo pipefail
+          curl --retry 3 -fsSL https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz -o "$RUNNER_TEMP/h2spec.tgz"
+          echo "$H2SPEC_SHA256  $RUNNER_TEMP/h2spec.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/h2spec.tgz" -C "$RUNNER_TEMP" h2spec
+          chmod +x "$RUNNER_TEMP/h2spec"
+          H2SPEC="$RUNNER_TEMP/h2spec" cargo test --locked --release -p driver --test tls \
+            http2_conformance -- --ignored --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/h2spec.log"
+          test "$(grep -c '146 tests, 146 passed, 0 skipped, 0 failed' "$RUNNER_TEMP/h2spec.log")" = 4
+          echo "HTTP/2 $TN_NET_OPT · sync and async · GC and no-GC · 4 × 146 passed" >> "$GITHUB_STEP_SUMMARY"

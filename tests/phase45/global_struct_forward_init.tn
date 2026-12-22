@@ -1,0 +1,18 @@
+//@ run-pass
+// A struct global may be initialized before the struct's own declaration.
+// Folding the initializer needs the field types, and `collect_item_types`
+// records every struct as pending up front but collects its fields in item
+// order, so the fold must ask for them on demand (the same rule A45-09
+// applied to a generic instance).
+let early: Late = Late(1.5, 2.5);
+
+struct Late {
+    a: f32,
+    b: f32,
+}
+
+function main(): void {
+    print(early.a);
+    print(" ");
+    print(early.b);
+}

@@ -1,0 +1,79 @@
+import std.json as j;
+import std.toml as t;
+import alloc.string as s;
+import core.ops;
+import core.mem;
+
+let drops: i32 = 0;
+@derive(Json, Toml)
+struct Item { id: i32, name: s.String }
+Item implements ops.Drop {
+    function drop(read self): void {
+        drops = drops * 10 + self.id;
+    }
+}
+
+@derive(Json, Toml)
+struct Fixed<T, const N: usize> { data: [T; N] }
+
+@derive(Json, Toml)
+enum Packet<T, const N: usize> { Raw([T; N]), Empty }
+
+function exercise(): i32 {
+    let json = try j.parse("{\"data\":[\"abc\",\"def\"]}") else { return 1; };
+    let a = try j.from_value<Fixed<s.String, 2>>(json) else { return 2; };
+    if (a.data[1].len() != 3) { return 3; }
+    let tv = t.to_value<Fixed<s.String, 2>>(a);
+    let b = try t.from_value<Fixed<s.String, 2>>(tv) else { return 4; };
+    if (!a.data[0].equals(b.data[0])) { return 5; }
+    let zero = try j.parse("{\"data\":[]}") else { return 6; };
+    let z = try j.from_value<Fixed<s.String, 0>>(zero) else { return 7; };
+    let empty = t.to_value<Fixed<s.String, 0>>(z);
+    let z2 = try t.from_value<Fixed<s.String, 0>>(empty) else { return 8; };
+    if (z2.data.len() != 0) { return 9; }
+    match (j.from_value<Fixed<s.String, 0>>(json)) { Err(.InvalidField(_)) => {}, _ => { return 10; } }
+    let ev = try t.parse("variant='Raw'\nvalue0=[]") else { return 11; };
+    let packet = try t.from_value<Packet<s.String, 0>>(ev) else { return 12; };
+    let jv = j.to_value<Packet<s.String, 0>>(packet);
+    let again = try j.from_value<Packet<s.String, 0>>(jv) else { return 13; };
+    match (again) { .Raw(xs) => { if (xs.len() != 0) { return 14; } }, _ => { return 15; } }
+    return 0;
+}
+
+function check(): i32 {
+    let jv = try j.parse("{\"data\":[{\"id\":1,\"name\":\"a\"},{\"id\":2,\"name\":\"b\"}]}") else { return 21; };
+    let bad = try t.parse("data=[{id=3,name='x'},{id=4,name=false}]") else { return 22; };
+    let bad_json = try j.parse("{\"data\":[{\"id\":4,\"name\":\"x\"},false]}") else { return 31; };
+    let short = try t.parse("data=[{id=5,name='x'}]") else { return 32; };
+    match (j.from_value<Fixed<Item, 2>>(bad_json)) { Err(.InvalidField(_)) => {}, _ => { return 33; } }
+    if (drops != 4) { return 34; }
+    drops = 0;
+    match (t.from_value<Fixed<Item, 2>>(short)) { Err(.InvalidField(_)) => {}, _ => { return 35; } }
+    if (drops != 5) { return 36; }
+    drops = 0;
+    match (j.from_value<Fixed<Item, 1>>(jv)) { Err(.InvalidField(_)) => {}, _ => { return 23; } }
+    if (drops != 21) { return 27; }
+    drops = 0;
+    match (t.from_value<Fixed<Item, 2>>(bad)) { Err(.InvalidField(_)) => {}, _ => { return 24; } }
+    if (drops != 3) { return 28; }
+    drops = 0;
+    {
+        let x = try j.from_value<Fixed<Item, 2>>(jv) else { return 25; };
+        if (drops != 0 || x.data[0].name.len() != 1) { return 26; }
+    }
+    if (drops != 21) { return 29; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let status = check();
+    if (status == 0) { status = exercise(); }
+    if (status != 0) { return status; }
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    if (allocated == 0 || (freed != 0 && allocated != freed)) { return 30; }
+    if (allocated == freed) { print("balanced"); }
+    return 0;
+}

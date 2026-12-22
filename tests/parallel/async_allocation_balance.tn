@@ -1,0 +1,7 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+import core.task.yield_now;
+extern(native) function tn_alloc_count(): u64;
+extern(native) function tn_free_count(): u64;
+async function work(x: i32): i32 { await yield_now(); return x + 1; }
+function main(): void { let a = tn_alloc_count(); let f = tn_free_count(); { let t = work(7); } let i = 0; while (i < 100) { let r = await work(i); i += 1; } println((tn_alloc_count() - a) == (tn_free_count() - f)); }

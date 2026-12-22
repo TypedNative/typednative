@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 47 control: a serial `parallel for ... of` writes a local carried across iterations: E4701.
+function main(): void {
+    let write total = 0; //~ ERROR E4701
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        total = total + item;
+    }
+    print(total);
+}

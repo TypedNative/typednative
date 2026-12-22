@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 46 rev 15: literal sub-patterns nest inside a variant payload
+// (`.Num(0)`) and lower through the recursive decision tree as a constant
+// test. A literal is refutable at depth, so `.Num(0)` / `.Num(1)` / `.Num(_)`
+// are three reachable arms (no spurious E4602).
+
+enum Code {
+    Num(i32),
+    Text(string),
+}
+
+function describe(read c: Code): i32 {
+    match (c) {
+        .Num(0) => { return 10; },
+        .Num(1) => { return 11; },
+        .Num(_) => { return 12; },
+        .Text(_) => { return 13; },
+    }
+}
+
+function main(): void {
+    print(describe(Code.Num(0)));
+    print(describe(Code.Num(1)));
+    print(describe(Code.Num(7)));
+    print(describe(Code.Text("x")));
+}

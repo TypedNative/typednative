@@ -1,0 +1,16 @@
+//@ run-pass
+// S16 option (c): an unmarked argument to a `write` parameter still compiles and
+// still changes the caller's value; the lint W1101 says so at the call site.
+// Requiring the mark (option `b`) is a later decision, measured against the
+// corpus - 417 of the 1915 fixtures pass to a non-receiver `write` parameter.
+struct P { v: i32 }
+
+function bump(write x: P): void {
+    x.v = x.v + 1;
+}
+
+function main(): void {
+    let p = P(1);
+    bump(p); //~ WARN W1101
+    print(p.v);
+}

@@ -1,0 +1,38 @@
+//@ run-pass
+// A50-owning-storage-07 (found while measuring it): `Map`/`Set` growth kept the capacity at 4, so
+// the fifth distinct entry wrote past the block (the existing collection fixtures are check-only and
+// never ran). Capacity now doubles. Insert past several doublings, then look every key up, replace one
+// and remove one, so the live entries must still be intact and unique.
+import alloc.collections;
+
+function main(): void {
+    let write m = alloc.collections.Map<i32, i32>.new();
+    let write s = alloc.collections.Set<i32>.new();
+    let i: i32 = 0;
+    while (i < 300) {
+        m.insert(i, i * 2);
+        s.insert(i);
+        s.insert(i);
+        i = i + 1;
+    }
+    print(m.len());
+    print(s.len());
+    let hits: i32 = 0;
+    i = 0;
+    while (i < 300) {
+        match (m.get(i)) {
+            some(v) => {
+                if (v == i * 2) {
+                    hits = hits + 1;
+                }
+            },
+            none => { },
+        }
+        i = i + 1;
+    }
+    print(hits);
+    m.insert(7, 1000);
+    print(m.remove(8));
+    print(m.contains_key(8));
+    print(m.len());
+}

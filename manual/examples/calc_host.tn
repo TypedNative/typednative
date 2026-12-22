@@ -1,0 +1,108 @@
+// Loads calc_lib.dll (calc_lib.so / calc_lib.dylib elsewhere) and calls its members
+// through function values whose types the library's descriptor has been checked against.
+import std.dynlib;
+import std.dynlib.Library;
+import std.dynlib.bind;
+import std.dynlib.LoadError;
+
+// The host spells the types it expects; they must match the library's definitions.
+@repr(public, i32)
+enum Mode { Off = 0, On = 1, Auto = 2 }
+
+@repr(public, i32)
+enum WrongMode { Off = 0, On = 7, Auto = 2 }
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+function why(read e: LoadError): string {
+    match (e) {
+        .NotFound() => { return "not-found"; },
+        .FamilyMismatch() => { return "family"; },
+        .MajorMismatch() => { return "major"; },
+        .SignatureMismatch() => { return "signature"; },
+        _ => { return "other"; },
+    }
+}
+
+trusted function run(): void {
+    match (Library.open("calc_lib.dll", "demo.calc", 1)) {
+        Ok(lib) => {
+            match (bind<extern(public) function(i32, i32) -> i32>(lib, "add")) {
+                Ok(add) => { print(add(40, 2)); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            match (bind<extern(public) function(i32) -> bool>(lib, "is_even")) {
+                Ok(is_even) => { print(is_even(4)); print(is_even(5)); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            match (bind<extern(public) function(f64) -> f64>(lib, "halve")) {
+                Ok(halve) => { print(halve(9.0)); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            match (bind<extern(public) function(Mode) -> i32>(lib, "mode_code")) {
+                Ok(code) => { print(code(Mode.Auto)); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            // Composite members cross a pointer too: a record, an optional, a Result, a slice.
+            match (bind<extern(public) function(Pair) -> i64>(lib, "pair_sum")) {
+                Ok(pair_sum) => { print(pair_sum(Pair(3, 4))); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            match (bind<extern(public) function(i32) -> i32?>(lib, "positive")) {
+                Ok(positive) => {
+                    if (let v = positive(5)) { print(v); }
+                    if (let v = positive(-5)) { print("wrong"); } else { print("none"); }
+                },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            match (bind<extern(public) function(i32) -> Result<i32, u8>>(lib, "half")) {
+                Ok(half) => {
+                    match (half(8)) { Ok(v) => { print(v); }, Err(e) => { print("odd"); }, }
+                    match (half(7)) { Ok(v) => { print(v); }, Err(e) => { print("odd"); }, }
+                },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            match (bind<extern(public) function(Slice<i32>) -> i32>(lib, "total")) {
+                Ok(total) => { let xs: [i32] = [1, 2, 3, 4]; print(total(xs)); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            // The same member with a different definition of the enum is refused.
+            match (bind<extern(public) function(WrongMode) -> i32>(lib, "mode_code")) {
+                Ok(code) => { print("accepted"); },
+                Err(e) => { print(why(e)); },
+            }
+            print(" ");
+            // A member the library does not declare.
+            match (bind<extern(public) function(i32) -> i32>(lib, "negate")) {
+                Ok(f) => { print("accepted"); },
+                Err(e) => { print(why(e)); },
+            }
+        },
+        Err(e) => { print(why(e)); },
+    }
+    print("\n");
+    // A wrong family or major stops at open.
+    match (Library.open("calc_lib.dll", "demo.other", 1)) {
+        Ok(lib) => { print("accepted"); },
+        Err(e) => { print(why(e)); },
+    }
+    print(" ");
+    match (Library.open("calc_lib.dll", "demo.calc", 2)) {
+        Ok(lib) => { print("accepted"); },
+        Err(e) => { print(why(e)); },
+    }
+    print("\n");
+}
+
+function main(): void {
+    run();
+}

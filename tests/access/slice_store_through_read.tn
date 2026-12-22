@@ -1,0 +1,12 @@
+//@ compile-fail
+// An element store through a `read` binding of a slice is a mutation through `read`
+// (E1001), like a field store. Before this check `buffer[0] = 2` was accepted with
+// `read buffer`, so a read view was not read-only (Phase 54 rev 9, condition 2).
+function overwrite(read buffer: Slice<u8>): void {
+    buffer[0] = 2; //~ ERROR E1001
+}
+
+function main(): void {
+    let __owner_data: [u8] = [1, 2]; let write data: Slice<u8> = __owner_data;
+    overwrite(data);
+}

@@ -1,0 +1,28 @@
+//@ compile-fail
+//~ ERROR E0801
+// `ptr.raw_write(v)` stores `v`, so it consumes it (Phase 40 P40.4.6/P40.6.1):
+// the `PtrWrite` arm had the same generic-body regression as `RawWrite`, and
+// `Pinned::set` is lowered to `PtrWrite` too. (S17: `Res` is non-`Copy` because
+// of its destructor.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+trusted function store<T>(addr: usize, move r: Res, marker: T): void {
+    let p = Ptr<Res>.from_address(addr);
+    p.raw_write(r);
+    print(r.v);
+}
+
+function main(): i32 {
+    let r = Res(7, "x");
+    store(address_of(r), r, 0);
+    return 0;
+}

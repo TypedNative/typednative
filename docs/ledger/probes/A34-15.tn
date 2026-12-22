@@ -1,0 +1,15 @@
+// Strict f32 fold: sequential order yields 3; the forced O2 reduction yields 6.
+import alloc.array;
+import core.mem;
+function total(read a:Slice<f32>,n:usize):f32 {
+ let sum:f32=0.0;let i:usize=0;
+ while(i<n){sum=sum+a[i];i=i+1;}
+ return sum;
+}
+trusted function main():void {
+ let n:usize=mem.black_box<usize>(8);
+ let a=array.Array<f32>.with_capacity(8);
+ a.push(100000000000000000000.0);a.push(1.0);a.push(-100000000000000000000.0);a.push(3.0);
+ a.push(100000000000000000000.0);a.push(1.0);a.push(-100000000000000000000.0);a.push(3.0);
+ let data=a.slice();println(total(data,n));
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 38 rev 7: an enum has no concrete field layout for ReflectionData (E3804, not E3801).
+@reflect
+enum Mode {
+    On,
+    Off,
+}
+
+function main(): i32 {
+    //~ ERROR E3804
+    let r = Mode.reflection();
+    print(0);
+    return 0;
+}

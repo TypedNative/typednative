@@ -1,0 +1,17 @@
+//@ run-pass
+//~ WARN W0301
+// A03-22 / Phase 03 rev 24-25: with a nested optional left operand (`i32??`) a bare
+// `none` right operand fits both §5.4n forms. With no expected type to decide (the
+// unannotated `let` below) the checker reads it as the second one (`T?? ?? T??`,
+// result `i32??`, the left operand unchanged) and W0301 makes the choice visible.
+// A typed right operand fits one form only and does not warn (see coalesce.tn), and
+// an expected type decides without a warning (see coalesce_expected_type.tn).
+function main(): void {
+    let empty: i32? = none;
+    let x: i32?? = empty;
+    let a = x ?? none;
+    match (a) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+}

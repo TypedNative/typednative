@@ -1,0 +1,34 @@
+//@ run-pass
+// CR-ty-09 (crate-review ty P2): `TypeProperties::fixed_address` was set from the
+// type's own declaration attribute only, while `derive_relocation` is transitive,
+// so `Holder { f: FixedThing }` reported `FixedAddress = false` and `Movable =
+// false` for the same declaration. Both properties now use the transitive walk
+// (`const_::fixed_address_of` / the parallel `fixed_after_pin_of`).
+@fixed_address
+struct FixedThing {
+    v: i32,
+}
+
+struct Holder {
+    f: FixedThing,
+}
+
+@fixed_after_pin
+struct PinnedThing {
+    v: i32,
+}
+
+struct PinnedHolder {
+    p: PinnedThing,
+}
+
+function main(): void {
+    // A struct containing a `@fixed_address` field is itself address-fixed and
+    // non-movable — the two answers now agree.
+    print(Holder.FixedAddress);
+    print(Holder.Movable);
+    // A struct containing a `@fixed_after_pin` field is itself fixed after pin,
+    // while remaining movable before the pin.
+    print(PinnedHolder.FixedAfterPin);
+    print(PinnedHolder.Movable);
+}

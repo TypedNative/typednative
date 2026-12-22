@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 50 section 4.1.1: `black_box` returns its argument for scalars, strings and aggregates.
+import core.mem;
+
+struct Pair { a: i32, b: i64 }
+
+function main(): void {
+    print(mem.black_box(41) + 1);
+    print(` `);
+    print(mem.black_box(`ok`));
+    print(` `);
+    let p = mem.black_box(Pair(3, 4));
+    print(p.a);
+    print(` `);
+    print(p.b);
+    print(` `);
+    print(mem.black_box(true));
+}

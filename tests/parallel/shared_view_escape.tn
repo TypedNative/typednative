@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E5410
+import std.sync;
+import alloc.string as strings;
+
+function main(): void {
+    let shared = sync.Shared<strings.String, sync.Mutex>.new(strings.String.new());
+    let write held = strings.string_view("");
+    shared.read((s) => { held = s.as_slice(); });
+    shared.write((write s) => { s.push_str(strings.string_view("x")); });
+    print(held.len());
+}

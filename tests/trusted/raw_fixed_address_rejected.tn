@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E3701
+//~ ERROR E3701
+// A raw byte relocation (`raw_copy`) and a raw read must not silently revoke
+// the address guarantee of a `@fixed_address` element (P40.6.1, design §53).
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function copy_fixed(dst: usize, src: usize): void {
+    Fixed.raw_copy(dst, src, 4);
+}
+
+trusted function read_fixed(src: usize): Fixed {
+    return Fixed.raw_read(src);
+}
+
+function main(): void {}

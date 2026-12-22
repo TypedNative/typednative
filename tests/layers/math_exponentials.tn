@@ -1,0 +1,24 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.exp(0.0) == 1.0 && math.exp(-0.0) == 1.0);
+    println(abs(math.exp(1.0) - math.E) < 1.0e-15);
+    println(abs(math.exp(-1.0) - 0.36787944117144233) < 1.0e-15);
+    println(math.exp2(10.0) == 1024.0 && math.exp2(-3.0) == 0.125);
+    println(abs(math.exp2(0.5) - 1.4142135623730951) < 1.0e-15);
+    println(math.exp2(-1022.0) == math.F64_MIN_POSITIVE);
+    println(math.exp2(-1074.0) > 0.0 && math.exp2(-1075.0) == 0.0);
+    println(math.is_infinite(math.exp(710.0)) && math.is_infinite(math.exp2(1024.0)));
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.exp(-inf) == 0.0 && math.exp2(-inf) == 0.0);
+    println(math.exp(inf) == inf && math.exp2(inf) == inf);
+    println(math.is_nan(math.exp(nan)) && math.is_nan(math.exp2(nan)));
+    let one: f32 = 1.0;
+    let e: f32 = math.exp(one);
+    let two: f32 = math.exp2(one);
+    println(abs(e - math.E_F32) < 1.0e-6 && two == 2.0);
+    let n: f32 = -126.0;
+    println(math.exp2(n) == math.F32_MIN_POSITIVE);
+}

@@ -1,0 +1,79 @@
+// Opt-in storage experiment. Link inline.c separately with std.crypto.
+// Check-only negative probe: a second consume after move must fail E0801.
+// function invalid(move x: SharedSecret): void { consume(x); consume(x); }
+import std.crypto;
+import core.ops;
+import core.result;
+
+extern(native) function tn_inline_agree(key: usize, peer: usize, dest: usize): i32;
+extern(native) function tn_inline_equal(a: usize, b: usize): i32;
+extern(native) function tn_inline_release(token: usize): void;
+extern(native) function tn_inline_live(): u32;
+extern(native) function tn_inline_drops(): u32;
+extern(native) function tn_crypto_live_keys(): u32;
+
+@trusted_access
+struct SharedSecret {
+    token: usize,
+
+    trusted function agree(read key: crypto.X25519PrivateKey, read peer: crypto.X25519PublicKey): Result<SharedSecret, i32> {
+        let handle: usize = 0;
+        let rc = tn_inline_agree(key.handle, peer.handle, address_of(handle));
+        if (rc != 0) { return Err(rc); }
+        return Ok(SharedSecret(handle));
+    }
+
+    trusted function equal(read self, read other: SharedSecret): bool {
+        return tn_inline_equal(self.token, other.token) == 1;
+    }
+}
+
+SharedSecret implements ops.Drop {
+    trusted function drop(read self): void { tn_inline_release(self.token); }
+}
+
+trusted function live(): u32 { return tn_inline_live(); }
+trusted function dropped(): u32 { return tn_inline_drops(); }
+trusted function keys(): u32 { return tn_crypto_live_keys(); }
+
+function consume(move x: SharedSecret): void { }
+
+function relay(move x: SharedSecret): SharedSecret { return x; }
+
+function early(read key: crypto.X25519PrivateKey, read peer: crypto.X25519PublicKey): Result<i32, i32> {
+    let first = try SharedSecret.agree(key, peer) else (let e) { return Err(e); };
+    let moved = relay(first);
+    if (live() == 1 && moved.equal(moved)) { return Err(73); }
+    return Ok(0);
+}
+
+function exercise(): i32 {
+    let alice = try crypto.X25519PrivateKey.generate() else { return 1; };
+    let bob = try crypto.X25519PrivateKey.generate() else { return 2; };
+    let carol = try crypto.X25519PrivateKey.generate() else { return 3; };
+    let a = try alice.public_key() else { return 4; };
+    let b = try bob.public_key() else { return 5; };
+    let c = try carol.public_key() else { return 6; };
+    match (early(alice, b)) {
+        Ok(_) => { return 7; },
+        Err(e) => { if (e != 73) { return 8; } },
+    }
+    if (live() != 0 || dropped() != 1) { return 9; }
+    let ab = try SharedSecret.agree(alice, b) else { return 10; };
+    let ba = try SharedSecret.agree(bob, a) else { return 11; };
+    let ac = try SharedSecret.agree(alice, c) else { return 12; };
+    let moved = relay(ab);
+    if (live() != 3 || dropped() != 1) { return 13; }
+    if (!moved.equal(ba) || moved.equal(ac)) { return 14; }
+    consume(moved);
+    if (live() != 2 || dropped() != 2) { return 15; }
+    return 0;
+}
+
+function main(): i32 {
+    let rc = exercise();
+    if (rc != 0) { return rc; }
+    if (live() != 0 || dropped() != 4 || keys() != 0) { return 16; }
+    print("ok");
+    return 0;
+}

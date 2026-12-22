@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 53 §2.15: a public enum may be the payload of `T?` and of a `Result`;
+// a present optional payload must be a declared discriminant.
+
+@repr(public, i32)
+enum Mode { Off = 0, On = 5 }
+
+@abi("demo.enums", major = 1)
+extern(public) function pick(read m: Mode?): Mode { return m ?? Mode.Off; }
+
+@abi("demo.enums", major = 1)
+extern(public) function find(read n: i32): Result<Mode, u8> {
+    if (n == 5) { return Ok(Mode.On); }
+    return Err(1);
+}
+
+function main(): void {
+    match (pick(Mode.On)) {
+        .On() => { print(1); },
+        _ => { print(0); },
+    }
+    print("\n");
+    match (find(5)) {
+        Ok(m) => { print(2); },
+        Err(e) => { print(3); },
+    }
+    print("\n");
+}

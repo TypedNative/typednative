@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 54 symbolic-const layer 4c: a generic function over `N` receives a
+// `Buf<N>` and reads its `N`-dependent field; the body's node types must
+// substitute `N` at monomorphization.
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+function first<const N: usize>(b: Buf<N>): i32 {
+    return b.data[0];
+}
+
+function main(): void {
+    let b = Buf<3>([1, 2, 3]);
+    print(first<3>(b));
+}

@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4011
+// P40.4.7 (rev 11, G-2): the ban follows the structural property
+// `T.FixedAfterPin`, so a by-value holder of a `@fixed_after_pin` value cannot
+// be unpinned even though it has no own attribute.
+@fixed_after_pin
+struct P {
+    v: i32,
+}
+
+struct H {
+    p: P,
+}
+
+function main(): void {
+    let pinned = pin(H(P(1)));
+    let unpinned = unpin(pinned);
+    print(unpinned.p.v);
+}

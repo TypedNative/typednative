@@ -1,0 +1,37 @@
+//@ run-pass
+// Phase 52 52B §52–53: `try_cast<Enum>(integer)` is the checked representation → enum
+// conversion, and §53 confines it to a *fieldless* enum with an explicit integer
+// representation (a payload-carrying enum gains no integer construction this way, which
+// the sibling fixture locks). An integer the enum does not name is `none` rather than a
+// fabricated variant, which is what makes the direction usable on a value an FFI
+// boundary supplied (Design §52).
+@repr(u8)
+enum Status { Idle, Pending, Failed }
+
+function code(read status: Status): i32 {
+    match (status) {
+        .Idle => { return 1; },
+        .Pending => { return 2; },
+        .Failed => { return 3; },
+    }
+}
+
+function main(): void {
+    let idle: u8 = 0;
+    match (try_cast<Status>(idle)) { some(s) => { print(code(s)); }, none => { print(0); }, }
+    let pending: u8 = 1;
+    match (try_cast<Status>(pending)) { some(s) => { print(code(s)); }, none => { print(0); }, }
+    let failed: u8 = 2;
+    match (try_cast<Status>(failed)) { some(s) => { print(code(s)); }, none => { print(0); }, }
+
+    // 3 names no variant
+    let unmapped: u8 = 3;
+    match (try_cast<Status>(unmapped)) { some(s) => { print(code(s)); }, none => { print(0); }, }
+
+    // a wider source reaches the same variants, and one outside the representation's
+    // range is simply not a member
+    let wide: u32 = 1;
+    match (try_cast<Status>(wide)) { some(s) => { print(code(s)); }, none => { print(0); }, }
+    let beyond: u32 = 300;
+    match (try_cast<Status>(beyond)) { some(s) => { print(code(s)); }, none => { print(0); }, }
+}

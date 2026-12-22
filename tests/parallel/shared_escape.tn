@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4715
+// Phase 47 §19 (increment F.2, rev 23): the protected reference must not escape the
+// critical section. Inside the closure the parameter *is* the protected place, so a
+// place rooted at it is reachable only under the lock — and `address_of` is the one
+// way this language can detach that place from the closure: a bare `usize` survives
+// the unlock, with nothing in the syntax marking it as the protected reference. That
+// is the *hidden* escape the design's rule forbids, so it is refused rather than
+// handed out.
+import std.sync;
+
+function main(): void {
+    let write stats = std.sync.Shared<i32, std.sync.Mutex>.new(0);
+    stats.write((write value) => {
+        print(address_of(value));
+    });
+    print(stats.value);
+}

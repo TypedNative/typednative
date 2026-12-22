@@ -1,0 +1,24 @@
+//@ compile-fail
+// A54-16 (phase-54 §2.6.2): the only way a partial construction could fail is an
+// **early exit** from an element, and `return`/`break`/`continue` are statements in
+// v1 — `else return …` is not an expression, so the element list has no reachable
+// failure path. That is the executable form of the argument behind the P54.2.6.2
+// decision (see the phase-54 audit): if a future revision makes early exit
+// expression-shaped, this fixture stops compiling and the "no path in v1" claim must
+// be revisited.
+//
+// The pairing fixture `try_else_fallback_in_element.tn` shows the `else <expr>` form
+// *is* allowed, so the limitation is specifically about exit, not about `try`.
+
+function probe(): Result<i32, i32> {
+    return Err(7);
+}
+
+function build(): i32 {
+    let a: [i32; 1] = [try probe() else return 0]; //~ ERROR E0002
+    return a[0];
+}
+
+function main(): void {
+    print(build());
+}

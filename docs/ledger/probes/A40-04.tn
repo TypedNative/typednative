@@ -1,0 +1,6 @@
+// A40-04 (impl-defect, media): `Pinned<T>` is not a nameable type (only inferred
+// from `pin()`); naming it is E0202. Defect outcome: `rejects:E0202`.
+function f(p: Pinned<i32>): void {}
+function main(): i32 {
+    return 0;
+}

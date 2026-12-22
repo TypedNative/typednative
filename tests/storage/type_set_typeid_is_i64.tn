@@ -1,0 +1,17 @@
+//@ run-pass
+// A41-03 (decision): in v1 a `TypeId` is a plain `i64`, the contract of Phase 35
+// (`T.typeid(): i64`). `TypeSet.contains` therefore takes any `i64`: an integer that is
+// not a type identity is simply absent (`false`), not a type error, and a `typeid()`
+// compares and orders like any integer. A strongly typed `TypeId` (a `distinct i64`,
+// Phase 39) is a future change of the Phase 35/41 contract, not a v1 rule.
+struct Position {
+    x: i32,
+}
+
+function main(): void {
+    let s = TypeSet<Position>();
+    let id: i64 = Position.typeid();
+    print(s.contains(id));
+    print(s.contains(5));
+    print(id > 0);
+}

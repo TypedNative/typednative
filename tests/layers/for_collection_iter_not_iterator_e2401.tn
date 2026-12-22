@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E2401
+// S19 (phase 24 §5.6): the collection form requires `iter()` to yield an
+// **iterator** (`next(): T?`). An `iter()` of any other type is not a second
+// iteration protocol, so the loop keeps the ordinary "not iterable" answer.
+struct Odd {
+    n: i32,
+}
+
+extension Odd {
+    function iter(read self): i32 {
+        return 0;
+    }
+}
+
+function main(): void {
+    let o = Odd(0);
+    for v of o {
+        print(v);
+    }
+}

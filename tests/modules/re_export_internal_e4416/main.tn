@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4416
+// S22 (Phase 43 §5.7): only an `export`ed declaration is re-exportable. `Within`
+// is `internal` (package-visible), and the export map is consulted before the
+// package check, so publishing it would hand it to another package.
+import base.Within;
+
+export import base.Within;
+
+function main(): void {
+    let w = Within { v: 1 };
+    print(w.v);
+}

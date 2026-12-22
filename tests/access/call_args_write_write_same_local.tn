@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E1102
+// Phase 12 §5.7: two `write` arguments of one call cannot name the same place.
+function two(write a: i32, write b: i32): void {
+    a = a + 1;
+    b = b + 1;
+}
+
+function main(): void {
+    let write x: i32 = 1;
+    two(x, x);
+    print(x);
+}

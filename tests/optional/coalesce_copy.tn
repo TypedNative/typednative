@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 03 §5.4n (rev 20): a `Copy` payload is unchanged — consuming an `i32`
+// is a copy, so the operand stays usable afterwards.
+function main(): void {
+    let a: i32? = 7;
+    print(a ?? 9);
+    print("|");
+    print(a ?? 9);
+    print("|");
+    let b: i32? = none;
+    print(b ?? 9);
+    print("|");
+    let c: i32? = a ?? none;
+    if (let v = c) {
+        print(v);
+    } else {
+        print(0);
+    }
+}

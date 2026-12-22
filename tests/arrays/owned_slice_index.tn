@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): indexing and `for ... of` work over the owned `[T]`,
+// including a literal operand (the temporary owner lives through the loop).
+
+function main(): void {
+    let xs = [1, 2, 3];
+    for x of xs {
+        print(x);
+    }
+    print(" ");
+    print(xs[1]);
+    print(" | ");
+    for x of [4, 5] {
+        print(x);
+    }
+}

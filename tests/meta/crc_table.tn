@@ -1,0 +1,30 @@
+//@ run-pass
+// A42-09 / Phase 42 §4: the canonical Layer B example - a `meta function` builds a 256-entry lookup
+// table at compile time and a `const` holds it as program storage. The entries are the CRC-32
+// (IEEE, reflected 0xEDB88320) table: entry 1 is 0x77073096 and entry 255 is 0x2D02EF8D.
+meta function make_crc_table(): [u32; 256] {
+    let t: [u32; 256] = [0; 256];
+    let i = 0;
+    while (i < 256) {
+        let c: u32 = i;
+        let k = 0;
+        while (k < 8) {
+            if ((c & 1) == 1) {
+                c = 3988292384 ^ (c >> 1);
+            } else {
+                c = c >> 1;
+            }
+            k = k + 1;
+        }
+        t[i] = c;
+        i = i + 1;
+    }
+    return t;
+}
+
+const CRC_TABLE: [u32; 256] = make_crc_table();
+
+function main(): void {
+    print(CRC_TABLE[1]);
+    print(CRC_TABLE[255]);
+}

@@ -1,0 +1,642 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import core.task as task;
+import std.context;
+import std.env;
+import std.http as legacy;
+import std.net as net;
+import std.net.http as http;
+import std.stdio;
+import std.time as time;
+
+function expected_error(read err: http.HttpError<net.NetError>, scenario: u16): bool {
+    match (err) {
+        .InvalidRequest => { return scenario == 2 || scenario == 7 || scenario == 9 || scenario == 12 || scenario == 13; },
+        .HeaderLimit => { return scenario == 3; },
+        .BodyLimit => { return scenario == 17 || scenario == 18; },
+        .Cancelled => { return scenario == 5; },
+        .TimedOut => { return scenario == 4; },
+        .Transport(io) => { match (io) { .TimedOut => { return scenario == 4; }, _ => { return false; } } },
+        _ => { return false; },
+    }
+}
+
+function headers(): arrays.Array<legacy.Header> {
+    let fields = arrays.Array<legacy.Header>.new();
+    fields.push(legacy.Header("X-Reply", "fixture"));
+    return fields;
+}
+
+function blocking(write listener: net.TcpListener, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    if (scenario == 5) { token.cancel(); }
+    let limit: usize = 4096;
+    if (scenario == 3) { limit = 128; }
+    let duration = time.Duration(4000000000);
+    if (scenario == 4) { duration = time.Duration(950000000); }
+    let body_limit: u64? = none;
+    if (scenario == 17 || scenario == 18) { body_limit = 3; }
+    let options = http.ServerOptions(limit, body_limit, scenario == 14, scenario < 14);
+    let req = try http.accept_request_with_options(write listener, options, token, time.Deadline.after(duration))
+        else (let err) { return expected_error(err, scenario); };
+    let target = "/echo?q=1";
+    let authority = "localhost";
+    if (scenario == 10) { target = "http://[::1]:8080/echo?q=1"; authority = "[::1]:8080"; }
+    if (scenario == 11) { target = "*"; }
+    if (scenario == 14) {
+        authority = "";
+        if (req.minor_version() != 0) { return false; }
+    } else if (req.minor_version() != 1) { return false; }
+    if (!req.target().as_slice().equals(strings.string_view(target))) { return false; }
+    if (!req.authority().as_slice().equals(strings.string_view(authority))) { return false; }
+    let method = req.method();
+    if (scenario == 6 || scenario == 14) {
+        if (!method.as_slice().equals(strings.string_view("HEAD"))) { return false; }
+    } else if (scenario == 11) {
+        if (!method.as_slice().equals(strings.string_view("OPTIONS"))) { return false; }
+    } else if (!method.as_slice().equals(strings.string_view("POST"))) { return false; }
+    let fields = headers();
+    let data = arrays.Array<u8>.new();
+    let buf = arrays.Array<u8>.new(); buf.resize(2, 0);
+    if (scenario == 16) {
+        if (!req.expects_continue()) { return false; }
+        match (req.body_state()) { .Pending => {}, _ => { return false; } }
+        let refused = try req.begin_response(417, fields, legacy.BodyLength.Known(0)) else { return false; };
+        match (req.body_state()) { .Abandoned => {}, _ => { return false; } }
+        let finished = try req.finish_response() else { return false; };
+        return true;
+    }
+    if (scenario == 15) {
+        if (!req.expects_continue()) { return false; }
+        let sent = try req.continue_request() else { return false; };
+        if (req.expects_continue()) { return false; }
+    }
+    while (true) {
+        let n = try req.read_body(write buf.slice_mut()) else (let err) { return expected_error(err, scenario); };
+        if (n == 0) { break; }
+        for item of buf.slice()[0..n] { data.push(item); }
+    }
+    match (req.body_state()) { .Complete => {}, _ => { return false; } }
+    if (scenario == 1) {
+        let headers = req.headers();
+        let index = try headers.find_from("TRANSFER-ENCODING", 0) else { return false; };
+        let encoding = try headers.value_at(index) else { return false; };
+        if (encoding.len() != 7 || encoding[0] != 99) { return false; }
+        let trailers = try req.trailers() else { return false; };
+        let trailing = try trailers.find_from("x-trail", 0) else { return false; };
+        let value = try trailers.value_at(trailing) else { return false; };
+        if (value.len() != 7 || value[0] != 105) { return false; }
+    }
+    if (scenario >= 2 && scenario <= 5 || scenario == 7 || scenario == 9 || scenario == 17 || scenario == 18) { return false; }
+    let framing = legacy.BodyLength.Known(5);
+    if (scenario == 1) { framing = legacy.BodyLength.Chunked; }
+    if (scenario == 11) { framing = legacy.BodyLength.Known(0); }
+    let begun = try req.begin_response(200, fields, framing) else { return false; };
+    if (scenario != 6 && scenario != 11 && scenario != 14) {
+        if (data.len() != 5) { return false; }
+        let left = try req.write_body(data.slice()[0..2]) else { return false; };
+        let right = try req.write_body(data.slice()[2..5]) else { return false; };
+    }
+    let finished = try req.finish_response() else { return false; };
+    return true;
+}
+
+async function asynchronous(write listener: net.TcpListener, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    if (scenario == 5) { token.cancel(); }
+    let limit: usize = 4096;
+    if (scenario == 3) { limit = 128; }
+    let duration = time.Duration(4000000000);
+    if (scenario == 4) { duration = time.Duration(950000000); }
+    let body_limit: u64? = none;
+    if (scenario == 17 || scenario == 18) { body_limit = 3; }
+    let options = http.ServerOptions(limit, body_limit, scenario == 14, scenario < 14);
+    let req = try await http.accept_request_with_options_async(write listener, options, token, time.Deadline.after(duration))
+        else (let err) { return expected_error(err, scenario); };
+    let target = "/echo?q=1";
+    let authority = "localhost";
+    if (scenario == 10) { target = "http://[::1]:8080/echo?q=1"; authority = "[::1]:8080"; }
+    if (scenario == 11) { target = "*"; }
+    if (scenario == 14) {
+        authority = "";
+        if (req.minor_version() != 0) { return false; }
+    } else if (req.minor_version() != 1) { return false; }
+    if (!req.target().as_slice().equals(strings.string_view(target))) { return false; }
+    if (!req.authority().as_slice().equals(strings.string_view(authority))) { return false; }
+    let method = req.method();
+    if (scenario == 6 || scenario == 14) {
+        if (!method.as_slice().equals(strings.string_view("HEAD"))) { return false; }
+    } else if (scenario == 11) {
+        if (!method.as_slice().equals(strings.string_view("OPTIONS"))) { return false; }
+    } else if (!method.as_slice().equals(strings.string_view("POST"))) { return false; }
+    let fields = headers();
+    let data = arrays.Array<u8>.new();
+    let buf = arrays.Array<u8>.new(); buf.resize(2, 0);
+    if (scenario == 16) {
+        if (!req.expects_continue()) { return false; }
+        match (req.body_state()) { .Pending => {}, _ => { return false; } }
+        let refused = try await req.begin_response(417, fields, legacy.BodyLength.Known(0)) else { return false; };
+        match (req.body_state()) { .Abandoned => {}, _ => { return false; } }
+        let finished = try await req.finish_response() else { return false; };
+        return true;
+    }
+    if (scenario == 15) {
+        if (!req.expects_continue()) { return false; }
+        let sent = try await req.continue_request() else { return false; };
+        if (req.expects_continue()) { return false; }
+    }
+    while (true) {
+        let n = try await req.read_body(write buf.slice_mut()) else (let err) { return expected_error(err, scenario); };
+        if (n == 0) { break; }
+        for item of buf.slice()[0..n] { data.push(item); }
+    }
+    match (req.body_state()) { .Complete => {}, _ => { return false; } }
+    if (scenario == 1) {
+        let headers = req.headers();
+        let index = try headers.find_from("TRANSFER-ENCODING", 0) else { return false; };
+        let encoding = try headers.value_at(index) else { return false; };
+        if (encoding.len() != 7 || encoding[0] != 99) { return false; }
+        let trailers = try req.trailers() else { return false; };
+        let trailing = try trailers.find_from("x-trail", 0) else { return false; };
+        let value = try trailers.value_at(trailing) else { return false; };
+        if (value.len() != 7 || value[0] != 105) { return false; }
+    }
+    if (scenario >= 2 && scenario <= 5 || scenario == 7 || scenario == 9 || scenario == 17 || scenario == 18) { return false; }
+    let framing = legacy.BodyLength.Known(5);
+    if (scenario == 1) { framing = legacy.BodyLength.Chunked; }
+    if (scenario == 11) { framing = legacy.BodyLength.Known(0); }
+    let begun = try await req.begin_response(200, fields, framing) else { return false; };
+    if (scenario != 6 && scenario != 11 && scenario != 14) {
+        if (data.len() != 5) { return false; }
+        let left = try await req.write_body(data.slice()[0..2]) else { return false; };
+        let right = try await req.write_body(data.slice()[2..5]) else { return false; };
+    }
+    let finished = try await req.finish_response() else { return false; };
+    return true;
+}
+
+function persistent(write listener: net.TcpListener, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    let tcp = try listener.accept_cancellable(token, deadline) else { return false; };
+    let options = http.ServerOptions(4096, 3, false, false);
+    let req = try http.receive_persistent_request<net.TcpStream, net.NetError>(
+        move tcp, options, token, deadline) else { return false; };
+    if (!req.target().as_slice().equals(strings.string_view("/one"))) { return false; }
+    let fields = headers();
+    if (scenario == 20) {
+        let reply = try req.begin_response(417, fields, http.BodyLength.Known(0)) else { return false; };
+        let done = try req.finish_response() else { return false; };
+        match (req.body_state()) { .Abandoned => {}, _ => { return false; } }
+        match (req.next_request(token, deadline)) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+    }
+    let buffer = arrays.Array<u8>.new();
+    buffer.resize(3, 0);
+    let total: usize = 0;
+    while (total < 3) {
+        let count = try req.read_body(write buffer.slice_mut()[total..3]) else { return false; };
+        if (count == 0) { return false; }
+        total = total + count;
+    }
+    let eof = try req.read_body(write buffer.slice_mut()) else { return false; };
+    if (eof != 0 || buffer.slice()[0] != 97 || buffer.slice()[1] != 98 || buffer.slice()[2] != 99) { return false; }
+    let reply = try req.begin_response(200, fields, http.BodyLength.Chunked) else { return false; };
+    match (req.next_request(token, deadline)) { Err(.InvalidState) => {}, _ => { return false; } }
+    let data: [u8] = [65];
+    let sent = try req.write_body(data) else { return false; };
+    let done = try req.finish_response() else { return false; };
+    if (scenario == 21) {
+        match (req.next_request(token, deadline)) { Err(.UnexpectedEof) => {}, _ => { return false; } }
+        match (req.next_request(token, deadline)) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+    }
+    let cancelled = cancel.CancelToken.new();
+    cancelled.cancel();
+    match (req.next_request(cancelled, deadline)) { Err(.Cancelled) => {}, _ => { return false; } }
+    let next = try req.next_request(token, deadline) else { return false; };
+    if (!req.target().as_slice().equals(strings.string_view("/two"))) { return false; }
+    match (req.body_state()) { .Complete => {}, _ => { return false; } }
+    if (scenario == 22) {
+        let close = try req.begin_response_with_close(204, fields, http.BodyLength.Known(0), true)
+            else { return false; };
+    } else {
+        let reply2 = try req.begin_response(204, fields, http.BodyLength.Known(0)) else { return false; };
+    }
+    let done2 = try req.finish_response() else { return false; };
+    match (req.next_request(token, deadline)) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+}
+
+async function persistent_async(write listener: net.TcpListener, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    let tcp = try await listener.accept_async_cancellable(token, deadline) else { return false; };
+    let options = http.ServerOptions(4096, 3, false, false);
+    let req = try await http.receive_persistent_request_async<net.TcpStream, net.NetError>(
+        move tcp, options, token, deadline) else { return false; };
+    if (!req.target().as_slice().equals(strings.string_view("/one"))) { return false; }
+    let fields = headers();
+    if (scenario == 20) {
+        let reply = try await req.begin_response(417, fields, http.BodyLength.Known(0)) else { return false; };
+        let done = try await req.finish_response() else { return false; };
+        match (req.body_state()) { .Abandoned => {}, _ => { return false; } }
+        match (await req.next_request(token, deadline)) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+    }
+    let buffer = arrays.Array<u8>.new();
+    buffer.resize(3, 0);
+    let total: usize = 0;
+    while (total < 3) {
+        let count = try await req.read_body(write buffer.slice_mut()[total..3]) else { return false; };
+        if (count == 0) { return false; }
+        total = total + count;
+    }
+    let eof = try await req.read_body(write buffer.slice_mut()) else { return false; };
+    if (eof != 0 || buffer.slice()[0] != 97 || buffer.slice()[1] != 98 || buffer.slice()[2] != 99) { return false; }
+    let reply = try await req.begin_response(200, fields, http.BodyLength.Chunked) else { return false; };
+    match (await req.next_request(token, deadline)) { Err(.InvalidState) => {}, _ => { return false; } }
+    let data: [u8] = [65];
+    let sent = try await req.write_body(data) else { return false; };
+    let done = try await req.finish_response() else { return false; };
+    if (scenario == 21) {
+        match (await req.next_request(token, deadline)) { Err(.UnexpectedEof) => {}, _ => { return false; } }
+        match (await req.next_request(token, deadline)) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+    }
+    let cancelled = cancel.CancelToken.new();
+    cancelled.cancel();
+    match (await req.next_request(cancelled, deadline)) { Err(.Cancelled) => {}, _ => { return false; } }
+    let next = try await req.next_request(token, deadline) else { return false; };
+    if (!req.target().as_slice().equals(strings.string_view("/two"))) { return false; }
+    match (req.body_state()) { .Complete => {}, _ => { return false; } }
+    if (scenario == 22) {
+        let close = try await req.begin_response_with_close(204, fields, http.BodyLength.Known(0), true)
+            else { return false; };
+    } else {
+        let reply2 = try await req.begin_response(204, fields, http.BodyLength.Known(0)) else { return false; };
+    }
+    let done2 = try await req.finish_response() else { return false; };
+    match (await req.next_request(token, deadline)) { Err(.InvalidState) => { return true; }, _ => { return false; } }
+}
+
+
+function managed(move listener: net.TcpListener, slow: bool): bool {
+    let timeout = time.Duration(5000000000);
+    if (slow) { timeout = time.Duration(120000000); }
+    let options = http.ListenerOptions(1, timeout, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener(move listener, options) else { return false; };
+    let control = server.control_handle();
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    if (slow) {
+        match (http.accept_connection(write server, token, deadline)) {
+            Err(.RequestFailed(.TimedOut)) => {},
+            Err(.RequestFailed(.Transport(.TimedOut))) => {},
+            _ => { return false; },
+        }
+        if (control.active() != 0) { return false; }
+    }
+    {
+        let connection = try http.accept_connection(write server, token, deadline) else { return false; };
+        if (control.active() != 1 || control.stopping()) { return false; }
+        if (!slow) {
+            let short = time.Deadline.after(time.Duration(4000000));
+            match (http.accept_connection(write server, token, short)) {
+                Err(.TimedOut) => {}, _ => { return false; },
+            }
+        }
+        let short = time.Deadline.after(time.Duration(4000000));
+        match (control.drain(short)) { Err(.TimedOut) => {}, _ => { return false; }, }
+        if (!control.stopping() || control.active() != 1) { return false; }
+        {
+            let headers = arrays.Array<http.Header>.new();
+            let write request = connection.exchange_mut();
+            let written = try request.begin_response_with_close(204, headers, http.BodyLength.Known(0), true)
+                else { return false; };
+            let finished = try request.finish_response() else { return false; };
+        }
+        match (http.next_connection_exchange(write connection, token)) {
+            Err(.Stopping) => {}, _ => { return false; },
+        }
+    }
+    let drained = try control.drain(deadline) else { return false; };
+    if (control.active() != 0) { return false; }
+    match (http.accept_connection(write server, token, deadline)) {
+        Err(.Stopping) => { return true; }, _ => { return false; },
+    }
+}
+
+async function managed_async(move listener: net.TcpListener, slow: bool): bool {
+    let timeout = time.Duration(5000000000);
+    if (slow) { timeout = time.Duration(120000000); }
+    let options = http.ListenerOptions(1, timeout, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener(move listener, options) else { return false; };
+    let control = server.control_handle();
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(time.Duration(5000000000));
+    if (slow) {
+        match (await http.accept_connection_async(write server, token, deadline)) {
+            Err(.RequestFailed(.TimedOut)) => {},
+            Err(.RequestFailed(.Transport(.TimedOut))) => {},
+            _ => { return false; },
+        }
+        if (control.active() != 0) { return false; }
+    }
+    {
+        let connection = try await http.accept_connection_async(write server, token, deadline) else { return false; };
+        if (control.active() != 1 || control.stopping()) { return false; }
+        if (!slow) {
+            let short = time.Deadline.after(time.Duration(4000000));
+            match (await http.accept_connection_async(write server, token, short)) {
+                Err(.TimedOut) => {}, _ => { return false; },
+            }
+        }
+        let short = time.Deadline.after(time.Duration(4000000));
+        match (await control.drain_async(short)) { Err(.TimedOut) => {}, _ => { return false; }, }
+        if (!control.stopping() || control.active() != 1) { return false; }
+        {
+            let headers = arrays.Array<http.Header>.new();
+            let write request = connection.exchange_mut();
+            let written = try await request.begin_response_with_close(204, headers, http.BodyLength.Known(0), true)
+                else { return false; };
+            let finished = try await request.finish_response() else { return false; };
+        }
+        match (await http.next_connection_exchange_async(write connection, token)) {
+            Err(.Stopping) => {}, _ => { return false; },
+        }
+    }
+    let drained = try await control.drain_async(deadline) else { return false; };
+    if (control.active() != 0) { return false; }
+    match (await http.accept_connection_async(write server, token, deadline)) {
+        Err(.Stopping) => { return true; }, _ => { return false; },
+    }
+}
+
+async function stop_accepting(read control: http.ListenerControl): void {
+    await task.yield_now();
+    control.stop();
+}
+
+async function stop_idle_listener(move listener: net.TcpListener): bool {
+    let timeout = time.Duration(3000000000);
+    let options = http.ListenerOptions(1, timeout, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener(move listener, options) else { return false; };
+    let control = server.control_handle();
+    let deadline = time.Deadline.after(timeout);
+    let token = cancel.CancelToken.new();
+    let stopped = false;
+    concurrent {
+        spawn stop_accepting(control);
+        match (await http.accept_connection_async(write server, token, deadline)) {
+            Err(.Stopping) => { stopped = true; },
+            _ => {},
+        }
+    }
+    let drained = try await control.drain_async(deadline) else { return false; };
+    return stopped && control.stopping() && control.active() == 0;
+}
+
+async function finish_managed(move connection: http.ListenerConnection<http.AsyncRequest<net.TcpStream, net.NetError>>,
+        write replied: bool): void {
+    await task.yield_now();
+    let headers = arrays.Array<http.Header>.new();
+    let write request = connection.exchange_mut();
+    let started = try await request.begin_response_with_close(204, headers, http.BodyLength.Known(0), true)
+        else { return; };
+    let done = try await request.finish_response() else { return; };
+    replied = true;
+}
+
+async function backpressure_and_drain(move listener: net.TcpListener): bool {
+    let timeout = time.Duration(5000000000);
+    let options = http.ListenerOptions(1, timeout, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener(move listener, options) else { return false; };
+    let control = server.control_handle();
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(timeout);
+    let first = try await http.accept_connection_async(write server, token, deadline) else { return false; };
+    let first_replied = false;
+    let second_replied = false;
+    let drained = false;
+    concurrent {
+        spawn finish_managed(move first, write first_replied);
+        spawn accept_last_managed(write server, control, token, deadline, write second_replied, write drained);
+    }
+    return first_replied && second_replied && drained && control.active() == 0;
+}
+
+async function accept_last_managed(write server: http.HttpListener, read control: http.ListenerControl,
+        read token: cancel.CancelToken, deadline: time.Deadline, write replied: bool, write drained: bool): void {
+    let second = try await http.accept_connection_async(write server, token, deadline) else { return; };
+    concurrent {
+        spawn finish_managed(move second, write replied);
+        match (await control.drain_async(deadline)) {
+            Ok(_) => { drained = true; },
+            _ => {},
+        }
+    }
+}
+
+struct DispatchHandler {
+    control: http.ListenerControl,
+    token: cancel.CancelToken,
+    final_target: string,
+    hold_after_close: bool,
+}
+
+DispatchHandler implements http.AsyncConnectionHandler {
+    async function handle_async(read self: Self, move accepted: http.AcceptedConnection): void {
+        let connection = try await http.open_connection_async(move accepted, self.token) else { return; };
+        let final_request = connection.exchange().target().as_slice().equals(strings.string_view(self.final_target));
+        if (connection.exchange().method().as_slice().equals(strings.string_view("POST"))) {
+            let output: [u8] = [0];
+            let write request = connection.exchange_mut();
+            let count = try await request.read_body(write output) else { return; };
+            if (count != 1 || output[0] != 42) { return; }
+        }
+        if (final_request) { self.control.stop(); }
+        let replied = false;
+        await finish_managed(move connection, write replied);
+        if (self.hold_after_close && !final_request) {
+            let remaining = time.Deadline.after(time.Duration(400000000));
+            while (!remaining.expired()) { await task.yield_now(); }
+        }
+    }
+}
+
+DispatchHandler implements http.ConnectionHandler {
+    function handle(read self: Self, move accepted: http.AcceptedConnection): void {
+        let connection = try http.open_connection(move accepted, self.token) else { return; };
+        let write request = connection.exchange_mut();
+        let headers = arrays.Array<http.Header>.new();
+        let start = try request.begin_response(204, headers, http.BodyLength.Known(0)) else { return; };
+        let end = try request.finish_response() else { return; };
+        self.control.stop();
+    }
+}
+
+function dispatch_blocking(move listener: net.TcpListener): bool {
+    let options = http.ListenerOptions(2, time.Duration(5000000000), http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener(move listener, options) else { return false; };
+    let control = server.control_handle();
+    let handler = DispatchHandler(server.control_handle(), cancel.CancelToken.new(), "/", false);
+    match (http.serve<DispatchHandler>(write server, handler, time.Duration(0))) {
+        Err(.InvalidOptions) => {}, _ => { return false; },
+    }
+    let result = try http.serve<DispatchHandler>(write server, handler, time.Duration(50000000))
+        else { return false; };
+    return control.stopping() && control.active() == 0;
+}
+
+async function dispatch_slow_and_fast(move listener: net.TcpListener, scenario: u16): bool {
+    let timeout = time.Duration(5000000000);
+    let capacity: usize = 2;
+    if (scenario == 134) { capacity = 1; }
+    let options = http.ListenerOptions(capacity, timeout, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener(move listener, options) else { return false; };
+    let control = server.control_handle();
+    let final_target = "/slow";
+    if (scenario != 127) { final_target = "/fast"; }
+    let handler = DispatchHandler(server.control_handle(), cancel.CancelToken.new(), final_target, scenario == 134);
+    let result = try await http.serve_async<DispatchHandler>(write server, handler, time.Duration(50000000))
+        else { return false; };
+    return control.stopping() && control.active() == 0;
+}
+
+function managed_timeout(move listener: net.TcpListener, scenario: u16): bool {
+    let overall = time.Duration(5000000000);
+    let short = time.Duration(100000000);
+    let idle = overall;
+    let header = overall;
+    let body = overall;
+    let write_time = overall;
+    if (scenario == 28) { header = short; }
+    if (scenario == 29) { body = short; }
+    if (scenario == 30) { write_time = short; }
+    if (scenario == 31) { idle = short; }
+    let phases = http.ServerTimeouts(idle, header, body, write_time);
+    let options = http.ListenerOptions(1, overall, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener_with_timeouts(move listener, options, phases) else { return false; };
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(overall);
+    if (scenario == 28) {
+        match (http.accept_connection(write server, token, deadline)) {
+            Err(.RequestFailed(.TimedOut)) => { return true; },
+            Err(.RequestFailed(.Transport(.TimedOut))) => { return true; },
+            _ => { return false; },
+        }
+    }
+    let connection = try http.accept_connection(write server, token, deadline) else { return false; };
+    let headers = arrays.Array<http.Header>.new();
+    if (scenario == 29) {
+        let write request = connection.exchange_mut();
+        let output: [u8] = [0];
+        match (request.read_body(write output)) {
+            Err(.TimedOut) => { return true; },
+            Err(.Transport(.TimedOut)) => { return true; },
+            _ => { return false; },
+        }
+    }
+    if (scenario == 30) {
+        let write request = connection.exchange_mut();
+        let start = try request.begin_response(200, headers, http.BodyLength.Known(1)) else { return false; };
+        match (http.accept_socket(write server, time.Deadline.after(time.Duration(180000000)))) {
+            Err(.TimedOut) => {}, _ => { return false; },
+        }
+        let output: [u8] = [42];
+        match (request.write_body(output)) {
+            Err(.TimedOut) => { return true; },
+            Err(.Transport(.TimedOut)) => { return true; },
+            _ => { return false; },
+        }
+    }
+    {
+        let write request = connection.exchange_mut();
+        let start = try request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+        let end = try request.finish_response() else { return false; };
+    }
+    match (http.next_connection_exchange(write connection, token)) {
+        Err(.RequestFailed(.TimedOut)) => { return true; },
+        Err(.RequestFailed(.Transport(.TimedOut))) => { return true; },
+        _ => { return false; },
+    }
+}
+
+async function managed_timeout_async(move listener: net.TcpListener, scenario: u16): bool {
+    let overall = time.Duration(5000000000);
+    let short = time.Duration(100000000);
+    let idle = overall;
+    let header = overall;
+    let body = overall;
+    let write_time = overall;
+    if (scenario == 28) { header = short; }
+    if (scenario == 29) { body = short; }
+    if (scenario == 30) { write_time = short; }
+    if (scenario == 31) { idle = short; }
+    let phases = http.ServerTimeouts(idle, header, body, write_time);
+    let options = http.ListenerOptions(1, overall, http.ServerOptions(4096, none, false, true));
+    let server = try http.new_http_listener_with_timeouts(move listener, options, phases) else { return false; };
+    let token = cancel.CancelToken.new();
+    let deadline = time.Deadline.after(overall);
+    if (scenario == 28) {
+        match (await http.accept_connection_async(write server, token, deadline)) {
+            Err(.RequestFailed(.TimedOut)) => { return true; },
+            Err(.RequestFailed(.Transport(.TimedOut))) => { return true; },
+            _ => { return false; },
+        }
+    }
+    let connection = try await http.accept_connection_async(write server, token, deadline) else { return false; };
+    let headers = arrays.Array<http.Header>.new();
+    if (scenario == 29) {
+        let write request = connection.exchange_mut();
+        let output: [u8] = [0];
+        match (await request.read_body(write output)) {
+            Err(.TimedOut) => { return true; },
+            Err(.Transport(.TimedOut)) => { return true; },
+            _ => { return false; },
+        }
+    }
+    if (scenario == 30) {
+        let write request = connection.exchange_mut();
+        let start = try await request.begin_response(200, headers, http.BodyLength.Known(1)) else { return false; };
+        match (await http.accept_socket_async(write server, time.Deadline.after(time.Duration(180000000)))) {
+            Err(.TimedOut) => {}, _ => { return false; },
+        }
+        let output: [u8] = [42];
+        match (await request.write_body(output)) {
+            Err(.TimedOut) => { return true; },
+            Err(.Transport(.TimedOut)) => { return true; },
+            _ => { return false; },
+        }
+    }
+    {
+        let write request = connection.exchange_mut();
+        let start = try await request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+        let end = try await request.finish_response() else { return false; };
+    }
+    match (await http.next_connection_exchange_async(write connection, token)) {
+        Err(.RequestFailed(.TimedOut)) => { return true; },
+        Err(.RequestFailed(.Transport(.TimedOut))) => { return true; },
+        _ => { return false; },
+    }
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let scenario = try std.env.var_as<u16>(ctx.environment, "TN_HTTP_SERVER_CASE") else { return 2; };
+    let listener = try ctx.net.listen(net.SocketAddr.loopback_v4(0), 4) else { return 3; };
+    let address = try listener.local_addr() else { return 4; };
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return 5; };
+    let ok = false;
+    if (scenario == 32) { ok = dispatch_blocking(move listener); }
+    else if (scenario >= 128 && scenario <= 131) { ok = await managed_timeout_async(move listener, scenario - 100); }
+    else if (scenario >= 28 && scenario <= 31) { ok = managed_timeout(move listener, scenario); }
+    else if (scenario == 127 || scenario == 133 || scenario == 134) { ok = await dispatch_slow_and_fast(move listener, scenario); }
+    else if (scenario == 126) { ok = await backpressure_and_drain(move listener); }
+    else if (scenario == 125) { ok = await stop_idle_listener(move listener); }
+    else if (scenario == 123 || scenario == 124) { ok = await managed_async(move listener, scenario == 124); }
+    else if (scenario == 23 || scenario == 24) { ok = managed(move listener, scenario == 24); }
+    else if (scenario >= 119) { ok = await persistent_async(write listener, scenario - 100); }
+    else if (scenario >= 100) { ok = await asynchronous(write listener, scenario - 100); }
+    else if (scenario >= 19) { ok = persistent(write listener, scenario); }
+    else { ok = blocking(write listener, scenario); }
+    if (!ok) { return 6; }
+    return 0;
+}

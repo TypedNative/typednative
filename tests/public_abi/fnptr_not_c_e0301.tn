@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 53 section 2.19 item 2: a public function pointer is not an extern(C) pointer.
+
+@abi("demo.callbacks", major = 1)
+extern(public) function add_one(read x: i32): i32 { return x + 1; }
+
+function main(): void {
+    let f: extern(C) function(i32) -> i32 = add_one;
+}

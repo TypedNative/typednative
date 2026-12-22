@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 50 I4-C (§5.6): the allocation-free StringSlice surface in `alloc.string`
+// — `StringSlice.from_utf8` validation (`Utf8Error`) and the byte access surface
+// (`len`/`is_empty`/`as_bytes`, provided through the `StringSliceAccess`
+// interface so no extension activation is needed).
+import alloc.string;
+
+function main(): void {
+    let ok: [u8] = [0x41, 0xC3, 0xA9];
+    let r = alloc.string.StringSlice.from_utf8(ok);
+    match (r) {
+        Ok(s) => {
+            print(s.len());
+            print(s.is_empty());
+            print(s.as_bytes()[0]);
+        },
+        Err(e) => { print(0); },
+    }
+    let empty: [u8] = [];
+    let r0 = alloc.string.StringSlice.from_utf8(empty);
+    match (r0) {
+        Ok(s) => { print(s.len()); print(s.is_empty()); },
+        Err(e) => { print(9); },
+    }
+    let invalid: [u8] = [0xED, 0xA0, 0x80];
+    let r2 = alloc.string.StringSlice.from_utf8(invalid);
+    match (r2) {
+        Ok(s) => { print(0); },
+        Err(e) => { print(1); },
+    }
+}

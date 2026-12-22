@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4911
+// Phase 49 P49.3.4.9 (rev 13, A49-12): the outbound direction of a non-total `@repr(u8)` enum
+// parameter passes (its integer representation), the inbound Param cell is `cond` and fails
+// (E4911), so a `let` callback type naming it is rejected in that direction only.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+function main(): void {
+    let f: extern(C) function(Color) -> void;
+}

@@ -1,0 +1,36 @@
+//@ run-pass
+// Phase 52 52C §49: the checked downcast from an *interface* value. The decision is the `is`
+// test that already reads the value's itable — which identifies the concrete type, since the
+// trampolines are named per implementer — and the result is the object the value carries, its
+// data pointer, which is a class handle here; §48's access mode therefore carries over and the
+// operand stays usable.
+interface Pet {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function pet_id(read self): i32;
+}
+
+class Animal {
+    name: i32,
+}
+
+class Dog extends Animal {
+    tag: i32,
+}
+
+class Cat extends Animal implements Pet {
+    tag: i32,
+
+    function pet_id(read self): i32 {
+        return 7;
+    }
+}
+
+function main(): void {
+    let p: Pet = Cat(1, 2);
+    match (try_cast<Cat>(p)) { some(c) => { print(c.pet_id()); }, none => { print(0); }, }
+    // a Cat is an Animal, and Animal's candidates filter to Pet implementers
+    match (try_cast<Animal>(p)) { some(a) => { print(1); }, none => { print(0); }, }
+    // a Dog implements nothing here, so it cannot be the object behind this interface
+    match (try_cast<Dog>(p)) { some(d) => { print(9); }, none => { print(2); }, }
+    // and the operand itself is still usable afterwards (§48)
+    print(p.pet_id());
+}

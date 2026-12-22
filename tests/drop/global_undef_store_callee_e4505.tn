@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 rev 16: `setg` stores into `g`, which is declared `undefined` and not established
+// in `setg` (no `requires g is live` or `requires g is uninitialized`). The replaced value
+// may be undefined, so the store's read is refused (E4505).
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = undefined;
+
+function setg(): void {
+    g = Handle(2);
+}
+
+function main(): void {
+    setg();
+}

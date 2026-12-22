@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E4508
+// Phase 45 increment 11 (G12): a program storage value that needs drop and is
+// left `live` at normal exit is an obligation, not a hidden destructor sequence
+// (frozen decision 9, design §20/§24.4). (S17: a `string` global has no exit
+// obligation now - `string_needs_no_drop_e4508.tn` - so the fixture uses a
+// destructor-carrying type.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+let greeting: Name = Name("hello");
+
+function main(): void {
+    print(1);
+}

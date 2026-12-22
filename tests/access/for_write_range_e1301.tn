@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E1301
+// Phase 13 §5.2/§7 (A13-01): `for write` requires a mutable element place; a
+// `Range` produces its elements and has none, so `for write` over one is E1301
+// (before: accepted as a silent no-op).
+
+function main(): void {
+    for write i in 0..3 {
+        i = i + 1;
+    }
+    print(1);
+}

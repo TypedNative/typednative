@@ -1,0 +1,31 @@
+//@ run-pass
+import alloc.array;
+function put(write x: i32): void { x = x + 1; }
+struct Counter {
+    value: i32,
+    function inspect(read self): i32 { return self.value; }
+    function advance(write self): void {
+        let xs = array.Array<i32>.new(); xs.push(7);
+        let read view = xs.slice();
+        println(view[0]);
+    }
+    function next(write self): void {
+        let x = 1; x = x + 1; println(x);
+    }
+}
+function main(): void {
+    let xs = array.Array<i32>.new(); xs.push(1);
+    let value = try xs.get(0) else { return; }; put(write value); println(value);
+    let write cursor = xs.iter(); println(try cursor.next() else { return; });
+    let write view = xs.slice_mut().tail(0); put(write view[0]); println(view[0]);
+    let counter = Counter(0); counter.advance(); counter.next();
+    let pair = (xs.slice(), 1);
+    pair.1 = pair.1 + 1; println(pair.1); println(pair.0[0]);
+    let cursors = (xs.slice(), xs.iter());
+    println(try cursors.1.next() else { return; });
+    let source: i32? = 1;
+    let read borrowed = source;
+    let scalar = try borrowed else { return; };
+    source = 2;
+    println(scalar);
+}

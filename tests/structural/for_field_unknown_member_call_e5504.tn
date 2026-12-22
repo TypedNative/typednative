@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 55 §2.1 item 4 / P55-06: an attribute-argument member (`f.attr_string`) is
+// DEFERRED. The call is one E5504 with a note naming the line, not E5501+E5504+E0304.
+struct P { x: i32 }
+
+function main(): void {
+    for field f of P.Fields {
+        println(f.attr_string("x")); //~ ERROR E5504
+    }
+}

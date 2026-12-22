@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0301
+// The empty tuple type is refused in a return position too; the unit value `()` stays valid.
+function f(): () {
+    return ();
+}
+
+function main(): void {
+    f();
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.degrees(math.PI) == 180.0 && math.radians(180.0) == math.PI);
+    println(math.degrees(-math.TAU) == -360.0 && math.radians(-90.0) == -math.PI / 2.0);
+    println(math.signbit(math.degrees(-0.0)) && math.signbit(math.radians(-0.0)));
+    println(math.is_finite(math.radians(math.F64_MAX)));
+    println(abs(math.radians(math.degrees(1.25)) - 1.25) < 1.0e-15);
+    let inf = math.F64_MAX * 2.0;
+    println(math.degrees(inf) == inf && math.radians(-inf) == -inf);
+    println(math.is_nan(math.radians(inf - inf)) && math.is_nan(math.degrees(inf - inf)));
+    let a: f32 = 180.0;
+    let r: f32 = math.radians(a);
+    let d: f32 = math.degrees(r);
+    println(r == math.PI_F32 && d == a);
+}

@@ -1,0 +1,29 @@
+//@ compile-fail
+// Phase 22 §5.2 / P22.5.2.4 (RC-11 A22-01 / CR-ty-01): a type that contains
+// itself without indirection has infinite size (**E2201**). The declaration
+// pass reports it, so the layout never recurses — the C backend used to abort
+// with a compiler stack overflow and the LLVM backend emitted a recursive
+// aggregate that clang rejected.
+struct Direct { //~ ERROR E2201
+    self_: Direct,
+}
+
+struct Left { //~ ERROR E2201
+    right: Right,
+}
+
+struct Right { //~ ERROR E2201
+    left: Left,
+}
+
+enum Recursive { //~ ERROR E2201
+    Next(Recursive),
+    Done,
+}
+
+// A zero-length self-array is finite and must not be reported.
+struct Empty {
+    items: [Empty; 0],
+}
+
+function main(): void {}

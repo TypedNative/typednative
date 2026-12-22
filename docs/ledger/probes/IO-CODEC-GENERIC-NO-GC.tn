@@ -1,0 +1,18 @@
+import alloc.encoding as codecs;
+import core.encoding;
+import core.io;
+struct Reader { data: Slice<u8>, at: usize }
+Reader implements io.Reader<encoding.DecodeError> {
+ function read_bytes(write self, write output: Slice<u8>): Result<usize, encoding.DecodeError> {
+  if (output.len() == 0 || self.at == self.data.len()) { return Ok(0); }
+  output[0] = self.data[self.at]; self.at += 1; return Ok(1);
+ }
+ function read_vectored(write self, write output: Slice<Slice<u8>>): Result<usize, encoding.DecodeError> { return self.read_bytes(write output[0]); }
+}
+function decode<C: encoding.DecodeCodec<encoding.DecodeError, encoding.Utf8Text>>(read input: Slice<u8>, move codec: C): void {
+ let output: [u8] = [0];
+ let decoder = try codecs.Decoder<Reader,C,encoding.DecodeError,encoding.Utf8Text>.new(Reader(input,0),codec,4) else { return; };
+ let step = try decoder.decode(write output) else { return; };
+ println(output[0]);
+}
+function main(): void { let input: [u8] = [65]; decode(input,codecs.Utf8Decoder.new()); }

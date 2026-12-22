@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0313
+// Phase 52 (`unknown`, design §2.6): a box has no textual form - the concrete
+// type is a runtime fact and `print` formats statically. `is`/`try_cast` are the
+// ways out; printing an `unknown` value is refused at check time, not left to
+// codegen.
+function main(): void {
+    let u: unknown = 1;
+    println(u);
+}

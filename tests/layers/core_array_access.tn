@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 50 I4 (§5.5) with the Phase 41 rev 8 view form: `Array<T>.get` is the
+// bounds-checked borrowed read and `Array<T>.iter` the borrowed cursor, whose
+// `next` yields each element as a view. The element bindings own nothing, so the
+// array's own drop glue releases every element exactly once.
+import alloc.array;
+import core.ops;
+
+struct Item {
+    id: i32,
+}
+
+Item implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a = alloc.array.Array<Item>.new();
+    a.push(Item(4));
+    a.push(Item(5));
+    a.push(Item(6));
+    match (a.get(1)) {
+        some(v) => { print(v.id); },
+        none => { print(0); },
+    }
+    match (a.get(9)) {
+        some(v) => { print(9); },
+        none => { print(1); },
+    }
+    for v of a.iter() {
+        print(v.id);
+    }
+    let write it = a.iter();
+    while (let x = it.next()) {
+        print(x.id);
+    }
+    print(7);
+}

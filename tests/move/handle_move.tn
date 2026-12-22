@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 25: moving a class handle transfers ownership to the new binding.
+
+class Counter {
+    n: i32,
+}
+
+function main(): void {
+    let a = Counter(0);
+    a.n = 5;
+    let b = move(a);
+    print(b.n);
+}

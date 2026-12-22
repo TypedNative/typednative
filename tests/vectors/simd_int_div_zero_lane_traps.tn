@@ -1,0 +1,9 @@
+//@ runtime-fail
+// A30-11 (Phase 30 rev 8): an integer vector `/` (or `%`) with any zero divisor lane traps,
+// as the scalar division does. Only the third lane is zero here.
+function main(): void {
+    let n: simd<i32, 4> = simd(8, 9, 10, 11);
+    let d: simd<i32, 4> = simd(2, 3, 0, 1);
+    let q = n / d;
+    print(q[0]);
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 50 §3.2/§9.5#9 (operator absence): a user enum does not gain `==`
+// dispatch; enum equality is spelled with `match` or the `Equatable` protocol
+// (phase-24 rev 11). Bare `==` on an enum used to be accepted by the checker
+// and then break in codegen (E0803/E0702).
+
+enum E {
+    A,
+    B,
+}
+
+function main(): void {
+    let x = E.A;
+    let y = E.B;
+    print(x == y);
+}

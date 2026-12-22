@@ -1,0 +1,23 @@
+//@ run-pass
+// RC-23: a fixed-array element store (`a[i] = v`) is now represented in MIR
+// (the bounds-checked `Rvalue::IndexSet` with a **local** array base) and writes
+// the element on both backends. It used to be dropped silently, then refused
+// with E9002. A runtime index is bounds-checked against the static length `N`.
+
+function main(): void {
+    // A constant index.
+    let a: [i32; 3] = [1, 2, 3];
+    a[1] = 99;
+    print(a[0]); print(a[1]); print(a[2]);
+
+    // A runtime index (a `for` loop counter) writes every element.
+    let b: [i32; 4] = [0, 0, 0, 0];
+    for i in 0..4 { b[i] = i + 10; }
+    for i in 0..4 { print(b[i]); }
+
+    // The index may be any integer width.
+    let c: [i64; 3] = [1, 2, 3];
+    let k: u8 = 2;
+    c[k] = 42;
+    print(c[2]);
+}

@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a call-result owner is a root; a view of a field of
+// a local that came from a call derives from that local, so returning it would
+// outlive the local's block. The call-result root is what the view analysis
+// needed (before it, `h` was rootless and the view escaped).
+struct H { xs: [i32] }
+
+function make(): H { return H { xs: [1, 2] }; }
+
+function f(): Slice<i32> {
+    let h = make();
+    return h.xs;
+}
+
+function main(): void {
+    println(f()[0]);
+}

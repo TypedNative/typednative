@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 55 §2.2 item 2 / L9 (rev 17): `for type F of P.Fields` at item position
+// repeats the body once per *field type*, with the element written in place of
+// the loop name. Here both field types get the interface.
+interface Described {
+    function describe(read self): i32;
+}
+
+struct Pair {
+    a: i32,
+    b: i64,
+}
+
+for type F of Pair.Fields {
+    F implements Described {
+        function describe(read self): i32 {
+            return 1;
+        }
+    }
+}
+
+function main(): void {
+    print(Pair(3, 4).a.describe());
+    println(Pair(3, 4).b.describe());
+}

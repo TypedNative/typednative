@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0307
+// `try` on a target that is neither `Result<T,E>` nor `T?`.
+function f(): i32 {
+    let x = try 1 else return;
+    return x;
+}

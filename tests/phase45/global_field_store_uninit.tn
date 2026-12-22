@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 increment 8 (G12): a program-storage field write lowers as a
+// read-modify-write, so writing a field of `Uninitialized` storage reads it
+// first — the read must be preceded by a whole-value initialization
+// (increment 4's definite-initialization rule applies to the load).
+
+struct P { v: i32, w: i32, }
+
+let cell: P;
+
+function main(): void {
+    cell.v = 5;
+    print(cell.v);
+}

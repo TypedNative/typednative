@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 49 §3.7: the per-instance layout check rejects only an `@opaque`
+// argument; a complete concrete record still answers `size_of<T>()`.
+struct Pair { a: i32, b: i32 }
+
+function bytes<T>(): u64 {
+    return size_of<T>();
+}
+
+function main(): void {
+    print(bytes<Pair>());
+}

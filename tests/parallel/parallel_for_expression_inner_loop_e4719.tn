@@ -1,0 +1,24 @@
+//@ compile-fail
+//~ ERROR E4719
+// Phase 47 increment H1: only an iteration-level residual is a failure of the iteration. A residual
+// inside an inner loop would have to end the iteration from within that loop, so it stays E4719.
+import alloc.array;
+import std.parallel.ParallelFailure;
+
+function work(i: i32): Result<i32, i32> {
+    return Ok(i);
+}
+
+function run(): Result<void, ParallelFailure<i32>> {
+    let r = parallel for i in 0..50 {
+        let k = 0;
+        while (k < 2) {
+            let v = try work(i) else return;
+            k = k + 1;
+        }
+    };
+    return r;
+}
+
+function main(): void {
+}

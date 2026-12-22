@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 45 increment 8 (G12): tuple and array-literal globals. An array
+// literal's language type is a slice (`[]T`), so its storage contents are
+// slice-shaped in both backends. Both values are `NeedsDrop` (the tuple
+// holds a `string`, the literal is a slice), so each is `move`d out of
+// program storage before normal exit — the design §20 shutdown discharge.
+
+let pair = (7, "seven");
+let nums = [11, 22, 33];
+
+function main(): void {
+    print(pair.0);
+    print(pair.1);
+    print(nums[1]);
+    let taken_pair = move pair;
+    let taken_nums = move nums;
+}

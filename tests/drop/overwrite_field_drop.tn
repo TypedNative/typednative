@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b): assigning to a struct field drops the replaced
+// value after the right-hand side is evaluated and before the store. The old field
+// value (Handle 1) drops at the store ("1"), then the print ("9"), then the new field
+// value (Handle 2) at the scope end ("2"). Before this rule the old value was never
+// dropped: "92".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct W { h: Handle }
+
+function main(): void {
+    let write w = W(Handle(1));
+    w.h = Handle(2);
+    print(9);
+}

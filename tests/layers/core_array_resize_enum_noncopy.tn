@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E4804
+// `Array<T>.resize` copies its fill value only when `T.Copyable`. An enum whose
+// payload owns storage is not `Copyable` (P36.2.16 / RC-22), so it is refused the
+// same way a destructor-carrying struct is (`core_array_resize_noncopy.tn`).
+// (S17: a `string` payload is `Copyable` now, so the owning payload is a
+// destructor-carrying struct.)
+import core.ops;
+import alloc.array;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+enum E {
+    A(Name),
+    B(i32),
+}
+
+function main(): void {
+    let write a = array.Array<E>.new();
+    a.resize(2, E.A(Name("hi")));
+}

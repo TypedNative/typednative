@@ -1,0 +1,6 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 rev 15 (S20): a re-exporting module. It publishes `Shared` under the
+// *defining* module's identity (Phase 43 rev 15), which is what makes the pack's
+// activation follow the name and not this module.
+export import re_export_owner.Shared;

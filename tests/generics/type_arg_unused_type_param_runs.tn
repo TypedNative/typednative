@@ -1,0 +1,11 @@
+//@ run-pass
+// A22-10: the same position given a *type* is fine, even when the parameter is unused: the
+// instance is laid out from the used parameters only.
+export struct W<T, N> {
+    v: T,
+}
+
+function main(): void {
+    let a: W<i32, i32> = W<i32, i32>(9);
+    print(a.v);
+}

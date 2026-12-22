@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E2801
+// Phase 24 rev 23 (A24-04): a free function whose first parameter does not accept the receiver is
+// not a UFCS candidate; the call keeps the ordinary "no method" error.
+struct S {
+    x: i32,
+}
+
+struct T {
+    y: i32,
+}
+
+function show(read s: S): i32 {
+    return s.x + 1;
+}
+
+function main(): void {
+    let t = T(1);
+    print(t.show());
+}

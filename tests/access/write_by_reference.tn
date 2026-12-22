@@ -1,0 +1,25 @@
+//@ run-pass
+// `write` parameters and `write self` receivers are passed by reference, so
+// mutation propagates to the caller.
+
+struct Counter {
+    n: i32,
+}
+
+function bump(write c: Counter): void {
+    c.n = c.n + 1;
+}
+
+extension Counter {
+    function inc(write self): void {
+        self.n = self.n + 1;
+    }
+}
+
+function main(): void {
+    let c = Counter(0);
+    bump(c);
+    c.inc();
+    c.inc();
+    print(c.n);
+}

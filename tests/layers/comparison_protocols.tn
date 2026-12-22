@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 50 I2 §3.2/§9.1: the comparison/equality protocols `Equatable` and
+// `Comparable` are ordinary always-importable interfaces resolved by nominal
+// `implements` conformance and Phase 24 static method dispatch. `Ordering` is
+// returned by `compare` and is prelude-active, so it is written unqualified
+// even though `Equatable`/`Comparable` require importing `core.cmp`. No
+// operator overloading is involved: comparison is by `.equals(...)`/
+// `.compare(...)` only.
+
+import core.cmp;
+
+struct P {
+    x: i32,
+}
+
+P implements cmp.Equatable {
+    function equals(read self, read other: Self): bool {
+        return self.x == other.x;
+    }
+}
+
+P implements cmp.Comparable {
+    function compare(read self, read other: Self): Ordering {
+        if (self.x < other.x) {
+            return Ordering.Less;
+        }
+        if (self.x > other.x) {
+            return Ordering.Greater;
+        }
+        return Ordering.Equal;
+    }
+}
+
+function main(): void {
+    let a = P(1);
+    let b = P(2);
+    let same = a.equals(b);
+    let order = a.compare(b);
+    print(same);
+}

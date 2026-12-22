@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0314
+// CR-ty-04 / D2: a `vec<T,N>` whose total size does not fit the 32-bit layout
+// limit is rejected. `vector_like_size_align` used `saturating_mul`, so a huge
+// lane count silently saturated instead of erroring.
+
+function main(): void {
+    print(size_of<vec<i32, 4294967296>>());
+}

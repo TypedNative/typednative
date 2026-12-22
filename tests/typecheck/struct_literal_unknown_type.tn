@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0202
+// The literal's name is resolved as a *type*; a name that is not one is E0202, the
+// unknown-type code, rather than an unknown-value one.
+function main(): void {
+    let o = Nope { workers: 1 };
+    print(0);
+}

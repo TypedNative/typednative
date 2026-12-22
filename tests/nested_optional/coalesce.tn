@@ -1,0 +1,35 @@
+//@ run-pass
+// Nested optionals (A03-21, Phase 03 §5.4n): `??` unwraps ONE layer. With
+// `x: i32??` and `d: i32?` it yields `i32?`: a present-and-empty `x` gives its
+// payload `none` (the default is NOT used), and only an absent `x` gives `d`.
+// With a nested right operand it keeps the outer layer instead (`T?? ?? T??`).
+// The two forms used to be told apart by "is the result optional", which
+// miscompiled the first one whenever `T` was itself optional.
+function show(read r: i32?): void {
+    if (let q = r) { print(q); } else { print(-5); }
+}
+
+function main(): void {
+    let empty: i32? = none;
+    let seven: i32? = 7;
+    let present_empty: i32?? = empty;
+    let absent: i32?? = none;
+    show(present_empty ?? seven);
+    show(absent ?? seven);
+
+    let outer_default: i32?? = seven;
+    match (absent ?? outer_default) {
+        some(inner) => { show(inner); },
+        none => { print(-9); },
+    }
+    match (present_empty ?? outer_default) {
+        some(inner) => { show(inner); },
+        none => { print(-9); },
+    }
+
+    // The plain forms keep their meaning.
+    let plain: i32? = none;
+    print(plain ?? 4);
+    let some_plain: i32? = 6;
+    print(some_plain ?? 4);
+}

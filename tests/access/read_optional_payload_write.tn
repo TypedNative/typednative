@@ -1,0 +1,8 @@
+//@ compile-fail
+//@ error: E1001
+import alloc.array;
+function mutate(read source: array.Array<i32>?): void {
+    let values = try source else { return; };
+    values.push(7);
+}
+function main(): void {}

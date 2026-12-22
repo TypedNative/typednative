@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    let p = math.transform_point(mat3(1.0), vec<f64, 2>(1.0, 2.0));
+}

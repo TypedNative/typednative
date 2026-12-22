@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0305
+
+function main(): void {
+    let write m = mat2(1.0); m.row(0).x = 3.0;
+}

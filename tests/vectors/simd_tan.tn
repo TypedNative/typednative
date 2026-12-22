@@ -1,0 +1,13 @@
+//@ run-pass
+
+function input(): simd<f64, 2> {
+    println("once");
+    return simd<f64, 2>(0.0, 1.0);
+}
+
+function main(): void {
+    let x = tan(input());
+    let y = tan(simd<f32, 2>(1.0, 0.0));
+    println(x[0] == 0.0 && x[1] > 1.55740 && x[1] < 1.55741);
+    println(y[1] == 0.0 && y[0] > 1.55740 && y[0] < 1.55741);
+}

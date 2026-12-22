@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 rev 5 (G08): a `read`-bound receiver cannot call a `move self`
+// method either — consuming the receiver demands ownership access.
+
+struct Token {
+    id: i32,
+}
+
+extension Token {
+    function consume(move self): i32 {
+        return self.id;
+    }
+}
+
+function f(read t: Token): i32 {
+    return t.consume();
+}
+
+function main(): void {
+}

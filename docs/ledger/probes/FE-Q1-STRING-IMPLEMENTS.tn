@@ -1,0 +1,13 @@
+// FE-Q1: `string implements I` must take effect for a method call and a `T: I` bound.
+interface Named {
+    function name(read self): i32;
+}
+string implements Named {
+    function name(read self): i32 { return 7; }
+}
+function get<T: Named>(read x: T): i32 { return x.name(); }
+function main() {
+    let s = "ab";
+    print(s.name());
+    print(get(s));
+}

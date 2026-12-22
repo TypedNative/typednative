@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 40 §5.6 (A40-02): a whole-object `drop` runs for a `Live` value. A
+// `Pinned<T>` handle owns the stable-address storage `pin` allocated for its
+// pointee, so `p`'s destructor runs at the end of its scope: `print(1)` then
+// `R`'s destructor printing its field, "17". Before the fix `needs_drop_of`
+// answered `false` for `Pinned<T>` and `emit_drop_value` had no arm for it, so
+// the destructor never ran. The differential asserts byte-identical stdout on
+// both backends.
+
+import core.ops;
+
+struct R { v: i32 }
+
+R implements ops.Drop {
+    function drop(read self): void {
+        print(self.v);
+    }
+}
+
+function main(): void {
+    let p = pin(R(7));
+    print(1);
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+// Existing checker boundary: an associated call cannot yet bind block consts.
+struct Buffer<const N: usize> { values: [i32; N] }
+extension<const N: usize> Buffer<N> {
+    function count(): usize { return 0; }
+}
+function main(): void {
+    let n = Buffer<4>.count(); //~ ERROR E3506
+}

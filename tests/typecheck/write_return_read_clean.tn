@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 41 rev 13 (BLK-3 slice 1): a READ through the place bound with `let write` is plain
+// (`r` is the pointee), and a `read self` method on the same receiver forms stays accepted.
+struct B {
+    v: i32,
+}
+
+extension B {
+    trusted function vref(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.v)));
+    }
+
+    trusted function view(write self): write B {
+        return place(Ptr<B>.from_address(address_of(self)));
+    }
+
+    function peek(read self): i32 {
+        return self.v;
+    }
+}
+
+function main(): i32 {
+    let write b = B(7);
+    let write r = b.vref();
+    print(r);
+    let write v = b.view();
+    print(v.peek());
+    print(b.peek());
+    return 0;
+}

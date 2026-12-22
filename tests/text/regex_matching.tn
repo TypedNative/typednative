@@ -1,0 +1,92 @@
+//@ run-pass
+import std.regex as re;
+import alloc.string as strings;
+
+function spans(read pattern: string, read input: string, start: usize, end: usize): bool {
+    let compiled = try re.compile(pattern) else { return false; };
+    let found = try compiled.find(input) else { return false; };
+    let match_value = try found else { return false; };
+    let full = try match_value.capture(0) else { return false; };
+    return match_value.span.start == start && match_value.span.end == end
+        && full.start == start && full.end == end;
+}
+
+function no_match(read pattern: string, read input: string): bool {
+    let compiled = try re.compile(pattern) else { return false; };
+    let found = try compiled.find(input) else { return false; };
+    match (found) { some(_) => { return false; }, none => { return true; } }
+}
+
+function errors(): bool {
+    match (re.compile("a\n[z-a]")) {
+        Err(e) => {
+            if (e.offset != 4 || e.line != 2 || e.column != 3) { return false; }
+            match (e.kind) { .InvalidRange => {}, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+    match (re.compile("ab[xyz")) {
+        Err(e) => {
+            if (e.offset != 2) { return false; }
+            match (e.kind) { .UnclosedClass => {}, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+    match (re.compile("\\q")) {
+        Err(e) => { match (e.kind) { .InvalidEscape => {}, _ => { return false; } } },
+        _ => { return false; },
+    }
+    match (re.compile("a(?~b)")) {
+        Err(e) => {
+            if (e.offset != 2) { return false; }
+            match (e.kind) { .Unsupported => {}, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+    match (re.compile("(?:(?:){4096}){4096}")) {
+        Err(e) => { match (e.kind) { .LimitExceeded => {}, _ => { return false; } } },
+        _ => { return false; },
+    }
+    return true;
+}
+
+function empty_capture(): bool {
+    let compiled = try re.compile_slice(strings.string_view("(a*)()|(b)")) else { return false; };
+    if (compiled.capture_count() != 3) { return false; }
+    let found = try compiled.find("") else { return false; };
+    let match_value = try found else { return false; };
+    let item = try match_value.capture(2) else { return false; };
+    if (item.start != 0 || item.end != 0) { return false; }
+    match (match_value.capture(3)) { some(_) => { return false; }, none => {} }
+    match (match_value.capture(999)) { some(_) => { return false; }, none => {} }
+    return true;
+}
+
+function main(): i32 {
+    if (!spans("(ab|abc)", "zabc", 1, 3)) { return 1; }
+    if (!spans("(abc|ab)", "zabc", 1, 4)) { return 2; }
+    if (!spans("a.*?z", "a z z", 0, 3) || !spans("a.*z", "a z z", 0, 5)) { return 3; }
+    if (!spans("a{2,4}", "haaaa!", 1, 5) || !spans("a{2,4}?", "haaaa!", 1, 3)) { return 4; }
+    if (!spans("a{2,}b", "xaaab", 1, 5) || !spans("a{0}b", "xaab", 3, 4)) { return 5; }
+    if (!spans("^\\w+\\s\\d+$", "abc_ 12", 0, 7)) { return 6; }
+    if (!spans("\\btea\\b", "steak tea!", 6, 9) || !no_match("\\btea\\b", "steak")) { return 7; }
+    if (!spans("[^a-z\\d]+", "ab1é💡", 3, 9) || !spans("[é-ê]", "xê", 1, 3)) { return 8; }
+    if (!spans(".", "💡a", 0, 4) || !no_match(".", "\n")) { return 9; }
+    if (!spans("$", "é", 2, 2) || !no_match("^abc$", "abc\n")) { return 10; }
+    if (!spans("^(a?)*b$", "aaab", 0, 4) || !no_match("(?:a|aa)*b", "aaaaaaaaaaa")) { return 11; }
+    if (!spans("\\[x\\]\\+", "[x]+", 0, 4)) { return 12; }
+    if (!empty_capture()) { return 13; }
+    if (!errors()) { return 14; }
+    if (!spans("a\u{0}b", "xa\u{0}by", 1, 4)) { return 15; }
+    if (!spans("(|a)*", "aa", 0, 0) || !spans("(a*?)*", "aa", 0, 0)) { return 16; }
+    let repetitions = try re.compile("(a?)*") else { return 17; };
+    let on_empty = try repetitions.find("") else { return 18; };
+    let match_value = try on_empty else { return 19; };
+    let capture = try match_value.capture(1) else { return 20; };
+    if (capture.start != 0 || capture.end != 0) { return 21; }
+    if (!spans("needle(?=!)", "💡needle?needle!", 11, 17) ||
+        !spans("(?i)needle", "💡NEEDLE", 4, 10) ||
+        !spans("a\u{0}b", "💡a\u{0}b", 4, 7)) { return 22; }
+    print(1);
+    return 0;
+}

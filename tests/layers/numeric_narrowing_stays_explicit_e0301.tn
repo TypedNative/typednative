@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0301
+// P52-02: only widening is implicit. A narrower target, or a change of sign, needs a named conversion.
+function main(): void {
+    let a: i64 = 1;
+    let c: i32 = a;
+    print(c);
+}

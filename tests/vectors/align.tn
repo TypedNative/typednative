@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 32: `@align(N)` raises a struct's minimum alignment (design §25), and
+// `address_of` observes it. `@repr` is parsed and validated.
+
+@repr(C)
+@align(32)
+struct Block {
+    v: i32,
+}
+
+function main(): void {
+    let b = Block(7);
+    print(b.v);
+    print(address_of(b) % 32 == 0);
+
+    // `@align` on a bare local.
+    @align(64)
+    let c = Block(9);
+    print(c.v);
+    print(address_of(c) % 64 == 0);
+}

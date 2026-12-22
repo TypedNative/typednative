@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E1001
+// A11-04 (true positive, nested loops): `r` is read after both loops, so it is live at the
+// write in the inner loop, and the write is a mutation through a live `read`.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 2) {
+        let j = 0;
+        while (j < 2) {
+            s.x = 5;
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    print(r.x);
+}

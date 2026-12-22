@@ -1,0 +1,34 @@
+//@ run-pass
+// P52-02 (Phase 52 rev 3): the sites where an exact numeric widening is implicit besides a `let`
+// annotation, an argument and a `return`: a struct field initializer, a constructor argument, a compound
+// assignment, and the elements of an array literal whose target type is known when every element has the
+// same source type. (A literal that mixes source types, `[i32_value, i16_value]`, is still a mismatch.)
+struct Pair {
+    wide: i64,
+    ratio: f64,
+}
+
+function main(): void {
+    let a: i32 = 3;
+    let b: i32 = 4;
+    let small: i16 = 5;
+    let p = Pair(small, a);
+    let named = Pair { wide: a, ratio: b };
+    let write total: i64 = 1;
+    total += a;
+    let xs: [i64; 2] = [a, b];
+    let ys: [f64; 2] = [a, b];
+    print(p.wide);
+    print(" ");
+    print(p.ratio);
+    print(" ");
+    print(named.wide);
+    print(" ");
+    print(named.ratio);
+    print(" ");
+    print(total);
+    print(" ");
+    print(xs[0] + xs[1]);
+    print(" ");
+    print(ys[1]);
+}

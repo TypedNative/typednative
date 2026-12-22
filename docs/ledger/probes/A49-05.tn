@@ -1,0 +1,8 @@
+// A49-05 (defect): `@repr(C)` is accepted on a `const`; spec P49.2.3.3/P49.2.4.2 restricts it to ABI-positioned types.
+// Defect-time outcome: accepted (the program compiles and prints 1).
+@repr(C)
+const K: i32 = 1;
+function main(): i32 {
+    print(K);
+    return 0;
+}

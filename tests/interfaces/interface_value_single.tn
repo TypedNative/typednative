@@ -1,0 +1,94 @@
+//@ run-pass
+// Single-value coercion to an interface value (Phase 27 rev 4): `let x: I = v`,
+// assignment `x = v`, and `return v` from a function returning `I` construct the
+// `{data, itable}` fat pointer and dispatch through the itable. Class
+// implementers are heap-stable; a struct implementer confined to the frame is
+// accepted (returning one is E0301 — see interface_value_struct_return.tn).
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+class Circle {
+    r: i32,
+}
+
+class Square {
+    s: i32,
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+struct Holder {
+    shape: Shape,
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+Square implements Shape {
+    function area(read self): i32 {
+        return 10 + self.s;
+    }
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+function area_of(read s: Shape): i32 {
+    return s.area();
+}
+
+// `return` a class implementer: heap-stable `data`, escapes safely.
+function make(): Shape {
+    return Circle(2);
+}
+
+// `let` and assignment from class implementers.
+function class_let_and_assign(): i32 {
+    let s: Shape = Circle(1);
+    s = Circle(2);
+    return area_of(s);
+}
+
+// A struct implementer confined to the frame: `data` addresses a frame temp.
+function struct_confined(): i32 {
+    let r = Rect(2, 3);
+    let s: Shape = r;
+    return area_of(s);
+}
+
+// A struct implementer rebound by assignment, still confined to the frame.
+function struct_assign(): i32 {
+    let s: Shape = Rect(1, 1);
+    s = Rect(2, 2);
+    return s.area();
+}
+
+// An interface-typed field: construction and reassignment to a *different*
+// concrete implementer rebuild the whole `{data, itable}` pair (the itable must
+// not go stale).
+function field_reassign(): i32 {
+    let h = Holder(Circle(1));
+    let first = h.shape.area();
+    h.shape = Square(5);
+    return first * 100 + h.shape.area();
+}
+
+function main(): void {
+    print(area_of(make()));
+    print(class_let_and_assign());
+    print(struct_confined());
+    print(struct_assign());
+    print(area_of(Rect(2, 5)));
+    print(field_reassign());
+}

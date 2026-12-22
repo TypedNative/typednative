@@ -1,0 +1,33 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    let half_pi = math.PI / 2.0;
+    let quarter_pi = math.PI / 4.0;
+    println(abs(math.asin(1.0) - half_pi) < 1.0e-15 && abs(math.asin(-1.0) + half_pi) < 1.0e-15);
+    println(abs(math.acos(-1.0) - math.PI) < 1.0e-15 && math.acos(1.0) == 0.0);
+    println(abs(math.atan(-1.0) + quarter_pi) < 1.0e-15);
+    println(math.is_nan(math.asin(1.0001)) && math.is_nan(math.acos(-1.0001)));
+    println(math.signbit(math.asin(-0.0)) && math.signbit(math.atan(-0.0)));
+    // atan2 takes y first. Unequal coordinates expose swapped arguments.
+    println(abs(math.atan2(1.0, 2.0) - 0.4636476090008061) < 1.0e-15);
+    println(abs(math.atan2(1.0, -1.0) - 3.0 * quarter_pi) < 1.0e-15);
+    println(abs(math.atan2(-1.0, -1.0) + 3.0 * quarter_pi) < 1.0e-15);
+    println(abs(math.atan2(-1.0, 1.0) + quarter_pi) < 1.0e-15);
+    println(math.signbit(math.atan2(-0.0, 0.0)) && !math.signbit(math.atan2(0.0, 0.0)));
+    println(abs(math.atan2(0.0, -0.0) - math.PI) < 1.0e-15);
+    println(abs(math.atan2(-0.0, -0.0) + math.PI) < 1.0e-15);
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.atan(inf) == half_pi && math.atan(-inf) == -half_pi);
+    println(abs(math.atan2(inf, inf) - quarter_pi) < 1.0e-15);
+    println(math.is_nan(math.atan2(nan, 1.0)) && math.is_nan(math.atan2(1.0, nan)));
+    println(math.is_nan(math.asin(nan)) && math.is_nan(math.acos(nan)) && math.is_nan(math.atan(nan)));
+    let x: f32 = 0.5;
+    let a: f32 = math.asin(x);
+    let b: f32 = math.acos(x);
+    let c: f32 = math.atan(x);
+    let d: f32 = math.atan2(x, -x);
+    println(abs(a - 0.52359878) < 1.0e-6 && abs(b - 1.04719755) < 1.0e-6);
+    println(abs(c - 0.46364761) < 1.0e-6 && abs(d - 2.35619449) < 1.0e-6);
+}

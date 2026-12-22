@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 03 §5.4n: a `some` left operand yields its payload, and the right
+// operand is NOT evaluated. `rhs` prints "rhs" when called, so the expected
+// output `7` proves laziness: a non-lazy lowering would also print `rhs99`.
+function rhs(): i32 {
+    print("rhs");
+    return 99;
+}
+
+function main(): void {
+    let s: i32? = 7;
+    print(s ?? rhs());
+}

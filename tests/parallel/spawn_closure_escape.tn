@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 17 §5.2 (P17.5.2f, A17-02): a closure let-bound in the frame and *used*
+// inside a `spawn`/`concurrent` body must be classified escaping, exactly as a
+// use inside a `parallel` body already is. The scan used to skip the spawn body
+// (`_ => {}`), so `show` stayed non-escaping and captured `s` by reference; the
+// reassignment of `s` was then visible to the spawned `show` (output `bb`).
+// With the body seen, `show` captures `s` by move and reads its own copy `a`
+// (output `ab`).
+
+function take(f: function() -> void): void {
+    f();
+}
+
+function main(): void {
+    let s = "a";
+    let show = () => {
+        print(s);
+    };
+    s = "b";
+    concurrent {
+        spawn {
+            take(show);
+        };
+    }
+    print(s);
+}

@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 45 increment 3: a `static` inside a generic function has one distinct
+// storage instance per substitution; two instantiations are independent.
+
+struct A { v: i32 }
+struct B { v: i32 }
+
+function tick<T>(tag: T): i32 {
+    static let n: i32 = 0;
+    n += 1;
+    return n;
+}
+
+function main(): void {
+    print(tick(A(0)));
+    print(tick(B(0)));
+    print(tick(A(0)));
+    print(tick(B(0)));
+}

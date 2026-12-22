@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 22 (transitive monomorphization): a generic body may call another
+// generic function with its own parameter as the type argument. The checker
+// records that call site with a `Param` substitution, which can never be
+// emitted; MIR discovers the concrete instantiation from the instantiations
+// that actually exist (`inner<T>(x)` inside `outer<T>` becomes
+// `inner<i32>` when `outer<i32>` is emitted) and gives it a body, so a
+// still-parametric instantiation gets none.
+
+function inner<T>(x: T): T {
+    return x;
+}
+
+function outer<T>(x: T): T {
+    return inner<T>(x);
+}
+
+function main(): void {
+    print(outer<i32>(7));
+    let v = inner<u64>(9);
+    print(v);
+}

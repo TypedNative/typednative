@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): a non-view result from a view of a literal
+// temporary is legal; the call happens while the temporary is alive.
+
+function head(read s: Slice<i32>): Slice<i32> {
+    return s;
+}
+
+function count(read s: Slice<i32>): usize {
+    return s.len();
+}
+
+function main(): void {
+    print(count(head([1, 2, 3])));
+    print(" ");
+    print(count(head([1, 2, 3])) == 0);
+    print(" ");
+    print(head([1, 2, 3])[0]);
+}

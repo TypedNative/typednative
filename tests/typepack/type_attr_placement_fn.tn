@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E3606
+@fixed_address
+function f(): i32 {
+    return 1;
+}
+
+function main(): i32 {
+    print(f());
+    return 0;
+}

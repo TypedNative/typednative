@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 03 rev: `value is .Variant` names a variant of the scrutinee's own enum.
+enum Shape { Circle(i32), Square, Tri }
+
+function main(): void {
+    let s = Shape.Circle(1);
+    print(s is .Circle); print(s is .Square); print(s is Shape.Circle);
+    if (s is .Circle) { print("y"); }
+}

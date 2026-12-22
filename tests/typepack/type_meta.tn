@@ -1,0 +1,46 @@
+//@ run-pass
+// Compile-time `TypeMeta<T>` field/interface introspection.
+
+struct Entity {
+    id: i64,
+    name: i32,
+}
+
+struct Wrap<T> {
+    v: T,
+}
+
+interface Tagged {
+    function tag(read self): i32;
+}
+
+struct Sprite {
+    tex: i32,
+}
+
+Sprite implements Tagged {
+    function tag(read self): i32 {
+        return self.tex;
+    }
+}
+
+struct Query<...Ts> {}
+
+function describe<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+        print(T.field_count());
+        print(T.field_name(0));
+        print(T.field_type_name(0));
+    }
+}
+
+function main(): void {
+    let q = Query<Entity, Sprite, i32>();
+    describe(q);
+    print(Wrap<i32>.field_type_name(0));
+    print(Wrap<Wrap<i32>>.field_count());
+    print(Sprite.interface_count());
+    print(Sprite.interface_name(0));
+    print(Sprite.field_name(7));
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b): a field store whose source is a local drops the
+// replaced field value (Handle 1) before the store, as it does for a constructed value.
+// The source `h` is moved into the field, so Handle 2 is not dropped twice ("192").
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct W { h: Handle }
+
+function main(): void {
+    let write w = W(Handle(1));
+    let h = Handle(2);
+    w.h = h;
+    print(9);
+}

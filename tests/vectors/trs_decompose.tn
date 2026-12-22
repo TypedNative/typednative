@@ -1,0 +1,52 @@
+//@ run-pass
+
+import std.math;
+
+function round_trip(axis: vec3, angle: f32, scale: vec3): bool {
+    let q = try math.Quat.from_axis_angle(axis, angle) else { return false; };
+    let t = vec3(4.0, -5.0, 6.0);
+    let m = math.compose_trs(t, q, scale);
+    let parts = try math.decompose_trs(m) else { return false; };
+    let restored = parts.to_mat4();
+    let tol = math.tolerance().absolute(0.00001).relative(0.00001);
+    return parts.translation == t && parts.scale.y > 0.0 && parts.scale.z > 0.0
+        && math.approx_equal(math.determinant(parts.rotation.to_mat3()), 1.0, tol)
+        && math.approx_equal(restored[0], m[0], tol)
+        && math.approx_equal(restored[1], m[1], tol)
+        && math.approx_equal(restored[2], m[2], tol) && restored[3] == m[3];
+}
+
+function main(): void {
+    let s = vec3(2.0, 3.0, 4.0);
+    let a = vec3(1.0, 2.0, -3.0);
+    println(round_trip(a, 0.0, s));
+    println(round_trip(a, 1.25, s));
+    println(round_trip(a, -2.5, vec3(2.0,-3.0,4.0)));
+    println(round_trip(a, 2.7, -s));
+    println(round_trip(a, 0.3, vec3(-2.0,3.0,-4.0)));
+    println(round_trip(vec3(1.0,0.0,0.0), math.PI_F32, s));
+    println(round_trip(vec3(0.0,1.0,0.0), math.PI_F32, s));
+    println(round_trip(vec3(0.0,0.0,1.0), math.PI_F32, s));
+    let mirror = math.compose_trs(a, math.Quat.identity(), vec3(2.0,3.0,-4.0));
+    let parts = math.decompose_trs(mirror) ?? math.Trs.identity();
+    println(parts.scale == vec3(-2.0,3.0,4.0) && parts.translation == a);
+    let flat = math.compose_trs(a.xy, 1.2, vec2(5.0,-8.0));
+    let planar = math.decompose_trs(flat) ?? math.PlanarTrs.identity();
+    println(planar.translation == a.xy && math.approx_equal(planar.scale, vec2(-5.0,8.0)));
+    let rebuilt = planar.to_mat3();
+    let tol = math.tolerance().absolute(0.000005);
+    println(math.approx_equal(flat[0], rebuilt[0], tol) && math.approx_equal(flat[1], rebuilt[1], tol));
+    let axis = vec<f64, 3>(1.0, -2.0, 3.0);
+    let q = math.Quat64.from_axis_angle(axis, math.PI - 1.0e-11) ?? math.Quat64.identity();
+    let scales = vec<f64, 3>(1.0e-280, 1.0e280, 1.0);
+    let wide = math.compose_trs(axis, q, scales);
+    let result = math.decompose_trs(wide) ?? math.Trs64.identity();
+    println(result.translation == axis && length(result.rotation.rotate(axis) - q.rotate(axis)) < 1.0e-13);
+    println(abs(result.scale.x / scales.x - 1.0) < 1.0e-14 && abs(result.scale.y / scales.y - 1.0) < 1.0e-14);
+    let restored = result.to_mat4();
+    println(length((restored[0] - wide[0]) / scales.x) < 1.0e-13);
+    println(length((restored[1] - wide[1]) / scales.y) < 1.0e-13);
+    let d = math.compose_trs(axis.xy, -0.75, scales.xy);
+    let dr = math.decompose_trs(d) ?? math.PlanarTrs64.identity();
+    println(dr.translation == axis.xy && abs(dr.rotation + 0.75) < 1.0e-14);
+}

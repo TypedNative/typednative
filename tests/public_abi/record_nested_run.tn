@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 53 §2.15: a public record may hold `bool` fields (one byte, 0 or 1, any
+// other inbound byte terminates) and other public records inline.
+
+@repr(public)
+struct Flag { ok: bool, n: i32 }
+
+@repr(public)
+struct Wrap { x: i32, f: Flag }
+
+@abi("demo.records", major = 1)
+extern(public) function wrap_n(read w: Wrap): i32 {
+    if (w.f.ok) { return w.f.n + w.x; }
+    return -1;
+}
+
+@abi("demo.records", major = 1)
+extern(public) function make(read n: i32): Wrap { return Wrap(n, Flag(n > 0, 5)); }
+
+function main(): void {
+    print(wrap_n(make(4)));
+    print("\n");
+    print(wrap_n(make(-1)));
+    print("\n");
+}

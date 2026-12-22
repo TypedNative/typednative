@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 33 §13 / Phase 42 §14: `target.<fact>` are compile-time constants of the configured
+// target. They are usable in a `const` initializer, a static `if`, a `when` predicate (statement
+// and item position) and as plain values. Only the facts that the two v1 profiles share are
+// printed, so the expected output does not depend on the host.
+const BITS: usize = target.pointer_bits;
+const IS_LITTLE: bool = target.endian == "little";
+
+when (target.pointer_bits == 64) {
+    function width(): i32 { return 64; }
+} else {
+    function width(): i32 { return 32; }
+}
+
+function main(): void {
+    println(BITS);
+    println(target.endian);
+    println(width());
+    if (IS_LITTLE) { println("little"); } else { println("big"); }
+    if (target.pointer_bits == 64 && target.endian != "big") { println("wide"); } else { println("narrow"); }
+    when (target.os == "windows" || target.os == "linux") { println("v1 os"); } else { println("other os"); }
+    // The value is a plain `string` / `usize`.
+    let os: string = target.os;
+    let bits: usize = target.pointer_bits;
+    println(bits + 0);
+    println(os == target.os);
+}

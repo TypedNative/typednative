@@ -1,0 +1,97 @@
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_happy_connect(records: usize, count: i64, deadline: i64, token: i64): i64;
+
+@effect_ceiling("none")
+extern(native) function tn_net_async_happy_connect_task(records: usize, count: i64, deadline: i64, token: i64): usize;
+
+export extension NetAuthorityHappyEyeballs for NetAuthority {
+    function connect_happy(read self, read candidates: Slice<SocketAddr>): Result<TcpStream, NetError> {
+        return self.connect_happy_until(candidates, time.Deadline.never());
+    }
+    trusted function connect_happy_until(read self, read candidates: Slice<SocketAddr>, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return self.connect_candidates(candidates, deadline, 0);
+    }
+    trusted function connect_happy_cancellable(read self, read candidates: Slice<SocketAddr>, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return self.connect_candidates(candidates, deadline, token.handle);
+    }
+    function connect_host_happy(read self, name: string, port: u16): Result<TcpStream, NetError> {
+        return self.connect_host_happy_until(name, port, time.Deadline.never());
+    }
+    function connect_host_happy_until(read self, name: string, port: u16, deadline: time.Deadline): Result<TcpStream, NetError> {
+        let candidates = try self.resolve_until(name, port, deadline) else (let e) { return Err(e); };
+        return self.connect_happy_until(candidates.slice(), deadline);
+    }
+    function connect_host_happy_cancellable(read self, name: string, port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        let candidates = try self.resolve_cancellable(name, port, token, deadline) else (let e) { return Err(e); };
+        return self.connect_happy_cancellable(candidates.slice(), token, deadline);
+    }
+    @trusted_access
+    trusted function connect_candidates(read self, read candidates: Slice<SocketAddr>, deadline: time.Deadline, token: i64): Result<TcpStream, NetError> {
+        let packed = try pack_happy_candidates(self.policy, candidates) else (let e) { return Err(e); };
+        let count = try try_cast<i64>(packed.len() / 24) else { return Err(NetError.InvalidInput); };
+        let view = packed.slice();
+        let result = tn_net_happy_connect(address_of(view[0]), count, deadline.nanos, token);
+        if (result < 0) { return Err(net_error(result)); }
+        return Ok(TcpStream(net_pointer(result), false));
+    }
+}
+
+@trusted_access
+trusted function pack_happy_candidates(policy: i64, read candidates: Slice<SocketAddr>): Result<array.Array<u8>, NetError> {
+    if (candidates.len() == 0 || candidates.len() > 32) { return Err(NetError.InvalidInput); }
+    let records = array.Array<u8>.new();
+    for candidate of candidates {
+        if (candidate.port == 0 || !canonical_address(candidate)) { return Err(NetError.InvalidInput); }
+        match (check_endpoint(policy, 1, candidate, false)) {
+            Ok(_) => {
+                let bytes = candidate.address_bytes();
+                for value of bytes.slice() { records.push(value); }
+                let port: u64 = candidate.port;
+                let scope: u64 = candidate.scope;
+                records.push(byte_at(port, 7)); records.push(byte_at(port, 6));
+                let family: u8 = 4;
+                if (family_code(candidate.family) == 6) { family = 6; }
+                records.push(family); records.push(0);
+                records.push(byte_at(scope, 7)); records.push(byte_at(scope, 6));
+                records.push(byte_at(scope, 5)); records.push(byte_at(scope, 4));
+            },
+            Err(.PermissionDenied) => {},
+            Err(e) => { return Err(e); },
+        }
+    }
+    if (records.len() == 0) { return Err(NetError.PermissionDenied); }
+    return Ok(records);
+}
+
+export extension NetAuthorityAsyncHappyEyeballs for NetAuthority {
+    async function connect_happy_async(read self, read candidates: Slice<SocketAddr>): Result<TcpStream, NetError> {
+        return await self.connect_happy_async_until(candidates, time.Deadline.never());
+    }
+    trusted async function connect_happy_async_until(read self, read candidates: Slice<SocketAddr>, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return await self.connect_candidates_async(candidates, deadline, 0);
+    }
+    trusted async function connect_happy_async_cancellable(read self, read candidates: Slice<SocketAddr>, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return await self.connect_candidates_async(candidates, deadline, token.handle);
+    }
+    async function connect_host_happy_async(read self, name: string, port: u16): Result<TcpStream, NetError> {
+        return await self.connect_host_happy_async_until(name, port, time.Deadline.never());
+    }
+    async function connect_host_happy_async_until(read self, name: string, port: u16, deadline: time.Deadline): Result<TcpStream, NetError> {
+        let candidates = try await self.resolve_async_until(name, port, deadline) else (let e) { return Err(e); };
+        return await self.connect_happy_async_until(candidates.slice(), deadline);
+    }
+    async function connect_host_happy_async_cancellable(read self, name: string, port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        let candidates = try await self.resolve_async_cancellable(name, port, token, deadline) else (let e) { return Err(e); };
+        return await self.connect_happy_async_cancellable(candidates.slice(), token, deadline);
+    }
+    @trusted_access
+    trusted async function connect_candidates_async(read self, read candidates: Slice<SocketAddr>, deadline: time.Deadline, token: i64): Result<TcpStream, NetError> {
+        let packed = try pack_happy_candidates(self.policy, candidates) else (let e) { return Err(e); };
+        let count = try try_cast<i64>(packed.len() / 24) else { return Err(NetError.InvalidInput); };
+        let view = packed.slice();
+        let task = native_async_result(tn_net_async_happy_connect_task(address_of(view[0]), count, deadline.nanos, token));
+        let result = await task;
+        if (result.value < 0) { return Err(async_error(result.value, result.code)); }
+        return Ok(TcpStream(net_pointer(result.value), false));
+    }
+}

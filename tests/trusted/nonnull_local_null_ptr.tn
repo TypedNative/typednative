@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4004
+trusted function invalid(): NonNull<i32> {
+    let p = Ptr<i32>.from_address(0);
+    let q = p;
+    return NonNull<i32>.from_ptr_unchecked(q);
+}
+
+function main(): void {}

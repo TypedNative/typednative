@@ -1,0 +1,4 @@
+function main(): void {
+    let greeting: string = "hi " + "there";
+    print(greeting);
+}

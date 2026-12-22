@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I5 `is`): an interface value's
+// `is` test names one instance. `Box<i32>` and `Box<bool>` are distinct objects
+// with distinct interface tables, so each matches only its own class.
+
+interface Getter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): i32;
+}
+
+class Box<T> {
+    v: T,
+}
+
+Box<T> implements Getter {
+    function get(read self): i32 {
+        return 3;
+    }
+}
+
+function main(): void {
+    let a: Getter = Box<i32>(1);
+    let b: Getter = Box<bool>(true);
+    print(a.get());
+    print(b.get());
+    if (a is Box<i32>) { print(1); } else { print(0); }
+    if (a is Box<bool>) { print(1); } else { print(0); }
+    if (b is Box<bool>) { print(1); } else { print(0); }
+    if (b is Box<i32>) { print(1); } else { print(0); }
+}

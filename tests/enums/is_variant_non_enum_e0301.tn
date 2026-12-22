@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0301
+// A03-20 / Phase 03 section 5.7: `is Enum.Variant` tests the tag of an enum
+// value, so the scrutinee must be that enum, not a scalar.
+
+enum Shape {
+    Circle(i32),
+    Dot,
+}
+
+function main(): void {
+    let x: i32 = 1;
+    if (x is Shape.Dot) { print(1); }
+}

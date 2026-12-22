@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4924
+// Phase 49 §2.6: only an `extern(C)`/`extern(native)` function item materializes
+// as a function-pointer value. An ordinary Internal-ABI function item is a
+// closure needing a hidden environment and remains E4924.
+
+function add_one(read x: i32): i32 { return x + 1; }
+
+function main(): void {
+    let f: function(i32) -> i32 = add_one;
+    print(f(1));
+}

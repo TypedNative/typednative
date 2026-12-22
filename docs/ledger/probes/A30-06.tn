@@ -1,0 +1,10 @@
+// A30-06 (impl-defect, media): an out-of-range vec swizzle is E0206, not the
+// Phase 30 E3004. Defect outcome: `rejects:E0206`.
+// CLOSED 2026-10-18 (ty/check.rs): a bad component/swizzle on a `vec` is now the
+// specific E3004 (Phase 30 §7), so this probe is `rejects:E3004`. The probes.tsv
+// cell keeps the defect-time `rejects:E0206`.
+function main(): i32 {
+    let v = vec3(1.0, 2.0, 3.0);
+    print(v.xq);
+    return 0;
+}

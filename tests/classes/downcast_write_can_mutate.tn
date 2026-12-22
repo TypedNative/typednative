@@ -1,0 +1,33 @@
+//@ run-pass
+// A52-10 (phase-52 §48): the other half of the rule — a `write` operand **may** be
+// mutated through the downcast, because the view is writable. `mutate` sets `tag`
+// to 9 through `some(c)` and `main` reads it back (9), so the check is not simply
+// refusing every downcast store.
+
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+class Cat implements Pet {
+    tag: i32,
+
+    function pet_id(read self): i32 {
+        return 7;
+    }
+}
+
+function mutate(write p: Pet): void {
+    match (try_cast<Cat>(p)) {
+        some(c) => { c.tag = 9; },
+        none => { },
+    }
+}
+
+function main(): void {
+    let write c: Pet = Cat(1);
+    mutate(c);
+    match (try_cast<Cat>(c)) {
+        some(x) => { print(x.tag); },
+        none => { print(0); },
+    }
+}

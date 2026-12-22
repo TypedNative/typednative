@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 03 §5.4n: with an `i32?` left operand the right operand must be `i32`
+// or `i32?`; `string` is the ordinary mismatch E0301 (`??` is not a widening
+// site).
+function main(): void {
+    let n: i32? = none;
+    print(n ?? "wrong"); //~ ERROR E0301
+}

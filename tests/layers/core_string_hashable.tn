@@ -1,0 +1,50 @@
+//@ run-pass
+// Phase 50 §3.5: the string half of the v1 implementer set. `StringSlice` and
+// the owning `String` conform to `Equatable`/`Hashable` through their bytes, so
+// two independently built views are equal and hash alike, an owning string and
+// its view agree on both, and `String` works as a `Map` key: the lookup key is a
+// distinct allocation with the same bytes.
+import alloc.string;
+import alloc.collections;
+import core.hash;
+import core.cmp;
+
+function main(): void {
+    match (alloc.string.StringSlice.from_utf8([0x61, 0x62])) {
+        Ok(a) => {
+            match (alloc.string.StringSlice.from_utf8([0x61, 0x62])) {
+                Ok(b) => {
+                    print(a.equals(b));
+                    let write h1 = hash.DefaultHasher(0);
+                    let write h2 = hash.DefaultHasher(0);
+                    a.hash(h1);
+                    b.hash(h2);
+                    print(h1.finish() == h2.finish());
+                    let sa = a.to_string();
+                    let sb = b.to_string();
+                    print(sa.equals(sb));
+                    let write h3 = hash.DefaultHasher(0);
+                    sa.hash(h3);
+                    print(h3.finish() == h1.finish());
+                    let write m = alloc.collections.Map<alloc.string.String, i32>.new();
+                    m.insert(sa, 10);
+                    print(m.contains_key(sb));
+                    match (m.get(sb)) {
+                        some(v) => {
+                            print(v);
+                        },
+                        none => {
+                            print(0);
+                        },
+                    }
+                },
+                Err(e) => {
+                    print(8);
+                },
+            }
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

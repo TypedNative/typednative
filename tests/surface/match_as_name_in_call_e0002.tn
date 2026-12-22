@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0002
+// A01-18: `match` in an expression position without `(value) { ... }` is one E0002 that ends
+// the parse. It used to read arms from whatever followed and never terminate.
+function main(): void { print(match); }

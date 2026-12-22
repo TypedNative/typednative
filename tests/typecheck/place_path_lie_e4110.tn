@@ -1,0 +1,19 @@
+//@ compile-fail
+// BLK-3 slice 3 (Phase 41 rev 15): the declaration is held to its path - `place(..)` must be
+// rooted at `self.vel`, not at another field.
+struct Vel {
+    x: i32,
+}
+
+struct Row {
+    vel: Ptr<Vel>,
+    other: Ptr<Vel>,
+}
+
+extension Row {
+    trusted function velocity(write self.vel): write Vel {
+        return place(self.other); //~ ERROR E4110
+    }
+}
+
+function main(): void {}

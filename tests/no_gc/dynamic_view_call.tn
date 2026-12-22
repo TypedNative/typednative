@@ -1,0 +1,8 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 rev 12: all resolved targets must prove non-retention.
+interface Sink { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function put(read self, read data: Slice<u8>): void; }
+struct Safe {}
+Safe implements Sink { function put(read self, read data: Slice<u8>): void { println(data[0]); } }
+function call(read sink: Sink, read data: Slice<u8>): void { sink.put(data); }
+function main(): void { let input: [u8] = [7]; let write sink: Sink = Safe(); call(sink, input); }

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0208
+// Unknown variants are rejected: construction and patterns resolve against
+// the enum declaration.
+
+enum Color {
+    Red,
+    Green,
+}
+
+function main(): void {
+    let c = Color.Purple();
+    match (c) {
+        .Purple() => { print(1); },
+        _ => { print(0); },
+    }
+}

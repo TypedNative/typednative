@@ -1,0 +1,36 @@
+import std.locale as locale;
+import std.date as dt;
+import alloc.string as text;
+
+function equals(read got: text.String, read expected: string): bool {
+    return got.as_slice().equals(text.string_view(expected));
+}
+
+function main(): i32 {
+    let br = locale.format(locale.Format.PtBR);
+    let us = locale.format(.EnUS);
+    let leap = try dt.date(2024, 2, 29) else { return 1; };
+    if (!equals(br.date(leap), "29/02/2024")) { return 2; }
+    if (!equals(us.date(leap), "02/29/2024")) { return 3; }
+    if (!equals(br.full_date(leap), "quinta-feira, 29 de fevereiro de 2024")) { return 4; }
+    if (!equals(us.full_date(leap), "Thursday, February 29, 2024")) { return 5; }
+    let march = try dt.date(2026, 3, 3) else { return 6; };
+    if (!equals(br.long_date(march), "3 de março de 2026")) { return 7; }
+    if (!equals(br.full_date(march), "terça-feira, 3 de março de 2026")) { return 8; }
+    if (!equals(us.long_date(march), "March 3, 2026")) { return 9; }
+    let midnight = try dt.date_time(leap, 0, 0, 0) else { return 10; };
+    let noon = try dt.date_time(leap, 12, 0, 0) else { return 11; };
+    let evening = try dt.date_time(leap, 18, 5, 7) else { return 12; };
+    if (!equals(br.time(midnight), "00:00:00") || !equals(us.time(midnight), "12:00:00 AM")) { return 13; }
+    if (!equals(br.time(noon), "12:00:00") || !equals(us.time(noon), "12:00:00 PM")) { return 14; }
+    if (!equals(br.date_time(evening), "29/02/2024 18:05:07")) { return 15; }
+    if (!equals(us.date_time(evening), "02/29/2024, 6:05:07 PM")) { return 16; }
+    let early = try dt.date(-1, 1, 2) else { return 17; };
+    let late = try dt.date(10000, 12, 31) else { return 18; };
+    if (!equals(br.date(early), "02/01/-0001") || !equals(us.date(late), "12/31/+10000")) { return 19; }
+    let saturday = try dt.date(2026, 3, 7) else { return 20; };
+    if (!equals(br.full_date(saturday), "sábado, 7 de março de 2026")) { return 21; }
+    let sunday = try dt.date(2026, 3, 8) else { return 22; };
+    if (!equals(us.full_date(sunday), "Sunday, March 8, 2026")) { return 23; }
+    return 0;
+}

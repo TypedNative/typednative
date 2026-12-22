@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 33 §13 item 5: comparing a fact with a value the compiler does not recognize for it is
+// the warning W4436, in an expression and in a predicate. The program still compiles and the
+// comparison is an ordinary one (a misspelling is false), so a target with an OS of its own keeps
+// working.
+function main(): void {
+    if (target.os == "windwos") { //~ WARN W4436
+        println("typo");
+    } else {
+        println("no match");
+    }
+    when (target.arch != "x86-64") { println("not that spelling"); } else { println("never"); } //~ WARN W4436
+}

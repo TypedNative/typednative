@@ -1,0 +1,32 @@
+// A52-10: a downcast of a `read` class/interface value does not preserve the
+// borrowed mode. `mutate(read p: Pet)` downcasts with `try_cast<Cat>(p)` and the
+// `some(c)` binding lets `c.tag = 9` through (no E1001), and the write reaches the
+// shared object - `main` reads the tag back through another `read` downcast.
+// While open this probe prints 9; it must become `rejects:E1001`.
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+class Cat implements Pet {
+    tag: i32,
+
+    function pet_id(read self): i32 {
+        return 7;
+    }
+}
+
+function mutate(read p: Pet): void {
+    match (try_cast<Cat>(p)) {
+        some(c) => { c.tag = 9; },
+        none => { },
+    }
+}
+
+function main(): void {
+    let c: Pet = Cat(1);
+    mutate(c);
+    match (try_cast<Cat>(c)) {
+        some(x) => { print(x.tag); },
+        none => { print(0); },
+    }
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// The two positions that may produce a place (Phase 41 rev 13, P41.3.8): the
+// initializer of a `let write` binding and the `return` of a `-> write T`
+// function. Both are inside `trusted`, as `place` requires.
+struct Cell {
+    id: i32,
+}
+
+trusted function view_of(write c: Cell): write i32 {
+    return place(Ptr<i32>.from_address(address_of(c.id)));
+}
+
+trusted function bind(write c: Cell): void {
+    let write v = place(Ptr<i32>.from_address(address_of(c.id)));
+    v = 7;
+    let q = v;
+    print(q);
+}
+
+function main(): void {
+    let c = Cell(1);
+    bind(write c);
+}

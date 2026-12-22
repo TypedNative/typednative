@@ -1,0 +1,78 @@
+//@ run-pass
+// Phase 53 section 2.19 (rev 31): a call through a public function pointer projects
+// composite arguments and results like a call into a public function. A cell
+// (`T?`, `Result`, a `@repr(public)` record) is passed as a pointer to its wire layout
+// and a cell result comes back through a leading out-pointer; a `Slice<scalar>` is a
+// pointer and a length. The result is validated before TypedNative code sees it.
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+@abi("demo.cells", major = 1)
+extern(public) function pair_sum(read p: Pair): i64 { return p.b + p.a; }
+
+@abi("demo.cells", major = 1)
+extern(public) function make_pair(read a: i32, read b: i64): Pair { return Pair(a, b); }
+
+@abi("demo.cells", major = 1)
+extern(public) function positive(read x: i32): i32? {
+    if (x > 0) { return x; }
+    return none;
+}
+
+@abi("demo.cells", major = 1)
+extern(public) function or_zero(read x: i32?): i32 { return x ?? 0; }
+
+@abi("demo.cells", major = 1)
+extern(public) function half(read x: i32): Result<i32, u8> {
+    if (x % 2 == 0) { return Ok(x / 2); }
+    return Err(1);
+}
+
+@abi("demo.cells", major = 1)
+extern(public) function total(read xs: Slice<i32>): i32 {
+    let sum = 0;
+    for v of xs { sum = sum + v; }
+    return sum;
+}
+
+@abi("demo.cells", major = 1)
+extern(public) function fill(write xs: Slice<i32>, read v: i32): i32 {
+    let n = 0;
+    for write x of xs { x = v; n = n + 1; }
+    return n;
+}
+
+function show(read o: i32?): i32 {
+    if (let v = o) { return v; }
+    return -1;
+}
+
+function main(): void {
+    let sum: extern(public) function(Pair) -> i64 = pair_sum;
+    let make: extern(public) function(i32, i64) -> Pair = make_pair;
+    let pos: extern(public) function(i32) -> i32? = positive;
+    let orz: extern(public) function(i32?) -> i32 = or_zero;
+    let hf: extern(public) function(i32) -> Result<i32, u8> = half;
+    let tot: extern(public) function(Slice<i32>) -> i32 = total;
+    let fil: extern(public) function(write Slice<i32>, i32) -> i32 = fill;
+
+    print(sum(Pair(3, 4))); print(" ");
+    print(sum(make(10, 20))); print(" ");
+    print(show(pos(5))); print(show(pos(-5))); print(" ");
+    print(orz(7)); print(orz(none)); print(" ");
+    match (hf(8)) {
+        Ok(v) => { print(v); },
+        Err(e) => { print("e"); },
+    }
+    match (hf(7)) {
+        Ok(v) => { print("o"); },
+        Err(e) => { print(e); },
+    }
+    print(" ");
+    let xs: [i32] = [1, 2, 3, 4];
+    print(tot(xs)); print(" ");
+    let buf: [i32] = [0, 0, 0];
+    print(fil(buf, 9)); print(buf[0]); print(buf[2]);
+    print("\n");
+}

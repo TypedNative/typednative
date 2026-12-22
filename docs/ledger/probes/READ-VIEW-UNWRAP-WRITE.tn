@@ -1,0 +1,8 @@
+import std.net;
+import std.net.tls;
+import alloc.array;
+function misuse(write stream: tls.TlsStream<net.TcpStream, net.NetError>): void {
+    let socket = try stream.inner.get(0) else { return; };
+    let result = socket.shutdown_write();
+}
+function main(): void {}

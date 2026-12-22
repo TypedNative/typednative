@@ -1,0 +1,10 @@
+//@ compile-fail
+// C6 (phase 55 §2.1 item 4): a handle has `name`, `index`, `Type` and
+// `has_attr(<string literal>)`; any other member is E5504.
+struct P { x: i32 }
+
+function main(): void {
+    for field f of P.Fields {
+        println(f.nope); //~ ERROR E5504
+    }
+}

@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E0208
+// Phase 46 rev 10: a leading-`.` name that is not a variant of the scrutinee
+// enum is the frozen unresolved-variant error (E0208), not a silently-true
+// pattern. (`Green` is also uncovered, reporting E0311.)
+
+enum Color {
+    Red,
+    Green,
+}
+
+function tag(read c: Color): i32 {
+    match (c) {
+        .Red => { return 0; },
+        .Unknown => { return 1; },
+    }
+}
+
+function main(): void {
+    print(tag(Color.Red));
+}

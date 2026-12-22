@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 51 rev 22 (section 2.12; rev 46 adds `BrokenPipe`): `OsError` is a closed domain. The match below names every arm
+// with no wildcard, so adding or dropping an arm is a compile error here; the program prints the
+// index of each arm it is given and the code carried by `Other`.
+import std.fs;
+import std.fs.OsError;
+
+function index(read e: OsError): i32 {
+    match (e) {
+        .InvalidOptions => { return 0; },
+        .InvalidMode => { return 1; },
+        .InvalidPath => { return 2; },
+        .NotFound => { return 3; },
+        .PermissionDenied => { return 4; },
+        .AlreadyExists => { return 5; },
+        .NotADirectory => { return 6; },
+        .IsADirectory => { return 7; },
+        .DirectoryNotEmpty => { return 8; },
+        .NoSpace => { return 9; },
+        .EscapesRoot => { return 10; },
+        .Unsupported => { return 11; },
+        .BrokenPipe => { return 12; },
+        .Other(code) => { return 100 + code; },
+    }
+}
+
+function main(): void {
+    println(index(OsError.InvalidOptions));
+    println(index(OsError.InvalidMode));
+    println(index(OsError.InvalidPath));
+    println(index(OsError.NotFound));
+    println(index(OsError.PermissionDenied));
+    println(index(OsError.AlreadyExists));
+    println(index(OsError.NotADirectory));
+    println(index(OsError.IsADirectory));
+    println(index(OsError.DirectoryNotEmpty));
+    println(index(OsError.NoSpace));
+    println(index(OsError.EscapesRoot));
+    println(index(OsError.Unsupported));
+    println(index(OsError.BrokenPipe));
+    println(index(OsError.Other(5)));
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.5: `@symbol` is only valid on an `extern(ABI)` declaration; a
+// record declaration is not one.
+
+@symbol("x")
+struct S { v: i32 }
+
+function main(): void {}

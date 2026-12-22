@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 45 increment 11 (G12): `NeedsDrop` program storage that is
+// `Uninitialized` at normal program exit discharges the obligation — no
+// live value remains to clean up (design §20's valid path
+// Uninitialized → exit).
+
+let pending: string;
+
+function main(): void {
+    print(1);
+}

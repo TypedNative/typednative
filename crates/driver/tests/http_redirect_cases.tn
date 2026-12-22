@@ -1,0 +1,70 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import std.context;
+import std.env;
+import std.net as net;
+import std.net.http as http;
+import std.time as time;
+
+function valid_status(case_id: u16, status: i64): bool {
+    if (case_id == 4) { return status == 302; }
+    if (case_id == 6) { return status == 204; }
+    return status == 200;
+}
+
+function valid_error(case_id: u16, read err: http.RedirectError<http.HttpError<net.NetError>>): bool {
+    match (err) {
+        .Cycle => { return case_id == 1; },
+        .HopLimit => { return case_id == 2; },
+        .InvalidLocation => { return case_id == 3; },
+        .CrossOrigin => { return case_id == 5; },
+        .ExchangeFailed(.TimedOut) => { return case_id == 7; },
+        .ExchangeFailed(.Transport(.TimedOut)) => { return case_id == 7; },
+        .UnsupportedScheme => { return case_id == 8; },
+        .ExchangeFailed(.Cancelled) => { return case_id == 9; },
+        _ => { return false; },
+    }
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let text = try ctx.environment.var("TN_REDIRECT_URL") else { return 1; };
+    let url = try http.Url.parse_view(text.as_slice()) else { return 2; };
+    let selector = try std.env.var_as<u16>(ctx.environment, "TN_REDIRECT_CASE") else { return 3; };
+    let case_id = selector % 100;
+    let token = cancel.CancelToken.signaled();
+    if (case_id == 9) { token.cancel(); }
+    let budget = time.Duration(5000000000);
+    if (case_id == 7) { budget = time.Duration(450000000); }
+    let limit: usize = 8;
+    if (case_id == 2) { limit = 0; }
+    let policy = http.RedirectPolicy(limit, case_id == 6);
+    let deadline = time.Deadline.after(budget);
+    let headers = arrays.Array<http.Header>.new();
+    headers.push(http.Header("Authorization", "Bearer local"));
+    headers.push(http.Header("Cookie", "session=local"));
+    headers.push(http.Header("X-Custom-Secret", "local"));
+    let method = http.Method.Get;
+    if (case_id == 6) { method = http.Method.Head; }
+    let ok = false;
+    let chunk: [u8] = [0];
+    if (selector >= 100) {
+        let response = try await http.request_following_redirects_async(ctx.net, url, method, headers, policy, 4096, token, deadline)
+            else (let err) { if (valid_error(case_id, err)) { return 0; } return 4; };
+        ok = valid_status(case_id, response.status());
+        if (case_id == 0) {
+            let count = try await response.read_body(write chunk) else { return 5; };
+            ok = ok && count == 1 && chunk[0] == 42;
+        }
+    } else {
+        let response = try http.request_following_redirects(ctx.net, url, method, headers, policy, 4096, token, deadline)
+            else (let err) { if (valid_error(case_id, err)) { return 0; } return 4; };
+        ok = valid_status(case_id, response.status());
+        if (case_id == 0) {
+            let count = try response.read_body(write chunk) else { return 5; };
+            ok = ok && count == 1 && chunk[0] == 42;
+        }
+    }
+    if (ok) { return 0; }
+    return 4;
+}

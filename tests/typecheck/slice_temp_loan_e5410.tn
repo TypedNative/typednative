@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a call result that carries a literal temporary's loan
+// cannot outlive the statement; `head` returns a view of its argument.
+
+function head(read s: Slice<i32>): Slice<i32> {
+    return s;
+}
+
+function main(): void {
+    let v = head([1, 2, 3]);
+    print(v[0]);
+}

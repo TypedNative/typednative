@@ -1,0 +1,43 @@
+//@ run-pass
+// Phase 47 §19/§20 (increment F, rev 28): the compiler-known `Atomic<T>` operations and
+// the compiler-owned `Shared<T, Policy>` critical section act on the receiver's
+// *storage*, so a projected receiver is bound by reference — the same indirect place a
+// by-reference argument already gets — instead of being read as a copy. rev 26 had
+// refused the shape precisely because that copy silently swallowed the update; the
+// binding is what makes it work.
+import core.atomic.Atomic;
+import core.atomic.AtomicOrdering;
+import std.sync;
+import std.sync.Shared;
+import std.sync.Mutex;
+
+struct Inner {
+    hits: Atomic<i32>,
+}
+
+struct Counter {
+    inner: Inner,
+    stats: Shared<i32, Mutex>,
+}
+
+function main(): void {
+    let c: Counter = Counter(Inner(Atomic<i32>(0)), Shared<i32, Mutex>.new(0));
+
+    // A field path (here two segments): the operation targets the field's storage.
+    c.inner.hits.fetch_add(1);
+    c.inner.hits.fetch_add(2, AtomicOrdering.Relaxed);
+    print(c.inner.hits.load());
+
+    // The same discipline for the critical section: it locks the field's own word and
+    // hands the closure the field's protected value.
+    c.stats.write((write v) => { v += 5; });
+    c.stats.read((v) => { print(v); });
+
+    // A projected receiver is also the legal `parallel for` path: the operation is
+    // recognized as an atomic one rather than rejected as an opaque call (E4701).
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        c.inner.hits.fetch_add(1);
+    }
+    print(c.inner.hits.load());
+}

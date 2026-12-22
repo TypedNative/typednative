@@ -1,0 +1,22 @@
+//@ run-pass
+//@ check-only: prints a runtime address
+import core.ops;
+
+struct Cell { value: i32, ptr: Ptr<i32> }
+
+Cell implements ops.DerefWrite<i32>, ops.AsPtr<i32> {
+    function deref(read self): i32 { return self.value; }
+    trusted function deref_write(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+    function as_ptr(read self): Ptr<i32> { return self.ptr; }
+}
+
+trusted function main(): void {
+    let x = 7;
+    let write c = Cell(7, Ptr<i32>.from_address(address_of(x)));
+    print(c.deref());
+    let write v = c.deref_write();
+    print(v);
+    print(c.as_ptr().address());
+}

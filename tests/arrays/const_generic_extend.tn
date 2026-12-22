@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 48 I3 / Phase 54 §6 I5: a const-generic extension block whose receiver
+// pattern names the const parameter (`extension<const N: usize> Buf<N>`).
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+extension<const N: usize> Buf<N> {
+    function first(self): i32 { return self.data[0]; }
+}
+
+function main(): void {
+    let b = Buf<3>([10, 20, 30]);
+    print(b.first());
+}

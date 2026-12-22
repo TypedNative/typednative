@@ -1,0 +1,12 @@
+//@ compile-fail
+// A50-owning-storage-16 (Phase 41 rev 14): the rule covers a free function too - its first
+// parameter is what the place borrows from, so it must be `write`.
+struct Vel {
+    x: i32,
+}
+
+trusted function target(read p: Ptr<Vel>): write Vel { //~ ERROR E4110
+    return place(p);
+}
+
+function main(): void {}

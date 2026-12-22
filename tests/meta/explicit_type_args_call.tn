@@ -1,0 +1,6 @@
+//@ run-pass
+// A42-06: a generic `meta function` called with explicit type arguments folds like the inferred call.
+meta function id<T>(x: T): T { return x; }
+const A: i32 = id<i32>(3);
+const B: i32 = id(4);
+function main(): void { print(A); print(B); }

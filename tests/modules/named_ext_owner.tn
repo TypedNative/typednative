@@ -1,0 +1,14 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 I2: an exported named extension. `Counter` and `CounterMath` are
+// declared by *this* module, so any module that imports it (or the type's name)
+// activates the pack with no separate import - Phase 48 rev 15 (S20).
+export struct Counter {
+    value: i32
+}
+
+export extension CounterMath for Counter {
+    function bumped(read self): i32 {
+        return self.value + 1;
+    }
+}

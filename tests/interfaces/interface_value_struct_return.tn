@@ -1,0 +1,42 @@
+//@ compile-fail
+//~ ERROR E2511
+// Single-value struct-`data` frame escape (Phase 27 rev 4; rev 8 moved the code
+// off the overloaded E0301 to E2511): a struct implementer's `data` is the
+// address of a frame temporary, so returning a struct-backed interface value
+// dangles for the caller. Rejected when returned directly and through a tracked
+// `let`/assignment chain. Class implementers (heap-stable `data`) are the sound
+// escaping form — see interface_value_single.tn.
+
+interface Shape {
+    function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+function direct(): Shape {
+    return Rect(1, 2);
+}
+
+function through_let(): Shape {
+    let r = Rect(1, 2);
+    let s: Shape = r;
+    return s;
+}
+
+function through_assignment(): Shape {
+    let s: Shape = Rect(1, 1);
+    s = Rect(2, 2);
+    return s;
+}
+
+function main(): void {
+}

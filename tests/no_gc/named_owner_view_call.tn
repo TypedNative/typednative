@@ -1,0 +1,12 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 rev 12: a named owner can be lent to a proven non-retaining callee.
+function take(write s: Slice<i32>): void {
+    s[0] = 9;
+}
+
+function main(): void {
+    let xs: [i32] = [1, 2];
+    take(write xs);
+    println(xs[0]);
+}

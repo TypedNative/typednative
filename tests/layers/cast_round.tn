@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 52 52B §32: `round_cast<T>(value)` is the conversion that *accepts* the
+// destination's own rounding. Its target is always a floating-point type — a narrower
+// one rounds (ties-to-even, the default §32 recommends and what the hardware
+// conversion does) and a wider one is exact — and its source may be an integer, which
+// is the route §32 gives for a value an exact coercion cannot carry. §33 keeps it
+// distinct from rounding *mathematically*: `round_cast<i32>(3.9)` is not this form, the
+// composition `try_cast<i32>(round(3.9))` is.
+function main(): void {
+    // an exact float target
+    print(round_cast<f32>(1.5));
+
+    // integer sources, both signs
+    print(round_cast<f64>(42));
+    let small: u8 = 255;
+    print(round_cast<f32>(small));
+    print(round_cast<f64>(-7));
+
+    // a tie rounds to even: 2^24 + 1 is exactly between 2^24 and 2^24 + 2
+    let tie32: f32 = round_cast<f32>(16777217);
+    print(round_cast<f64>(tie32) == 16777216.0);
+    // and 2^53 + 1 is between 2^53 and 2^53 + 2 in f64
+    let beyond_f32: i64 = 9007199254740993;
+    print(round_cast<f64>(beyond_f32) == 9007199254740992.0);
+
+    // a lossy float resize is accepted here rather than rejected
+    let narrow: f32 = round_cast<f32>(0.1);
+    print(round_cast<f64>(narrow) == 0.1);
+    // while one that is exact is not reported as lossy
+    print(round_cast<f64>(round_cast<f32>(1.5)) == 1.5);
+}

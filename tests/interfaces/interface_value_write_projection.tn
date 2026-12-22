@@ -1,0 +1,32 @@
+//@ compile-fail
+//~ ERROR E0301
+// An interface-typed `write` local initialized from a concrete-typed projected
+// place (`h.s_field`) is rejected: a write view cannot both hold the coerced
+// `{data, itable}` fat pointer and store back into the concrete field, so no
+// aliasing preserves both the re-typed value and write-back (Phase 51 §7.3
+// residual). The `read` half stays accepted and dispatches — see
+// interface_value_read_projection.tn.
+
+interface R {
+    function get(read self): usize;
+}
+
+struct S {
+    v: i32,
+}
+
+struct Holder {
+    s_field: S,
+}
+
+S implements R {
+    function get(read self): usize {
+        return 7;
+    }
+}
+
+function main(): void {
+    let h = Holder(S(6));
+    let write r: R = h.s_field;
+    print(r.get());
+}

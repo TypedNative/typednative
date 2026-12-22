@@ -1,0 +1,62 @@
+// Run through bench_pipeline_flow.py. Each worker owns one real async capture.
+import std.context;
+import std.process.Pipeline;
+import std.env;
+import std.path.Path;
+import std.time;
+import core.cancellation.CancelToken;
+import alloc.array;
+import alloc.string as strings;
+
+extern(native) function bench_start(n: i32, strategy: i32, mode: i32): i64;
+extern(native) function bench_complete(size: usize): void;
+extern(native) function bench_stop(): void;
+extern(native) function bench_report(): i32;
+
+async function worker(read ctx: context.ProcessContext, read child: Path,
+        read stop: CancelToken, mode: i32): void {
+    let plan = Pipeline.new().command(child, ["produce"])
+        .cancellation(stop).timeout(time.Duration(30000000000));
+    match (await plan.output_async(ctx.processes)) {
+        Ok(out) => {
+            if (mode != 2 && out.success() && out.statuses.len() == 1 && out.stderr.len() == 0) {
+                bench_complete(out.stdout.len());
+            }
+        },
+        Err(.Cancelled(out)) => {
+            if (mode == 2 && out.statuses.len() == 1 && out.stderr.len() == 0) {
+                bench_complete(out.stdout.len());
+            }
+        },
+        _ => {},
+    }
+}
+
+async function interrupt(read ctx: context.ProcessContext, read stop: CancelToken,
+        until: time.Deadline): void {
+    let pipe = try ctx.processes.pipe() else { return; };
+    let reader = try pipe.take_reader() else { return; };
+    let buf = array.Array<u8>.new();
+    buf.resize(1, 0);
+    match (await reader.read_async_until(write buf.slice_mut(), until)) {
+        Err(.TimedOut) => { bench_stop(); stop.cancel(); },
+        _ => {},
+    }
+}
+
+function main(ctx: context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    if (args.len() != 5) { return 1; }
+    let child = Path.from_text(args.slice()[1].as_slice());
+    let n = try env.arg_as<i32>(ctx.environment, 2) else { return 2; };
+    let strategy = try env.arg_as<i32>(ctx.environment, 3) else { return 3; };
+    let mode = try env.arg_as<i32>(ctx.environment, 4) else { return 4; };
+    let stop = CancelToken.signaled();
+    let until = bench_start(n, strategy, mode);
+    if (until < 0) { return 5; }
+    concurrent {
+        for i of 0..n { spawn worker(ctx, child, stop, mode); }
+        if (mode == 2) { spawn interrupt(ctx, stop, time.Deadline(until)); }
+    }
+    return bench_report();
+}

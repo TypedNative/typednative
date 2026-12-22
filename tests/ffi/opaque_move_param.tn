@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 49 §3.7: an owned (`move`) parameter of an @opaque record is by-value storage (E4908).
+@opaque
+@repr(C)
+struct Opaque { }
+
+//~ ERROR E4908
+function take(move x: Opaque): void {
+    print(0);
+}
+
+function main(): i32 {
+    return 0;
+}

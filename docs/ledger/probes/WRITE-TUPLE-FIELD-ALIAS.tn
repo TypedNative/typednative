@@ -1,0 +1,3 @@
+struct Cell { value: i32 }
+function two(write a: i32, write b: i32): void { a += 1; b += 1; }
+function main(): void { let pair = (Cell(1), 0); two(write pair.0.value, write pair.0.value); }

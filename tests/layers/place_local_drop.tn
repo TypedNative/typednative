@@ -1,0 +1,38 @@
+//@ run-pass
+// BLK-3 slice 1 (Phase 41 rev 13, P41.3.8): a place whose payload owns state.
+// The place itself owns nothing - `v` is never dropped - but assigning through it
+// replaces the **pointee**, so the overwritten value is destroyed exactly once
+// (`d1`), the new value is written and read back (`5`), and the owner's own drop
+// still runs at the end (`d5`). A missing drop-old (the leak) or a second drop
+// (the place treated as an owner) both change this output.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+struct Cell {
+    h: H,
+}
+
+trusted function bump(write c: Cell): void {
+    let write v = place(Ptr<H>.from_address(address_of(c.h)));
+    v = H(5);
+}
+
+function main(): void {
+    let c = Cell(H(1));
+    print(c.h.id);
+    print(" | ");
+    bump(write c);
+    print(c.h.id);
+    print(" | ");
+}

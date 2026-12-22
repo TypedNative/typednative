@@ -1,0 +1,27 @@
+//@ run-pass
+// S26 (Phase 46 §5, rev 28): a negative integer literal is a pattern - the
+// degenerate inclusive range `-5..=-5`. Before this, `-5` was E0002 ("a
+// negative integer is a pattern only as a range bound") while `-5..0` was
+// accepted, a difference no rule explained.
+function classify(x: i32): i32 {
+    match (x) {
+        -5 => { return 1; },
+        -4..=-1 => { return 2; },
+        0..=9 => { return 3; },
+        _ => { return 0; },
+    }
+}
+
+function main(): void {
+    print(classify(-5));
+    print(classify(-3));
+    print(classify(4));
+    print(classify(-9));
+    // The conditional form uses the same pattern parser.
+    let x = -5;
+    if (let -5 = x) {
+        print(1);
+    } else {
+        print(0);
+    }
+}

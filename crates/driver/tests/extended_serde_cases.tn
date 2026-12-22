@@ -1,0 +1,95 @@
+import alloc.collections as c;
+import std.json as j;
+import std.toml as t;
+import alloc.array as a;
+import alloc.string as s;
+@derive(Json, Toml)
+struct Envelope<T> { data: T }
+@derive(Json, Toml)
+enum Event { Idle, Count(i32), Batch(a.Array<i32>), Point { x: i32, y: i32 } }
+@derive(Json, Toml)
+struct Grid { rows: a.Array<a.Array<i32>>?, labels: a.Array<i32>? }
+@derive(Json, Toml)
+struct Scores { scores: c.Map<s.String, i32> }
+@derive(Json, Toml)
+struct Metrics { reading: f64, gain: f32 }
+@derive(Json, Toml)
+struct Cube { cells: a.Array<a.Array<a.Array<i32>>> }
+@derive(Json, Toml)
+struct Groups { groups: c.Map<s.String, a.Array<i32>> }
+function main(): i32 {
+    let x = Envelope<i32>(42);
+    let y = j.to_value<Envelope<i32>>(x);
+    let z = try j.from_value<Envelope<i32>>(y) else { return 1; };
+    let tv = t.to_value<Envelope<i32>>(z);
+    let r = try t.from_value<Envelope<i32>>(tv) else { return 2; };
+    if (r.data != 42) { return 3; }
+    let ev = Event.Point { x: 3, y: 7 };
+    let je = j.to_value<Event>(ev);
+    let e = try j.from_value<Event>(je) else { return 4; };
+    let te = t.to_value<Event>(e);
+    let e2 = try t.from_value<Event>(te) else { return 5; };
+    match (e2) { .Point { x: let x, y: let y } => { if (x + y != 10) { return 6; } }, _ => { return 7; } }
+    let grid = try j.parse("{\"rows\":[[3,4],[]],\"labels\":null}") else { return 8; };
+    let g = try j.from_value<Grid>(grid) else { return 9; };
+    let gt = t.to_value<Grid>(g);
+    let back = try t.from_value<Grid>(gt) else { return 10; };
+    let gj = j.to_value<Grid>(back);
+    let actual = try j.stringify(gj) else { return 11; };
+    let want: s.String = "{\"rows\":[[3,4],[]]}";
+    if (!actual.equals(want)) { return 12; }
+    let scores = try j.parse("{\"scores\":{\"a.b\":42}}") else { return 13; };
+    let sc = try j.from_value<Scores>(scores) else { return 14; };
+    let st = t.to_value<Scores>(sc);
+    let sv = try t.from_value<Scores>(st) else { return 15; };
+    let sj = j.to_value<Scores>(sv);
+    let txt = try j.stringify(sj) else { return 16; };
+    let good: s.String = "{\"scores\":{\"a.b\":42}}";
+    if (!txt.equals(good)) { return 17; }
+    let samples = try j.parse("{\"reading\":-1.2345678901234567,\"gain\":0.1}") else { return 18; };
+    let m = try j.from_value<Metrics>(samples) else { return 19; };
+    let mt = t.to_value<Metrics>(m);
+    let wire = try t.stringify(mt) else { return 20; };
+    let parsed = try t.parse_slice(wire.as_slice()) else { return 21; };
+    let m2 = try t.from_value<Metrics>(parsed) else { return 22; };
+    let mj = j.to_value<Metrics>(m2);
+    let mtext = try j.stringify(mj) else { return 23; };
+    let end = try j.parse_slice(mtext.as_slice()) else { return 24; };
+    let m3 = try j.from_value<Metrics>(end) else { return 25; };
+    if (m3.gain != round_cast<f32>(0.1) || m3.reading != -1.2345678901234567) { return 26; }
+    let overflow = try j.parse("1e90") else { return 27; };
+    match (j.from_value<f32>(overflow)) { Err(_) => {}, _ => { return 28; } }
+    let cube = try j.parse("{\"cells\":[[[1],[2]],[]]}") else { return 29; };
+    let c1 = try j.from_value<Cube>(cube) else { return 30; };
+    let cv = t.to_value<Cube>(c1);
+    let c2 = try t.from_value<Cube>(cv) else { return 31; };
+    if (c2.cells.len() != 2) { return 32; }
+    let nan = sqrt(-1.0);
+    match (j.to_value<f64>(nan)) { .Null => {}, _ => { return 33; } }
+    let nt = t.to_value<f64>(nan);
+    let tn = try t.from_value<f64>(nt) else { return 34; };
+    if (tn == tn) { return 35; }
+    let dup = try j.parse("{\"scores\":{\"x\":1,\"x\":2}}") else { return 36; };
+    match (j.from_value<Scores>(dup)) { Err(.InvalidField(_)) => {}, _ => { return 37; } }
+    let unknown = try j.parse("{\"variant\":\"Other\"}") else { return 38; };
+    match (j.from_value<Event>(unknown)) { Err(.InvalidField(_)) => {}, _ => { return 39; } }
+    let count = Event.Count(23);
+    let count_json = j.to_value<Event>(count);
+    let count2 = try j.from_value<Event>(count_json) else { return 40; };
+    match (count2) { .Count(v) => { if (v != 23) { return 41; } }, _ => { return 42; } }
+    let idle = Event.Idle;
+    let idle_t = t.to_value<Event>(idle);
+    let idle2 = try t.from_value<Event>(idle_t) else { return 43; };
+    match (idle2) { .Idle => {}, _ => { return 44; } }
+    let batch = try j.parse("{\"variant\":\"Batch\",\"value0\":[1,2]}") else { return 45; };
+    let b = try j.from_value<Event>(batch) else { return 46; };
+    let bt = t.to_value<Event>(b);
+    let b2 = try t.from_value<Event>(bt) else { return 47; };
+    match (b2) { .Batch(xs) => { if (xs.len() != 2) { return 48; } }, _ => { return 49; } }
+    let groups = try j.parse("{\"groups\":{\"x\":[1,2]}}") else { return 50; };
+    let gg = try j.from_value<Groups>(groups) else { return 51; };
+    let gt2 = t.to_value<Groups>(gg);
+    let g2 = try t.from_value<Groups>(gt2) else { return 52; };
+    if (g2.groups.len() != 1) { return 53; }
+    return 0;
+}

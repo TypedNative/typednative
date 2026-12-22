@@ -1,0 +1,15 @@
+function identity<T>(value: T): T {
+    return value;
+}
+
+struct Samples<const N: usize> {
+    values: [i32; N],
+}
+
+function main(): void {
+    let score = identity<i32>(42);
+    let ready = identity<bool>(true);
+    let samples = Samples<3>([2, 4, 6]);
+    print(`score=${score} ready=${ready}\n`);
+    print(`count=${samples.values.len()} first=${samples.values[0]}\n`);
+}

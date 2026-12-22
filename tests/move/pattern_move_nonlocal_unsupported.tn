@@ -1,0 +1,30 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2509
+// Phase 28 I7 boundary: a partial payload move requires a local aggregate. A
+// call-result scrutinee is materialized into a compiler temp with no
+// independent ownership, so moving out of it would double-own the result.
+// (S17: the payload is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+enum Token {
+    Word(Name),
+    Number(i32),
+}
+
+function make(): Token {
+    return Token.Word(Name("x"));
+}
+
+function f(): void {
+    match (make()) {
+        .Word(move s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+}

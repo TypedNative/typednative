@@ -1,0 +1,30 @@
+//@ run-pass
+// A52-11: an exact `try_cast` between a narrow integer and `usize`/`isize` put the operand into the
+// `Some` payload at its source width (invalid IR), and the backend's width table had no entry for the
+// pointer-width kinds, so a conversion to or from them was a no-op. The payload is now converted to
+// the target width, widening by the source's signedness.
+function up(): void {
+    let a: u8 = 200;
+    let b: i8 = -3;
+    let c: u32 = 4000000000;
+    let d: i32 = -7;
+    match (try_cast<usize>(a)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<isize>(b)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<usize>(c)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<usize>(d)) { some(v) => { print(v); }, none => { print(-1); }, }
+}
+
+function down(): void {
+    let big: usize = 300;
+    let small: usize = 250;
+    let neg: isize = -5;
+    match (try_cast<u8>(big)) { some(v) => { print(v); }, none => { print(-1); }, }
+    match (try_cast<u8>(small)) { some(v) => { print(v); }, none => { print(-1); }, }
+    match (try_cast<i8>(neg)) { some(v) => { print(v); }, none => { print(-1); }, }
+    match (try_cast<u16>(neg)) { some(v) => { print(v); }, none => { print(-1); }, }
+}
+
+function main(): void {
+    up();
+    down();
+}

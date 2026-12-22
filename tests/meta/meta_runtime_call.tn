@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4206
+meta function f(x: i64): i64 {
+    return x;
+}
+
+function main(): void {
+    print(f(1));
+}

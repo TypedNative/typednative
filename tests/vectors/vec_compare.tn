@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 30 §2.14 (rev 4): `vec == vec`/`!=` compare all lanes and yield a `bool`
+// (true iff every lane is equal / any lane differs). The element-wise compare
+// reduces to `i1` (LLVM `llvm.vector.reduce.{and,or}.vNi1`, C a comparison
+// chain); it used to emit `icmp eq <N x T>` as if it were a `bool`.
+
+function main(): void {
+    let a = vec<i32, 2>(1, 2);
+    let b = vec<i32, 2>(1, 2);
+    let c = vec<i32, 2>(1, 3);
+    print(a == b);
+    print(a == c);
+    print(a != c);
+    print(a != b);
+
+    let f = vec<f32, 2>(1.5, 2.5);
+    let g = vec<f32, 2>(1.5, 2.5);
+    print(f == g);
+}

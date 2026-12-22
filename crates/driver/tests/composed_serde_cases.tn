@@ -1,0 +1,150 @@
+import std.json as j;
+import std.toml as t;
+import alloc.array as a;
+import alloc.string as s;
+import alloc.collections as c;
+import core.mem;
+import core.ops;
+let drops: i32 = 0;
+@derive(Json, Toml)
+struct Item { id: i32, label: s.String }
+Item implements ops.Drop {
+    function drop(read self): void { drops = drops * 10 + self.id; }
+}
+@derive(Json, Toml)
+struct Rows { rows: [a.Array<Item>; 2], end: bool }
+@derive(Json, Toml)
+struct Names { names: [[s.String; 1]; 2] }
+@derive(Json, Toml)
+enum Group { List(c.Map<s.String, [Item; 1]>), Empty }
+function drop_cases(): i32 {
+    let v = try j.parse("{\"rows\":[[{\"id\":1,\"label\":\"a\"}],[{\"id\":2,\"label\":\"b\"}]],\"end\":5}") else { return 11; };
+    match (j.from_value<Rows>(v)) { Err(.InvalidField(_)) => {}, _ => { return 12; } }
+    if (drops != 21) { return 13; }
+    drops = 0;
+    let bad = try t.parse("rows=[[{id=3,label='a'}],[{id=4,label='b'},false]]\nend=true") else { return 14; };
+    match (t.from_value<Rows>(bad)) { Err(.InvalidField(_)) => {}, _ => { return 15; } }
+    if (drops != 43) { return 16; }
+    drops = 0;
+    let ev = try j.parse("{\"variant\":\"List\",\"value0\":{\"x\":[{\"id\":5,\"label\":\"a\"}],\"y\":[true]}}") else { return 17; };
+    match (j.from_value<Group>(ev)) { Err(.InvalidField(_)) => {}, _ => { return 18; } }
+    if (drops != 5) { return 24; }
+    drops = 0;
+    match (j.from_value_detailed<Group>(ev)) {
+        Err(err) => {
+            if (!err.path.as_slice().equals(s.string_view("value0.y[0]"))) { return 25; }
+        },
+        _ => { return 26; },
+    }
+    if (drops != 5) { return 19; }
+    let broken = try t.parse("rows=[[{id=1,label=false}],[]]\nend=true") else { return 27; };
+    match (t.from_value_detailed<Rows>(broken)) {
+        Err(err) => {
+            if (!err.path.as_slice().equals(s.string_view("rows[0][0].label"))) { return 28; }
+            if (err.expected != "s.String" || err.actual != "Bool") { return 29; }
+            match (err.cause) { .InvalidValue => {}, _ => { return 30; } }
+        },
+        _ => { return 31; },
+    }
+    let tv = try t.parse("names=[['hello'],['world']]") else { return 20; };
+    let names = try t.from_value<Names>(tv) else { return 21; };
+    let jv = j.to_value<Names>(names);
+    let back = try j.from_value<Names>(jv) else { return 22; };
+    if (!back.names[1][0].equals(names.names[1][0])) { return 23; }
+    return 0;
+}
+
+@derive(Json, Toml)
+struct Limits { high: u64, size: usize, offset: isize }
+function num_cases(): i32 {
+    let input = try j.parse("{\"high\":18446744073709551615,\"size\":42,\"offset\":-42}") else { return 1; };
+    let x = try j.from_value<Limits>(input) else { return 2; };
+    if (x.high != 18446744073709551615 || x.size != 42 || x.offset != -42) { return 3; }
+    let tv = t.to_value<Limits>(x);
+    let text = try t.stringify(tv) else { return 4; };
+    let table = try t.parse_slice(text.as_slice()) else { return 5; };
+    let y = try t.from_value<Limits>(table) else { return 6; };
+    let jv = j.to_value<Limits>(y);
+    let z = try j.from_value<Limits>(jv) else { return 7; };
+    if (z.high != x.high || z.offset != x.offset || z.size != x.size) { return 8; }
+    let huge = try j.parse("18446744073709551616") else { return 9; };
+    match (j.from_value<u64>(huge)) { Err(_) => {}, _ => { return 10; } }
+    let neg = try j.parse("-1") else { return 11; };
+    match (j.from_value<u64>(neg)) { Err(_) => {}, _ => { return 12; } }
+    let frac = try j.parse("1.0") else { return 13; };
+    match (j.from_value<usize>(frac)) { Err(_) => {}, _ => { return 14; } }
+    let invalid = t.TomlValue.String(s.string_view("18446744073709551616").to_string());
+    match (t.from_value<u64>(invalid)) { Err(_) => {}, _ => { return 15; } }
+    let signed = t.TomlValue.Integer(-1);
+    match (t.from_value<usize>(signed)) { Err(_) => {}, _ => { return 16; } }
+    let boundary: u64 = 9223372036854775808;
+    let top = t.to_value<u64>(boundary);
+    let n = try t.from_value<u64>(top) else { return 17; };
+    if (n != boundary) { return 18; }
+    let tiny = try j.parse("1e-80") else { return 19; };
+    match (j.from_value<f32>(tiny)) { Err(_) => {}, _ => { return 20; } }
+    let big = try j.parse("1e400") else { return 21; };
+    match (j.from_value<f64>(big)) { Err(_) => {}, _ => { return 22; } }
+    return 0;
+}
+
+@derive(Json, Toml)
+struct Mix {
+    matrix: [[i32; 2]; 2],
+    point: [i32; 2]?,
+    blocks: a.Array<[i32; 2]>,
+    opts: a.Array<i32?>,
+}
+function collection_cases(): i32 {
+    let v = try j.parse("{\"matrix\":[[1,2],[3,4]],\"point\":[5,6],\"blocks\":[[7,8]],\"opts\":[null,9]}") else { return 1; };
+    let x = try j.from_value<Mix>(v) else { return 2; };
+    let tv = t.to_value<Mix>(x);
+    let y = try t.from_value<Mix>(tv) else { return 3; };
+    let jv = j.to_value<Mix>(y);
+    let z = try j.from_value<Mix>(jv) else { return 4; };
+    if (z.matrix[1][1] != 4 || z.blocks.slice()[0][1] != 8) { return 5; }
+    let opt = try z.opts.slice()[1] else { return 6; };
+    let pt = try z.point else { return 7; };
+    if (opt != 9 || pt[0] != 5) { return 8; }
+    return 0;
+}
+
+@derive(Json, Toml)
+struct MatGrid<T, const N: usize> { data: [[T; N]; 2] }
+@derive(Json, Toml)
+struct Extra { names: [s.String?; 2], more: [s.String; 1]? }
+function owned_option_cases(): i32 {
+    let v = try j.parse("{\"data\":[[\"x\"],[\"z\"]]}") else { return 1; };
+    let x = try j.from_value<MatGrid<s.String, 1>>(v) else { return 2; };
+    let tv = t.to_value<MatGrid<s.String, 1>>(x);
+    let y = try t.from_value<MatGrid<s.String, 1>>(tv) else { return 3; };
+    if (!y.data[1][0].equals(x.data[1][0])) { return 4; }
+    let jv = try j.parse("{\"names\":[null,\"hey\"],\"more\":[\"world\"]}") else { return 5; };
+    let opt = try j.from_value<Extra>(jv) else { return 6; };
+    let table = t.to_value<Extra>(opt);
+    let wire = try t.stringify(table) else { return 7; };
+    let parsed = try t.parse_slice(wire.as_slice()) else { return 8; };
+    let back = try t.from_value<Extra>(parsed) else { return 9; };
+    let value = j.to_value<Extra>(back);
+    let result = try j.from_value<Extra>(value) else { return 10; };
+    let final_text = try j.stringify(value) else { return 11; };
+    if (!final_text.as_slice().equals(s.string_view("{\"names\":[null,\"hey\"],\"more\":[\"world\"]}"))) { return 12; }
+    return 0;
+}
+
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = drop_cases();
+    if (status != 0) { return status; }
+    status = num_cases();
+    if (status != 0) { return 40 + status; }
+    status = collection_cases();
+    if (status != 0) { return 80 + status; }
+    status = owned_option_cases();
+    if (status != 0) { return 100 + status; }
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated != 0 && allocated == freed) { print("balanced"); }
+    return 0;
+}

@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 46 §2 (P46.2.u7): `match` as an **expression** yields the unified
+// arm-body value. It used to be a parse error in expression position (A46-05).
+// The arms use the canonical leading-`.` variant patterns.
+enum E { A, B }
+
+function f(e: E): i32 {
+    let x = match (e) {
+        .A => 1,
+        .B => 2,
+    };
+    return x;
+}
+
+function g(e: E): i32 {
+    // A block arm body contributes its trailing expression's value.
+    let y = match (e) {
+        .A => { let z = 3; z },
+        .B => 7,
+    };
+    return y;
+}
+
+function k(e: E): i32 {
+    // The match expression is the return operand; a guard plus an `else`
+    // fallback keep it exhaustive (a guarded arm does not contribute coverage).
+    return match (e) {
+        .A if true => 5,
+        else => 6,
+    };
+}
+
+function main(): void {
+    print(f(E.A));
+    print(f(E.B));
+    print(g(E.A));
+    print(g(E.B));
+    print(k(E.A));
+    print(k(E.B));
+}

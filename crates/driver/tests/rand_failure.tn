@@ -1,0 +1,20 @@
+trusted function fake_fill(output: Ptr<u8>, len: usize): i32 {
+    output.raw_write(77);
+    if (len == 1024) { return 0; }
+    return -1;
+}
+
+function main(): i32 {
+    let output: [u8; 1027] = [5; 1027];
+    try system_fill(write output[1..1025]) else { return 1; };
+    if (output[1] != 77) { return 2; }
+    match (system_fill(write output[1..1026])) {
+        Err(e) => { match (e) { .Unavailable => {} } },
+        _ => { return 3; },
+    }
+    if (output[0] != 5 || output[1026] != 5) { return 4; }
+    for i of 1..1026 { if (output[i] != 0) { return 5; } }
+    match (system_u64()) { Err(_) => {}, _ => { return 6; } }
+    match (from_system()) { Err(_) => {}, _ => { return 7; } }
+    return 0;
+}

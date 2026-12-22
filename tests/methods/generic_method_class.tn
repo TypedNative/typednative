@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 48 I1-C: a generic method declared directly on a class is statically
+// dispatched through the generic-method call path (`check_generic_method_call`)
+// — no vtable family is created. Output is asserted by the
+// `generic_class_method` differential in `crates/driver/tests/codegen.rs`.
+
+interface Show {
+    function show(read self): i32;
+}
+
+struct Yes {
+    v: i32,
+}
+
+Yes implements Show {
+    function show(read self): i32 {
+        return self.v;
+    }
+}
+
+class Wrap {
+    base: i32,
+
+    function pair<A, B>(read self, read a: A, read b: B): A {
+        return a;
+    }
+
+    function pick<T>(read self, read x: T): T where T.Implements(Show) {
+        return x;
+    }
+}
+
+function main(): void {
+    let w = Wrap(1);
+    let y = w.pick(Yes(7));
+    print(y.show());
+    print(":");
+    print(w.pair(42, "x"));
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 55 \u00a72.1 items 5 and 7 (rev 9, P55-11): over a type parameter the
+// projection is checked at each instantiation, so `println(v.(f))` takes the
+// field's own type - `i32` and `string` here - and lowers to the named access.
+struct Row { id: i32, name: string }
+
+function values<T>(read v: T): void {
+    for field f of T.Fields {
+        print(f.name);
+        print("=");
+        println(v.(f));
+    }
+}
+
+function main(): void {
+    values(Row(1, "hi"));
+}

@@ -1,0 +1,12 @@
+// An owner allocated inside region{} (tn_default_alloc uses the arena) and moved out is accepted; it dangles.
+import alloc.array;
+function main(): i32 {
+    let write out = alloc.array.Array<i32>.new();
+    region {
+        let write inner = alloc.array.Array<i32>.new();
+        inner.push(7);
+        out = inner;
+    }
+    print(out.len());
+    return 0;
+}

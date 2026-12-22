@@ -1,0 +1,223 @@
+import alloc.array;
+import core.cancellation as cancel;
+import std.context;
+import std.json as json;
+import std.net.http as http;
+import std.time as time;
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let client = try http.Client.new(ctx.net) else { return 1; };
+    client.set_timeout(time.Duration(5000000000));
+    let token = cancel.CancelToken.new();
+    let cancelled = cancel.CancelToken.new();
+    cancelled.cancel();
+    let value = try json.parse("{\"id\":42}") else { return 2; };
+    let binary: [u8] = [0, 255, 42];
+    {
+        match (client.get("http://127.0.0.1:PORT/items").send(cancelled)) {
+            Err(.Cancelled) => {}, _ => { return 3; },
+        }
+        match (client.get("http://127.0.0.1:PORT/items").timeout(time.Duration(0)).send(token)) {
+            Err(.TimedOut) => {}, _ => { return 4; },
+        }
+        match (client.get("http://127.0.0.1:PORT/items").header("Host", "wrong").send(token)) {
+            Err(.InvalidRequest) => {}, _ => { return 5; },
+        }
+        let fetched = try client.get("http://127.0.0.1:PORT/items").header("X-Test", "one").header("X-Test", "two").send(token) else { return 6; };
+        let data = try fetched.json() else { return 7; };
+        match (data) { .Bool(true) => {}, _ => { return 8; }, }
+        let created = try client.post("http://127.0.0.1:PORT/items").json(value).send(token) else { return 9; };
+        if (created.status() != 201) { return 10; }
+        let updated = try client.put("http://127.0.0.1:PORT/items").body(binary).send(token) else { return 11; };
+        match (updated.json_limit(2)) {
+            Err(.Http(.BodyLimit)) => {}, _ => { return 12; },
+        }
+        let patched = try client.patch("http://127.0.0.1:PORT/items").json(value).header("content-type", "application/merge-patch+json").send(token) else { return 13; };
+        match (patched.json()) {
+            Err(.Parse(err)) => { if (err.offset != 1) { return 14; } }, _ => { return 15; },
+        }
+        let removed = try client.delete("http://127.0.0.1:PORT/items").text("").send(token) else { return 16; };
+        if (removed.status() != 204) { return 17; }
+        let stop = cancel.CancelToken.new();
+        let pending = try client.post("http://127.0.0.1:PORT/items").text("hello").send(stop) else { return 18; };
+        stop.cancel();
+        match (pending.json()) {
+            Err(.Http(.Cancelled)) => {}, _ => { return 19; },
+        }
+    }
+    {
+        match (await client.get("http://127.0.0.1:PORT/items").send_async(cancelled)) {
+            Err(.Cancelled) => {}, _ => { return 3; },
+        }
+        match (await client.get("http://127.0.0.1:PORT/items").timeout(time.Duration(0)).send_async(token)) {
+            Err(.TimedOut) => {}, _ => { return 4; },
+        }
+        match (await client.get("http://127.0.0.1:PORT/items").header("Host", "wrong").send_async(token)) {
+            Err(.InvalidRequest) => {}, _ => { return 5; },
+        }
+        let fetched = try await client.get("http://127.0.0.1:PORT/items").header("X-Test", "one").header("X-Test", "two").send_async(token) else { return 6; };
+        let data = try await fetched.json() else { return 7; };
+        match (data) { .Bool(true) => {}, _ => { return 8; }, }
+        let created = try await client.post("http://127.0.0.1:PORT/items").json(value).send_async(token) else { return 9; };
+        if (created.status() != 201) { return 10; }
+        let updated = try await client.put("http://127.0.0.1:PORT/items").body(binary).send_async(token) else { return 11; };
+        match (await updated.json_limit(2)) {
+            Err(.Http(.BodyLimit)) => {}, _ => { return 12; },
+        }
+        let patched = try await client.patch("http://127.0.0.1:PORT/items").json(value).header("content-type", "application/merge-patch+json").send_async(token) else { return 13; };
+        match (await patched.json()) {
+            Err(.Parse(err)) => { if (err.offset != 1) { return 14; } }, _ => { return 15; },
+        }
+        let removed = try await client.delete("http://127.0.0.1:PORT/items").text("").send_async(token) else { return 16; };
+        if (removed.status() != 204) { return 17; }
+        let stop = cancel.CancelToken.new();
+        let pending = try await client.post("http://127.0.0.1:PORT/items").text("hello").send_async(stop) else { return 18; };
+        stop.cancel();
+        match (await pending.json()) {
+            Err(.Http(.Cancelled)) => {}, _ => { return 19; },
+        }
+    }
+    {
+        let url = try http.Url.parse("http://127.0.0.1:PORT/items") else { return 20; };
+        let limits = http.PoolOptions(1, 4096, time.Duration(5000000000), time.Duration(30000000000));
+        let pool = try client.pool(url, limits) else { return 21; };
+        match (client.get("http://localhost:PORT/items").send_pooled(pool, token)) {
+            Err(.WrongOrigin) => {}, _ => { return 22; },
+        }
+        match (client.get("http://127.0.0.1:PORT/items").header_limit(128).send_pooled(pool, token)) {
+            Err(.InvalidOptions) => {}, _ => { return 23; },
+        }
+        let first = try client.patch("http://127.0.0.1:PORT/items").json(value).send_pooled(pool, token) else { return 24; };
+        let cached = try http.return_client(pool, move first) else { return 25; };
+        if (!cached) { return 26; }
+        let next = try client.delete("http://127.0.0.1:PORT/items").send_pooled(pool, token) else { return 27; };
+        let stored = try http.return_client(pool, move next) else { return 28; };
+        if (stored || pool.stats().cache_checkouts != 1 || pool.stats().leased != 0) { return 29; }
+    }
+    {
+        let url = try http.Url.parse("http://127.0.0.1:PORT/items") else { return 20; };
+        let limits = http.PoolOptions(1, 4096, time.Duration(5000000000), time.Duration(30000000000));
+        let pool = try client.pool_async(url, limits) else { return 21; };
+        match (await client.get("http://localhost:PORT/items").send_pooled_async(pool, token)) {
+            Err(.WrongOrigin) => {}, _ => { return 22; },
+        }
+        match (await client.get("http://127.0.0.1:PORT/items").header_limit(128).send_pooled_async(pool, token)) {
+            Err(.InvalidOptions) => {}, _ => { return 23; },
+        }
+        let first = try await client.patch("http://127.0.0.1:PORT/items").json(value).send_pooled_async(pool, token) else { return 24; };
+        let cached = try http.return_client_async(pool, move first) else { return 25; };
+        if (!cached) { return 26; }
+        let next = try await client.delete("http://127.0.0.1:PORT/items").send_pooled_async(pool, token) else { return 27; };
+        let stored = try http.return_client_async(pool, move next) else { return 28; };
+        if (stored || pool.stats().cache_checkouts != 1 || pool.stats().leased != 0) { return 29; }
+    }
+    match (http.Client.builder(ctx.net).pool_size(0).build()) {
+        Err(.InvalidOptions) => {}, _ => { return 30; },
+    }
+    let auto = try http.Client.builder(ctx.net).pool_size(1).timeout(time.Duration(5000000000))
+        .header("X-Default", "yes").build() else { return 31; };
+    match (auto.get("https://127.0.0.1:PORT/items").send(token)) {
+        Err(.InvalidRequest) => {}, _ => { return 32; },
+    }
+    {
+        let first = try auto.patch("http://127.0.0.1:PORT/items").json(value).send(token) else { return 33; };
+        if (first.status() != 200) { return 34; }
+        match (auto.get("http://127.0.0.1:PORT/items").send(cancelled)) {
+            Err(.Cancelled) => {}, _ => { return 35; },
+        }
+        match (auto.get("http://127.0.0.1:PORT/items").timeout(time.Duration(5000000)).send(token)) {
+            Err(.TimedOut) => {}, _ => { return 36; },
+        }
+        let other = try auto.get("http://127.0.0.1:OTHER/items").send(token) else { return 37; };
+        if (other.status() != 204) { return 38; }
+        let reply = try first.json() else { return 39; };
+        match (reply) { .Bool(true) => {}, _ => { return 40; }, }
+        let second = try auto.delete("http://127.0.0.1:PORT/next").send(token) else { return 41; };
+        if (second.status() != 204 || first.status() != 200) { return 42; }
+        {
+            let abandoned = try auto.get("http://127.0.0.1:PORT/unfinished").send(token) else { return 43; };
+            if (abandoned.status() != 200) { return 44; }
+        }
+        let stop_read = cancel.CancelToken.new();
+        let last = try auto.get("http://127.0.0.1:PORT/fresh").send(stop_read) else { return 45; };
+        stop_read.cancel();
+        match (last.read_all(4)) {
+            Err(.Http(.Cancelled)) => {}, _ => { return 46; },
+        }
+    }
+    {
+        let first = try await auto.patch("http://127.0.0.1:PORT/items").json(value).send_async(token) else { return 33; };
+        if (first.status() != 200) { return 34; }
+        match (await auto.get("http://127.0.0.1:PORT/items").send_async(cancelled)) {
+            Err(.Cancelled) => {}, _ => { return 35; },
+        }
+        match (await auto.get("http://127.0.0.1:PORT/items").timeout(time.Duration(5000000)).send_async(token)) {
+            Err(.TimedOut) => {}, _ => { return 36; },
+        }
+        let other = try await auto.get("http://127.0.0.1:OTHER/items").send_async(token) else { return 37; };
+        if (other.status() != 204) { return 38; }
+        let reply = try await first.json() else { return 39; };
+        match (reply) { .Bool(true) => {}, _ => { return 40; }, }
+        let second = try await auto.delete("http://127.0.0.1:PORT/next").send_async(token) else { return 41; };
+        if (second.status() != 204 || first.status() != 200) { return 42; }
+        {
+            let abandoned = try await auto.get("http://127.0.0.1:PORT/unfinished").send_async(token) else { return 43; };
+            if (abandoned.status() != 200) { return 44; }
+        }
+        let stop_read = cancel.CancelToken.new();
+        let last = try await auto.get("http://127.0.0.1:PORT/fresh").send_async(stop_read) else { return 45; };
+        stop_read.cancel();
+        match (await last.read_all(4)) {
+            Err(.Http(.Cancelled)) => {}, _ => { return 46; },
+        }
+    }
+    {
+        let client = try http.Client.builder(ctx.net).max_redirects(3).retry(1, time.Duration(100000000))
+            .decompress(true).pool_size(1).header("X-Default", "yes").build() else { return 50; };
+        let compressed = try client.get("http://127.0.0.1:PORT/start").send(token) else { return 51; };
+        let decoded = try compressed.json_limit(4) else { return 52; };
+        match (decoded) { .Bool(true) => {}, _ => { return 53; }, }
+        let chunked = try client.get("http://127.0.0.1:PORT/zlib").send(token) else { return 54; };
+        let bytes = try chunked.read_all(4) else { return 55; };
+        if (bytes.len() != 4 || bytes.slice()[0] != 116) { return 56; }
+        let post = try client.post("http://127.0.0.1:PORT/write").send(token) else { return 57; };
+        if (post.status() != 503) { return 58; }
+        match (client.get("http://127.0.0.1:PORT/loop").send(token)) {
+            Err(.Redirect(.Cycle)) => {}, _ => { return 59; },
+        }
+        let form = try client.post("http://127.0.0.1:PORT/form").header("Content-Type", "text/plain").text("abc").send(token) else { return 61; };
+        if (form.status() != 204) { return 62; }
+        let saved = try client.put("http://127.0.0.1:PORT/before").text("abc").send(token) else { return 63; };
+        if (saved.status() != 204) { return 64; }
+        let remote = try client.get("http://127.0.0.1:PORT/cross").header("Authorization", "secret").send(token) else { return 65; };
+        if (remote.status() != 204) { return 66; }
+        match (client.get("http://127.0.0.1:PORT/slow").timeout(time.Duration(50000000)).send(token)) {
+            Err(.TimedOut) => {}, _ => { return 60; },
+        }
+    }
+    {
+        let client = try http.Client.builder(ctx.net).max_redirects(3).retry(1, time.Duration(100000000))
+            .decompress(true).pool_size(1).header("X-Default", "yes").build() else { return 50; };
+        let compressed = try await client.get("http://127.0.0.1:PORT/start").send_async(token) else { return 51; };
+        let decoded = try await compressed.json_limit(4) else { return 52; };
+        match (decoded) { .Bool(true) => {}, _ => { return 53; }, }
+        let chunked = try await client.get("http://127.0.0.1:PORT/zlib").send_async(token) else { return 54; };
+        let bytes = try await chunked.read_all(4) else { return 55; };
+        if (bytes.len() != 4 || bytes.slice()[0] != 116) { return 56; }
+        let post = try await client.post("http://127.0.0.1:PORT/write").send_async(token) else { return 57; };
+        if (post.status() != 503) { return 58; }
+        match (await client.get("http://127.0.0.1:PORT/loop").send_async(token)) {
+            Err(.Redirect(.Cycle)) => {}, _ => { return 59; },
+        }
+        let form = try await client.post("http://127.0.0.1:PORT/form").header("Content-Type", "text/plain").text("abc").send_async(token) else { return 61; };
+        if (form.status() != 204) { return 62; }
+        let saved = try await client.put("http://127.0.0.1:PORT/before").text("abc").send_async(token) else { return 63; };
+        if (saved.status() != 204) { return 64; }
+        let remote = try await client.get("http://127.0.0.1:PORT/cross").header("Authorization", "secret").send_async(token) else { return 65; };
+        if (remote.status() != 204) { return 66; }
+        match (await client.get("http://127.0.0.1:PORT/slow").timeout(time.Duration(50000000)).send_async(token)) {
+            Err(.TimedOut) => {}, _ => { return 60; },
+        }
+    }
+    return 0;
+}

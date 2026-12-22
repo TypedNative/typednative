@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 16 (P16.5.2a): a `for write` element binding that is reassigned as a whole
+// is stored back into the collection. The store-back is the only element store that may
+// take a borrowed `write` binding (`lower_element_value`, `store_back`), so this must keep working.
+
+function main(): void {
+    let write xs: [i32] = [1, 2, 3];
+    for write x of xs {
+        x = x + 1;
+    }
+    for x of xs {
+        print(x);
+    }
+}

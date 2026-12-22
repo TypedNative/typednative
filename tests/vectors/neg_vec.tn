@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 30 §2.16 / Phase 31 §2: unary `-` on a `vec`/`simd` negates lane-wise.
+// LLVM emitted `sub <N x T> 0, v` (a scalar `0` operand — invalid IR) and C
+// emitted `(-a)` on the aggregate (a C error); both now negate per lane
+// (`fneg`/`sub ... zeroinitializer`, a per-lane compound literal).
+
+function main(): void {
+    let vi = vec<i32, 2>(1, 2);
+    let ni = -vi;
+    print(ni[0]);
+    print(ni[1]);
+
+    let vf = vec<f32, 2>(1.5, 2.5);
+    let nf = -vf;
+    print(nf[0]);
+    print(nf[1]);
+
+    let s = simd(3, 4);
+    let ns = -s;
+    print(ns[0]);
+    print(ns[1]);
+
+    // A scalar negation keeps its own path.
+    print(-5);
+}

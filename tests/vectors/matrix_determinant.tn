@@ -1,0 +1,24 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let swap = mat2(vec2(0.0, 1.0), vec2(1.0, 0.0));
+    println(math.determinant(swap) == -1.0);
+    let a = mat3(vec3(1.0, 0.0, 5.0), vec3(2.0, 1.0, 6.0), vec3(3.0, 4.0, 0.0));
+    println(math.approx_equal(math.determinant(a), 1.0));
+    println(math.determinant(mat4(2.0)) == 16.0);
+    println(math.determinant(mat3(vec3(1.0), vec3(2.0), vec3(1.0))) == 0.0);
+    let b = mat<f64, 2, 2>(2.0, 3.0, 4.0, 5.0);
+    println(math.determinant(b) == -2.0);
+    let mixed = mat<f64, 4, 4>(
+        1.0e200, 0.0, 0.0, 0.0,
+        0.0, 1.0e200, 0.0, 0.0,
+        0.0, 0.0, 1.0e-200, 0.0,
+        0.0, 0.0, 0.0, 1.0e-200);
+    println(abs(math.determinant(mixed) - 1.0) < 1.0e-13);
+    let large = vec2(1.0e30, 0.0);
+    println(math.is_infinite(math.determinant(mat2(large, large.yx))));
+    let inf = math.F32_MAX * 2.0;
+    println(math.is_nan(math.determinant(mat2(vec2(1.0, inf), vec2(1.0)))));
+}

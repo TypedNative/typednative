@@ -1,0 +1,68 @@
+//@ run-pass
+// Phase 58 section 2.1 item 4 (rev 3): a Timestamp's UTC date is one day inside the Date range, so its wall
+// time in any zone is a DateTime; from_utc refuses the outermost days, wall arithmetic keeps the full range.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateTime;
+import std.date.DateError;
+import std.date.Timestamp;
+import std.date.Zone;
+import alloc.string as text;
+import std.context;
+import std.stdio;
+
+function at(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8): DateTime {
+    let day = try dt.date(y, mo, d) else { return at(1970, 1, 1, 0, 0, 0); };
+    let r = try dt.date_time(day, h, mi, s) else { return at(1970, 1, 1, 0, 0, 0); };
+    return r;
+}
+
+function named(name: string): Zone {
+    let z = try dt.zone(name) else { return named("UTC"); };
+    return z;
+}
+
+function write_text(write out: stdio.Stdout, move r: Result<text.String, DateError>): void {
+    let s = try r else { println("format failed"); return; };
+    try out.write_bytes(s.as_slice().as_bytes()) else { return; };
+    println("");
+}
+
+function show_instant(write out: stdio.Stdout, move r: Result<Timestamp, DateError>): void {
+    let t = try r else (let e) {
+        match (e) {
+            .OutOfRange => { println("OutOfRange"); },
+            _ => { println("other"); },
+        }
+        return;
+    };
+    write_text(write out, dt.format_iso(t));
+}
+
+function show_wall(write out: stdio.Stdout, move r: Result<DateTime, DateError>): void {
+    let v = try r else { println("OutOfRange"); return; };
+    write_text(write out, dt.format_iso(v));
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let write out = ctx.stdio.stdout();
+    // The outermost representable instants.
+    show_instant(write out, dt.from_utc(at(999999, 12, 30, 23, 59, 59)));
+    show_instant(write out, dt.from_utc(at(999999, 12, 31, 0, 0, 0)));
+    show_instant(write out, dt.from_utc(at(-999999, 1, 2, 0, 0, 0)));
+    show_instant(write out, dt.from_utc(at(-999999, 1, 1, 23, 59, 59)));
+    show_instant(write out, dt.timestamp_from_unix_seconds(31494784694399));
+    show_instant(write out, dt.timestamp_from_unix_seconds(31494784694400));
+    let last = try dt.timestamp_from_unix_seconds(31494784694399) else { return; };
+    let first = try dt.timestamp_from_unix_seconds(-31619087510400) else { return; };
+    // Their wall time in the extreme fixed-offset zones stays a DateTime.
+    write_text(write out, dt.format_iso(dt.to_zoned(last, named("Etc/GMT-14"))));
+    write_text(write out, dt.format_iso(dt.to_zoned(first, named("Etc/GMT+12"))));
+    // Wall-clock arithmetic covers the whole Date range, including its last day.
+    show_wall(write out, dt.add_seconds(at(999999, 12, 31, 23, 59, 58), 1));
+    show_wall(write out, dt.add_seconds(at(999999, 12, 31, 23, 59, 58), 2));
+    show_wall(write out, dt.add_hours(at(-999999, 1, 1, 5, 0, 0), -5));
+    show_wall(write out, dt.add_hours(at(-999999, 1, 1, 5, 0, 0), -6));
+    // Instant arithmetic stops at the Timestamp range.
+    show_instant(write out, dt.add_seconds(last, 1));
+}

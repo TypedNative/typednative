@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E1001
+// A11-04 (true positive): the read is used after the join, so it is live on the then-branch
+// too, and the write in that branch is a mutation through the live `read`.
+
+struct P { x: i32 }
+
+function pick(c: bool): void {
+    let s = P(1);
+    let read r = s;
+    if (c) {
+        s.x = 5;
+    }
+    print(r.x);
+}
+
+function main(): void {
+    pick(true);
+}

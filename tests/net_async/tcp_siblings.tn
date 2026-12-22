@@ -1,0 +1,74 @@
+//@ run-pass
+import std.context;
+
+import std.net;
+
+import std.time;
+
+import core.cancellation;
+
+import alloc.array;
+
+async function send<T: std.net.AsyncTransport<std.net.NetError>>(write stream: T, read bytes: Slice<u8>, read token: core.cancellation.CancelToken): usize {
+    return try await stream.write_async_cancellable(bytes, token, std.time.Deadline.never()) else {
+        return 999;
+    };
+}
+
+async function receive(write stream: std.net.TcpStream, write buffer: Slice<u8>): void {
+    let n = try await stream.read_async(write buffer) else {
+        return;
+    };
+    println(n);
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let token = core.cancellation.CancelToken.signaled();
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 8) else {
+        println("listen-failed");
+        return;
+    };
+    let addr = try listener.local_addr() else {
+        return;
+    };
+    let client = try await ctx.net.connect_async(addr) else {
+        println("connect-failed");
+        return;
+    };
+    let server = try await listener.accept_async() else {
+        println("accept-failed");
+        return;
+    };
+    let write buffer = alloc.array.Array<u8>.new();
+    buffer.push(0);
+    let bytes = alloc.array.Array<u8>.new();
+    bytes.push(42);
+    // If a parked read blocks the executor, the sibling that supplies its byte cannot run.
+    concurrent {
+        spawn receive(write server, write buffer.slice_mut());
+        spawn send<std.net.TcpStream>(write client, bytes.slice(), token);
+    }
+    println(buffer.slice()[0]);
+    let ready = try await client.readiness_async(std.net.Interest.Writable) else {
+        return;
+    };
+    println(ready.writable);
+    let stopped = core.cancellation.CancelToken.signaled();
+    stopped.cancel();
+    match (await server.read_async_cancellable(write buffer.slice_mut(), stopped, std.time.Deadline.never())) {
+        Err(.Cancelled) => {
+            println("cancelled");
+        },
+        else => {
+            println("wrong");
+        },
+    }
+    match (await listener.readiness_async(std.net.Interest.Writable)) {
+        Err(.InvalidInput) => {
+            println("invalid-direction");
+        },
+        else => {
+            println("wrong");
+        },
+    }
+}

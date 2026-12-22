@@ -1,0 +1,23 @@
+//@ run-pass
+// `Result<T, E>` codegen: construction with `Ok`/`Err` and `if let` on the Ok
+// and Err variants.
+
+function load(ok: bool): Result<i32, string> {
+    if (ok) {
+        return Ok(1);
+    }
+    return Err("bad");
+}
+
+function main(): void {
+    let a = load(true);
+    if (let Ok(v) = a) {
+        print(v);
+    }
+    let b = load(false);
+    if (let Ok(v) = b) {
+        print(v);
+    } else {
+        print("err");
+    }
+}

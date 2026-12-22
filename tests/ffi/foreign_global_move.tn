@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4915
+// Phase 49 §2.7: a foreign global has foreign-owned storage; the bind-time
+// `move` half of E4915 rejects moving the value out of it. A plain read of the
+// direct-value scalar remains allowed (see `foreign_global.tn`).
+
+@symbol("global_counter")
+extern(C) let global_counter: i32;
+
+function main(): void {
+    let move stolen = global_counter;
+    print(stolen);
+}

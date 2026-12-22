@@ -1,0 +1,14 @@
+//@ compile-fail
+// C28 (phase 55 §2.4 item 1): `build generator` is retired with E5508, whose note
+// names the replacements - the declarations written at the top level, or an
+// item-level `when` or `for type`.
+build input commands = items_with_attribute(@command);
+
+@command
+function hello(): void {}
+
+build generator MakeCommands(commands) { //~ ERROR E5508
+    struct CommandList {
+        count: i64,
+    }
+}

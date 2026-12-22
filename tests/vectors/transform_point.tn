@@ -1,0 +1,31 @@
+//@ run-pass
+
+import std.math;
+
+@repr(row_major) struct Transform { m: mat3, }
+
+function main(): void {
+    let l = mat2(vec2(0.0, 2.0), vec2(-3.0, 1.0));
+    let p = vec2(1.0, -2.0);
+    println(math.transform_point(l, p) == l * p);
+    let t = mat3(vec3(l[0], 0.0), vec3(l[1], 0.0), vec3(5.0, -1.0, 1.0));
+    println(math.transform_point(t, p) == vec2(11.0, -1.0));
+    println(math.transform_point(t, vec2(0.0)) == t[2].xy);
+    let row = Transform(t);
+    println(math.transform_point(row.m, p) == (t * vec3(p, 1.0)).xy);
+    let m = mat4(vec4(0.0,2.0,0.0,0.0), vec4(-1.0,0.0,0.0,0.0),
+                 vec4(1.0,1.0,-4.0,0.0), vec4(10.0,20.0,30.0,1.0));
+    let x = vec3(2.0, 3.0, 1.0);
+    let y = math.transform_point(m, x);
+    println(y == vec3(8.0, 25.0, 26.0));
+    let inv = math.affine_inverse(m) ?? mat4(0.0);
+    println(math.transform_point(inv, y) == x);
+    println(math.transform_point(t, x) == t * x);
+    let collapsed = m;
+    collapsed[0] = vec4(0.0);
+    println(math.transform_point(collapsed, vec3(1.0,0.0,0.0)) == m[3].xyz);
+    let d = mat<f64, 4, 4>(1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0,
+                           0.0,0.0,1.0,0.0, 1.0e10,2.0,3.0,1.0);
+    let z = vec<f64, 3>(1.0,2.0,3.0);
+    println(math.transform_point(d, z) == vec<f64, 3>(10000000001.0,4.0,6.0));
+}

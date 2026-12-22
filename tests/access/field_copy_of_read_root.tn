@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E1001
+// Phase 54 rev 10 condition 4 (matrix): a struct field inherits the permission of the
+// root binding. `b` is a `read` parameter, so the copy of `b.v` is a `read` view and a
+// store through it is E1001. The field is a `Slice<T>` view; an owned `[T]` field
+// would be a move out of the borrowed binding (E2510) instead.
+struct Box {
+    v: Slice<u8>,
+}
+
+function f(read b: Box): void {
+    let c = b.v;
+    c[0] = 1;
+}
+
+function main(): void {
+    let owner = [1, 2];
+    let b = Box(owner);
+    f(b);
+}

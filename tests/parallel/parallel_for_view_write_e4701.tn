@@ -1,0 +1,24 @@
+//@ compile-fail
+// Phase 47 H2b (limit 2a, A47-19): a callee that writes through a `let write` view of its
+// parameter is still a write of that parameter, so the serial schedule of a `parallel for`
+// reports the same E4701 as a callee that writes it directly. It used to be accepted.
+struct Inner {
+    a: i32,
+}
+
+struct W {
+    p: Inner,
+}
+
+function viaview(write w: W): void {
+    let write v = w.p;
+    v.a = 7;
+}
+
+function main(): void {
+    let w = W(Inner(0));
+    let xs: [i32] = [1, 2, 3];
+    parallel for x of xs {
+        viaview(write w); //~ ERROR E4701
+    }
+}

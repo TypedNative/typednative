@@ -1,0 +1,69 @@
+//@ run-pass
+import std.regex as re;
+import alloc.string as strings;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function main(): i32 {
+    if (!detects("^(a)?(?(1)b|c)$", "ab", true) ||
+        !detects("^(a)?(?(1)b|c)$", "c", true) ||
+        !detects("^(a)?(?(1)b|c)$", "ac", false) ||
+        !detects("^()(?(1)b|c)$", "b", true) ||
+        !detects("^(a)?(?(1)b)$", "", true)) { return 1; }
+    if (!detects("^(?<v>é)?(?(<v>)x|y)$", "éx", true) ||
+        !detects("^(?<v>é)?(?('v')x|y)$", "y", true) ||
+        !detects("^(?<v>é)?(?(v)x|y)$", "éy", false) ||
+        !detects("^(a)?(?(-1)b|c)$", "ab", true) ||
+        !detects("^(?(+1)b|c)(a)$", "ca", true) ||
+        !detects("^(?(yes)b|c)(?<yes>a)$", "ca", true)) { return 2; }
+    if (!detects("^(?(?=a)ab|c)$", "ab", true) ||
+        !detects("^(?(?=a)aX|ab)$", "ab", false) ||
+        !detects("^(?:(?(?<=a)b|a))+$", "ab", true) ||
+        !detects("^(?(?!a)b|a)$", "a", true) ||
+        !detects("^(?(?=(?<v>é))\\k<v>|x)$", "é", true) ||
+        !detects("^(?(?!(a)b)b|a)(?(1)x|y)$", "by", true)) { return 3; }
+    if (!detects("^(?|(a)|(b))\\1$", "bb", true) ||
+        !detects("^(?|(a)|(b))\\1$", "ba", false) ||
+        !detects("^(?|(?|(a)|(b))(x)|(c))(z)\\1\\3$", "czcz", true) ||
+        !detects("^(?|(?<v>a)|(?<v>b))\\k<v>$", "bb", true) ||
+        !detects("^(?|(a)(x)|(b))(?(2)y|z)$", "bz", true) ||
+        !detects("^(?<=(?|(a)|(ba))\\1)c$", "c", false)) { return 4; }
+
+    let rx = try re.compile("(?|(?<v>a)(x)|(?<v>b))(c)") else { return 5; };
+    if (rx.capture_count() != 3) { return 6; }
+    let found = try rx.find("💡bc") else { return 7; };
+    let hit = try found else { return 8; };
+    let v = try hit.capture_named("v") else { return 9; };
+    let next = try hit.capture(3) else { return 10; };
+    if (v.start != 4 || v.end != 5 || next.start != 5 || next.end != 6) { return 11; }
+    match (hit.capture(2)) { some(_) => { return 12; }, none => {} }
+    let replaced = try rx.replace("💡bc", "<$v/$2/$3>") else { return 13; };
+    if (!replaced.as_slice().equals(strings.string_view("💡<b//c>"))) { return 14; }
+
+    match (re.compile("é\n(?(<missing>)a|b)")) {
+        Err(e) => {
+            if (e.offset != 3 || e.line != 2 || e.column != 1) { return 15; }
+            match (e.kind) { .InvalidBackreference => {}, _ => { return 16; } }
+        },
+        _ => { return 17; },
+    }
+    match (re.compile("(a)(?(1)a|b|c)")) {
+        Err(e) => { if (e.offset != 11) { return 18; } },
+        _ => { return 19; },
+    }
+    match (re.compile("(?|(?<foo>a)|(?<bar>b))")) {
+        Err(e) => { match (e.kind) { .DuplicateGroupName => {}, _ => { return 20; } } },
+        _ => { return 21; },
+    }
+    if (!detects("^(?(DEFINE)(?<piece>a))b$", "b", true) ||
+        !detects("^(?(DEFINE)(?<piece>a))b$", "ab", false) ||
+        !detects("(?<=(?|(a)|(ba))\\1)c$", "babac", true)) { return 22; }
+    if (!detects("^(?:((?(1)b|a))x)+$", "axbx", true) ||
+        !detects("^(?:((?(1)b|a))x)+$", "axax", false)) { return 23; }
+    print(1);
+    return 0;
+}

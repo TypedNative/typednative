@@ -1,0 +1,33 @@
+//@ run-pass
+// Library-side attribute lookup by name (no string equality needed).
+
+@component(storage = sparse)
+@networked(reliable = true)
+struct Position {
+    x: i32,
+}
+
+struct Plain {
+    v: i32,
+}
+
+struct Query<...Ts> {}
+
+function report<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+        print(T.has_attr("component"));
+        print(T.attr_index_of("networked"));
+    }
+}
+
+function main(): void {
+    print(Position.has_attr("component"));
+    print(Position.has_attr("missing"));
+    print(Plain.has_attr("component"));
+    print(Position.attr_index_of("networked"));
+    print(Position.attr_index_of("missing"));
+
+    let q = Query<Position, Plain>();
+    report(q);
+}

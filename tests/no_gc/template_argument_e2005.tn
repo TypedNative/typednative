@@ -1,0 +1,13 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (rev 9, level 1): a template passed to a user function is
+// a call argument; the callee may retain the handle, so it escapes the
+// statement.
+function take(s: string): void {
+    print(s);
+}
+
+function main(): void {
+    let n = 3;
+    take(`x${n}y`); //~ ERROR E2005
+}

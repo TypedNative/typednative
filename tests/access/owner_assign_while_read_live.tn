@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 11 §5.3 (A11-01): assigning the whole owner (`xs = [...]`) while a
+// `read` view of it is live is the read-region mutation, the same conflict the
+// element store (`xs[0] = v`) reports. Before: only the element store was
+// checked, so the whole-owner assignment was accepted.
+
+function main(): void {
+    let xs = [1, 2, 3];
+    let read r = xs;
+    xs = [4, 5, 6];
+    print(r[0]);
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+// RC-23: a field store at any depth through a local (`t.mid.leaf.v = 10`) is
+// lowered through a write view of the field place — the same view
+// `let write v = t.mid.leaf` binds. It used to be refused with E9002 for three
+// or more levels; the view builder (`access_base`/`bind_place_by_ref`) already
+// walks the whole field path, so it now writes and reads back.
+
+struct Leaf { v: i32 }
+struct Mid { leaf: Leaf }
+struct Top { mid: Mid }
+
+function main(): void {
+    let t = Top(Mid(Leaf(1)));
+    t.mid.leaf.v = 10;
+    print(t.mid.leaf.v);
+}

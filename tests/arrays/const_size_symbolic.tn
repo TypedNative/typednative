@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 54 §2.3 item 1 / 1b: a symbolic `T.Size` field length materializes at
+// each instantiation (`S<i32>` = 4, `S<u8>` = 1), and a `T.Size` const argument
+// de-duplicates with its value (`Buf<i32.Size>` is `Buf<4>` — `take` accepts it).
+
+struct S<T> { data: [u8; T.Size] }
+
+struct Buf<const N: usize> { data: [u8; N] }
+
+function take(b: Buf<4>): void {
+    print(b.data.len());
+}
+
+function main(): void {
+    let s: S<i32> = S<i32>([1, 2, 3, 4]);
+    let t: S<u8> = S<u8>([5]);
+    let a: Buf<i32.Size> = Buf<i32.Size>([1, 2, 3, 4]);
+    take(a);
+    print(s.data.len() + t.data.len() + a.data.len());
+}

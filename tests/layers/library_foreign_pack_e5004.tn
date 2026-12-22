@@ -1,0 +1,37 @@
+//@ compile-fail
+//~ ERROR E5004
+// Phase 48 rev 15 (S20) / Phase 50 rev 103: `ReaderDecoding` is declared by
+// `alloc.encoding` but extends `core.io.Reader`, a type of another module. It is
+// foreign, so importing `alloc.encoding` does not activate it and the explicit
+// `import alloc.encoding.ReaderDecoding` is required. This is the first `.tn`
+// fixture that makes E5004 fire (before rev 103 it was covered by a Rust unit
+// test only).
+import alloc.encoding;
+import core.encoding.DecodeError;
+import core.io;
+
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    let write out: Slice<u8> = [0, 0, 0, 0];
+    let b64: Slice<u8> = [90, 109, 57, 118];
+    let _ = Drip(b64, 0).decode_all(.base64, 4, out);
+}

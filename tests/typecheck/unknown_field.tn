@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0206
+struct User {
+    name: string,
+}
+
+function f(u: User): i32 {
+    return u.age;
+}

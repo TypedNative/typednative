@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E2702
+// Two equally specific candidates are an error; the compiler never picks
+// arbitrarily.
+
+function g_a<T>(read value: T): void {
+    print("a");
+}
+
+function g_b<T>(read value: T): void {
+    print("b");
+}
+
+function g = overload {
+    g_a,
+    g_b
+};
+
+function main(): void {
+    g(1);
+}

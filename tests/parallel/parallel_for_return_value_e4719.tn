@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E4719
+// Phase 47 increment H0: `return value;` in a `parallel for` body used to pass the checker and fail
+// in codegen with E9003; it is now rejected at the statement (A47-14).
+function work(i: i32): Result<i32, i32> {
+    if (i == 2) {
+        return Err(i);
+    }
+    return Ok(i);
+}
+
+function run(): Result<void, i32> {
+    parallel for i in 0..4 {
+        let v = try work(i) else {
+            return Err(i);
+        };
+    }
+    return Ok(());
+}
+
+function main(): void {
+}

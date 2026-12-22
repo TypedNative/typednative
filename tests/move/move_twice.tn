@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E0801
+// Moving the same value twice is an error. (S17: `string` is `Copyable` now, so
+// the value that moves is a struct with a destructor.)
+import core.ops;
+
+struct User {
+    name: string,
+}
+
+User implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function consume(move u: User): void {
+}
+
+function f(move u: User): void {
+    consume(move u);
+    consume(move u);
+}

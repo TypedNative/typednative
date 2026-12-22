@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-11 / Phase 03 §5.5b (rev 27): a `match` arm binding is a `read` binding.
+function main(): void {
+    let o: i32? = 3;
+    match (o) {
+        some(v) => { v = 4; },
+        none => { print(0); },
+    }
+}

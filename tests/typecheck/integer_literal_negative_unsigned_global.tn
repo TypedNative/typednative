@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0314
+
+let BAD: u64 = -1;
+
+function main(): void {
+    print(BAD);
+}

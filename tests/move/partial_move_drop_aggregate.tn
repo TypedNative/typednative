@@ -1,0 +1,30 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2509
+// Phase 28 §13.6 (rev 10): a type with a declared destructor assumes its fields
+// are intact when the destructor runs, so a field cannot be moved out of it —
+// the destructor would run on the partially-moved value.
+
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct O { r: H }
+
+O implements ops.Drop {
+    function drop(read self): void {
+        print(9);
+    }
+}
+
+function main(): void {
+    let o = O(H(7));
+    let move r = o.r;
+    print(r.id);
+}

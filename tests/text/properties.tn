@@ -1,0 +1,50 @@
+//@ run-pass
+// Phase 59 section 2.4: UCD 18.0.0 character properties and simple case mappings.
+import std.text as text;
+import std.text.GeneralCategory;
+
+function category(read c: char): string {
+    match (text.general_category(c)) {
+        .Lu => { return "Lu"; },
+        .Ll => { return "Ll"; },
+        .Lt => { return "Lt"; },
+        .Lo => { return "Lo"; },
+        .Nd => { return "Nd"; },
+        .Sc => { return "Sc"; },
+        .Zs => { return "Zs"; },
+        .Co => { return "Co"; },
+        .Cn => { return "Cn"; },
+        _ => { return "other"; },
+    }
+}
+
+function of(read n: u32): char {
+    match (text.from_scalar(n)) {
+        some(c) => { return c; },
+        none => { return '?'; },
+    }
+}
+
+function digit(read c: char): u32 {
+    match (text.digit_value(c)) {
+        some(d) => { return d; },
+        none => { return 99; },
+    }
+}
+
+function main(): void {
+    println(`${category('A')} ${category('a')} ${category('5')} ${category(' ')} ${category('€')} ${category('ǅ')} ${category('中')}`);
+    println(`${category(of(0x378))} ${category(of(0xE000))} ${category(of(0x10FFFF))}`);
+    println(`${text.is_alphabetic(of(0x378))} ${text.is_alphabetic(of(0xE000))} ${text.is_alphabetic('é')} ${text.is_alphabetic('中')} ${text.is_alphabetic('5')}`);
+    println(`${text.is_whitespace(of(0x3000))} ${text.is_whitespace(' ')} ${text.is_whitespace('a')}`);
+    println(`${text.is_uppercase('É')} ${text.is_lowercase('é')} ${text.is_uppercase('é')}`);
+    println(`${digit('7')} ${digit(of(0x966))} ${digit(of(0xFF19))} ${digit('A')}`);
+    println(text.scalar(text.to_upper('ß')));
+    println(text.scalar(text.to_title(of(0x1C6))));
+    println(text.scalar(text.to_upper(of(0x1C6))));
+    println(text.scalar(text.fold_case(of(0x212A))));
+    println(text.scalar(text.to_lower(of(0x130))));
+    println(text.scalar(text.to_upper('é')));
+    println(text.scalar(text.to_lower('Q')));
+    println(text.unicode_version());
+}

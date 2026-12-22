@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0314
+// Phase 46 rev 19: a reversed inclusive range (`7..=6`, lo > hi) is rejected.
+
+function probe(read x: i32): void {
+    match (x) {
+        7..=6 => { print(1); },
+        _ => { print(0); },
+    }
+}
+
+function main(): void {
+    probe(1);
+}

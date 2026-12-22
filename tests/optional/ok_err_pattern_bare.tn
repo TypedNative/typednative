@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0201
+// S01: a bare `Ok` in a pattern is a constructor name, not a catch-all binding.
+function main(): void {
+    let x: Result<i32, i32> = Ok(1);
+    match (x) {
+        Ok => { print(1); },
+        Err(e) => { print(e); },
+    }
+}

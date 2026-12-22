@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase47 rev81: arguments are evaluated once; the async body stays cold until await.
+let calls: i32 = 0;
+async function work(): i32 { calls += 1; return 42; }
+function main(): void {
+    let task = work();
+    println(calls);
+    println(await task);
+    println(calls);
+}

@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E3202
+// Phase 46/Phase 49 §3.2: the integer representation `@repr(iN|uN)` is valid on
+// a fieldless enum only; on any other declaration it is an unknown
+// representation.
+
+@repr(u8)
+struct S {
+    x: i32,
+}
+
+function main(): void {}

@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4104
+struct Position {
+    x: i32,
+}
+
+function main(): void {
+    let s = TypeSet<Position, i32>();
+    let u = s.union(Position.typeid());
+    print(u.len());
+}

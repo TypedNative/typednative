@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E3902
+// A39-03 / P39.2.3: `distinct A` and `distinct B` are different strong types, so
+// constructing one from the other is E3902 (the conversion diagnostic), not a
+// generic type mismatch, and the message names both types.
+
+distinct A = u64;
+distinct B = u64;
+
+function main(): void {
+    let b = B.distinct(1);
+    print(b.underlying());
+    let a = A.distinct(b);
+}

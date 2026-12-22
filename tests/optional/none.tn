@@ -1,0 +1,28 @@
+//@ run-pass
+// `none` constructs the empty `Optional`, and `if let` distinguishes it.
+
+struct User {
+    name: string,
+}
+
+function find(ok: bool): User? {
+    if (ok) {
+        return User("dan");
+    }
+    return none;
+}
+
+function main(): void {
+    let a = find(true);
+    if (let u = a) {
+        print(u.name);
+    } else {
+        print("none");
+    }
+    let b = find(false);
+    if (let u = b) {
+        print(u.name);
+    } else {
+        print("none");
+    }
+}

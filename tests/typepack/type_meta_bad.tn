@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3504
+struct Entity {
+    id: i64,
+}
+
+function main(): void {
+    let i = 0;
+    print(Entity.field_name(i));
+}

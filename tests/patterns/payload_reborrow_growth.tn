@@ -1,0 +1,44 @@
+//@ run-pass
+// Growth replaces the backing allocation. Drop must see the final buffer.
+import alloc.array;
+
+function make(): Result<array.Array<i32>, i32> {
+    let items = array.Array<i32>.with_capacity(1);
+    items.push(0);
+    return Ok(items);
+}
+
+function grow(write items: array.Array<i32>): void {
+    let write i = 1;
+    while (i < 256) {
+        items.push(i);
+        i = i + 1;
+    }
+}
+
+function main(): void {
+    // The temporary Result owns the allocation until the arm finishes.
+    match (make()) {
+        Ok(items) => {
+            let write w = items;
+            grow(write w);
+            print(w.len());
+            print(" ");
+        },
+        Err(_) => {},
+    }
+    // A read alias must not detach the later write from a named owner.
+    let result = make();
+    match (result) {
+        Ok(items) => {
+            let read alias = items;
+            let write w = alias;
+            grow(write w);
+        },
+        Err(_) => {},
+    }
+    match (result) {
+        Ok(items) => { print(items.len()); },
+        Err(_) => {},
+    }
+}

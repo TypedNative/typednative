@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 36 derived type properties and persistent identity.
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+@fixed_address
+@type_guid("9f1c0a2e-0000-4000-8000-000000000001")
+@reflect
+struct Handle {
+    id: i64,
+}
+
+struct Plain {
+    v: i32,
+}
+
+function main(): void {
+    print(PinnedValue.FixedAfterPin);
+    print(PinnedValue.FixedAddress);
+    print(PinnedValue.Movable);
+    print(Handle.FixedAddress);
+    print(Handle.Movable);
+    print(Plain.NeedsDrop);
+    print(Plain.Movable);
+    print(Handle.type_guid());
+    print(Plain.type_guid());
+}

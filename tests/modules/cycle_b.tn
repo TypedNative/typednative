@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E4303
+// The other half of the `cycle_a`/`cycle_b` import cycle.
+import cycle_a;

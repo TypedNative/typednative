@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4906
+// A49-08 (phase-49 §2): a `@fixed_address` record is address-stable, but that does
+// not make it passable by value across the C boundary — an aggregate crossing by
+// value is **E4906** in v1, and the message says to pass `Ptr<struct>` instead. The
+// address-pinned property is not a substitute for the ABI rule.
+
+@fixed_address
+struct PinnedRecord {
+    v: i32,
+}
+
+extern(C) function take(p: PinnedRecord): void;
+
+function main(): void { }

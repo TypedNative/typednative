@@ -1,0 +1,17 @@
+// A24-08: `Box2<i32> implements I` (an `implements` block with concrete arguments of a generic type)
+// used to leave `self` typed at the free parameter `T`, so its methods failed with E0301 (or E2505 for
+// `Self`). Conformance is per type definition, so the block is now rejected at the declaration.
+interface Sum {
+    function sum(read self): i32;
+}
+struct Box2<T> {
+    a: T,
+    b: T,
+}
+Box2<i32> implements Sum {
+    function sum(read self): i32 {
+        return self.a + self.b;
+    }
+}
+function main(): void {
+}

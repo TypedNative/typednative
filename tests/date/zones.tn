@@ -1,0 +1,86 @@
+//@ run-pass
+// Phase 58 section 2.6: zone lookup, conversion and disambiguation against the embedded tzdb.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateTime;
+import std.date.DateError;
+import std.date.Disambiguation;
+import std.date.Timestamp;
+import std.date.Zone;
+import alloc.string as text;
+import std.context;
+import std.stdio;
+
+function day(y: i32, m: u8, d: u8): Date {
+    let r = try dt.date(y, m, d) else { return day(1970, 1, 1); };
+    return r;
+}
+
+function at(y: i32, mo: u8, d: u8, h: u8, mi: u8): DateTime {
+    let r = try dt.date_time(day(y, mo, d), h, mi, 0) else { return at(1970, 1, 1, 0, 0); };
+    return r;
+}
+
+function instant(y: i32, mo: u8, d: u8, h: u8, mi: u8): Timestamp {
+    let t = try dt.from_utc(at(y, mo, d, h, mi)) else { return instant(1970, 1, 1, 0, 0); };
+    return t;
+}
+
+function named(name: string): Zone {
+    let z = try dt.zone(name) else { return named("UTC"); };
+    return z;
+}
+
+function error_name(e: DateError): string {
+    match (e) {
+        .UnknownZone => { return "UnknownZone"; },
+        .Nonexistent => { return "Nonexistent"; },
+        .Ambiguous => { return "Ambiguous"; },
+        .OutOfRange => { return "OutOfRange"; },
+        _ => { return "other"; },
+    }
+}
+
+function write_text(write out: stdio.Stdout, move r: Result<text.String, DateError>): void {
+    let s = try r else (let e) { println(error_name(e)); return; };
+    try out.write_bytes(s.as_slice().as_bytes()) else { return; };
+    println("");
+}
+
+function show_instant(write out: stdio.Stdout, move r: Result<Timestamp, DateError>): void {
+    let t = try r else (let e) { println(error_name(e)); return; };
+    write_text(write out, dt.format_iso(t));
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let write out = ctx.stdio.stdout();
+    let ny = named("America/New_York");
+    // Review Focus 4: the 2026 spring gap and autumn overlap in New York.
+    let gap = at(2026, 3, 8, 2, 30);
+    show_instant(write out, dt.from_zoned(gap, ny));
+    show_instant(write out, dt.from_zoned_with(gap, ny, Disambiguation.Earlier));
+    show_instant(write out, dt.from_zoned_with(gap, ny, Disambiguation.Later));
+    show_instant(write out, dt.from_zoned_with(gap, ny, Disambiguation.Reject));
+    let overlap = at(2026, 11, 1, 1, 30);
+    show_instant(write out, dt.from_zoned(overlap, ny));
+    show_instant(write out, dt.from_zoned_with(overlap, ny, Disambiguation.Earlier));
+    show_instant(write out, dt.from_zoned_with(overlap, ny, Disambiguation.Later));
+    show_instant(write out, dt.from_zoned_with(overlap, ny, Disambiguation.Reject));
+    show_instant(write out, dt.from_zoned_with(at(2026, 7, 1, 8, 0), ny, Disambiguation.Reject));
+    // Review Focus 5: names are case-sensitive; links resolve to their zone.
+    let lower = dt.zone("america/new_york");
+    match (lower) {
+        Ok(_) => { println("found"); },
+        Err(e) => { println(error_name(e)); },
+    }
+    println(dt.zone_name(named("US/Eastern")));
+    println(dt.zone_name(named("UTC")));
+    // Sao Paulo dropped daylight saving time in 2019.
+    write_text(write out, dt.format_iso(dt.to_zoned(instant(2019, 1, 1, 12, 0), named("America/Sao_Paulo"))));
+    write_text(write out, dt.format_iso(dt.to_zoned(instant(2026, 1, 1, 12, 0), named("America/Sao_Paulo"))));
+    // A half-hour daylight saving shift.
+    println(dt.offset_seconds(instant(2026, 1, 1, 0, 0), named("Australia/Lord_Howe")));
+    write_text(write out, dt.format_in_zone(instant(2026, 7, 1, 12, 0), named("Europe/London"), "yyyy-MM-dd HH:mm XXX"));
+    println(dt.tz_version());
+    println(dt.is_equal(dt.today_in(named("UTC")), dt.today_utc()));
+}

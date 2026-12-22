@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3003
+// Phase 31 §4 (`all(mask)`) / §9.5 line 125: `all` consumes a `mask<N>`. A
+// non-mask argument used to be accepted and silently produced `false` on LLVM.
+
+function main(): void {
+    let v = simd(1, 2, 3, 4);
+    print(all(v));
+}

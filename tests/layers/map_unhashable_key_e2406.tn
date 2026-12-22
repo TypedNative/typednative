@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E2406
+// A50-owning-storage-11 / Phase 50 §5.8: `Map<K: Hashable, V>` requires its key to implement
+// `Hashable`; the value type has no bound. An optional key (`i32?`) has no `Hashable`
+// implementation either.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+
+function main(): void {
+    let write m = alloc.collections.Map<i32?, i32>.new();
+    print(m.len());
+}

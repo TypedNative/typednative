@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 increment 9 (G12): `address_of(storage)` is a storage read, so
+// taking the address of `Uninitialized` program storage is gated by the
+// definite-initialization rule exactly like an ordinary read.
+
+let pending: i32;
+
+function main(): void {
+    let a: usize = address_of(pending);
+    print(a);
+}

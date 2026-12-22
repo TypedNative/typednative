@@ -1,0 +1,9 @@
+function bump(write a: i32, read b: i32): void {
+    a = a + b;
+}
+
+function main(): void {
+    let write x: i32 = 1;
+    bump(x, x);
+    print(x);
+}

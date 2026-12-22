@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 53 section 2.24: an interface passed by `move` declares `release`, the call that
+// hands the object back to its owner. The library holds it in a struct whose `Drop`
+// releases it, so the release happens once, at the end of the scope.
+import core.ops;
+
+interface Sink {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function put(write self, read v: i32): i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function release(read self): void;
+}
+
+class Cell implements Sink {
+    total: i32,
+    function put(write self, read v: i32): i32 {
+        self.total = self.total + v;
+        return self.total;
+    }
+    function release(read self): void { print("released "); }
+}
+
+struct Owner {
+    s: Sink,
+}
+
+Owner implements ops.Drop {
+    function drop(read self): void { self.s.release(); }
+}
+
+@abi("demo.move", major = 1)
+extern(public) function through(move s: Sink, read v: i32): i32 {
+    let o = Owner(s);
+    return o.s.put(v);
+}
+
+function main(): void {
+    print(through(Cell(1), 5));
+    print("
+");
+    print(9);
+    print("
+");
+}

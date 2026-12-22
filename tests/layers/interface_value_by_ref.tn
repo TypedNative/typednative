@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 24 / Phase 47 F.2: a dynamic call through an interface value passes a
+// by-reference (write) argument as the argument's *address*, exactly as a static
+// call passes a by-reference parameter. Before this the caller handed the callee
+// the slice value where its parameter is a pointer, so on LLVM the callee read a
+// slice's first word as the slice itself and saw an empty buffer.
+interface Sink {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function put(write self, write buf: Slice<u8>): usize;
+}
+
+struct Tally {
+    n: usize,
+}
+
+Tally implements Sink {
+    function put(write self, write buf: Slice<u8>): usize {
+        print(buf.len());
+        buf[0] = 7;
+        self.n = self.n + buf.len();
+        return self.n;
+    }
+}
+
+function main(): void {
+    let write t: Sink = Tally(0);
+    let __owner_buf: [u8] = [1, 2, 3]; let write buf: Slice<u8> = __owner_buf;
+    print(buf.len());
+    print(t.put(buf));
+    print(buf[0]);
+}

@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E0309
+// G07 rev 7: the guard must be `bool`; the non-`bool` condition diagnostic
+// fires (E0309, the spec's code for a condition — Phase 03 §5.6/§7), the same
+// as `if (10) {}`.
+
+enum Flag {
+    On,
+    Off,
+}
+
+function pick(read f: Flag): i32 {
+    match (f) {
+        .On() if 3 => { return 1; },
+        .On() => { return 2; },
+        .Off() => { return 0; },
+    }
+}

@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1102
+// Two writes to the same state cannot coexist.
+
+struct User {
+    name: string,
+}
+
+function f(u: User): void {
+    let write a = u;
+    let write b = u;
+
+    a.name = "x";
+    b.name = "y";
+}

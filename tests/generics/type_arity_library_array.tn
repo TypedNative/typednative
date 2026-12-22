@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E3506
+// Phase 22 rev 13 / Phase 54 rev 14: the owning library struct `alloc.array.Array<T>` declares
+// one type parameter. The two-argument spelling `Array<i32, 3>` was an arity error here; since
+// Phase 54 rev 14 it is the alias of `[i32; 3]`, so the arity error is pinned with three
+// arguments, which is neither the struct nor the alias.
+import alloc.array;
+
+function take(a: alloc.array.Array<i32, 3, 4>): void {
+}
+
+function main(): void {
+}

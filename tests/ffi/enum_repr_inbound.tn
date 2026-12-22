@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4911
+// Phase 49 §3.4 (recorded decision, §10.2 item 14): direct inbound
+// materialization of a fieldless `@repr(iN|uN)` enum requires the enum to be
+// total over its representation. `Color` declares 3 of the 256 `u8` values, so
+// a bodyful `extern(C)` parameter (inbound) is rejected; receive `u8` and
+// convert explicitly.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+extern(C) function wrap(read c: Color): void {}
+
+function main(): void {}

@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4004
+trusted function f(): void {
+    let p = Ptr<i32>.from_ptr(true);
+}
+
+function main(): void {}

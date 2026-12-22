@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 55 §2.2 item 2 / L9 (rev 17): the element is written in place of the
+// loop name, so it must have a source spelling. A function type does not.
+interface Marker {}
+
+struct Holder {
+    callback: function(i32) -> i32,
+}
+
+for type F of Holder.Fields { //~ ERROR E3501
+    F implements Marker {}
+}
+
+function main(): void {
+    println(1);
+}

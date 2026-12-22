@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0002
+// An arm whose body is an expression still ends with a comma.
+function main(): void {
+    let x = 1;
+    let y = match (x) { 0 => 1 _ => 2, };
+    print(y);
+}

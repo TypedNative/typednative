@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 52 52B (§29): `saturating_cast<T>(value)` is the intentional **clamping**
+// integer conversion — an out-of-range source becomes `T`'s nearest bound instead of
+// failing (as the exact conversion does) or wrapping (as `wrapping_cast` does). Only
+// the bounds the source can leave need a test: a widening never clamps, and a sign
+// change clamps on one side. §30/§31 leave float-to-int saturation and its NaN
+// behavior to the float policy, so this slice is integers only, as the rejections
+// fixture records.
+function main(): void {
+    let over: i64 = 100000;
+    print(saturating_cast<i16>(over));
+
+    let under: i64 = -100000;
+    print(saturating_cast<i16>(under));
+
+    let inside: i64 = -5;
+    print(saturating_cast<i16>(inside));
+
+    let negative_to_unsigned: i64 = -7;
+    print(saturating_cast<u8>(negative_to_unsigned));
+
+    let over_unsigned: i64 = 300;
+    print(saturating_cast<u8>(over_unsigned));
+
+    let unsigned_over: u32 = 300;
+    print(saturating_cast<i8>(unsigned_over));
+
+    let unsigned_inside: u32 = 100;
+    print(saturating_cast<i8>(unsigned_inside));
+
+    let u64_max: u64 = 18446744073709551615;
+    print(saturating_cast<i64>(u64_max));
+
+    let widening: u32 = 300;
+    print(saturating_cast<i64>(widening));
+
+    let small_negative: i8 = -5;
+    print(saturating_cast<u64>(small_negative));
+
+    let same: u32 = 4294967295;
+    print(saturating_cast<u32>(same));
+}

@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 30/31: `vec`, `mat`, `simd` and `mask` are `copy` types. The ownership analysis
+// used to answer `false` for them (a leftover `narrow_is_copy`), so the second use of a
+// copied value was E0801.
+function main(): void {
+    let v = vec<f32, 4>(1.0, 2.0, 3.0, 4.0);
+    let v1 = v;
+    let v2 = v;
+    print(v1.x);
+    print(v2.w);
+    let m = mat<f32, 2, 2>(1.0, 2.0, 3.0, 4.0);
+    let m1 = m;
+    let m2 = m;
+    print((m1 * vec<f32, 2>(1.0, 0.0)).x);
+    print((m2 * vec<f32, 2>(0.0, 1.0)).y);
+    let s = simd<i32, 4>(1, 2, 3, 4);
+    let s1 = s;
+    let s2 = s;
+    print(reduce_add(s1));
+    print(reduce_add(s2));
+    let k = s > simd<i32, 4>(2, 2, 2, 2);
+    let k1 = k;
+    let k2 = k;
+    print(any(k1));
+    print(all(k2));
+}

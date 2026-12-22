@@ -1,0 +1,7 @@
+//@ run-pass
+//@ check-only: library module, no main entry point
+// Module loaded through the qualified explicit-type-argument call in
+// `explicit_type_args_qualified.tn` (Phase 22 rev N).
+export function ident<T>(x: T): T {
+    return x;
+}

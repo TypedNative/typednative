@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E1001
+// D7: a `let read` binding is read-only, so lending it as a `write` argument mutates through a read
+// access. It used to compile and change the binding (`let read r = 1; bump(r)` printed 2).
+function bump(write x: i32): void { x = x + 1; }
+
+function main(): void {
+    let read r = 1;
+    bump(r);
+    print(r);
+}

@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 52 52B (§24): `wrapping_cast<T>(value)` is the intentional **modular**
+// integer conversion — the value modulo `T`'s width. A narrowing discards the high
+// bits *by design*, which is why it is a named policy rather than an implicit
+// conversion (§23), and a widening reads the same bit pattern in `T`, so a negative
+// source becomes the target's two's-complement value. It is total: no `none` arm and
+// no diagnostic for an out-of-range value. §24 defines no floating-point wrapping.
+function main(): void {
+    let wide: u16 = 300;
+    print(wrapping_cast<u8>(wide));
+
+    let four_six_six_zero: u32 = 4660;
+    print(wrapping_cast<u8>(four_six_six_zero));
+
+    let negative: i16 = -1;
+    print(wrapping_cast<u8>(negative));
+
+    let high: u8 = 200;
+    print(wrapping_cast<i8>(high));
+
+    let below: i32 = -300;
+    print(wrapping_cast<i8>(below));
+
+    let small: u8 = 200;
+    print(wrapping_cast<i64>(small));
+
+    let minus_one: i8 = -1;
+    print(wrapping_cast<u64>(minus_one));
+
+    let same: u32 = 4294967295;
+    print(wrapping_cast<u32>(same));
+}

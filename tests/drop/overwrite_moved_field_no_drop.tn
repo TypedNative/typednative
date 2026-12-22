@@ -1,0 +1,25 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 16 rev 11 (rule 2, P16.5.2b): the first assignment to a field moved out of an
+// aggregate drops nothing: the moved value (Handle 1) is not dropped at the store. It
+// drops once, through its own binding `x`, at the scope end ("1"), and the new field
+// value (Handle 5) drops after it ("5"). Output "915": the print, then "1", then "5".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct W { h: Handle }
+
+function main(): void {
+    let w = W(Handle(1));
+    let x = move(w.h);
+    w.h = Handle(5);
+    print(9);
+}

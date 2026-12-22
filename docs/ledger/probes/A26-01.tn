@@ -1,0 +1,13 @@
+// Derived method redefines base virtual `speak` without `override` (different signature) and is accepted.
+class Animal {
+    name: string,
+    virtual function speak(read self): string { return "animal"; }
+}
+
+class Dog extends Animal {
+    function speak(read self): i32 { return 1; }
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,37 @@
+//@ run-pass
+// BLK-3 (A50-owning-storage-14, closed by verification): a place captured by a closure follows
+// Phase 17's capture rule, the same as any `write` binding. A closure that does not escape
+// captures it by reference, so the write reaches the owner (`9`); an escaping closure never
+// carries a by-reference capture (P17.5.2f), so it holds a **copy** of the pointee and its write
+// stays in the closure (`c` keeps `1`). A payload that owns state cannot be copied this way: see
+// `tests/typecheck/place_closure_escape_owned_e2510.tn`.
+struct Cell {
+    id: i32,
+}
+
+extension Cell {
+    trusted function target(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.id)));
+    }
+}
+
+function bump(write c: Cell): void {
+    let write v = c.target();
+    let f = () => { v = 9; };
+    f();
+}
+
+function make(write c: Cell): function() -> void {
+    let write v = c.target();
+    return () => { v = 7; };
+}
+
+function main(): void {
+    let write c = Cell(1);
+    let g = make(write c);
+    g();
+    print(c.id);
+    print(" ");
+    bump(write c);
+    print(c.id);
+}

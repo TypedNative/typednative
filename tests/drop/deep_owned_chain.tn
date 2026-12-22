@@ -1,0 +1,51 @@
+//@ run-pass
+//@ check-only: owned nesting past the glue depth cap is E2204 from the backends; pinned by owned_chain_past_glue_depth_cap_is_e2204_on_both_backends in crates/driver/tests/codegen.rs
+// A16-03: a 33-level owned struct chain. The innermost `Handle` owns a Drop.
+// The front end must accept it (no false E4010 past depth 32). Drop glue stops
+// at depth 32, so the backends report E2204 for this shape rather than skipping
+// the destructor silently (the 32-level chain prints "07").
+import core.ops;
+struct Handle { id: i32 }
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+struct S0 { f: S1 }
+struct S1 { f: S2 }
+struct S2 { f: S3 }
+struct S3 { f: S4 }
+struct S4 { f: S5 }
+struct S5 { f: S6 }
+struct S6 { f: S7 }
+struct S7 { f: S8 }
+struct S8 { f: S9 }
+struct S9 { f: S10 }
+struct S10 { f: S11 }
+struct S11 { f: S12 }
+struct S12 { f: S13 }
+struct S13 { f: S14 }
+struct S14 { f: S15 }
+struct S15 { f: S16 }
+struct S16 { f: S17 }
+struct S17 { f: S18 }
+struct S18 { f: S19 }
+struct S19 { f: S20 }
+struct S20 { f: S21 }
+struct S21 { f: S22 }
+struct S22 { f: S23 }
+struct S23 { f: S24 }
+struct S24 { f: S25 }
+struct S25 { f: S26 }
+struct S26 { f: S27 }
+struct S27 { f: S28 }
+struct S28 { f: S29 }
+struct S29 { f: S30 }
+struct S30 { f: S31 }
+struct S31 { f: S32 }
+struct S32 { h: Handle }
+function main(): i32 {
+    let top = S0(S1(S2(S3(S4(S5(S6(S7(S8(S9(S10(S11(S12(S13(S14(S15(S16(S17(S18(S19(S20(S21(S22(S23(S24(S25(S26(S27(S28(S29(S30(S31(S32(Handle(7))))))))))))))))))))))))))))))))));
+    print(0);
+    return 0;
+}

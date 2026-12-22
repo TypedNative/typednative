@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4507
+// Phase 45 increment 5: a function body is checked against its own
+// `ensures` at every normal exit (design §24.2 step 1); this body never
+// stores `db`, so `db is live` does not hold on exit.
+
+let db: i32 = undefined;
+
+function init_db(): void ensures db is live {
+}
+
+function main(): void {
+    init_db();
+}

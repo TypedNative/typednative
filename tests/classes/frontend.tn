@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 25 front-end: `class` is a reference/identity type. It parses,
+// resolves, and type-checks (fields, methods, `implements`). Class code
+// generation is no longer gated (the E2606 gate was retired at Phase 25 rev 2); this test
+// exercises the front-end only.
+
+interface Printable {
+    function print(read self): void;
+}
+
+class User {
+    name: string,
+
+    function greet(read self): void {
+        print(self.name);
+    }
+}
+
+User implements Printable {
+    function print(read self): void {
+        print(self.name);
+    }
+}
+
+function main(): void {
+    let u = User("dan");
+    u.greet();
+    u.print();
+}

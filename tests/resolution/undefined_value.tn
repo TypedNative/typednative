@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0201
+function f(): void {
+    g();
+}

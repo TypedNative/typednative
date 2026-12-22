@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3003
+function main(): void {
+    let x0 = reduce_and(simd(1.0, 2.0));
+    let x1 = reduce_or(simd(1.0, 2.0));
+}

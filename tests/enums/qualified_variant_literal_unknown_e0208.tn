@@ -1,0 +1,8 @@
+//@ compile-fail
+// A module-qualified structured-variant literal naming a variant the enum does
+// not declare is an error at the variant, as with the imported spelling.
+import std.fs;
+
+function main(): void {
+    let w = fs.Mode.Bogus { writes: .AtCursor }; //~ ERROR E0208
+}

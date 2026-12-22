@@ -1,0 +1,18 @@
+//@ run-pass
+// A31-06: a `mask<N>` struct field is stored as N bytes (0 or 1) and has align 1,
+// so a raw read of the struct's bytes sees the lane values and `size_of` agrees
+// with the backend layout (spec P31.2.12a). Lane 4 of `k` is 1 at byte offset 4.
+
+struct M {
+    k: mask<9>,
+    x: i32,
+}
+
+trusted function main(): i32 {
+    let s = M(simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0), 0x01020304);
+    let base = address_of(s);
+    let p4 = Ptr<u8>.from_address(base + 4);
+    print(p4.raw_read());
+    print(size_of<M>());
+    return 0;
+}

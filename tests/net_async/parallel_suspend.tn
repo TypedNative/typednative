@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4706
+import std.net;
+
+import std.context;
+
+function bad(write stream: std.net.TcpStream): void {
+    parallel {
+        let ready = await stream.readiness_async(std.net.Interest.Readable);
+    }
+}
+
+function main(): void {}

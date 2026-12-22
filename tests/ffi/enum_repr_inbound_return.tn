@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4911
+// Phase 49 §3.4 (recorded decision, §10.2 item 14): a bodyless `extern(C)`
+// import's return is an **inbound** position; a non-total `@repr(u8)` enum
+// cannot be materialized from arbitrary C bits.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+extern(C) function get(): Color;
+
+function main(): void {}

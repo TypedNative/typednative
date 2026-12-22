@@ -1,0 +1,11 @@
+# Shared Cargo defaults. Temporary paths stay scoped to the checkout scripts.
+[build]
+target-dir = "target"
+
+# scripts/build-env.ps1 and scripts/cargo_checkout.py create isolated scratch paths.
+# Enable debug information explicitly for debugger or symbol-dependent work.
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0

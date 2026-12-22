@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E2401
+// Phase 50 I2 §3.3/§9.2: `..` is `RangeFull`, a bound descriptor with no
+// endpoints. It is not iterable; a `for` over one is E2401. The parenthesized
+// spelling is needed because `..` immediately followed by `{` parses the `{` as
+// the range's end expression (a parser ambiguity outside this increment's
+// scope); grouping is transparent, so the type checker still sees `RangeFull`.
+
+function main(): void {
+    for i in (..) {
+        print(i);
+    }
+}

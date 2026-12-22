@@ -1,0 +1,15 @@
+//@ run-pass
+//@ check-only: needs a native provider for `register_cb`; no linked artifact defines it, so the link fails with E4904 on both backends by design (Phase 49 §2.9). The executable function-item callback path is covered by function_item_value.tn.
+// Phase 49 §2.6: an `extern(C)` function item passes as the callback argument of
+// a *bodyless* import. Only the acceptance and the emitted prototype are checked
+// by the front end; the call itself needs a native provider, which this
+// repository does not supply. The program's own output, once it links, is `0`.
+
+extern(C) function consume(read x: i32): void {}
+
+extern(C) function register_cb(read cb: extern(C) function(i32) -> void): void;
+
+function main(): void {
+    register_cb(consume);
+    print(0);
+}

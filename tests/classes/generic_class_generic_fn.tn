@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 22 class monomorphization C4: a generic instance passed to a generic
+// function is substituted at the call.
+
+class Box<T> { value: T }
+
+function id<T>(x: Box<T>): T {
+    return x.value;
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(id(b));
+}

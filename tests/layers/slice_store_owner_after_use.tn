@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): a store to the owner after the view's last use is
+// not a conflict; the loan ends at the use, so the replacement is legal.
+function main(): void {
+    let xs: [i32] = [1, 2];
+    let v: Slice<i32> = xs;
+    println(v[0]);
+    xs = [3, 4];
+    println(xs[0]);
+}

@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0307
+
+function main(): void {
+    let x = mat<f32, 2, 3>(1.0);
+}

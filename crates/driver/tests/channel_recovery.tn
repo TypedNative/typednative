@@ -1,0 +1,57 @@
+import std.sync;
+import core.mem;
+import alloc.string as strs;
+
+function retry(write ch: sync.Channel<strs.String>): void {
+    let ok = try ch.try_send(strs.string_view("bb").to_string()) else (let e) {
+        match (e.kind) {
+            .Full => { print("Full"); },
+            _ => { print("unexpected"); },
+        }
+        let first = ch.receive();
+        print(first.len());
+        let value = e.into_value();
+        match (ch.send_or_closed(move value)) {
+            Ok(_) => {},
+            Err(_) => { print("unexpected"); },
+        }
+        return;
+    };
+    print("unexpected");
+}
+
+function exercise(): void {
+    let ch = sync.Channel<strs.String>.bounded(1);
+    match (ch.try_send(strs.string_view("a").to_string())) {
+        Ok(_) => { print("S"); },
+        Err(_) => { print("unexpected"); },
+    }
+    retry(write ch);
+    ch.close();
+    let second = try ch.receive_or_closed() else { print("lost"); return; };
+    print(second.len());
+    match (ch.receive_or_closed()) {
+        some(_) => { print("extra"); },
+        none => {},
+    }
+    let sent = try ch.send_or_closed(strs.string_view("ccc").to_string()) else (let e) {
+        match (e.kind) {
+            .Closed => { print("Closed"); },
+            _ => { print("unexpected"); },
+        }
+        let recovered = e.into_value();
+        print(recovered.len());
+        return;
+    };
+    print("unexpected");
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

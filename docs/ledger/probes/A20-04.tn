@@ -1,0 +1,15 @@
+// A20-04 (impl-defect, media): the E2001 for a strict-memory allocation site
+// names the compiler temporary (`$t`) and carries no span. Defect outcome:
+// `nospan:E2001` (the harness now observes the `<unknown>:`/`$t` shape, which
+// distinguishes the defect from the fixed `rejects:E2001` with a real span).
+class Counter {
+    n: i32,
+}
+
+function make(): Counter {
+    return Counter(1);
+}
+
+function main(): i32 {
+    return 0;
+}

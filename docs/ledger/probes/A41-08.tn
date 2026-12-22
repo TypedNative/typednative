@@ -1,0 +1,35 @@
+// A41-08: a view (`-> read T` result) copied into an owned value. `peek` returns
+// `view(p)` - a view of the pointee built with a raw read, exactly as
+// `UniquePtr<T>::deref` does - from a function whose declared result is an owned
+// `H`. The caller's copy and the pointee's owner each ran `H`'s destructor, so one
+// value was destroyed twice (`7 | drop 7 drop 7`). Phase 41 rev 12 (P41.3.7)
+// refuses the copy with E2510.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("drop ");
+        print(self.id);
+        print(" ");
+    }
+}
+
+trusted function view(read p: Ptr<H>): read H {
+    return p.raw_read();
+}
+
+function peek(read p: Ptr<H>): H {
+    return view(p);
+}
+
+trusted function main(): void {
+    let h = H(7);
+    let p = Ptr<H>.from_address(address_of(h));
+    let copy = peek(p);
+    print(copy.id);
+    print(" | ");
+}

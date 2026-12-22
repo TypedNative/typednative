@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 55 §2.3 item 7: the domain of the loop is an item set, not a value; a
+// name that is not a `build input` is E3501.
+function main(): void {
+    let x = 1;
+    print(x);
+    for item c of x { //~ ERROR E3501
+        println(c.name);
+    }
+}

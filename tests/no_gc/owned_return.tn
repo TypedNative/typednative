@@ -1,0 +1,14 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 54 design §8: an owned `[T]` crosses a return; the caller owns the
+// result and releases it at its own scope end.
+function make(): [i32] {
+    let xs = [1, 2, 3];
+    return xs;
+}
+
+function main(): void {
+    let ys = make();
+    println(ys.len());
+    println(ys[1]);
+}

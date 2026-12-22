@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E4602
+// Phase 46 rev 5: an arm after an irrefutable `_`/bare-binding arm can never
+// be selected. `_` already covers every remaining value, so `B()` is
+// unreachable (the rev-4 coverage engine accepted it silently).
+
+enum C {
+    A,
+    B,
+}
+
+function f(read c: C): i32 {
+    match (c) {
+        .A() => { return 1; },
+        _ => { return 0; },
+        .B() => { return 2; },
+    }
+}
+
+function main(): void {
+    print(f(C.A));
+}

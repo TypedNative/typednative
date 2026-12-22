@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0010
+function consume_all() {
+    for move user of users {
+        consume(user);
+    }
+}

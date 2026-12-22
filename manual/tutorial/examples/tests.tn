@@ -1,0 +1,22 @@
+// Native tests. Run with: tn test tests.tn
+import core.testing.assert;
+import core.testing.assert_eq;
+import core.testing.expect_abort;
+
+@test
+function addition(): void {
+    assert(1 + 1 == 2);
+}
+
+@test(name = "arithmetic still works")
+function multiplication(): void {
+    assert_eq(6 * 7, 42);
+}
+
+@test
+function out_of_bounds(): void {
+    expect_abort("index out of bounds");
+    let xs: [i32; 1] = [0];
+    let i = 2;
+    print(xs[i]);
+}

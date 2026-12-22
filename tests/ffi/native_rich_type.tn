@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4912
+// Phase 49 §5.4 (P49-10c): `extern(native)` admits only integer/float scalars,
+// `Ptr<T>`, and function pointers in v1.
+
+extern(native) function f(read b: bool): void;
+
+function main(): void {}

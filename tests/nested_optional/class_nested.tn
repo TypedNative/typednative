@@ -1,0 +1,24 @@
+//@ run-pass
+// Nested optionals (A03-21): a class handle behind two optional layers keeps all
+// three states: an object, an empty inner optional, and an absent outer one.
+class Dog {
+    n: i32,
+}
+
+function show(read x: Dog??): void {
+    match (x) {
+        some(inner) => { if (let d = inner) { print(d.n); } else { print(-5); } },
+        none => { print(-9); },
+    }
+}
+
+function main(): void {
+    let d: Dog? = Dog(7);
+    let nd: Dog? = none;
+    let x1: Dog?? = d;
+    let x2: Dog?? = nd;
+    let x3: Dog?? = none;
+    show(x1);
+    show(x2);
+    show(x3);
+}

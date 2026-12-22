@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0307
+// A payload variant written as a bare contextual value is an arity error.
+enum Step { More(i32), Done, }
+
+function main(): void {
+    let s: Step = .More;
+    print(1);
+}

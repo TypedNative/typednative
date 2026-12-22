@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 42 rev 25: the message is one string literal.
+function f<T>(read x: T): void {
+    let m = "dynamic";
+    when (T.Size > 0) {
+        compile_error(m); //~ ERROR E4216
+    } else {
+        print(1);
+    }
+}
+
+function main(): void {
+    f<i32>(1);
+}

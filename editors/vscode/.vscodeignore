@@ -1,0 +1,14 @@
+.vscode/**
+src/**
+**/target/**
+**/.env
+**/.env.*
+**/.npmrc
+scripts/**
+tsconfig.json
+package-lock.json
+**/*.vsix
+out/test/**
+out/host-test/**
+node_modules/@types/**
+node_modules/typescript/**

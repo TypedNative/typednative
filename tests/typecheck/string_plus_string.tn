@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0301
+// A03-17: `+` is not defined for `string`. One E0301 (it used to be one per
+// operand) that points at the template spelling for joining strings.
+
+function main(): void {
+    let greeting: string = "hi " + "there";
+    print(greeting);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 59 section 2.6: no `std.text` function is evaluable in `meta`; a property query reaches the tables.
+import std.text as text;
+
+meta function letter(): bool {
+    return text.is_alphabetic('é');
+}
+
+const AT_BUILD: bool = letter(); //~ ERROR E4213
+
+function main(): void {
+    print(AT_BUILD);
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E3605
+//~ ERROR E3605
+// A36-03 (phase-36 §2/§7, P36.2.11): the Phase-36 renames retired
+// `@address_sensitive` (now `@fixed_after_pin`) and `@non_movable` (now
+// `@fixed_address`). Writing either old name is **E3605** at the attribute, and
+// the message names the replacement — it is never silently accepted as an
+// equivalent property.
+
+@address_sensitive
+struct Buffer {
+    v: i32,
+}
+
+@non_movable
+struct Handle {
+    v: i32,
+}
+
+function main(): void { }

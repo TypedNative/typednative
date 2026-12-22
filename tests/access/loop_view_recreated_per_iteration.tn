@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 54 rev 10 (loop isolation, accepted): the writable view is recreated in each iteration
+// and the owner is read in the other branch. Output: `29`.
+function main(): void {
+    let __owner_buf: [u8] = [1, 2, 3]; let write buf: Slice<u8> = __owner_buf;
+    let write i = 0;
+    while (i < 2) {
+        buf[i] = 9;
+        if (i == 0) {
+            print(buf[1]);
+        } else {
+            print(buf[0]);
+        }
+        i = i + 1;
+    }
+}

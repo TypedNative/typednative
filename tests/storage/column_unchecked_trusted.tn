@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4002
+struct Position {
+    x: i32,
+}
+
+function main(): void {
+    let col = Position.allocate(1);
+    let p = col.get_unchecked(0);
+    print(p.x);
+}

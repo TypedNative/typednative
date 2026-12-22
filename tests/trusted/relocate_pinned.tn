@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4006
+trusted function f(): i32 {
+    let p = pin(5);
+    let q = relocate(p);
+    return q.get();
+}
+
+function main(): void {}

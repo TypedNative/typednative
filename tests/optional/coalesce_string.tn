@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 03 §5.4n (rev 20): `??` consumes the left operand and moves a
+// non-`Copy` payload out of it. Both result shapes produce an owned `string`;
+// the rev-19 E2510 residual is gone.
+function main(): void {
+    let a: string? = "hi";
+    let r1: string = a ?? "fallback";
+    print(r1);
+    print("|");
+    let b: string? = none;
+    let r2: string = b ?? "fallback";
+    print(r2);
+}

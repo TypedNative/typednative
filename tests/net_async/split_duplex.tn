@@ -1,0 +1,69 @@
+//@ run-pass
+import std.context;
+
+import std.net;
+
+import alloc.array;
+
+async function receive(write half: std.net.TcpReadHalf, write data: Slice<u8>): void {
+    let count = try await half.read_async(write data) else {
+        return;
+    };
+    println(count);
+}
+
+async function exchange(write half: std.net.TcpWriteHalf, write peer: std.net.TcpStream, read data: Slice<u8>): void {
+    let count = try await half.write_async(data) else {
+        return;
+    };
+    let write buffer = alloc.array.Array<u8>.new();
+    buffer.push(0);
+    let got = try await peer.read_async(write buffer.slice_mut()) else {
+        return;
+    };
+    let sent = try await peer.write_async(buffer.slice()) else {
+        return;
+    };
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 8) else {
+        return;
+    };
+    let addr = try listener.local_addr() else {
+        return;
+    };
+    let client = try await ctx.net.connect_async(addr) else {
+        return;
+    };
+    let server = try await listener.accept_async() else {
+        return;
+    };
+    let split = try server.split() else {
+        return;
+    };
+    let reader = try split.take_reader() else {
+        return;
+    };
+    let writer = try split.take_writer() else {
+        return;
+    };
+    let write buffer = alloc.array.Array<u8>.new();
+    buffer.push(0);
+    let bytes = alloc.array.Array<u8>.new();
+    bytes.push(73);
+    concurrent {
+        spawn receive(write reader, write buffer.slice_mut());
+        spawn exchange(write writer, write client, bytes.slice());
+    }
+    println(buffer.slice()[0]);
+    let shut = try await writer.shutdown_write_async() else {
+        return;
+    };
+    let write eof = alloc.array.Array<u8>.new();
+    eof.push(0);
+    let count = try await client.read_async(write eof.slice_mut()) else {
+        return;
+    };
+    println(count);
+}

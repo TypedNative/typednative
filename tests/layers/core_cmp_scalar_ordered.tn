@@ -1,0 +1,45 @@
+//@ run-pass
+// Phase 50 §3.2/§3.5: the `Comparable` half of the v1 scalar implementer set.
+// The ordering follows the built-in `<`/`>` for `char` and the numeric kinds and
+// `false < true` for `bool`. A `NaN` operand satisfies neither `<` nor `>`; float
+// `compare` orders it after every number and equal to itself (see
+// `core_cmp_float_nan.tn`). Both call forms are covered: a concrete receiver and a
+// `T: Comparable` static bound.
+import core.cmp;
+
+function rank<T: cmp.Comparable>(read a: T, read b: T): cmp.Ordering {
+    return a.compare(b);
+}
+
+function show(value: cmp.Ordering): void {
+    match (value) {
+        .Less => {
+            print(1);
+        },
+        .Equal => {
+            print(2);
+        },
+        .Greater => {
+            print(3);
+        },
+    }
+}
+
+function main(): void {
+    let x: i32 = 3;
+    let y: i32 = 5;
+    show(x.compare(y));
+    show(rank(y, x));
+    let c: char = 'a';
+    let d: char = 'b';
+    show(c.compare(d));
+    let f: f64 = 2.0;
+    let g: f64 = 2.0;
+    show(f.compare(g));
+    let t: bool = true;
+    let u: bool = false;
+    show(t.compare(u));
+    let s: usize = 9;
+    let r: usize = 4;
+    show(rank(s, r));
+}

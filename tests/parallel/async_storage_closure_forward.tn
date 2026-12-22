@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4506
+import core.task;
+let counter: i32 = 0;
+async function change(): void { counter = 7; }
+function main(): void {
+    let id = (move t: task.Task<void>) => { return move t; };
+    let t = id(change());
+    let read h = counter;
+    await t;
+    println(h);
+}

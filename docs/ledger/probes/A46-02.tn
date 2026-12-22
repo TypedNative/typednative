@@ -1,0 +1,8 @@
+// A46-02 (impl-defect, media): a by-value recursive enum only failed in the backend
+// (E0701/E0801). Defect outcome (while open): `accepts` (checker); now
+// `rejects:E2201` (A22-01, c484afb).
+enum E { A(E) }
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,428 @@
+import core.task as net_task;
+
+// Concatenated into std.net after std_net_async_core.tn. Native bridge ABI:
+// try calls return 1 with {value,code} written to out, or 0 (would block).
+// All pointers are used only for the duration of the call. Task constructors copy
+// address bytes and retain native socket references; their outputs transfer only
+// on frame destroy mode2. Accept uses a task-owned AcceptEx request on Windows to
+// preserve the non-inheritable-before-publication guarantee.
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_ready_task(h: i64, mask: i64, deadline: i64, token: i64): usize;
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_connect_task(a: usize, family: i64, port: i64, scope: i64, deadline: i64, token: i64): usize;
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_accept_task(h: i64, deadline: i64, token: i64): usize;
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_try_read(h: i64, data: usize, length: i64, deadline: i64, token: i64, out: usize): i64;
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_try_write(h: i64, data: usize, length: i64, deadline: i64, token: i64, out: usize): i64;
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_try_udp_send(h: i64, data: usize, length: i64, a: usize, family: i64, port: i64, scope: i64, deadline: i64, token: i64, out: usize): i64;
+
+@effect_ceiling("may_suspend,opaque_io") extern(native) function tn_net_async_try_udp_recv(h: i64, data: usize, length: i64, from: usize, deadline: i64, token: i64, out: usize): i64;
+
+export interface AsyncTransport<E> {
+    // This readiness check is immediate, including on a Task-based stream.
+    @effect_ceiling("opaque_io", "opaque_io") function input_idle_async_transport(read self: Self): bool { return false; }
+    @effect_ceiling("none", "may_suspend,opaque_io") function read_async_cancellable(write self: Self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): net_task.Task<Result<usize, E>>;
+    @effect_ceiling("none", "may_suspend,opaque_io") function write_async_cancellable(write self: Self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): net_task.Task<Result<usize, E>>;
+    @effect_ceiling("none", "may_suspend,opaque_io") function shutdown_write_async_cancellable(write self: Self, read token: cancel.CancelToken, deadline: time.Deadline): net_task.Task<Result<void, E>>;
+}
+
+function async_interest_mask(interest: Interest): i64 {
+    match (interest) {
+        .Readable => {
+            return 1;
+        },
+        .Writable => {
+            return 2;
+        },
+        .ReadWrite => {
+            return 3;
+        },
+    }
+}
+
+trusted async function async_socket_ready(h: i64, mask: i64, deadline: time.Deadline, token: i64): Result<Readiness, NetError> {
+    let r = await native_async_result(tn_net_async_ready_task(h, mask, deadline.nanos, token));
+    if (r.value < 0) {
+        return Err(async_error(r.value, r.code));
+    }
+    return Ok(Readiness(r.value & 1 != 0, r.value & 2 != 0));
+}
+
+// Only the synchronous try call sees the managed addresses. The outer async method
+// retains the source/buffer/token loans while its readiness child is parked.
+
+@trusted_access trusted async function async_socket_read(h: i64, write buffer: Slice<u8>, deadline: time.Deadline, token: i64): Result<usize, NetError> {
+    if (buffer.len() == 0) {
+        return Ok(0);
+    }
+    let length = try try_cast<i64>(buffer.len()) else {
+        return Err(NetError.InvalidInput);
+    };
+    while (true) {
+        let r = AsyncNetResult(0, 0);
+        let ready = tn_net_async_try_read(h, address_of(buffer[0]), length, deadline.nanos, token, address_of(r.value));
+        if (ready != 0) {
+            if (r.value < 0) {
+                return Err(async_error(r.value, r.code));
+            }
+            let count = try try_cast<usize>(r.value) else {
+                return Err(NetError.InvalidState);
+            };
+            return Ok(count);
+        }
+        let waited = try await async_socket_ready(h, 1, deadline, token) else (let e) {
+            return Err(e);
+        };
+    }
+}
+
+@trusted_access trusted async function async_socket_write(h: i64, read data: Slice<u8>, deadline: time.Deadline, token: i64): Result<usize, NetError> {
+    if (data.len() == 0) {
+        return Ok(0);
+    }
+    let length = try try_cast<i64>(data.len()) else {
+        return Err(NetError.InvalidInput);
+    };
+    while (true) {
+        let r = AsyncNetResult(0, 0);
+        let ready = tn_net_async_try_write(h, address_of(data[0]), length, deadline.nanos, token, address_of(r.value));
+        if (ready != 0) {
+            if (r.value < 0) {
+                return Err(async_error(r.value, r.code));
+            }
+            let count = try try_cast<usize>(r.value) else {
+                return Err(NetError.InvalidState);
+            };
+            return Ok(count);
+        }
+        let waited = try await async_socket_ready(h, 2, deadline, token) else (let e) {
+            return Err(e);
+        };
+    }
+}
+
+export extension NetAuthorityAsyncMethods for NetAuthority {
+    trusted async function connect_async(read self: Self, read addr: SocketAddr): Result<TcpStream, NetError> {
+        return await self.connect_async_with(addr, time.Deadline.never(), 0);
+    }
+    trusted async function connect_async_until(read self: Self, read addr: SocketAddr, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return await self.connect_async_with(addr, deadline, 0);
+    }
+    trusted async function connect_async_cancellable(read self: Self, read addr: SocketAddr, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return await self.connect_async_with(addr, deadline, token.handle);
+    }
+    @trusted_access trusted async function connect_async_with(read self: Self, read addr: SocketAddr, deadline: time.Deadline, token: i64): Result<TcpStream, NetError> {
+        let allowed = try check_endpoint(self.policy, 1, addr, false) else (let e) {
+            return Err(e);
+        };
+        let bytes = addr.address_bytes();
+        let view = bytes.slice();
+        let handle = tn_net_async_connect_task(address_of(view[0]), family_code(addr.family), addr.port, addr.scope, deadline.nanos, token);
+        let r = await native_async_result(handle);
+        if (r.value < 0) {
+            return Err(async_error(r.value, r.code));
+        }
+        return Ok(TcpStream(net_pointer(r.value), false));
+    }
+}
+
+export extension TcpListenerAsyncMethods for TcpListener {
+    trusted async function accept_async(write self: Self): Result<TcpStream, NetError> {
+        return await self.accept_async_with(time.Deadline.never(), 0);
+    }
+    trusted async function accept_async_until(write self: Self, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return await self.accept_async_with(deadline, 0);
+    }
+    trusted async function accept_async_cancellable(write self: Self, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return await self.accept_async_with(deadline, token.handle);
+    }
+    @trusted_access trusted async function accept_async_with(write self: Self, deadline: time.Deadline, token: i64): Result<TcpStream, NetError> {
+        let r = await native_async_result(tn_net_async_accept_task(net_value(self.handle), deadline.nanos, token));
+        if (r.value < 0) {
+            return Err(async_error(r.value, r.code));
+        }
+        return Ok(TcpStream(net_pointer(r.value), false));
+    }
+}
+
+export extension UdpSocketAsyncMethods for UdpSocket {
+    trusted async function recv_from_async(write self: Self, write data: Slice<u8>): Result<UdpReceive, NetError> {
+        return await self.recv_from_async_with(write data, time.Deadline.never(), 0);
+    }
+    trusted async function recv_from_async_until(write self: Self, write data: Slice<u8>, deadline: time.Deadline): Result<UdpReceive, NetError> {
+        return await self.recv_from_async_with(write data, deadline, 0);
+    }
+    trusted async function recv_from_async_cancellable(write self: Self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<UdpReceive, NetError> {
+        return await self.recv_from_async_with(write data, deadline, token.handle);
+    }
+    @trusted_access trusted async function recv_from_async_with(write self: Self, write data: Slice<u8>, deadline: time.Deadline, token: i64): Result<UdpReceive, NetError> {
+        let length = try try_cast<i64>(data.len()) else {
+            return Err(NetError.InvalidInput);
+        };
+        let record = address_record();
+        while (true) {
+            let ptr: usize = 0;
+            if (data.len() > 0) {
+                ptr = address_of(data[0]);
+            }
+            let r = AsyncNetResult(0, 0);
+            let record_view = record.slice();
+            let ready = tn_net_async_try_udp_recv(net_value(self.handle), ptr, length, address_of(record_view[0]), deadline.nanos, token, address_of(r.value));
+            if (ready != 0) {
+                if (r.value < 0) {
+                    return Err(async_error(r.value, r.code));
+                }
+                let count = try try_cast<usize>(r.value) else {
+                    return Err(NetError.InvalidState);
+                };
+                let family: i64 = record.slice()[18];
+                return Ok(UdpReceive(count, decode_addr(family, record)));
+            }
+            let waited = try await async_socket_ready(net_value(self.handle), 1, deadline, token) else (let e) {
+                return Err(e);
+            };
+        }
+    }
+    trusted async function send_to_async(write self: Self, read data: Slice<u8>, addr: SocketAddr): Result<usize, NetError> {
+        return await self.send_to_async_with(data, addr, time.Deadline.never(), 0);
+    }
+    trusted async function send_to_async_until(write self: Self, read data: Slice<u8>, addr: SocketAddr, deadline: time.Deadline): Result<usize, NetError> {
+        return await self.send_to_async_with(data, addr, deadline, 0);
+    }
+    trusted async function send_to_async_cancellable(write self: Self, read data: Slice<u8>, addr: SocketAddr, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return await self.send_to_async_with(data, addr, deadline, token.handle);
+    }
+    @trusted_access trusted async function send_to_async_with(write self: Self, read data: Slice<u8>, addr: SocketAddr, deadline: time.Deadline, token: i64): Result<usize, NetError> {
+        let allowed = try check_endpoint(self.policy, 4, addr, false) else (let e) {
+            return Err(e);
+        };
+        let length = try try_cast<i64>(data.len()) else {
+            return Err(NetError.InvalidInput);
+        };
+        let bytes = addr.address_bytes();
+        while (true) {
+            let ptr: usize = 0;
+            if (data.len() > 0) {
+                ptr = address_of(data[0]);
+            }
+            let r = AsyncNetResult(0, 0);
+            let address_view = bytes.slice();
+            let ready = tn_net_async_try_udp_send(net_value(self.handle), ptr, length, address_of(address_view[0]), family_code(addr.family), addr.port, addr.scope, deadline.nanos, token, address_of(r.value));
+            if (ready != 0) {
+                if (r.value < 0) {
+                    return Err(async_error(r.value, r.code));
+                }
+                let count = try try_cast<usize>(r.value) else {
+                    return Err(NetError.InvalidState);
+                };
+                return Ok(count);
+            }
+            let waited = try await async_socket_ready(net_value(self.handle), 2, deadline, token) else (let e) {
+                return Err(e);
+            };
+        }
+    }
+}
+
+export extension TcpStreamAsyncMethods for TcpStream {
+    trusted async function read_async(write self: Self, write buffer: Slice<u8>): Result<usize, NetError> {
+        return await async_socket_read(net_value(self.handle), write buffer, time.Deadline.never(), 0);
+    }
+    trusted async function read_async_until(write self: Self, write buffer: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return await async_socket_read(net_value(self.handle), write buffer, deadline, 0);
+    }
+    trusted async function write_async(write self: Self, read data: Slice<u8>): Result<usize, NetError> {
+        if (self.write_closed) {
+            return Err(NetError.InvalidState);
+        }
+        return await async_socket_write(net_value(self.handle), data, time.Deadline.never(), 0);
+    }
+    trusted async function write_async_until(write self: Self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        if (self.write_closed) {
+            return Err(NetError.InvalidState);
+        }
+        return await async_socket_write(net_value(self.handle), data, deadline, 0);
+    }
+    trusted async function shutdown_write_async(write self: Self): Result<void, NetError> {
+        return self.shutdown_write();
+    }
+    trusted async function shutdown_write_async_until(write self: Self, deadline: time.Deadline): Result<void, NetError> {
+        if (self.write_closed) {
+            return Ok(());
+        }
+        if (deadline_millis(deadline) == 0) {
+            return Err(NetError.TimedOut);
+        }
+        return self.shutdown_write();
+    }
+}
+
+TcpStream implements AsyncTransport<NetError> {
+    trusted function input_idle_async_transport(read self): bool { return tn_net_input_idle(net_value(self.handle)) != 0; }
+    trusted async function read_async_cancellable(write self: Self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return await async_socket_read(net_value(self.handle), write buffer, deadline, token.handle);
+    }
+    trusted async function write_async_cancellable(write self: Self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        if (self.write_closed) {
+            return Err(NetError.InvalidState);
+        }
+        return await async_socket_write(net_value(self.handle), data, deadline, token.handle);
+    }
+    trusted async function shutdown_write_async_cancellable(write self: Self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, NetError> {
+        return self.shutdown_write_with_token(token, deadline);
+    }
+}
+
+export extension TcpReadHalfAsyncMethods for TcpReadHalf {
+    trusted async function read_async(write self: Self, write buffer: Slice<u8>): Result<usize, NetError> {
+        return await async_socket_read(net_value(self.handle), write buffer, time.Deadline.never(), 0);
+    }
+    trusted async function read_async_until(write self: Self, write buffer: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return await async_socket_read(net_value(self.handle), write buffer, deadline, 0);
+    }
+}
+
+export extension TcpReadHalfAsyncCancellableMethods for TcpReadHalf {
+    trusted async function read_async_cancellable(write self: Self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return await async_socket_read(net_value(self.handle), write buffer, deadline, token.handle);
+    }
+}
+
+export extension TcpWriteHalfAsyncMethods for TcpWriteHalf {
+    trusted async function write_async(write self: Self, read data: Slice<u8>): Result<usize, NetError> {
+        return await async_socket_write(net_value(self.handle), data, time.Deadline.never(), 0);
+    }
+    trusted async function write_async_until(write self: Self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return await async_socket_write(net_value(self.handle), data, deadline, 0);
+    }
+    trusted async function shutdown_write_async(write self: Self): Result<void, NetError> {
+        return await self.shutdown_write_async_until(time.Deadline.never());
+    }
+    trusted async function shutdown_write_async_until(write self: Self, deadline: time.Deadline): Result<void, NetError> {
+        if (deadline_millis(deadline) == 0) {
+            return Err(NetError.TimedOut);
+        }
+        let r = tn_net_shutdown_write(net_value(self.handle));
+        if (r < 0) {
+            return Err(net_error(r));
+        }
+        return Ok(());
+    }
+}
+
+export extension TcpWriteHalfAsyncCancellableMethods for TcpWriteHalf {
+    trusted async function write_async_cancellable(write self: Self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return await async_socket_write(net_value(self.handle), data, deadline, token.handle);
+    }
+    trusted async function shutdown_write_async_cancellable(write self: Self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, NetError> {
+        if (token.is_cancelled()) {
+            return Err(NetError.Cancelled);
+        }
+        return await self.shutdown_write_async_until(deadline);
+    }
+}
+
+export extension TcpStreamReadinessMethods for TcpStream {
+    trusted async function readiness_async(write self: Self, interest: Interest): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        return await async_socket_ready(net_value(self.handle), mask, time.Deadline.never(), 0);
+    }
+    trusted async function readiness_async_until(write self: Self, interest: Interest, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        return await async_socket_ready(net_value(self.handle), mask, deadline, 0);
+    }
+    trusted async function readiness_async_cancellable(write self: Self, interest: Interest, read token: cancel.CancelToken, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        return await async_socket_ready(net_value(self.handle), mask, deadline, token.handle);
+    }
+}
+
+export extension TcpReadHalfReadinessMethods for TcpReadHalf {
+    trusted async function readiness_async(write self: Self, interest: Interest): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 1 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, time.Deadline.never(), 0);
+    }
+    trusted async function readiness_async_until(write self: Self, interest: Interest, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 1 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, deadline, 0);
+    }
+    trusted async function readiness_async_cancellable(write self: Self, interest: Interest, read token: cancel.CancelToken, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 1 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, deadline, token.handle);
+    }
+}
+
+export extension TcpWriteHalfReadinessMethods for TcpWriteHalf {
+    trusted async function readiness_async(write self: Self, interest: Interest): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 2 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, time.Deadline.never(), 0);
+    }
+    trusted async function readiness_async_until(write self: Self, interest: Interest, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 2 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, deadline, 0);
+    }
+    trusted async function readiness_async_cancellable(write self: Self, interest: Interest, read token: cancel.CancelToken, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 2 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, deadline, token.handle);
+    }
+}
+
+export extension TcpListenerReadinessMethods for TcpListener {
+    trusted async function readiness_async(write self: Self, interest: Interest): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 1 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, time.Deadline.never(), 0);
+    }
+    trusted async function readiness_async_until(write self: Self, interest: Interest, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 1 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, deadline, 0);
+    }
+    trusted async function readiness_async_cancellable(write self: Self, interest: Interest, read token: cancel.CancelToken, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        if (mask & 1 != mask) {
+            return Err(NetError.InvalidInput);
+        }
+        return await async_socket_ready(net_value(self.handle), mask, deadline, token.handle);
+    }
+}
+
+export extension UdpSocketReadinessMethods for UdpSocket {
+    trusted async function readiness_async(write self: Self, interest: Interest): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        return await async_socket_ready(net_value(self.handle), mask, time.Deadline.never(), 0);
+    }
+    trusted async function readiness_async_until(write self: Self, interest: Interest, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        return await async_socket_ready(net_value(self.handle), mask, deadline, 0);
+    }
+    trusted async function readiness_async_cancellable(write self: Self, interest: Interest, read token: cancel.CancelToken, deadline: time.Deadline): Result<Readiness, NetError> {
+        let mask = async_interest_mask(interest);
+        return await async_socket_ready(net_value(self.handle), mask, deadline, token.handle);
+    }
+}

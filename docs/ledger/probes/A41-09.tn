@@ -1,0 +1,12 @@
+// A41-09: a view returned by a library function (`Array.slice`) is not tracked after the owner is
+// moved or reallocated, and `tn check` accepts it. With a real free the read dangles.
+import alloc.array;
+
+function main(): void {
+    let a = array.Array<i32>.with_capacity(1);
+    a.push(7);
+    let v = a.slice();
+    a.push(8);
+    a.push(9);
+    print(v[0]);
+}

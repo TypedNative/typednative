@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 54 rev 9 condition 7 (a): a call writes through an array of views (a write view of the array), and the owner then holds the written value. Output: `3`.
+function set(write g: Slice<Slice<u8>>): void {
+    g[0][0] = 3;
+}
+function main(): void {
+    let __owner_inner: [u8] = [1, 2]; let write inner: Slice<u8> = __owner_inner;
+    let __owner_grid: [Slice<u8>] = [inner[0..2]]; let write grid: Slice<Slice<u8>> = __owner_grid;
+    set(grid);
+    print(inner[0]);
+}

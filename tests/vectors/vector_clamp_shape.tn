@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+
+function main(): void {
+    let x = clamp(vec3(1.0), vec2(0.0), 2.0);
+}

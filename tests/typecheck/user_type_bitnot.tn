@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 50 §3.2 (rev 82): unary `~` is not defined for a user struct.
+
+struct P {
+    x: i32,
+}
+
+function main(): void {
+    let a = P(1);
+    let b = ~a;
+    print(b.x);
+}

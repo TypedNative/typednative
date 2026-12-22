@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4509
+// Phase 45 increment 6: an explicit `move` out of program storage
+// transitions it to `Moved`; a later read is rejected until a new live
+// value is written back into the storage (design §11).
+
+let registry: i32 = 7;
+
+function main(): void {
+    let taken: i32 = move registry;
+    print(registry);
+    print(taken);
+}

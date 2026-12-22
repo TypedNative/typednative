@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4314
+// A statement at module top level is rejected: source files hold declarations
+// only, so importing a module never executes code (Phase 43 §32).
+function init(): void {
+}
+
+init();

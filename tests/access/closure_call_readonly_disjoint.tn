@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 23 closure-target union (G04): a read-only closure against a live
+// `read` access is read/read on the same field, hence compatible. Previously
+// E1101 under the blanket `Unknown` fallback for `CallClosure`.
+
+struct P { v: i32, w: i32, }
+
+function main(): void {
+    let p = P(0, 0);
+    let read a = p.v;
+    let show_v = (t: P) => { print(t.v); };
+    show_v(p);
+    print(a);
+}

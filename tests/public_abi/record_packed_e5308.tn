@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: the public layout cannot be combined with packed.
+
+@repr(public, packed)
+struct R { a: u8, b: i32 }
+
+function main(): void { }

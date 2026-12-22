@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4203
+type predicate P<T> = T.Bogus;
+
+function main(): void {}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3001
+// Phase 30 §2.18 (rev 4): `sqrt` requires a float element. It used to accept an
+// integer and then emit `llvm.sqrt.f32(i32)` (invalid IR).
+
+function main(): void {
+    let x: i32 = 4;
+    print(sqrt(x));
+}

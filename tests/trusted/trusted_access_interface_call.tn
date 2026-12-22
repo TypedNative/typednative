@@ -1,0 +1,19 @@
+//@ compile-fail
+// Phase 40 §7 rev 9 (A51-01): `IoWriteRegionAccess.commit` (and
+// `IoBufferMut.spare_capacity`) carry `@trusted_access` on the **interface
+// declaration**, so a call resolved through the interface from non-`trusted`
+// code is E4009 — the attribute is effective on the declaration, not only on
+// the implementing method.
+import alloc.io;
+
+function commit_through_interface(move w: alloc.io.IoWriteRegionAccess): void {
+    w.commit(0); //~ ERROR E4009
+}
+
+function spare_through_interface(write b: alloc.io.IoBufferMut): alloc.io.IoWriteRegion {
+    return b.spare_capacity(); //~ ERROR E4009
+}
+
+function main(): i32 {
+    return 0;
+}

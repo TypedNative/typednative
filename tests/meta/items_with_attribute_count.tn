@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 42 banner increment 9: `items_with_attribute(@a).count` is the number of
+// items carrying the attribute — **every** item kind (not just
+// struct/fn/distinct/const/global) and through an `export`/`internal` wrapper.
+build input items = items_with_attribute(@marker);
+
+@marker
+class C { x: i32 }
+
+@marker
+enum E { A }
+
+@marker
+distinct D = i32;
+
+@marker
+function f(): void {}
+
+@marker
+export struct S { y: i32 }
+
+function main(): void {
+    print(items.count);
+}

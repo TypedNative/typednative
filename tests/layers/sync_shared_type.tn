@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 47 increment F.2 (the critical section): `std.sync` declares the v1 locking
+// policy (`Mutex`), the protected value with its lock word (`Shared<T, Policy>`), the
+// runtime lock bindings, and the named `SharedMethods` extension with its associated
+// constructor. The `read`/`write` operations are compiler-owned primitives: lock, run
+// the closure against the protected place, unlock. A library body cannot express them,
+// because handing the protected place to a closure under `write self` is the access
+// rule E1102 (see the increment ledger row F).
+import std.sync;
+
+function main(): void {
+    let write shared = std.sync.Shared<i32, std.sync.Mutex>.new(7);
+    shared.write((write value) => { value += 1; });
+    shared.read((value) => { print(value); });
+    print(shared.value);
+}

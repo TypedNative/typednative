@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 42 §14 item 2: in a predicate a string fact compares with a string literal and
+// `pointer_bits` with an integer; a string against an integer, or an ordering between strings,
+// is E4203.
+function main(): void {
+    when (target.pointer_bits == "64") { println(1); } else { println(2); } //~ ERROR E4203
+    when (target.os < "a") { println(3); } else { println(4); } //~ ERROR E4203
+    when (target.endian == 1) { println(5); } else { println(6); } //~ ERROR E4203
+}

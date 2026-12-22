@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 section 2.19 (rev 31): a nested optional has no cell form yet, in a pointer signature as in a public function.
+
+@abi("demo.callbacks", major = 1)
+extern(public) function f(read g: extern(public) function(i32??) -> i32): i32 { return 0; }
+
+function main(): void { }

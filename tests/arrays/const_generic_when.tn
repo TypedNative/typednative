@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 54 §2.10 / Phase 42: a const-parameter `when` selection
+// (`when (N == 3)`), evaluated at monomorphization.
+
+function label<const N: usize>(): i32 {
+    when (N == 3) {
+        return 30;
+    } else when (N == 2) {
+        return 20;
+    } else {
+        return 0;
+    }
+}
+
+function main(): void {
+    print(label<3>() + label<2>());
+}

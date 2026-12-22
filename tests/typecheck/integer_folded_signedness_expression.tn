@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// A folded expression whose literal source exceeds `i64` is rejected for a
+// signed destination, not folded to its `i64` bit pattern (G17 rev 13).
+const BAD: i64 = 18446744073709551614 + 1;
+
+function main(): void {
+    print(`${BAD}`);
+}

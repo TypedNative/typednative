@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 24 rev 22 (A24-08): the supported spelling, `Box2<T> implements I`, with a `Self` result.
+interface Dup {
+    function dup(read self): Self;
+    function first_is_zero(read self): bool;
+}
+
+struct Box2<T> {
+    a: T,
+    b: T,
+}
+
+Box2<T> implements Dup {
+    function dup(read self): Self {
+        return Box2<T>(self.a, self.b);
+    }
+    function first_is_zero(read self): bool {
+        return true;
+    }
+}
+
+function main(): void {
+    let x: Box2<i32> = Box2<i32>(1, 2);
+    let y = x.dup();
+    print(y.b);
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 50 I1 §9.4 layering: `std` may depend on both `alloc` and `core`.
+// `std.io` reaches `core`/`alloc`, and `std.thread` reaches `std.sync`, which
+// reaches `core.atomic`; every edge follows the allowed `core <- alloc <- std`
+// order.
+import std.io;
+import std.fs;
+import std.sync;
+import std.thread;
+import std.time;
+import core.result;
+import alloc.string;
+
+function main(): void {
+    print(0);
+}

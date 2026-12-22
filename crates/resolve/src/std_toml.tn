@@ -1,0 +1,1540 @@
+import std.date as dates;
+import alloc.allocator as allocator;
+import alloc.array as arrays;
+import alloc.collections as collections;
+import alloc.string as strings;
+
+export enum TomlValue {
+    String(strings.String),
+    Integer(i64),
+    Float(f64),
+    Bool(bool),
+    LocalDate(TomlDate),
+    LocalTime(TomlTime),
+    LocalDateTime(TomlDateTime),
+    OffsetDateTime(TomlOffsetDateTime),
+    Array(arrays.Array<TomlValue>),
+    Table(arrays.Array<TomlEntry>),
+}
+
+export struct TomlEntry {
+    key: strings.String,
+    value: TomlValue,
+}
+
+export struct TomlDate {
+    year: i32,
+    month: i32,
+    day: i32,
+}
+
+export struct TomlTime {
+    hour: i32,
+    minute: i32,
+    second: i32,
+    microsecond: i32,
+    submicro_nanos: i32,
+}
+
+export struct TomlDateTime {
+    date: TomlDate,
+    time: TomlTime,
+}
+
+export struct TomlOffsetDateTime {
+    local: TomlDateTime,
+    offset_minutes: i32,
+}
+
+export struct TomlError {
+    line: usize,
+    column: usize,
+    message: strings.String,
+}
+
+@effect_ceiling("none")
+extern(native) function tn_toml_parse(source: Ptr<u8>, length: usize): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_toml_release(handle: Ptr<u8>): void;
+@effect_ceiling("none")
+extern(native) function tn_toml_root(handle: Ptr<u8>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_toml_error_line(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_error_column(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_error_text(handle: Ptr<u8>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_toml_error_length(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_kind(node: Ptr<u8>): i32;
+@effect_ceiling("none")
+extern(native) function tn_toml_integer(node: Ptr<u8>): i64;
+@effect_ceiling("none")
+extern(native) function tn_toml_float(node: Ptr<u8>): f64;
+@effect_ceiling("none")
+extern(native) function tn_toml_bool(node: Ptr<u8>): i32;
+@effect_ceiling("none")
+extern(native) function tn_toml_string(node: Ptr<u8>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_toml_string_length(node: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_count(node: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_child(node: Ptr<u8>, index: usize): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_toml_key(node: Ptr<u8>, index: usize): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_toml_key_length(node: Ptr<u8>, index: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_time_part(node: Ptr<u8>, part: i32): i32;
+
+trusted function read_date(node: Ptr<u8>): TomlDate {
+    return TomlDate(tn_toml_time_part(node, 0), tn_toml_time_part(node, 1), tn_toml_time_part(node, 2));
+}
+
+trusted function read_time(node: Ptr<u8>): TomlTime {
+    let nanos = tn_toml_time_part(node, 6);
+    return TomlTime(
+        tn_toml_time_part(node, 3), tn_toml_time_part(node, 4),
+        tn_toml_time_part(node, 5), nanos / 1000, nanos % 1000,
+    );
+}
+
+trusted function read_native_array(node: Ptr<u8>): TomlValue {
+    let count = tn_toml_count(node);
+    let values = arrays.Array<TomlValue>.with_capacity(count);
+    for i of 0..count {
+        values.push(read_value(tn_toml_child(node, i)));
+    }
+    return TomlValue.Array(values);
+}
+
+trusted function read_table(node: Ptr<u8>): TomlValue {
+    let count = tn_toml_count(node);
+    let entries = arrays.Array<TomlEntry>.with_capacity(count);
+    for i of 0..count {
+        let key = strings.copy_utf8(tn_toml_key(node, i), tn_toml_key_length(node, i));
+        let value = read_value(tn_toml_child(node, i));
+        entries.push(TomlEntry(key, value));
+    }
+    return TomlValue.Table(entries);
+}
+
+// node belongs to a live, successfully parsed native result.
+trusted function read_value(node: Ptr<u8>): TomlValue {
+    match (tn_toml_kind(node)) {
+        1 => { return TomlValue.String(strings.copy_utf8(tn_toml_string(node), tn_toml_string_length(node))); },
+        2 => { return TomlValue.Integer(tn_toml_integer(node)); },
+        3 => { return TomlValue.Float(tn_toml_float(node)); },
+        4 => { return TomlValue.Bool(tn_toml_bool(node) != 0); },
+        5 => { return TomlValue.LocalDate(read_date(node)); },
+        6 => { return TomlValue.LocalTime(read_time(node)); },
+        7 => { return TomlValue.LocalDateTime(TomlDateTime(read_date(node), read_time(node))); },
+        8 => {
+            let local = TomlDateTime(read_date(node), read_time(node));
+            return TomlValue.OffsetDateTime(TomlOffsetDateTime(local, tn_toml_time_part(node, 7)));
+        },
+        9 => { return read_native_array(node); },
+        10 => { return read_table(node); },
+        _ => { allocator.abort_fatal(); return TomlValue.Bool(false); },
+    }
+}
+
+trusted function error_message(handle: Ptr<u8>): strings.String {
+    // A diagnostic can contain a truncated excerpt of the input.
+    let bytes = from_raw_parts(tn_toml_error_text(handle), tn_toml_error_length(handle));
+    let view = try strings.StringSlice.from_utf8(bytes) else {
+        return strings.string_view("Invalid TOML document").to_string();
+    };
+    return view.to_string();
+}
+
+export function parse(read source: string): Result<TomlValue, TomlError> {
+    return parse_slice(strings.string_view(source));
+}
+
+export trusted function parse_slice(read source: strings.StringSlice): Result<TomlValue, TomlError> {
+    let result = tn_toml_parse(source.bytes, source.len());
+    if (result.is_null()) {
+        return Err(TomlError(1, 1, strings.string_view("TOML allocation failed").to_string()));
+    }
+    let node = tn_toml_root(result);
+    if (node.is_null()) {
+        let error = TomlError(tn_toml_error_line(result), tn_toml_error_column(result), error_message(result));
+        tn_toml_release(result);
+        return Err(error);
+    }
+    let value = read_table(node);
+    tn_toml_release(result);
+    return Ok(value);
+}
+
+export function parse_bytes(read source: arrays.Array<u8>): Result<TomlValue, TomlError> {
+    let bytes = source.slice();
+    let view = try strings.StringSlice.from_utf8(bytes) else (let e) {
+        match (e) {
+            .InvalidUtf8(offset) => {
+                let line: usize = 1;
+                let column: usize = 1;
+                for i of 0..offset {
+                    if (bytes[i] == 10) {
+                        line = line + 1;
+                        column = 1;
+                    } else {
+                        column = column + 1;
+                    }
+                }
+                return Err(TomlError(line, column, strings.string_view("Invalid UTF-8").to_string()));
+            },
+        }
+    };
+    return parse_slice(view);
+}
+
+export enum TomlWriteError {
+    ExpectedTable,
+    DuplicateKey,
+    InvalidDateTime,
+    ContainerLimit,
+    DepthLimit,
+    NumberFormat,
+}
+
+const FORMAT_CAPACITY: usize = 128;
+// Match the reader's limits so emitted containers can be parsed again.
+const CONTAINER_LIMIT: usize = 16384;
+const NESTING_LIMIT: usize = 30;
+
+struct WriteDepth {
+    arrays: usize,
+    tables: usize,
+}
+
+@effect_ceiling("none")
+extern(native) function tn_toml_format_integer(buffer: Ptr<u8>, value: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_format_float(buffer: Ptr<u8>, value: f64): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_format_date(buffer: Ptr<u8>, year: i32, month: i32, day: i32): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_format_time(buffer: Ptr<u8>, hour: i32, minute: i32, second: i32, micros: i32, remainder: i32): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_format_offset(buffer: Ptr<u8>, minutes: i32): usize;
+
+function literal(write out: strings.String, value: string): void {
+    out.push_str(strings.string_view(value));
+}
+
+// Callers cut the validated view only at ASCII bytes.
+trusted function append_span(write out: strings.String, read source: strings.StringSlice, start: usize, end: usize): void {
+    if (start != end) {
+        strings.push_bytes_unchecked(write out, source.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+    }
+}
+
+function write_quoted(write out: strings.String, read value: strings.StringSlice): void {
+    let bytes = value.as_bytes();
+    let hex = strings.string_view("0123456789abcdef");
+    literal(write out, "\"");
+    let start: usize = 0;
+    for i of 0..bytes.len() {
+        let b = bytes[i];
+        if (b == 34 || b == 92 || b <= 31 || b == 127) {
+            append_span(write out, value, start, i);
+            match (b) {
+                34 => { literal(write out, "\\\""); },
+                92 => { literal(write out, "\\\\"); },
+                8 => { literal(write out, "\\b"); },
+                9 => { literal(write out, "\\t"); },
+                10 => { literal(write out, "\\n"); },
+                12 => { literal(write out, "\\f"); },
+                13 => { literal(write out, "\\r"); },
+                _ => {
+                    let n = wrapping_cast<usize>(b);
+                    literal(write out, "\\u00");
+                    append_span(write out, hex, n / 16, n / 16 + 1);
+                    append_span(write out, hex, n % 16, n % 16 + 1);
+                },
+            }
+            start = i + 1;
+        }
+    }
+    append_span(write out, value, start, bytes.len());
+    literal(write out, "\"");
+}
+
+// The native formatters only write ASCII and report the initialized length.
+trusted function append_format(write out: strings.String, buffer: Ptr<u8>, length: usize, failure: TomlWriteError): Result<void, TomlWriteError> {
+    if (length == 0 || length >= FORMAT_CAPACITY) { return Err(failure); }
+    strings.push_bytes_unchecked(write out, buffer, length);
+    return Ok(());
+}
+
+trusted function write_integer(write out: strings.String, value: i64): Result<void, TomlWriteError> {
+    let buffer: [u8; FORMAT_CAPACITY] = [0; FORMAT_CAPACITY];
+    let ptr = Ptr<u8>.from_address(address_of(buffer));
+    return append_format(write out, ptr, tn_toml_format_integer(ptr, value), TomlWriteError.NumberFormat);
+}
+
+trusted function write_float(write out: strings.String, value: f64): Result<void, TomlWriteError> {
+    let buffer: [u8; FORMAT_CAPACITY] = [0; FORMAT_CAPACITY];
+    let ptr = Ptr<u8>.from_address(address_of(buffer));
+    return append_format(write out, ptr, tn_toml_format_float(ptr, value), TomlWriteError.NumberFormat);
+}
+
+trusted function write_date(write out: strings.String, read value: TomlDate): Result<void, TomlWriteError> {
+    let buffer: [u8; FORMAT_CAPACITY] = [0; FORMAT_CAPACITY];
+    let ptr = Ptr<u8>.from_address(address_of(buffer));
+    let count = tn_toml_format_date(ptr, value.year, value.month, value.day);
+    return append_format(write out, ptr, count, TomlWriteError.InvalidDateTime);
+}
+
+trusted function write_time(write out: strings.String, read value: TomlTime): Result<void, TomlWriteError> {
+    let buffer: [u8; FORMAT_CAPACITY] = [0; FORMAT_CAPACITY];
+    let ptr = Ptr<u8>.from_address(address_of(buffer));
+    let count = tn_toml_format_time(ptr, value.hour, value.minute, value.second, value.microsecond, value.submicro_nanos);
+    return append_format(write out, ptr, count, TomlWriteError.InvalidDateTime);
+}
+
+function write_date_time(write out: strings.String, read value: TomlDateTime): Result<void, TomlWriteError> {
+    try write_date(write out, value.date) else (let e) { return Err(e); };
+    literal(write out, "T");
+    return write_time(write out, value.time);
+}
+
+trusted function write_offset_date_time(write out: strings.String, read value: TomlOffsetDateTime): Result<void, TomlWriteError> {
+    try write_date_time(write out, value.local) else (let e) { return Err(e); };
+    let buffer: [u8; FORMAT_CAPACITY] = [0; FORMAT_CAPACITY];
+    let ptr = Ptr<u8>.from_address(address_of(buffer));
+    let count = tn_toml_format_offset(ptr, value.offset_minutes);
+    return append_format(write out, ptr, count, TomlWriteError.InvalidDateTime);
+}
+
+function write_table(write out: strings.String, read table: arrays.Array<TomlEntry>, depth: WriteDepth, inline_table: bool): Result<void, TomlWriteError> {
+    if (table.len() > CONTAINER_LIMIT) { return Err(TomlWriteError.ContainerLimit); }
+    let seen = collections.Set<strings.StringSlice>.new();
+    let entries = table.slice();
+    if (inline_table) { literal(write out, "{"); }
+    for i of 0..entries.len() {
+        let key = entries[i].key.as_slice();
+        if (!seen.insert(key)) { return Err(TomlWriteError.DuplicateKey); }
+        if (inline_table && i > 0) { literal(write out, ", "); }
+        write_quoted(write out, key);
+        literal(write out, " = ");
+        try write_value(write out, entries[i].value, depth) else (let e) { return Err(e); };
+        if (!inline_table) { literal(write out, "\n"); }
+    }
+    if (inline_table) { literal(write out, "}"); }
+    return Ok(());
+}
+
+function write_array(write out: strings.String, read array: arrays.Array<TomlValue>, depth: WriteDepth): Result<void, TomlWriteError> {
+    if (array.len() > CONTAINER_LIMIT) { return Err(TomlWriteError.ContainerLimit); }
+    let values = array.slice();
+    literal(write out, "[");
+    for i of 0..values.len() {
+        if (i > 0) { literal(write out, ", "); }
+        try write_value(write out, values[i], depth) else (let e) { return Err(e); };
+    }
+    literal(write out, "]");
+    return Ok(());
+}
+
+function write_value(write out: strings.String, read value: TomlValue, depth: WriteDepth): Result<void, TomlWriteError> {
+    match (value) {
+        .String(text) => { write_quoted(write out, text.as_slice()); },
+        .Integer(n) => { return write_integer(write out, n); },
+        .Float(n) => { return write_float(write out, n); },
+        .Bool(flag) => {
+            if (flag) { literal(write out, "true"); }
+            else { literal(write out, "false"); }
+        },
+        .LocalDate(date) => { return write_date(write out, date); },
+        .LocalTime(time) => { return write_time(write out, time); },
+        .LocalDateTime(date_time) => { return write_date_time(write out, date_time); },
+        .OffsetDateTime(date_time) => { return write_offset_date_time(write out, date_time); },
+        .Array(array) => {
+            if (depth.arrays == NESTING_LIMIT) { return Err(TomlWriteError.DepthLimit); }
+            return write_array(write out, array, WriteDepth(depth.arrays + 1, depth.tables));
+        },
+        .Table(table) => {
+            if (depth.tables == NESTING_LIMIT) { return Err(TomlWriteError.DepthLimit); }
+            return write_table(write out, table, WriteDepth(depth.arrays, depth.tables + 1), true);
+        },
+    }
+    return Ok(());
+}
+
+export function stringify(read value: TomlValue): Result<strings.String, TomlWriteError> {
+    match (value) {
+        .Table(table) => {
+            let out = strings.String.new();
+            try write_table(write out, table, WriteDepth(0, 0), false) else (let e) { return Err(e); };
+            return Ok(out);
+        },
+        _ => { return Err(TomlWriteError.ExpectedTable); },
+    }
+}
+
+export enum TomlDecodeError {
+    ExpectedTable,
+    MissingField(string),
+    DuplicateField(string),
+    InvalidField(string),
+    InvalidValue,
+    UnknownField(strings.String),
+}
+
+export interface ToToml {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function to_toml(read self): TomlValue;
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function valid_toml_keys(read tree: TomlValue, read value: Self): bool { return true; }
+}
+
+export interface FromToml {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function from_toml(read value: TomlValue): Result<Self, TomlDecodeError>;
+
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function from_toml_detailed(read value: TomlValue, expected: string): Result<Self, TomlDecodeIssue> {
+        let got = try Self.from_toml(value) else (let e) {
+            return Err(issue(e, expected, value_kind(value), ""));
+        };
+        return Ok(got);
+    }
+}
+
+function calendar(read d: dates.Date): TomlDate {
+    return TomlDate(d.year, d.month, d.day);
+}
+
+function wall_time(read v: dates.DateTime): TomlDateTime {
+    let fraction = wrapping_cast<i32>(v.nanos);
+    let time = TomlTime(v.hour, v.minute, v.second, fraction / 1000, fraction % 1000);
+    return TomlDateTime(calendar(v.date), time);
+}
+
+function decode_date(read d: TomlDate): Result<dates.Date, TomlDecodeError> {
+    if (d.year < 1 || d.year > 9999) { return Err(TomlDecodeError.InvalidValue); }
+    let month = try try_cast<u8>(d.month) else { return Err(TomlDecodeError.InvalidValue); };
+    let day = try try_cast<u8>(d.day) else { return Err(TomlDecodeError.InvalidValue); };
+    let result = try dates.date(d.year, month, day) else { return Err(TomlDecodeError.InvalidValue); };
+    return Ok(result);
+}
+
+function decode_wall(read v: TomlDateTime): Result<dates.DateTime, TomlDecodeError> {
+    let d = try decode_date(v.date) else return;
+    let t = v.time;
+    if (t.microsecond < 0 || t.microsecond > 999999 || t.submicro_nanos < 0 || t.submicro_nanos > 999) {
+        return Err(TomlDecodeError.InvalidValue);
+    }
+    let h = try try_cast<u8>(t.hour) else { return Err(TomlDecodeError.InvalidValue); };
+    let m = try try_cast<u8>(t.minute) else { return Err(TomlDecodeError.InvalidValue); };
+    let s = try try_cast<u8>(t.second) else { return Err(TomlDecodeError.InvalidValue); };
+    let nanos = wrapping_cast<u32>(t.microsecond * 1000 + t.submicro_nanos);
+    let result = try dates.date_time_nanos(d, h, m, s, nanos) else { return Err(TomlDecodeError.InvalidValue); };
+    return Ok(result);
+}
+
+dates.Date implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.LocalDate(calendar(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<dates.Date, TomlDecodeError> {
+        match (value) {
+            .LocalDate(d) => { return decode_date(d); },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.DateTime implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.LocalDateTime(wall_time(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<dates.DateTime, TomlDecodeError> {
+        match (value) {
+            .LocalDateTime(v) => { return decode_wall(v); },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.OffsetDateTime implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.OffsetDateTime(TomlOffsetDateTime(wall_time(self.local), self.offset_minutes));
+    }
+
+    function from_toml(read value: TomlValue): Result<dates.OffsetDateTime, TomlDecodeError> {
+        match (value) {
+            .OffsetDateTime(v) => {
+                let local = try decode_wall(v.local) else return;
+                let result = try dates.offset_date_time(local, v.offset_minutes) else { return Err(TomlDecodeError.InvalidValue); };
+                return Ok(result);
+            },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+dates.Timestamp implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.OffsetDateTime(TomlOffsetDateTime(wall_time(dates.to_utc(self)), 0));
+    }
+
+    function from_toml(read value: TomlValue): Result<dates.Timestamp, TomlDecodeError> {
+        let offset = try from_value<dates.OffsetDateTime>(value) else return;
+        let instant = try dates.to_timestamp(offset) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(instant);
+    }
+}
+
+export function to_value<T: ToToml>(read value: T): TomlValue {
+    return value.to_toml();
+}
+
+export function from_value<T: FromToml>(read value: TomlValue): Result<T, TomlDecodeError> {
+    return T.from_toml(value);
+}
+
+export function put_field<T: ToToml>(write fields: arrays.Array<TomlEntry>, key: string, read value: T): void {
+    fields.push(TomlEntry(strings.string_view(key).to_string(), value.to_toml()));
+}
+
+export function put_optional<T: ToToml>(write fields: arrays.Array<TomlEntry>, key: string, read value: T?): void {
+    match (value) {
+        some(field) => { put_field<T>(write fields, key, field); },
+        none => {},
+    }
+}
+
+function find_field(read fields: arrays.Array<TomlEntry>, key: string): Result<usize?, TomlDecodeError> {
+    let index: usize? = none;
+    let name = strings.string_view(key);
+    let entries = fields.slice();
+    let i: usize = 0;
+    while (i < entries.len()) {
+        if (entries[i].key.as_slice().equals(name)) {
+            match (index) {
+                some(previous) => { return Err(TomlDecodeError.DuplicateField(key)); },
+                none => { index = i; },
+            }
+        }
+        i = i + 1;
+    }
+    return Ok(index);
+}
+
+function decode_present<T: FromToml>(read value: TomlValue, key: string): Result<T, TomlDecodeError> {
+    let result = try T.from_toml(value) else { return Err(TomlDecodeError.InvalidField(key)); };
+    return Ok(result);
+}
+
+export function required_field<T: FromToml>(read value: TomlValue, key: string): Result<T, TomlDecodeError> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            match (index) {
+                some(i) => {
+                    let entries = fields.slice();
+                    return decode_present<T>(entries[i].value, key);
+                },
+                none => { return Err(TomlDecodeError.MissingField(key)); },
+            }
+        },
+        _ => { return Err(TomlDecodeError.ExpectedTable); },
+    }
+}
+
+export function optional_field<T: FromToml>(read value: TomlValue, key: string): Result<T?, TomlDecodeError> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            match (index) {
+                some(i) => {
+                    let entries = fields.slice();
+                    let field = try decode_present<T>(entries[i].value, key) else (let e) { return Err(e); };
+                    let present: T? = field;
+                    return Ok(present);
+                },
+                none => { return Ok(none); },
+            }
+        },
+        _ => { return Err(TomlDecodeError.ExpectedTable); },
+    }
+}
+
+export function field_or<T: FromToml>(read value: TomlValue, key: string, move fallback: T): Result<T, TomlDecodeError> {
+    let field = try required_field<T>(value, key) else (let error) {
+        match (error) {
+            .MissingField(_) => { return Ok(fallback); },
+            _ => { return Err(error); },
+        }
+    };
+    return Ok(field);
+}
+
+bool implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.Bool(self);
+    }
+
+    function from_toml(read value: TomlValue): Result<bool, TomlDecodeError> {
+        match (value) {
+            .Bool(inner) => {
+                return Ok(inner);
+            },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+strings.String implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.String(self.as_slice().to_string());
+    }
+
+    function from_toml(read value: TomlValue): Result<strings.String, TomlDecodeError> {
+        match (value) {
+            .String(inner) => {
+                return Ok(inner.as_slice().to_string());
+            },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+i64 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return TomlValue.Integer(self);
+    }
+
+    function from_toml(read value: TomlValue): Result<i64, TomlDecodeError> {
+        match (value) {
+            .Integer(inner) => {
+                return Ok(inner);
+            },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+
+i8 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<i8, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<i8>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+u8 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<u8, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<u8>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+i16 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<i16, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<i16>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+u16 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<u16, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<u16>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+i32 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<i32, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<i32>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+u32 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<u32, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<u32>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+export function to_array<T: ToToml>(read items: arrays.Array<T>): TomlValue {
+    let values = arrays.Array<TomlValue>.with_capacity(items.len());
+    let view = items.slice();
+    let i: usize = 0;
+    while (i < view.len()) {
+        values.push(to_value<T>(view[i]));
+        i = i + 1;
+    }
+    return TomlValue.Array(values);
+}
+
+export function from_array<T: FromToml>(read value: TomlValue): Result<arrays.Array<T>, TomlDecodeError> {
+    match (value) {
+        .Array(items) => {
+            let out = arrays.Array<T>.with_capacity(items.len());
+            let view = items.slice();
+            let i: usize = 0;
+            while (i < view.len()) {
+                let item = try from_value<T>(view[i]) else (let err) { return Err(err); };
+                out.push(move item);
+                i = i + 1;
+            }
+            return Ok(out);
+        },
+        _ => { return Err(TomlDecodeError.InvalidValue); },
+    }
+}
+
+export function new_fields(capacity: usize): arrays.Array<TomlEntry> {
+    return arrays.Array<TomlEntry>.with_capacity(capacity);
+}
+
+export function put_array<T: ToToml>(write fields: arrays.Array<TomlEntry>, key: string, read items: arrays.Array<T>): void {
+    fields.push(TomlEntry(strings.string_view(key).to_string(), to_array<T>(items)));
+}
+
+export function required_array<T: FromToml>(read value: TomlValue, key: string): Result<arrays.Array<T>, TomlDecodeError> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            let at = try index else { return Err(TomlDecodeError.MissingField(key)); };
+            let entries = fields.slice();
+            let items = try from_array<T>(entries[at].value) else { return Err(TomlDecodeError.InvalidField(key)); };
+            return Ok(items);
+        },
+        _ => { return Err(TomlDecodeError.ExpectedTable); },
+    }
+}
+
+export function variant_fields(tag: string, capacity: usize): arrays.Array<TomlEntry> {
+    return tagged_fields("variant", tag, capacity);
+}
+
+// Expose the wrapper entries to generated validators without requiring
+// consumers to import alloc.array for its slice extension.
+export function variant_entries(read fields: arrays.Array<TomlEntry>): Slice<TomlEntry> {
+    return fields.slice();
+}
+
+export function tagged_fields(key: string, tag: string, capacity: usize): arrays.Array<TomlEntry> {
+    let fields = new_fields(capacity);
+    let name = strings.string_view(tag).to_string();
+    put_field<strings.String>(write fields, key, name);
+    return fields;
+}
+
+export function variant_name(read value: TomlValue): Result<strings.String, TomlDecodeError> {
+    return required_field<strings.String>(value, "variant");
+}
+
+export function variant_is(read name: strings.String, tag: string): bool {
+    return name.as_slice().equals(strings.string_view(tag));
+}
+
+export function encode_array<T>(read items: arrays.Array<T>, read encode: function(read T) -> TomlValue): TomlValue {
+    let out = arrays.Array<TomlValue>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        out.push(encode(items.slice()[i]));
+        i = i + 1;
+    }
+    return TomlValue.Array(out);
+}
+
+function decode_items<T>(read items: arrays.Array<TomlValue>, read decode: function(read TomlValue) -> Result<T, TomlDecodeError>): Result<arrays.Array<T>, TomlDecodeError> {
+    let out = arrays.Array<T>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        let item = try decode(items.slice()[i]) else (let e) { return Err(e); };
+        out.push(move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function decode_array<T>(read value: TomlValue, read decode: function(read TomlValue) -> Result<T, TomlDecodeError>): Result<arrays.Array<T>, TomlDecodeError> {
+    match (value) {
+        .Array(items) => { return decode_items<T>(items, decode); },
+        _ => { return Err(TomlDecodeError.InvalidValue); },
+    }
+}
+
+export function put_value(write fields: arrays.Array<TomlEntry>, key: string, move value: TomlValue): void {
+    fields.push(TomlEntry(strings.string_view(key).to_string(), move value));
+}
+
+export function decode_optional<T>(read value: TomlValue, key: string, read decode: function(read TomlValue) -> Result<T, TomlDecodeError>): Result<T?, TomlDecodeError> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            let at = try index else { return Ok(none); };
+
+            let got = try decode(fields.slice()[at].value) else { return Err(TomlDecodeError.InvalidField(key)); };
+            let present: T? = got;
+            return Ok(present);
+        },
+        _ => { return Err(TomlDecodeError.ExpectedTable); },
+    }
+}
+
+export function decode_required<T>(read value: TomlValue, key: string, read decode: function(read TomlValue) -> Result<T, TomlDecodeError>): Result<T, TomlDecodeError> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(e); };
+            let at = try index else { return Err(TomlDecodeError.MissingField(key)); };
+            let got = try decode(fields.slice()[at].value) else { return Err(TomlDecodeError.InvalidField(key)); };
+            return Ok(got);
+        },
+        _ => { return Err(TomlDecodeError.ExpectedTable); },
+    }
+}
+
+export function encode_map<T>(read items: collections.Map<strings.String, T>, read encode: function(read T) -> TomlValue): TomlValue {
+    let fields = new_fields(items.len());
+    put_flat_map<T>(write fields, items, encode);
+    return TomlValue.Table(fields);
+}
+
+export function put_flat_map<T>(write fields: arrays.Array<TomlEntry>, read items: collections.Map<strings.String, T>, read encode: function(read T) -> TomlValue): void {
+    let i: usize = 0;
+    while (i < items.len()) {
+        match (items.entry(i)) {
+            some(entry) => {
+                fields.push(TomlEntry(entry.key.as_slice().to_string(), encode(entry.value)));
+            },
+            none => { break; },
+        }
+        i = i + 1;
+    }
+}
+
+function decode_entries<T>(read fields: arrays.Array<TomlEntry>, read decode: function(read TomlValue) -> Result<T, TomlDecodeError>): Result<collections.Map<strings.String, T>, TomlDecodeError> {
+    let out = collections.Map<strings.String, T>.with_capacity(fields.len());
+    let i: usize = 0;
+    while (i < fields.len()) {
+        if (out.contains_key(fields.slice()[i].key)) { return Err(TomlDecodeError.InvalidValue); }
+        let item = try decode(fields.slice()[i].value) else (let e) { return Err(e); };
+        out.insert(fields.slice()[i].key.as_slice().to_string(), move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function decode_map<T>(read value: TomlValue, read decode: function(read TomlValue) -> Result<T, TomlDecodeError>): Result<collections.Map<strings.String, T>, TomlDecodeError> {
+    match (value) {
+        .Table(fields) => { return decode_entries<T>(fields, decode); },
+        _ => { return Err(TomlDecodeError.InvalidValue); },
+    }
+}
+
+f64 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue { return TomlValue.Float(self); }
+
+    function from_toml(read value: TomlValue): Result<f64, TomlDecodeError> {
+        match (value) {
+            .Float(n) => { return Ok(n); },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+f32 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue { return to_value<f64>(round_cast<f64>(self)); }
+
+    function from_toml(read value: TomlValue): Result<f32, TomlDecodeError> {
+        let n = try from_value<f64>(value) else (let e) { return Err(e); };
+        let x = round_cast<f32>(n);
+        if ((n - n == 0.0 && x - x != 0.0) || (n != 0.0 && x == 0.0)) { return Err(TomlDecodeError.InvalidValue); }
+        return Ok(x);
+    }
+}
+
+export function put_fixed<T: ToToml, const N: usize>(write fields: arrays.Array<TomlEntry>, key: string, read items: [T; N]): void {
+    let values = arrays.Array<TomlValue>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        values.push(to_value<T>(items[i]));
+        i = i + 1;
+    }
+    put_value(write fields, key, TomlValue.Array(values));
+}
+
+export function required_fixed<T: FromToml, const N: usize>(read value: TomlValue, key: string): Result<[T; N], TomlDecodeError> {
+    let items = try required_array<T>(value, key) else (let e) { return Err(e); };
+    let out = try arrays.into_fixed<T, N>(move items) else { return Err(TomlDecodeError.InvalidField(key)); };
+    return Ok(out);
+}
+
+export function encode_fixed<T, const N: usize>(read items: [T; N], read encode: function(read T) -> TomlValue): TomlValue {
+    let out = arrays.Array<TomlValue>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        out.push(encode(items[i]));
+        i = i + 1;
+    }
+    return TomlValue.Array(out);
+}
+
+export function read_fixed<T, const N: usize>(read value: TomlValue, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<[T; N], TomlDecodeIssue> {
+    let items = try read_array<T>(value, decode) else (let err) { return Err(err); };
+    let received = items.len();
+    let out = try arrays.into_fixed<T, N>(move items) else {
+        let detail = issue(TomlDecodeError.InvalidValue, "fixed length", "wrong length", "");
+        detail.expected_length = size_of<[u8; N]>();
+        detail.actual_length = received;
+        return Err(move detail);
+    };
+    return Ok(out);
+}
+
+// Keep the indirect call outside the borrow opened by the optional match.
+function encode_present<T>(read item: T, read encode: function(read T) -> TomlValue): TomlValue {
+    return encode(item);
+}
+
+export function encode_option<T>(read item: T?, read encode: function(read T) -> TomlValue): TomlValue {
+    // TOML has no null. An optional collection element uses zero or one item.
+    let out = arrays.Array<TomlValue>.with_capacity(1);
+    match (item) {
+        none => {},
+        some(x) => { out.push(encode_present<T>(x, encode)); },
+    }
+    return TomlValue.Array(out);
+}
+
+function read_option_items<T>(read items: arrays.Array<TomlValue>, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<T?, TomlDecodeIssue> {
+    if (items.len() == 0) { return Ok(none); }
+    if (items.len() != 1) { return Err(issue(TomlDecodeError.InvalidValue, "zero or one item", "multiple items", "")); }
+    let x = try decode(items.slice()[0]) else (let err) { return Err(err); };
+    let present: T? = x;
+    return Ok(present);
+}
+
+export function read_option<T>(read value: TomlValue, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<T?, TomlDecodeIssue> {
+    match (value) {
+        .Array(items) => { return read_option_items<T>(items, decode); },
+        _ => { return Err(issue(TomlDecodeError.InvalidValue, "Array", value_kind(value), "")); },
+    }
+}
+
+export enum PathSegment { Key(strings.String), Index(usize) }
+
+// One-based byte column. No reference to the input survives conversion.
+export struct SourcePosition { line: usize, column: usize }
+
+export struct TomlDecodeIssue {
+    path: strings.String,
+    expected: string,
+    actual: string,
+    cause: TomlDecodeError,
+    outer: string?,
+    segments: arrays.Array<PathSegment>,
+    expected_length: usize?,
+    actual_length: usize?,
+    position: SourcePosition?,
+}
+
+function value_kind(read value: TomlValue): string {
+    match (value) {
+        .String(_) => { return "String"; },
+        .Integer(_) => { return "Integer"; },
+        .Float(_) => { return "Float"; },
+        .Bool(_) => { return "Bool"; },
+        .LocalDate(_) => { return "LocalDate"; },
+        .LocalTime(_) => { return "LocalTime"; },
+        .LocalDateTime(_) => { return "LocalDateTime"; },
+        .OffsetDateTime(_) => { return "OffsetDateTime"; },
+        .Array(_) => { return "Array"; },
+        .Table(_) => { return "Table"; },
+    }
+}
+
+// Ordinary names keep dot notation. Quote one literal segment when its
+// spelling could instead describe multiple keys or an array index.
+function path_key(read key: strings.StringSlice): strings.String {
+    let bytes = key.as_bytes();
+    let quote = bytes.len() == 0;
+    for i of 0..bytes.len() {
+        let b = bytes[i];
+        if (b == 46 || b == 91 || b == 93 || b == 34 || b == 92 || b < 32 || b == 127) {
+            quote = true;
+            break;
+        }
+    }
+    if (!quote) { return key.to_string(); }
+    let out = strings.string_view("[").to_string();
+    write_quoted(write out, key);
+    out.push_str(strings.string_view("]"));
+    return out;
+}
+
+function field_issue(move cause: TomlDecodeError, expected: string, actual: string, key: string): TomlDecodeIssue {
+    return key_issue(strings.string_view(key).to_string(), expected, actual, move cause);
+}
+
+function issue(move cause: TomlDecodeError, expected: string, actual: string, path: string): TomlDecodeIssue {
+    if (path != "") { return key_issue(strings.string_view(path).to_string(), expected, actual, move cause); }
+    return TomlDecodeIssue(strings.String.new(), expected, actual, move cause, none, arrays.Array<PathSegment>.new(), none, none, none);
+}
+
+function key_issue(move key: strings.String, expected: string, actual: string, move cause: TomlDecodeError): TomlDecodeIssue {
+    let parts = arrays.Array<PathSegment>.new();
+    let label = path_key(key.as_slice());
+    parts.push(PathSegment.Key(move key));
+    return TomlDecodeIssue(move label, expected, actual, move cause, none, move parts, none, none, none);
+}
+
+// A strict decoder can return a key that disappears with the input tree.
+function copy_cause(read cause: TomlDecodeError): TomlDecodeError {
+    match (cause) {
+        .ExpectedTable => { return TomlDecodeError.ExpectedTable; },
+        .MissingField(k) => { return TomlDecodeError.MissingField(k); },
+        .DuplicateField(k) => { return TomlDecodeError.DuplicateField(k); },
+        .InvalidField(k) => { return TomlDecodeError.InvalidField(k); },
+        .InvalidValue => { return TomlDecodeError.InvalidValue; },
+        .UnknownField(k) => { return TomlDecodeError.UnknownField(k.as_slice().to_string()); },
+    }
+}
+
+export function short_error(read detail: TomlDecodeIssue): TomlDecodeError {
+    // Retain the actual unknown key even when an outer field adds context.
+    match (detail.cause) {
+        .UnknownField(k) => { return TomlDecodeError.UnknownField(k.as_slice().to_string()); },
+        _ => {},
+    }
+    match (detail.outer) {
+        some(key) => { return TomlDecodeError.InvalidField(key); },
+        none => { return copy_cause(detail.cause); },
+    }
+}
+
+function prepend_key(move key: strings.String, read detail: TomlDecodeIssue, outer: string?): TomlDecodeIssue {
+    let label = path_key(key.as_slice());
+    return prepend_path(move label, PathSegment.Key(move key), detail, outer);
+}
+
+function prepend_path(move path: strings.String, move part: PathSegment, read detail: TomlDecodeIssue, outer: string?): TomlDecodeIssue {
+    if (detail.path.len() > 0 && detail.path.as_slice().as_bytes()[0] != 91) {
+        path.push_str(strings.string_view("."));
+    }
+    path.push_str(detail.path.as_slice());
+    let parts = arrays.Array<PathSegment>.with_capacity(detail.segments.len() + 1);
+    parts.push(move part);
+    for segment of detail.segments.slice() {
+        match (segment) {
+            .Index(i) => { parts.push(PathSegment.Index(i)); },
+            .Key(k) => { parts.push(PathSegment.Key(k.as_slice().to_string())); },
+        }
+    }
+    return TomlDecodeIssue(move path, detail.expected, detail.actual, copy_cause(detail.cause), outer,
+        move parts, detail.expected_length, detail.actual_length, none);
+}
+
+function index_path(i: usize): strings.String {
+    let path = strings.string_view("[").to_string();
+    let digits = strings.decimal_u64(wrapping_cast<u64>(i));
+    path.push_str(digits.as_slice());
+    path.push_str(strings.string_view("]"));
+    return path;
+}
+
+export function from_value_detailed<T: FromToml>(read value: TomlValue): Result<T, TomlDecodeIssue> {
+    return T.from_toml_detailed(value, T.type_name());
+}
+
+export function read_leaf<T: FromToml>(read value: TomlValue, expected: string): Result<T, TomlDecodeIssue> {
+    return T.from_toml_detailed(value, expected);
+}
+
+export function read_required<T>(read value: TomlValue, key: string, expected: string, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<T, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(field_issue(e, expected, "duplicate", key)); };
+            let at = try index else { return Err(field_issue(TomlDecodeError.MissingField(key), expected, "missing", key)); };
+            let got = try decode(fields.slice()[at].value) else (let err) {
+                return Err(prepend_key(strings.string_view(key).to_string(), err, key));
+            };
+            return Ok(got);
+        },
+        _ => { return Err(issue(TomlDecodeError.ExpectedTable, "Table", value_kind(value), "")); },
+    }
+}
+
+export function read_optional<T>(read value: TomlValue, key: string, expected: string, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<T?, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(field_issue(e, expected, "duplicate", key)); };
+            let at = try index else { return Ok(none); };
+            let got = try decode(fields.slice()[at].value) else (let err) {
+                return Err(prepend_key(strings.string_view(key).to_string(), err, key));
+            };
+            let present: T? = got;
+            return Ok(present);
+        },
+        _ => { return Err(issue(TomlDecodeError.ExpectedTable, "Table", value_kind(value), "")); },
+    }
+}
+
+export function read_default<T>(read value: TomlValue, key: string, expected: string, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>, move fallback: T): Result<T, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => {
+            let index = try find_field(fields, key) else (let e) { return Err(field_issue(e, expected, "duplicate", key)); };
+            let at = try index else { return Ok(fallback); };
+            let got = try decode(fields.slice()[at].value) else (let err) {
+                return Err(prepend_key(strings.string_view(key).to_string(), err, key));
+            };
+            return Ok(got);
+        },
+        _ => { return Err(issue(TomlDecodeError.ExpectedTable, "Table", value_kind(value), "")); },
+    }
+}
+
+function read_array_items<T>(read items: arrays.Array<TomlValue>, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<arrays.Array<T>, TomlDecodeIssue> {
+    let out = arrays.Array<T>.with_capacity(items.len());
+    let i: usize = 0;
+    while (i < items.len()) {
+        let item = try decode(items.slice()[i]) else (let e) {
+            return Err(prepend_path(index_path(i), PathSegment.Index(i), e, none));
+        };
+        out.push(move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function read_array<T>(read value: TomlValue, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<arrays.Array<T>, TomlDecodeIssue> {
+    match (value) {
+        .Array(items) => { return read_array_items<T>(items, decode); },
+        _ => { return Err(issue(TomlDecodeError.InvalidValue, "Array", value_kind(value), "")); },
+    }
+}
+
+function read_map_items<T, const N: usize>(read fields: arrays.Array<TomlEntry>, read names: [string; N], read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<collections.Map<strings.String, T>, TomlDecodeIssue> {
+    let out = collections.Map<strings.String, T>.with_capacity(fields.len());
+    let i: usize = 0;
+    while (i < fields.len()) {
+        if (listed<N>(fields.slice()[i].key.as_slice(), names)) {
+            i = i + 1;
+            continue;
+        }
+        let key = fields.slice()[i].key.as_slice().to_string();
+        if (out.contains_key(key)) {
+            return Err(key_issue(key.as_slice().to_string(), "unique key", "duplicate", TomlDecodeError.InvalidValue));
+        }
+        let item = try decode(fields.slice()[i].value) else (let e) {
+            return Err(prepend_key(key.as_slice().to_string(), e, none));
+        };
+        out.insert(move key, move item);
+        i = i + 1;
+    }
+    return Ok(out);
+}
+
+export function read_map<T>(read value: TomlValue, read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<collections.Map<strings.String, T>, TomlDecodeIssue> {
+    return read_flat_map<T, 0>(value, [], decode);
+}
+
+export function read_optional_flat_map<T, const N: usize>(read value: TomlValue, read names: [string; N], read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<collections.Map<strings.String, T>?, TomlDecodeIssue> {
+    let items = try read_flat_map<T, N>(value, names, decode) else (let e) { return Err(e); };
+    if (items.len() == 0) { return Ok(none); }
+    let present: collections.Map<strings.String, T>? = move items;
+    return Ok(present);
+}
+
+export function read_flat_map<T, const N: usize>(read value: TomlValue, read names: [string; N], read decode: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<collections.Map<strings.String, T>, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => { return read_map_items<T, N>(fields, names, decode); },
+        _ => { return Err(issue(TomlDecodeError.InvalidValue, "Table", value_kind(value), "")); },
+    }
+}
+
+export function read_tag(read value: TomlValue): Result<strings.String, TomlDecodeIssue> {
+    return read_discriminant(value, "variant");
+}
+
+export function read_discriminant(read value: TomlValue, key: string): Result<strings.String, TomlDecodeIssue> {
+    return read_required<strings.String>(value, key, "String", (read x: TomlValue) => read_leaf<strings.String>(x, "String"));
+}
+
+export function unknown_discriminant(key: string): TomlDecodeIssue {
+    return field_issue(TomlDecodeError.InvalidField(key), "known variant", "unknown variant", key);
+}
+
+export function unmatched_variant(): TomlDecodeIssue {
+    return issue(TomlDecodeError.InvalidValue, "one matching variant", "no match", "");
+}
+
+export function external_tag(read value: TomlValue): Result<strings.String, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => {
+            if (fields.len() != 1) { return Err(unmatched_variant()); }
+            return Ok(fields.slice()[0].key.as_slice().to_string());
+        },
+        _ => { return Err(issue(TomlDecodeError.ExpectedTable, "Table", value_kind(value), "")); },
+    }
+}
+
+// The accumulator owns the only match so far. Returning an ambiguity
+// releases both candidates. A failed attempt cannot consume the input.
+export function try_variant<T>(read value: TomlValue, move previous: T?, read attempt: function(read TomlValue) -> Result<T, TomlDecodeIssue>): Result<T?, TomlDecodeIssue> {
+    let candidate = try attempt(value) else { return Ok(previous); };
+    match (previous) {
+        some(_) => { return Err(issue(TomlDecodeError.InvalidValue, "one matching variant", "ambiguous", "")); },
+        none => {},
+    }
+    let choice: T? = move candidate;
+    return Ok(choice);
+}
+
+export function unknown_tag(): TomlDecodeIssue {
+    return issue(TomlDecodeError.InvalidField("variant"), "known variant", "unknown variant", "variant");
+}
+
+u64 implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        // TOML integers are signed. Only the upper half needs a string.
+        if (self <= 9223372036854775807) { return TomlValue.Integer(wrapping_cast<i64>(self)); }
+        return TomlValue.String(strings.decimal_u64(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<u64, TomlDecodeError> {
+        match (value) {
+            .Integer(n) => {
+                if (n < 0) { return Err(TomlDecodeError.InvalidValue); }
+                return Ok(wrapping_cast<u64>(n));
+            },
+            .String(text) => {
+                let n = try strings.parse_decimal_u64(text.as_slice()) else { return Err(TomlDecodeError.InvalidValue); };
+                if (n <= 9223372036854775807) { return Err(TomlDecodeError.InvalidValue); }
+                return Ok(n);
+            },
+            _ => { return Err(TomlDecodeError.InvalidValue); },
+        }
+    }
+}
+
+usize implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<u64>(wrapping_cast<u64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<usize, TomlDecodeError> {
+        let n = try from_value<u64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<usize>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+isize implements ToToml, FromToml {
+    function to_toml(read self): TomlValue {
+        return to_value<i64>(wrapping_cast<i64>(self));
+    }
+
+    function from_toml(read value: TomlValue): Result<isize, TomlDecodeError> {
+        let n = try from_value<i64>(value) else (let err) { return Err(err); };
+        let checked = try try_cast<isize>(n) else { return Err(TomlDecodeError.InvalidValue); };
+        return Ok(checked);
+    }
+}
+
+// Resolve a single input spelling before decoding the field. Even equal
+// values supplied under two names are a duplicate, independent of order.
+export function select_key<const N: usize>(read value: TomlValue, key: string, read aliases: [string; N]): Result<string, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => {
+            let selected = key;
+            let found = false;
+            let i: usize = 0;
+            while (i < fields.len()) {
+                let name = fields.slice()[i].key.as_slice();
+                let matched = name.equals(strings.string_view(key));
+                let k: usize = 0;
+                while (!matched && k < aliases.len()) {
+                    if (name.equals(strings.string_view(aliases[k]))) {
+                        selected = aliases[k];
+                        matched = true;
+                    }
+                    k = k + 1;
+                }
+                if (matched) {
+                    if (found) { return Err(field_issue(TomlDecodeError.DuplicateField(key), "one field", "duplicate", key)); }
+                    found = true;
+                }
+                i = i + 1;
+            }
+            return Ok(selected);
+        },
+        _ => { return Err(issue(TomlDecodeError.ExpectedTable, "Table", value_kind(value), "")); },
+    }
+}
+
+function listed<const N: usize>(read key: strings.StringSlice, read names: [string; N]): bool {
+    let k: usize = 0;
+    while (k < names.len()) {
+        if (key.equals(strings.string_view(names[k]))) { return true; }
+        k = k + 1;
+    }
+    return false;
+}
+
+// Validate the emitted subtree without calling a custom converter or
+// skip predicate again. Missing fields were omitted by the encoder.
+export function valid_leaf<T: ToToml>(read tree: TomlValue, read item: T): bool {
+    return T.valid_toml_keys(tree, item);
+}
+
+function check_pair<T>(read tree: TomlValue, read item: T, read check: function(read TomlValue, read T) -> bool): bool {
+    return check(tree, item);
+}
+
+export function valid_field<T>(read tree: TomlValue, key: string, read item: T, read check: function(read TomlValue, read T) -> bool): bool {
+    match (tree) {
+        .Table(fields) => {
+            let found = try find_field(fields, key) else { return false; };
+            match (found) {
+                some(i) => { return check_pair<T>(fields.slice()[i].value, item, check); },
+                none => { return true; },
+            }
+        },
+        _ => { return false; },
+    }
+}
+
+// put_flat_map emits a contiguous run in entry order. Seek the first
+// key once, then zip the run, including when embedded in a larger object.
+export function valid_map<T>(read tree: TomlValue, read items: collections.Map<strings.String, T>, read check: function(read TomlValue, read T) -> bool): bool {
+    match (tree) {
+        .Table(fields) => {
+            let i: usize = 0;
+            let offset: usize = 0;
+            while (i < items.len()) {
+                match (items.entry(i)) {
+                    some(entry) => {
+                        while (offset < fields.len() && !fields.slice()[offset].key.as_slice().equals(entry.key.as_slice())) {
+                            offset = offset + 1;
+                        }
+                        if (offset == fields.len() || !check_pair<T>(fields.slice()[offset].value, entry.value, check)) { return false; }
+                        offset = offset + 1;
+                    },
+                    none => { return false; },
+                }
+                i = i + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+export function valid_array<T>(read tree: TomlValue, read items: arrays.Array<T>, read check: function(read TomlValue, read T) -> bool): bool {
+    match (tree) {
+        .Array(values) => {
+            if (items.len() != values.len()) { return false; }
+            let i: usize = 0;
+            while (i < items.len()) {
+                if (!check_pair<T>(values.slice()[i], items.slice()[i], check)) { return false; }
+                i = i + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+export function valid_fixed<T, const N: usize>(read tree: TomlValue, read items: [T; N], read check: function(read TomlValue, read T) -> bool): bool {
+    match (tree) {
+        .Array(values) => {
+            if (items.len() != values.len()) { return false; }
+            let i: usize = 0;
+            while (i < items.len()) {
+                if (!check_pair<T>(values.slice()[i], items[i], check)) { return false; }
+                i = i + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+export function valid_option<T>(read tree: TomlValue, read item: T?, read check: function(read TomlValue, read T) -> bool): bool {
+    match (item) {
+        none => { return true; },
+        some(x) => {
+            // encode_option wraps a present TOML collection item in an array.
+            match (tree) {
+                .Array(values) => { return values.len() == 1 && check_pair<T>(values.slice()[0], x, check); },
+                _ => { return false; },
+            }
+        },
+    }
+}
+
+export function flat_keys_available<T, const N: usize>(read items: collections.Map<strings.String, T>, read names: [string; N]): bool {
+    let i: usize = 0;
+    while (i < items.len()) {
+        match (items.entry(i)) {
+            some(entry) => { if (listed<N>(entry.key.as_slice(), names)) { return false; } },
+            none => { return false; },
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Presence of a key (including null or an alias) activates the entire group.
+export function has_flat_key<const N: usize>(read value: TomlValue, read names: [string; N]): bool {
+    return has_key_matching<N>(value, names, true);
+}
+
+export function has_extra_key<const N: usize>(read value: TomlValue, read names: [string; N]): bool {
+    return has_key_matching<N>(value, names, false);
+}
+
+function has_key_matching<const N: usize>(read value: TomlValue, read names: [string; N], known: bool): bool {
+    match (value) {
+        .Table(fields) => {
+            let i: usize = 0;
+            while (i < fields.len()) {
+                if (listed<N>(fields.slice()[i].key.as_slice(), names) == known) { return true; }
+                i = i + 1;
+            }
+        },
+        _ => {},
+    }
+    return false;
+}
+
+export function validate_keys<const N: usize>(read value: TomlValue, read names: [string; N], strict: bool): Result<void, TomlDecodeIssue> {
+    match (value) {
+        .Table(fields) => {
+            let i: usize = 0;
+            while (strict && i < fields.len()) {
+                let key = fields.slice()[i].key.as_slice();
+                if (!listed<N>(key, names)) {
+                    return Err(key_issue(key.to_string(), "declared field", "unknown field", TomlDecodeError.UnknownField(key.to_string())));
+                }
+                i = i + 1;
+            }
+            return Ok(());
+        },
+        _ => { return Err(issue(TomlDecodeError.ExpectedTable, "Table", value_kind(value), "")); },
+    }
+}
+
+export enum TomlReadError {
+    Syntax(TomlError),
+    Conversion(TomlDecodeIssue),
+}
+
+// Use the same conversion interfaces for derived and handwritten types.
+export function encode<T: ToToml>(read value: T): Result<strings.String, TomlWriteError> {
+    let tree = to_value<T>(value);
+    if (!T.valid_toml_keys(tree, value)) { return Err(TomlWriteError.DuplicateKey); }
+    return stringify(tree);
+}
+
+
+@effect_ceiling("none")
+extern(native) function tn_toml_line(node: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_toml_column(node: Ptr<u8>): usize;
+
+// The parser knows the actual location of values in dotted keys, inline
+// tables and arrays of tables. Synthesized tables have no source position.
+trusted function node_position(root: Ptr<u8>, read parts: Slice<PathSegment>): SourcePosition? {
+    let node = root;
+    let k: usize = 0;
+    while (k < parts.len()) {
+        match (parts[k]) {
+            .Key(key) => {
+                let wanted = key.as_slice().to_string();
+                if (tn_toml_kind(node) != 10) { return none; }
+                let count = tn_toml_count(node);
+                let i: usize = 0;
+                while (i < count) {
+                    let name = strings.copy_utf8(tn_toml_key(node, i), tn_toml_key_length(node, i));
+                    if (name.as_slice().equals(wanted.as_slice())) { break; }
+                    i = i + 1;
+                }
+                if (i == count) { return none; }
+                node = tn_toml_child(node, i);
+            },
+            .Index(index) => {
+                if (tn_toml_kind(node) != 9 || index >= tn_toml_count(node)) { return none; }
+                node = tn_toml_child(node, index);
+            },
+        }
+        k = k + 1;
+    }
+    let line = tn_toml_line(node);
+    let column = tn_toml_column(node);
+    if (line == 0 || column == 0) { return none; }
+    return SourcePosition(line, column);
+}
+
+trusted function source_position(read text: strings.StringSlice, read parts: Slice<PathSegment>): SourcePosition? {
+    let parsed = tn_toml_parse(text.bytes, text.len());
+    if (parsed.is_null()) { return none; }
+    let root = tn_toml_root(parsed);
+    let point: SourcePosition? = none;
+    if (!root.is_null()) { point = node_position(root, parts); }
+    tn_toml_release(parsed);
+    return point;
+}
+
+export function decode<T: FromToml>(read text: string): Result<T, TomlReadError> {
+    return decode_slice<T>(strings.string_view(text));
+}
+
+export function decode_slice<T: FromToml>(read text: strings.StringSlice): Result<T, TomlReadError> {
+    let tree = try parse_slice(text) else (let syntax) { return Err(TomlReadError.Syntax(syntax)); };
+    let decoded = try from_value_detailed<T>(tree) else (let issue) {
+        let detail = issue;
+        match (detail.cause) {
+            .DuplicateField(_) | .MissingField(_) => {},
+            _ => { detail.position = source_position(text, detail.segments.slice()); },
+        }
+        return Err(TomlReadError.Conversion(detail));
+    };
+    return Ok(decoded);
+}

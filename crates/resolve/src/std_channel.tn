@@ -1,0 +1,208 @@
+// Both endpoints own the same stationary ring. Only the runtime mutates
+// its synchronization words. Closing is idempotent and wakes blocked peers.
+@effect_ceiling("none")
+extern(native) function tn_channel_wake_one(queue: usize): void;
+extern(native) function tn_channel_watch_join(queue: usize, out: Ptr<usize>): i64;
+extern(native) function tn_channel_watch_leave(ticket: usize, accepted: i64): void;
+
+@trusted_access
+export struct ChannelState<T> {
+    control: Ptr<u8>,
+    slots: Ptr<u8>,
+    senders: usize,
+    receivers: usize,
+}
+
+ChannelState<T> implements ops.Drop {
+    trusted function drop(read self): void {
+        let slot: T = undefined;
+        let out = Ptr<u8>.from_address(address_of(slot));
+        while (tn_channel_try_take(self.control, self.slots, T.size_of(), out) != 0) {
+            T.drop_range(address_of(slot), 1);
+        }
+        tn_channel_free(self.slots);
+        tn_channel_free(self.control);
+        wait_queue_free(self.senders);
+        wait_queue_free(self.receivers);
+    }
+}
+
+trusted function endpoint_send<T>(read state: ChannelState<T>, move value: T, wait: i64): Result<void, SendError<T>> {
+    let slot: T = undefined;
+    T.raw_write(address_of(slot), move value);
+    let status = tn_channel_send_status(state.control, state.slots, T.size_of(),
+        Ptr<u8>.from_address(address_of(slot)), wait, 0, time.Deadline.never().nanos);
+    if (status == 0) { tn_channel_wake_one(state.receivers); return Ok(()); }
+    return Err(SendError<T>(channel_error(status), T.raw_read(address_of(slot))));
+}
+
+trusted function endpoint_receive<T>(read state: ChannelState<T>, blocking: bool): T? {
+    let slot: T = undefined;
+    let out = Ptr<u8>.from_address(address_of(slot));
+    let got: i64 = 0;
+    if (blocking) { got = tn_channel_receive_or_closed(state.control, state.slots, T.size_of(), out); }
+    else { got = tn_channel_try_take(state.control, state.slots, T.size_of(), out); }
+    if (got == 0) { return none; }
+    tn_channel_wake_one(state.senders);
+    return T.raw_read(address_of(slot));
+}
+
+trusted function endpoint_close<T>(read state: ChannelState<T>): void {
+    tn_channel_close(state.control);
+    wait_notify(state.senders);
+    wait_notify(state.receivers);
+}
+
+// A selected ticket passes its wake to the next waiter unless this
+// operation commits to another nonblocking attempt before suspending.
+struct ChannelWatch { ticket: usize, accepted: i64 }
+ChannelWatch implements ops.Drop {
+    trusted function drop(read self): void { tn_channel_watch_leave(self.ticket, self.accepted); }
+}
+struct ChannelWake { value: i64, code: i64 }
+
+trusted function watch_channel(queue: usize): Result<ChannelWatch, ChannelError> {
+    let ticket: usize = 0;
+    if (tn_channel_watch_join(queue, Ptr<usize>.from_address(address_of(ticket))) != 1) {
+        return Err(ChannelError.WaitUnavailable);
+    }
+    return Ok(ChannelWatch(ticket, 0));
+}
+
+trusted function changed(read watch: ChannelWatch, read token: cancel.CancelToken,
+    deadline: time.Deadline): Result<task.Task<ChannelWake>, ChannelError> {
+    let handle = wait_task(watch.ticket, deadline.nanos, token.handle);
+    if (handle == 0) { return Err(ChannelError.WaitUnavailable); }
+    return Ok(task.Task<ChannelWake>(Ptr<u8>.from_address(handle)));
+}
+
+// The async IO provider reports a notification as 1 and terminal events
+// as negative values. Retrying a provider error would spin indefinitely.
+function check_wake(read wake: ChannelWake, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, ChannelError> {
+    if (wake.value == 1 && wake.code == 0) {
+        if (token.is_cancelled()) { return Err(ChannelError.Cancelled); }
+        if (deadline.expired()) { return Err(ChannelError.TimedOut); }
+        return Ok(());
+    }
+    if (wake.value == 0 - 10) { return Err(ChannelError.Cancelled); }
+    if (wake.value == 0 - 9) { return Err(ChannelError.TimedOut); }
+    return Err(ChannelError.WaitUnavailable);
+}
+
+@trusted_access
+export struct Sender<T> { owner: arc.Arc<ChannelState<T>> }
+@trusted_access
+export struct Receiver<T> { owner: arc.Arc<ChannelState<T>> }
+export struct Endpoints<T> { sender: Sender<T>, receiver: Receiver<T> }
+
+export trusted function channel<T>(capacity: usize): Endpoints<T> {
+    let slots = tn_channel_alloc(capacity, T.size_of(), T.align_of());
+    let control = tn_channel_alloc(4, 8, 8);
+    tn_channel_init(control, capacity);
+    let senders = wait_queue_new(2147483647);
+    let receivers = wait_queue_new(2147483647);
+    if (senders == 0 || receivers == 0) { allocator.abort_fatal(); }
+    let owner = arc.Arc<ChannelState<T>>.new(ChannelState<T>(control, slots, senders, receivers));
+    let other = owner.clone();
+    return Endpoints<T>(Sender<T>(move owner), Receiver<T>(move other));
+}
+
+Sender<T> implements ops.Drop {
+    trusted function drop(read self): void { endpoint_close<T>(self.owner.deref()); }
+}
+Receiver<T> implements ops.Drop {
+    trusted function drop(read self): void { endpoint_close<T>(self.owner.deref()); }
+}
+
+export extension<T> SenderMethods for Sender<T> {
+    trusted function close(read self): void { endpoint_close<T>(self.owner.deref()); }
+
+    trusted function send(read self, move value: T): Result<void, SendError<T>> {
+        return endpoint_send<T>(self.owner.deref(), move value, 1);
+    }
+
+    trusted function try_send(read self, move value: T): Result<void, SendError<T>> {
+        return endpoint_send<T>(self.owner.deref(), move value, 0);
+    }
+
+    trusted async function send_async(read self, move value: T, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<void, SendError<T>> {
+        let pending = move value;
+        let probe = true;
+        if (token.is_cancelled()) { return Err(SendError<T>(ChannelError.Cancelled, move pending)); }
+        if (deadline.expired()) { return Err(SendError<T>(ChannelError.TimedOut, move pending)); }
+        while (true) {
+            // Most transfers are ready. Subscribe only after a full queue,
+            // then repeat the probe to cover a change before registration.
+            if (probe) {
+                try self.try_send(move pending) else (let blocked) {
+                    if (!(blocked.kind is .Full)) { return Err(blocked); }
+                    pending = blocked.into_value();
+                    probe = false;
+                    continue;
+                };
+                return Ok(());
+            }
+            let watch = try watch_channel(self.owner.deref().senders) else (let reason) {
+                return Err(SendError<T>(reason, move pending));
+            };
+            if (token.is_cancelled()) { return Err(SendError<T>(ChannelError.Cancelled, move pending)); }
+            if (deadline.expired()) { return Err(SendError<T>(ChannelError.TimedOut, move pending)); }
+            try self.try_send(move pending) else (let e) {
+                if (!(e.kind is .Full)) { return Err(e); }
+                pending = e.into_value();
+                let waiting = try changed(watch, token, deadline) else (let reason) {
+                    return Err(SendError<T>(reason, move pending));
+                };
+                let wake = await waiting;
+                try check_wake(wake, token, deadline) else (let reason) {
+                    return Err(SendError<T>(reason, move pending));
+                };
+                watch.accepted = 1;
+                probe = true;
+                continue;
+            };
+            return Ok(());
+        }
+    }
+}
+
+export extension<T> ReceiverMethods for Receiver<T> {
+    trusted function close(read self): void { endpoint_close<T>(self.owner.deref()); }
+    trusted function receive(read self): T? { return endpoint_receive<T>(self.owner.deref(), true); }
+    trusted function try_receive(read self): T? { return endpoint_receive<T>(self.owner.deref(), false); }
+
+    trusted async function receive_async(read self, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<T, ChannelError> {
+        let probe = true;
+        if (token.is_cancelled()) { return Err(ChannelError.Cancelled); }
+        if (deadline.expired()) { return Err(ChannelError.TimedOut); }
+        while (true) {
+            // Snapshot closure first to drain a final queued value. A
+            // second snapshot and probe after registration close the race.
+            if (probe) {
+                let ended = tn_channel_is_closed(self.owner.deref().control) != 0;
+                let ready = try self.try_receive() else {
+                    if (ended) { return Err(ChannelError.Closed); }
+                    probe = false;
+                    continue;
+                };
+                return Ok(ready);
+            }
+            let watch = try watch_channel(self.owner.deref().receivers) else return;
+            if (token.is_cancelled()) { return Err(ChannelError.Cancelled); }
+            if (deadline.expired()) { return Err(ChannelError.TimedOut); }
+            let closed = tn_channel_is_closed(self.owner.deref().control) != 0;
+            let item = try self.try_receive() else {
+                if (closed) { return Err(ChannelError.Closed); }
+                let waiting = try changed(watch, token, deadline) else return;
+                let wake = await waiting;
+                try check_wake(wake, token, deadline) else return;
+                watch.accepted = 1;
+                probe = true;
+                continue;
+            };
+            return Ok(item);
+        }
+    }
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0301
+// `is` needs a runtime-testable scrutinee (Phase 03 §5.4g): an `i32` has no
+// identity test to perform.
+
+function main(): void {
+    let x: i32 = 3;
+    if (x is i32) { print(1); }
+}

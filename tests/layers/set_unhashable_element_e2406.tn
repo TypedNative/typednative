@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E2406
+// A50-owning-storage-11 / Phase 50 §5.8 / Phase 24 rev 17: `Set<T: Hashable>` requires its
+// element to implement `Hashable`. A type that does not is a not-satisfied generic bound,
+// E2406, reported at the type argument rather than as an internal error inside the library.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+
+struct Plain {
+    id: i32,
+}
+
+function main(): void {
+    let write s = alloc.collections.Set<Plain>.new();
+    print(s.len());
+}

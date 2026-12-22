@@ -1,0 +1,191 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.mem;
+import std.yaml as yaml;
+import std.math as math;
+import std.json as json;
+
+@derive(Json)
+struct Config { @serde(rename="id") number: i64, name: strings.String }
+
+@derive(Json)
+struct OptionalNumber { value: f64? }
+
+@derive(Json)
+struct Samples { values: [f32; 2], nested: OptionalNumber }
+
+function check_nonfinite(n: f64): i32 {
+    match (yaml.encode<f64>(n)) { Err(.NonFinite) => {}, _ => { return 90; } }
+    let item = OptionalNumber(n);
+    match (yaml.encode<OptionalNumber>(item)) { Err(.NonFinite) => {}, _ => { return 91; } }
+    let nullable = try yaml.encode_with<OptionalNumber>(item, .Null) else { return 92; };
+    if (!nullable.as_slice().equals(strings.string_view("{\"value\":null}"))) { return 93; }
+    let absent = try yaml.decode_slice<OptionalNumber>(nullable.as_slice()) else { return 94; };
+    match (absent.value) { none => {}, _ => { return 95; } }
+    let finite: f32 = 1.25;
+    let sample = Samples([finite, round_cast<f32>(n)], OptionalNumber(none));
+    match (yaml.encode<Samples>(sample)) { Err(.NonFinite) => {}, _ => { return 96; } }
+    let nested = Samples([finite, finite], OptionalNumber(n));
+    match (yaml.encode<Samples>(nested)) { Err(.NonFinite) => {}, _ => { return 97; } }
+    return 0;
+}
+
+function check_numbers(): i32 {
+    for n of [sqrt(-1.0), 1.0 / 0.0, -1.0 / 0.0] {
+        let code = check_nonfinite(n);
+        if (code != 0) { return code; }
+    }
+    let item = OptionalNumber(none);
+    let encoded = try yaml.encode<OptionalNumber>(item) else { return 98; };
+    let absent = try yaml.decode_slice<OptionalNumber>(encoded.as_slice()) else { return 99; };
+    match (absent.value) { none => {}, _ => { return 100; } }
+    let present = OptionalNumber(-0.0);
+    let wire = try yaml.encode<OptionalNumber>(present) else { return 101; };
+    let decoded = try yaml.decode_slice<OptionalNumber>(wire.as_slice()) else { return 102; };
+    let zero = try decoded.value else { return 103; };
+    if (zero != 0.0 || !math.signbit(zero)) { return 104; }
+    return 0;
+}
+
+function count_doc(write count: usize, read doc: yaml.YamlValue): yaml.DocumentAction {
+    count += 1;
+    return .Continue;
+}
+
+function visit_cases(): i32 {
+    let count: usize = 0;
+    try yaml.visit_documents<usize>("", write count,
+        (write n: usize, read doc: yaml.YamlValue) => count_doc(write n, doc)) else { return 111; };
+    if (count != 0) { return 112; }
+    let text = strings.string_view("---\n[1,2]\n---\nname: value\n");
+    try yaml.visit_documents_slice<usize>(text, write count,
+        (write n: usize, read doc: yaml.YamlValue) => count_doc(write n, doc)) else { return 113; };
+    if (count != 2) { return 114; }
+    try yaml.visit_documents<usize>("x\n---\n[", write count,
+        (write n: usize, read doc: yaml.YamlValue) => {
+            match (doc) { .String(s) => { n += s.len(); }, _ => {} }
+            return yaml.DocumentAction.Stop;
+        }) else { return 115; };
+    if (count != 3) { return 116; }
+    match (yaml.visit_documents<usize>("x\n---\n[", write count,
+        (write n: usize, read doc: yaml.YamlValue) => count_doc(write n, doc))) {
+        Err(e) => { if (e.line < 3 || count != 4) { return 117; } },
+        _ => { return 118; }
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let visits = visit_cases();
+    if (visits != 0) { return visits; }
+    let code = check_numbers();
+    if (code != 0) { return code; }
+    let freed = mem.free_count() - f;
+    if (freed > 0 && mem.alloc_count() - a == freed) { print("balanced"); }
+    let docs = try yaml.parse_all("---\nid: 9007199254740993\nname: 'hello'\n...\n---\n[true, 3]\n") else { return 71; };
+    if (docs.len() != 2) { return 72; }
+    let config = try yaml.from_value<Config>(docs.slice()[0]) else { return 73; };
+    let serialized = try yaml.encode<Config>(config) else { return 74; };
+    let back = try yaml.decode_slice<Config>(serialized.as_slice()) else { return 75; };
+    if (back.number != 9007199254740993 || !back.name.equals(config.name)) { return 76; }
+    let stream = try yaml.stringify_all(docs) else { return 77; };
+    let second = try yaml.parse_all_slice(stream.as_slice()) else { return 78; };
+    if (second.len() != 2) { return 79; }
+    let empty = try yaml.parse_all("") else { return 80; };
+    if (empty.len() != 0) { return 81; }
+    match (yaml.parse_all("a: 1\n---\n[")) { Err(e) => { if (e.line < 3) { return 82; } }, _ => { return 83; } }
+    match (yaml.decode<Config>("1: x")) { Err(.NonStringKey) => {}, _ => { return 84; } }
+    match (yaml.decode<Config>("name: x\nid: false")) { Err(.Conversion(e)) => { if (!e.path.as_slice().equals(strings.string_view("id"))) { return 85; } }, _ => { return 86; } }
+    let value = try yaml.parse("title: hé\nitems:\n  - true\n  - 42\n  - \"42\"\n  - null\nbody: |\n  first\n  second\n") else { return 10; };
+    match (value) {
+        .Mapping(nodes) => {
+            if (nodes.len() != 3) { return 11; }
+            match (nodes.slice()[0].value) {
+                .String(title) => { if (!title.as_slice().equals(strings.string_view("hé"))) { return 50; } },
+                _ => { return 51; },
+            }
+            match (nodes.slice()[1].value) {
+                .Sequence(xs) => {
+                    if (xs.len() != 4) { return 12; }
+                    match (xs.slice()[0]) { .Bool(flag) => { if (!flag) { return 13; } }, _ => { return 14; } }
+                    match (xs.slice()[1]) { .Number(_) => {}, _ => { return 15; } }
+                    match (xs.slice()[2]) { .String(_) => {}, _ => { return 16; } }
+                    match (xs.slice()[3]) { .Null => {}, _ => { return 17; } }
+                },
+                _ => { return 18; },
+            }
+        },
+        _ => { return 19; },
+    }
+    let text = try yaml.stringify(value) else { return 20; };
+    let again = try yaml.parse_slice(text.as_slice()) else { return 21; };
+    let second = try yaml.stringify(again) else { return 22; };
+    let out = strings.String.with_capacity(text.len());
+    let before = mem.alloc_count();
+    try yaml.stringify_into(write out, again) else { return 37; };
+    if (mem.alloc_count() != before || !out.equals(text)) { return 38; }
+    if (!text.equals(second)) { return 23; }
+    match (yaml.parse("data: &a [*a]\n")) {
+        Err(e) => { if (e.line != 1 || e.column < 6) { return 24; } },
+        _ => { return 25; },
+    }
+    match (yaml.parse("---\na: 1\n---\na: 2\n")) {
+        Err(e) => { if (e.line != 3) { return 26; } },
+        _ => { return 27; },
+    }
+    let special = try yaml.parse("? [one, two]\n: \"x\\0\\x85\\u2028\\u2029\\uFEFF\\u0001\\\"\\\\💡\"\n") else { return 39; };
+    let special_text = try yaml.stringify(special) else { return 40; };
+    let special_again = try yaml.parse_slice(special_text.as_slice()) else { return 41; };
+    let again_text = try yaml.stringify(special_again) else { return 42; };
+    if (!special_text.equals(again_text)) { return 43; }
+    match (yaml.parse("a: [0,\n  1\n")) {
+        Err(e) => { if (e.line != 3 || e.column != 1) { return 44; } },
+        _ => { return 45; },
+    }
+    match (yaml.parse("first: 1\r\n\u{1}")) {
+        Err(e) => { if (e.line != 2 || e.column != 1) { return 48; } },
+        _ => { return 49; },
+    }
+    let invalid = arrays.Array<u8>.new();
+    invalid.push(10);
+    invalid.push(255);
+    match (yaml.parse_bytes(invalid)) {
+        Err(e) => { if (e.line != 2 || e.column != 1) { return 46; } },
+        _ => { return 47; },
+    }
+    let repeated = try yaml.parse("key: 1\nkey: 2\n") else { return 52; };
+    let repeated_text = try yaml.stringify(repeated) else { return 53; };
+    let restored = try yaml.parse_slice(repeated_text.as_slice()) else { return 54; };
+    match (restored) {
+        .Mapping(entries) => {
+            if (entries.len() != 2) { return 57; }
+            let items = entries.slice();
+            for i of 0..2 {
+                match (items[i].key) {
+                    .String(key) => { if (!key.as_slice().equals(strings.string_view("key"))) { return 58; } },
+                    _ => { return 59; },
+                }
+                match (items[i].value) {
+                    .Number(num) => {
+                        if (i == 0 && !json.number_text(num).equals(strings.string_view("1"))) { return 60; }
+                        if (i == 1 && !json.number_text(num).equals(strings.string_view("2"))) { return 61; }
+                    },
+                    _ => { return 62; },
+                }
+            }
+        },
+        _ => { return 63; },
+    }
+    let bad = arrays.Array<u8>.new();
+    bad.push(13);
+    bad.push(195);
+    bad.push(169);
+    bad.push(255);
+    match (yaml.parse_bytes(bad)) {
+        Err(e) => { if (e.line != 2 || e.column != 2) { return 55; } },
+        _ => { return 56; },
+    }
+    return 0;
+}

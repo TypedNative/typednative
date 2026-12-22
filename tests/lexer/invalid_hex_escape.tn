@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0005
+// CR-lexer-01 (crate-review lexer P2): `\x` requires exactly two hex digits. A
+// missing digit used to propagate `None` out of `lex_escape` with no diagnostic,
+// so `"\xZZ"` lexed as `"ZZ"` and the file was accepted.
+function main(): void {
+    let s = "\xZZ";
+    print(s);
+}

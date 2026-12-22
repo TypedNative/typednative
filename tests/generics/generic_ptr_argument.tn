@@ -1,0 +1,19 @@
+//@ run-pass
+// CR-ty-08 (crate-review ty P2): `push_struct_instance` applied a hand-written
+// whitelist of top-level type arguments *before* the canonical
+// `layout::is_concrete` test, so an aggregate instantiated at a concrete pointer
+// argument (`Box<Ptr<i32>>`) was named at the use site but never registered or
+// emitted — the C backend failed with E0702 (undeclared `tn_sN`) and LLVM with
+// E0803 (invalid `undef`). The whitelist is gone; `is_concrete` alone decides.
+struct Box<T> {
+    p: Ptr<T>,
+}
+
+trusted function main(): void {
+    let v = 41;
+    let inner = Ptr<i32>.from_address(address_of(v));
+    let outer = Ptr<Ptr<i32>>.from_address(address_of(inner));
+    let b = Box<Ptr<i32>>(outer);
+    print(size_of<Box<Ptr<i32>>>());
+    print(b.p.raw_read().raw_read());
+}

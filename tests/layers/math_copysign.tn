@@ -1,0 +1,16 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.copysign(3.5, -0.0) == -3.5 && math.copysign(-2.5, 0.0) == 2.5);
+    println(math.signbit(math.copysign(0.0, -3.0)) && !math.signbit(math.copysign(-0.0, 3.0)));
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.copysign(inf, -1.0) == -inf && math.copysign(-inf, 1.0) == inf);
+    println(math.is_nan(math.copysign(nan, -1.0)) && math.signbit(math.copysign(nan, -1.0)));
+    println(math.copysign(8.0, math.copysign(nan, -1.0)) == -8.0);
+    let x: f32 = -3.5;
+    let y: f32 = 0.0;
+    let result: f32 = math.copysign(x, y);
+    println(result == 3.5 && math.signbit(math.copysign(y, x)));
+}

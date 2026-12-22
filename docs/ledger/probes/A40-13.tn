@@ -1,0 +1,13 @@
+// G-2 / A40-13: `unpin` must follow the property `T.FixedAfterPin`, not only
+// the value type's own attribute. `H` is structurally `@fixed_after_pin`
+// through `p`, so unpinning it must be E4011.
+@fixed_after_pin
+struct P { v: i32 }
+
+struct H { p: P }
+
+function main(): void {
+    let pinned = pin(H(P(1)));
+    let unpinned = unpin(pinned);
+    print(unpinned.p.v);
+}

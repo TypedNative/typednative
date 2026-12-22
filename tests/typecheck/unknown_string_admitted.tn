@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 52 (`unknown`, design rev 2): S17 (2026-11-12) makes `string` a
+// no-owning handle to allocator-owned bytes, so it **is** inside the box's
+// scope - the pre-S17 text excluded it because Phase 16 made it a dropped heap
+// value. The box copies the `{ ptr, len }` handle.
+function main(): void {
+    let s = "hi";
+    let u: unknown = s;
+    println(u is string);
+    println(u is i32);
+}

@@ -1,0 +1,76 @@
+//@ run-pass
+// A16-03: a 33-level struct chain built by let-per-level moves, with no owned
+// leaf. Past nesting depth 32 the `@fixed_address` walk and the needs-drop walk
+// used to answer by depth cap, so the moves were rejected as E4010 and the
+// chain was treated as owning. Both walks are exact now, so this compiles and
+// runs, and prints the leaf value.
+struct S0 { f: S1 }
+struct S1 { f: S2 }
+struct S2 { f: S3 }
+struct S3 { f: S4 }
+struct S4 { f: S5 }
+struct S5 { f: S6 }
+struct S6 { f: S7 }
+struct S7 { f: S8 }
+struct S8 { f: S9 }
+struct S9 { f: S10 }
+struct S10 { f: S11 }
+struct S11 { f: S12 }
+struct S12 { f: S13 }
+struct S13 { f: S14 }
+struct S14 { f: S15 }
+struct S15 { f: S16 }
+struct S16 { f: S17 }
+struct S17 { f: S18 }
+struct S18 { f: S19 }
+struct S19 { f: S20 }
+struct S20 { f: S21 }
+struct S21 { f: S22 }
+struct S22 { f: S23 }
+struct S23 { f: S24 }
+struct S24 { f: S25 }
+struct S25 { f: S26 }
+struct S26 { f: S27 }
+struct S27 { f: S28 }
+struct S28 { f: S29 }
+struct S29 { f: S30 }
+struct S30 { f: S31 }
+struct S31 { f: S32 }
+struct S32 { h: i32 }
+function main(): i32 {
+    let v32 = S32(7);
+    let v31 = S31(v32);
+    let v30 = S30(v31);
+    let v29 = S29(v30);
+    let v28 = S28(v29);
+    let v27 = S27(v28);
+    let v26 = S26(v27);
+    let v25 = S25(v26);
+    let v24 = S24(v25);
+    let v23 = S23(v24);
+    let v22 = S22(v23);
+    let v21 = S21(v22);
+    let v20 = S20(v21);
+    let v19 = S19(v20);
+    let v18 = S18(v19);
+    let v17 = S17(v18);
+    let v16 = S16(v17);
+    let v15 = S15(v16);
+    let v14 = S14(v15);
+    let v13 = S13(v14);
+    let v12 = S12(v13);
+    let v11 = S11(v12);
+    let v10 = S10(v11);
+    let v9 = S9(v10);
+    let v8 = S8(v9);
+    let v7 = S7(v8);
+    let v6 = S6(v7);
+    let v5 = S5(v6);
+    let v4 = S4(v5);
+    let v3 = S3(v4);
+    let v2 = S2(v3);
+    let v1 = S1(v2);
+    let v0 = S0(v1);
+    print(v0.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.f.h);
+    return 0;
+}

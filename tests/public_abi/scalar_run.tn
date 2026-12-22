@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 53 §2.14/§2.15: a public function with scalar parameters and result,
+// identified by family and major. Callable from the same program like any
+// bodyful `extern` definition.
+
+@abi("demo.math", major = 1)
+extern(public) function add(read a: i32, read b: i32): i32 {
+    return a + b;
+}
+
+@abi("demo.math", major = 1)
+extern(public) function scale(read x: f64, read k: u8): f64 {
+    return x * 2.0;
+}
+
+function main(): void {
+    print(add(40, 2));
+    print("
+");
+    print(scale(1.5, 2));
+}

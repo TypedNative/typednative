@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 17 rev 3: a by-reference capture laundered through a directly-called
+// intermediary must not dangle. `f` is only ever called, but it is called
+// from `g`, which escapes — so `f` is escaping for capture-kind purposes and
+// captures `big` by value/move. Calling `g` after `outer` returns prints `x`.
+
+struct Big {
+    s: string,
+}
+
+function outer(): function() -> void {
+    let big = Big("x");
+    let f = () => {
+        print(big.s);
+    };
+    let g = () => {
+        f();
+    };
+    return g;
+}
+
+function main(): void {
+    let g = outer();
+    g();
+}

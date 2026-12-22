@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E5411
+// A54-17 (Phase 54 §2.6.3, rev 16): the repetition form requires a `Copyable`
+// element. `H` declares a destructor, so it owns its value and is not
+// `Copyable`; the diagnostic names the type at the operand instead of the
+// accidental E2510 "cannot move out of a borrowed binding" anchored at 1:1
+// (which came from the compiler's own `read` repetition temporary).
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a: [H; 2] = [H(1); 2];
+}

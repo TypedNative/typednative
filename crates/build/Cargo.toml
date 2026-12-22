@@ -1,0 +1,15 @@
+[package]
+name = "build"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+span = { workspace = true }
+diag = { workspace = true }
+pkg = { workspace = true }
+ast = { workspace = true }
+parser = { workspace = true }
+symbol = { workspace = true }
+target-facts = { workspace = true }
+ffi-c = { workspace = true }

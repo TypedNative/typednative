@@ -1,0 +1,10 @@
+// A54-19: symbolic const repetition is rejected before specialization.
+// Reproduced by the baseline and current compiler; check only.
+function repeated<const N: usize>(): [u64; N] {
+    let words: [u64; N] = [7; N];
+    return words;
+}
+function main(): void {
+    let pair = repeated<2>();
+    print(pair[1]);
+}

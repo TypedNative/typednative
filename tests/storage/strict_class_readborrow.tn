@@ -1,0 +1,15 @@
+//@ compile-fail
+//@ compile-flags: --strict-memory
+//~ ERROR E2001
+// A19-01: a class object constructed inline for a borrowed (`read`) binding has
+// no owner binding; the allocation site is the only place the storage obligation
+// is visible, so strict memory reports it (P19.6.1 / phase-27 §5.4).
+
+class Counter {
+    n: i32,
+}
+
+function main(): void {
+    let read c = Counter(1);
+    print(c.n);
+}

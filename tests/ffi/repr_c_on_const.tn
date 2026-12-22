@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.3: `@repr(C)` is valid only on a record or a fieldless enum; a
+// `const` is neither.
+
+@repr(C)
+const K: i32 = 1;
+
+function main(): void {}

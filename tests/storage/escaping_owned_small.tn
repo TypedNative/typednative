@@ -1,0 +1,33 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// A15-02: a returned resource owner still needs descriptor-less Heap+Owned.
+// Its dynamic owned array stays outside the fixed-array Copy exception of
+// P15.5.1h. Churn checks that the owner and its buffer survive collection.
+class Box {
+    n: i32,
+}
+
+struct Pair {
+    xs: [i32],
+}
+
+function churn(): i32 {
+    let i = 0;
+    while (i < 3000) {
+        let junk = Box(i);
+        i = i + 1;
+    }
+    return 1;
+}
+
+function make(): Pair {
+    let p = Pair([1, 2]);
+    let r = churn();
+    return p;
+}
+
+function main(): void {
+    let q = make();
+    print(q.xs[0]);
+    print(q.xs[1]);
+}

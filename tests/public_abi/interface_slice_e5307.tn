@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 section 2.18: a slice of interfaces is not implemented.
+
+interface Peek {
+    function peek(read self): i32;
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function f(read xs: Slice<Peek>): i32 { return 0; }
+
+function main(): void { }

@@ -1,0 +1,16 @@
+// A54-04 (impl-defect, media): a constant out-of-bounds index is only caught for an
+// integer literal and a concrete length; a named const index falls to the runtime
+// bounds check. Defect outcome: `accepts` (checker).
+// The base is an explicit fixed array `[i32; 3]`: an unannotated `[1, 2, 3]` is the
+// owned *dynamic* array `[i32]` (Phase 54 §2.1 item 5a), whose length is not a
+// concrete fixed length, so it cannot exercise §2.8 item 2.
+// CLOSED 2026-10-18 (ty/check.rs): a named `const` index is folded like a literal,
+// so this probe is `rejects:E0301`. The probes.tsv cell keeps the defect-time
+// `accepts`.
+const K: usize = 5;
+
+function main(): i32 {
+    let xs: [i32; 3] = [1, 2, 3];
+    print(xs[K]);
+    return 0;
+}

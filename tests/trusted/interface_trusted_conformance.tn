@@ -1,0 +1,21 @@
+//@ compile-fail
+interface Protected {
+    @trusted_access
+    function release(read self): void;
+}
+interface Public { function release(read self): void; }
+struct Resource { value: i32 }
+Resource implements Protected {
+    @trusted_access
+    trusted function release(read self): void {}
+}
+Resource implements Public {} //~ ERROR E4009
+interface Default { function release(read self): void {} }
+Resource implements Default {} //~ ERROR E4009
+interface Parent { function release(read self): void; }
+interface Child extends Parent {
+    @trusted_access
+    function release(read self): void;
+}
+Resource implements Child {} //~ ERROR E4009
+function main(): void {}

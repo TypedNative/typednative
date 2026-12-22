@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 46 rev 27: the leading `.` stays the **user-enum** spelling, and the
+// compiler-known types test with their constructor names. Both coexist.
+enum Shape {
+    Circle,
+    Square(i32),
+}
+
+function half(read ok: bool): Result<i32, i32> {
+    if (ok) { return Ok(5); }
+    return Err(1);
+}
+
+function main(): void {
+    let o: i32? = 7;
+    match (o) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    match (half(true)) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+    let s = Shape.Square(3);
+    match (s) {
+        .Circle => { print(1); },
+        .Square(n) => { print(n); },
+    }
+    print("\n");
+}

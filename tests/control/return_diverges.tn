@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 05 §7: a body that cannot fall through needs no trailing `return`, so a
+// value-returning function may end in an `if`/`else` where both branches return,
+// an exhaustive `match` whose arms all return, or a loop that only leaves by
+// returning. E0502 fires only on a path that reaches the end of the body.
+
+enum E { A, B }
+
+function pick(c: bool): i32 {
+    if (c) { return 1; } else { return 2; }
+}
+
+function variant(e: E): i32 {
+    match (e) {
+        .A => { return 10; },
+        .B => { return 20; },
+    }
+}
+
+function retry(): i32 {
+    while (true) {
+        return 7;
+    }
+}
+
+function spin(): i32 {
+    while (true) {
+        return 8;
+    }
+}
+
+function main(): void {
+    print(pick(true));
+    print(pick(false));
+    print(variant(E.A));
+    print(variant(E.B));
+    print(retry());
+    print(spin());
+}

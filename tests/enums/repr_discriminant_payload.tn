@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4608
+// Phase 46 §2 / design §7: explicit numeric discriminants are restricted to
+// **fieldless** enums; a payload variant keeps the tagged-union representation
+// and may not carry one (the design's "not supported initially" example).
+enum Bad {
+    Good(i32) = 0,
+    Worse(i32) = 1,
+}
+
+function main(): void {}

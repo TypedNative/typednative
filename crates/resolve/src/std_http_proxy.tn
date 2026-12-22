@@ -1,0 +1,206 @@
+// The proxy is fixed for the lifetime of the managed client's pool directory.
+// Its authorization value is a complete HTTP field value, e.g. Basic or Bearer.
+export struct Proxy {
+    endpoint: string,
+    authorization: string,
+    deferred: bool,
+
+    function http(endpoint: string): Proxy { return Proxy(endpoint, "", false); }
+    function challenge(move self, value: string): Proxy {
+        self.authorization = value;
+        self.deferred = true;
+        return self;
+    }
+    function auth(move self, value: string): Proxy {
+        self.authorization = value;
+        self.deferred = false;
+        return self;
+    }
+}
+
+function proxy_enabled(read proxy: Proxy): bool {
+    return strings.string_view(proxy.endpoint).len() > 0;
+}
+
+internal function valid_proxy(read proxy: Proxy, secure: bool): bool {
+    if (!proxy_enabled(proxy)) { return !secure && strings.string_view(proxy.authorization).len() == 0; }
+    let url = try Url.parse(proxy.endpoint) else { return false; };
+    if (let some(fragment) = url.fragment()) { return false; }
+    for b of strings.string_view(proxy.authorization).as_bytes() {
+        if (b < 32 || b == 127) { return false; }
+    }
+    let scheme = url_scheme_id(url.scheme());
+    return ((secure && scheme == 2) || (!secure && scheme == 1)) && url.target().equals(strings.string_view("/"));
+}
+
+function proxy_auth(write bytes: arrays.Array<u8>, read proxy: Proxy): void {
+    if (proxy.deferred || strings.string_view(proxy.authorization).len() == 0) { return; }
+    append_literal(write bytes, "Proxy-Authorization: ");
+    append_literal(write bytes, proxy.authorization);
+    append_literal(write bytes, "\r\n");
+}
+
+function proxy_target<E>(read url: Url, move wire: arrays.Array<u8>, limit: usize): Result<arrays.Array<u8>, HttpError<E>> {
+    if (!proxy_enabled(url.proxy) || url_scheme_id(url.scheme()) != 1) { return Ok(move wire); }
+    // Insert the authority only after the origin-form target passed validation.
+    if (wire.len() + 7 + url.authority().len() > limit) { return Err(HttpError.HeaderLimit); }
+    let out = arrays.Array<u8>.new();
+    let first = true;
+    for b of wire.slice() {
+        out.push(b);
+        if (first && b == 32) {
+            first = false;
+            append_literal(write out, "http://");
+            for c of url.authority().as_bytes() { out.push(c); }
+        }
+    }
+    return Ok(move out);
+}
+
+function tunnel_head<E>(read url: Url, proxy: Proxy): Result<arrays.Array<u8>, HttpError<E>> {
+    let host = arrays.Array<u8>.new();
+    let ipv6 = false;
+    for b of url.hostname().as_bytes() { if (b == 58) { ipv6 = true; } }
+    if (ipv6) { host.push(91); }
+    for b of url.hostname().as_bytes() { host.push(b); }
+    if (ipv6) { host.push(93); }
+    host.push(58);
+    let port = url.port();
+    let divisor: u16 = 10000;
+    while (divisor > 0) {
+        if (port >= divisor || divisor == 1) {
+            let digit = try try_cast<u8>((port / divisor) % 10) else { return Err(HttpError.InvalidRequest); };
+            host.push(48 + digit);
+        }
+        divisor = divisor / 10;
+    }
+    let out = arrays.Array<u8>.new();
+    append_literal(write out, "CONNECT ");
+    for b of host.slice() { out.push(b); }
+    append_literal(write out, " HTTP/1.1\r\nHost: ");
+    for b of host.slice() { out.push(b); }
+    append_literal(write out, "\r\n");
+    proxy_auth(write out, proxy);
+    append_literal(write out, "\r\n");
+    if (out.len() > url.proxy_limit) { return Err(HttpError.HeaderLimit); }
+    return Ok(move out);
+}
+
+
+// Challenge credentials are only sent on a matching scheme, once per request.
+// A new transport discards any unread 407 body before repeating CONNECT.
+function accepts_proxy_auth(read fields: HeaderFields, read proxy: Proxy): bool {
+    if (!proxy.deferred) { return false; }
+    let value = strings.string_view(proxy.authorization).as_bytes();
+    let n: usize = 0;
+    while (n < value.len() && value[n] != 32) { n = n + 1; }
+    if (n + 1 >= value.len()) { return false; }
+    if (!header_name_equals(value[0..n], strings.string_view("Basic").as_bytes()) &&
+        !header_name_equals(value[0..n], strings.string_view("Bearer").as_bytes())) { return false; }
+    let at: usize = 0;
+    while (at < fields.len()) {
+        let i = try fields.find_from("Proxy-Authenticate", at) else { return false; };
+        let field = try fields.value_at(i) else { return false; };
+        let start: usize = 0;
+        let quoted = false;
+        let j: usize = 0;
+        while (j <= field.len()) {
+            if (j == field.len() || (!quoted && field[j] == 44)) {
+                while (start < j && (field[start] == 32 || field[start] == 9)) { start = start + 1; }
+                if (start + n <= j && (start+n == j || field[start+n] == 32 || field[start+n] == 9)
+                    && header_name_equals(value[0..n], field[start..start+n])) { return true; }
+                start = j + 1;
+            } else if (quoted && field[j] == 92) { j = j + 1; }
+            else if (field[j] == 34) { quoted = !quoted; }
+            j = j + 1;
+        }
+        at = i + 1;
+    }
+    return false;
+}
+
+function retry_proxy(write request: RequestBuilder, read fields: HeaderFields): bool {
+    if (!proxy_enabled(request.proxy) || !accepts_proxy_auth(fields, request.proxy)) { return false; }
+    let url = try Url.parse_view(request.target.as_slice()) else { return false; };
+    if (url_scheme_id(url.scheme()) != 1) { return false; }
+    request.proxy.deferred = false;
+    return true;
+}
+
+internal trusted function proxy_connect<T: net.Transport<E>, E>(write stream: arrays.Array<T>,
+        read url: Url, credentials: Proxy, read token: cancel.CancelToken, deadline: time.Deadline): Result<bool, HttpError<E>> {
+    let bytes = try tunnel_head<E>(url, credentials) else (let err) { return Err(err); };
+    let state = try new_exchange<E>(Method.Head, url.proxy_limit, token, deadline, none) else (let err) { return Err(err); };
+    let sent = try write_all<T, E>(write stream, bytes.slice(), token, deadline) else (let err) { return Err(err); };
+    let received = try receive_head<T, E>(write stream, write state) else (let err) { return Err(err); };
+    if (state.status() == 407 && accepts_proxy_auth(header_fields(state.header_bytes(), true), credentials)) {
+        return Ok(false);
+    }
+    if (state.status() < 200 || state.status() >= 300 || tn_http_peer_close_status(state.parser.handle) != 1) {
+        return Err(HttpError.InvalidResponse);
+    }
+    return Ok(true);
+}
+
+internal trusted function connect_url(read authority: net.NetAuthority, read url: Url,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<net.TcpStream, HttpError<net.NetError>> {
+    if (!proxy_enabled(url.proxy)) { return connect_direct(authority, url, token, deadline); }
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let allowed = try net.check_proxy_destination(authority, url.ip_endpoint()) else (let err) { return Err(HttpError.Transport(err)); };
+    let proxy = try Url.parse(url.proxy.endpoint) else { return Err(HttpError.InvalidRequest); };
+    if (url_scheme_id(proxy.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let credentials = url.proxy;
+    for attempt of 0..2 {
+        let tcp = try connect_direct(authority, proxy, token, deadline) else (let err) { return Err(err); };
+        if (url_scheme_id(url.scheme()) == 1) { return Ok(move tcp); }
+        let stream = arrays.Array<net.TcpStream>.new();
+        stream.push(move tcp);
+        let ready = try proxy_connect<net.TcpStream, net.NetError>(write stream, url, credentials, token, deadline)
+            else (let err) { return Err(err); };
+        if (ready) {
+            let tunnel = try stream.pop() else { return Err(HttpError.InvalidState); };
+            return Ok(move tunnel);
+        }
+        credentials.deferred = false;
+    }
+    return Err(HttpError.InvalidResponse);
+}
+
+internal trusted async function proxy_connect_async<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>,
+        read url: Url, credentials: Proxy, read token: cancel.CancelToken, deadline: time.Deadline): Result<bool, HttpError<E>> {
+    let bytes = try tunnel_head<E>(url, credentials) else (let err) { return Err(err); };
+    let state = try new_exchange<E>(Method.Head, url.proxy_limit, token, deadline, none) else (let err) { return Err(err); };
+    let sent = try await async_write_all<T, E>(write stream, bytes.slice(), token, deadline) else (let err) { return Err(err); };
+    let received = try await async_receive_head<T, E>(write stream, write state) else (let err) { return Err(err); };
+    if (state.status() == 407 && accepts_proxy_auth(header_fields(state.header_bytes(), true), credentials)) {
+        return Ok(false);
+    }
+    if (state.status() < 200 || state.status() >= 300 || tn_http_peer_close_status(state.parser.handle) != 1) {
+        return Err(HttpError.InvalidResponse);
+    }
+    return Ok(true);
+}
+
+internal trusted async function connect_url_async(read authority: net.NetAuthority, read url: Url,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<net.TcpStream, HttpError<net.NetError>> {
+    if (!proxy_enabled(url.proxy)) { return await connect_direct_async(authority, url, token, deadline); }
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let allowed = try net.check_proxy_destination(authority, url.ip_endpoint()) else (let err) { return Err(HttpError.Transport(err)); };
+    let proxy = try Url.parse(url.proxy.endpoint) else { return Err(HttpError.InvalidRequest); };
+    if (url_scheme_id(proxy.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let credentials = url.proxy;
+    for attempt of 0..2 {
+        let tcp = try await connect_direct_async(authority, proxy, token, deadline) else (let err) { return Err(err); };
+        if (url_scheme_id(url.scheme()) == 1) { return Ok(move tcp); }
+        let stream = arrays.Array<net.TcpStream>.new();
+        stream.push(move tcp);
+        let ready = try await proxy_connect_async<net.TcpStream, net.NetError>(write stream, url, credentials, token, deadline)
+            else (let err) { return Err(err); };
+        if (ready) {
+            let tunnel = try stream.pop() else { return Err(HttpError.InvalidState); };
+            return Ok(move tunnel);
+        }
+        credentials.deferred = false;
+    }
+    return Err(HttpError.InvalidResponse);
+}

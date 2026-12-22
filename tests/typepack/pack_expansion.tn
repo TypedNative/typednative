@@ -1,0 +1,32 @@
+//@ run-pass
+// Non-constructor pack expansion: `(i32, Ts...)` splices the pack's elements
+// into a tuple type, and `Q<Ts...>` expands a pack into a type-argument list.
+
+struct Bundle<...Ts> {
+    items: (i32, Ts...),
+}
+
+struct Query<...Ts> {}
+
+function forward<...Ts>(x: Query<Ts>): void {
+    let y = Query<Ts...>();
+    let z: Query<Ts...> = y;
+    print(1);
+}
+
+function len_of<...Ts>(b: Bundle<Ts>): i64 {
+    let n = 0;
+    for type T of Ts {
+        n = n + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    let b = Bundle<i32, f64>((1, 2, 3.5));
+    print(b.items.2);
+    print(len_of(b));
+
+    let q = Query<i32, f64>();
+    forward(q);
+}

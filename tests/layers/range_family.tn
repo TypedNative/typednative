@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 50 §3.3: the range family's forms are distinct types and each is
+// nameable (seeded as compiler-known types like `Range`/`RangeInclusive`, since
+// `core.range` is a placeholder module — the recorded divergence in `resolve::prelude`).
+// The open-start form's *successor step* stops at the element type's domain
+// maximum, never a silent wraparound, so a stored `start..` iterates to that
+// maximum; and a range over a *narrow* integer kind iterates on both backends.
+function bound_to(r: RangeTo<i32>): i32 {
+    return 1;
+}
+
+function bound_from(r: RangeFrom<u8>): i32 {
+    return 2;
+}
+
+function bound_inclusive(r: RangeToInclusive<i32>): i32 {
+    return 3;
+}
+
+function main(): void {
+    print(bound_to(..3));
+    print(bound_from(250..));
+    print(bound_inclusive(..=3));
+    // A stored `250..` over `u8`: 250, 251, 252, 253, 254 (the maximum is the
+    // exclusive successor bound).
+    let b: u8 = 250;
+    let r = b..;
+    let write steps = 0;
+    for i in r {
+        steps = steps + 1;
+    }
+    print(steps);
+    // A narrow-element bounded range: the count widens from `u8` to the loop
+    // index, which is a `sext`/`zext` — never `trunc i8 to i32`.
+    let lo: u8 = 1;
+    let hi: u8 = 4;
+    let write hits = 0;
+    for i in lo..hi {
+        hits = hits + 1;
+    }
+    print(hits);
+}

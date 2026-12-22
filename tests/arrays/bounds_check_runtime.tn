@@ -1,0 +1,13 @@
+//@ runtime-fail
+// Phase 30 2.11-12 / P30.2.11: indexing a fixed array past its length is a
+// runtime abort (the dynamic bounds check), not a read of adjacent memory.
+//
+// The execution half of `runtime-fail` is asserted by
+// `crates/driver/tests/codegen.rs` (`runtime_fail_fixtures_exit_nonzero`) on
+// both backends; the compile half is asserted by `tests/ui.rs` and `tn test`.
+
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    let i: i32 = 5;
+    print(a[i]);
+}

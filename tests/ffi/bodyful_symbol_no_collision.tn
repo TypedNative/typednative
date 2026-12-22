@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 49 rev 19 (A49-17): a bodyful extern(C) definition is emitted under its
+// linker symbol, so `@symbol` renames it, and an import of a different symbol does
+// not collide with it.
+
+@symbol("c_bodyful")
+extern(C) function bodyful(read x: i32): i32 { return x; }
+
+@symbol("c_import")
+extern(C) function import_other(read x: i32): i32;
+
+function main(): void {
+    print(bodyful(3));
+}

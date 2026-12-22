@@ -1,0 +1,584 @@
+// A typed sparse-set ECS, ported from the Rust reference
+// (`<external-ecs-checkout>`, `src/ecs/base.rs` +
+// `src/ecs/world.rs`).
+//
+// What is preserved: one sparse set per component type (`sparse` maps an entity
+// to its dense index, `dense` holds the values, `dtoe` the dense-to-entity map),
+// queries that iterate the *smallest* matching storage and validate the others,
+// and the same workload the reference's criterion benches build (100k entities,
+// Position everywhere, Velocity on every second, Player on every fourth).
+//
+// What is not: the reference keys storage by `TypeId` in a `HashMap` and
+// downcasts `Box<dyn Any>`. v1 has no runtime type identity, so the world owns
+// typed sets. The algorithm and the memory layout are the same; only the
+// dispatch is static. That is the whole point of the language, and it makes the
+// comparison with Rust honest (see rust/main.rs, which mirrors this file).
+import alloc.array;
+
+import alloc.allocator;
+
+// --- components -----------------------------------------------------------
+
+export struct Position {
+    x: f32,
+    y: f32,
+}
+
+export struct Velocity {
+    dx: f32,
+    dy: f32,
+}
+
+export struct Player {
+    health: u8,
+    level: u8,
+}
+
+// A realistic bulk component: 16 floats = 64 bytes. It exists to price the
+// difference between mutating in place (a place) and copying the component out
+// and back in (the only shape available before BLK-3).
+export struct Transform {
+    m: [f32; 16],
+}
+
+// --- small conversions ----------------------------------------------------
+
+function as_usize(v: u32): usize {
+    let n = try try_cast<usize>(v) else {
+        return 0;
+    };
+    return n;
+}
+
+function as_u32(v: usize): u32 {
+    let n = try try_cast<u32>(v) else {
+        return 0;
+    };
+    return n;
+}
+
+function as_i64(v: usize): i64 {
+    let n = try try_cast<i64>(v) else {
+        return 0;
+    };
+    return n;
+}
+
+function as_f32(v: usize): f32 {
+    let n = try try_cast<f32>(v) else {
+        return 0.0;
+    };
+    return n;
+}
+
+// --- sparse set -----------------------------------------------------------
+
+export struct SparseSet<T> {
+    sparse: array.Array<u32>,
+    dense: array.Array<T>,
+    dtoe: array.Array<u32>,
+}
+
+export extension<T> SparseSetMethods for SparseSet<T> {
+    trusted function new(): SparseSet<T> {
+        return SparseSet<T>(array.Array<u32>.new(), array.Array<T>.new(), array.Array<u32>.new());
+    }
+
+    // Hints reserve storage, not entities/components. Smaller hints still grow.
+    trusted function with_capacity(entities: usize, components: usize): SparseSet<T> {
+        return SparseSet<T>(array.Array<u32>.with_capacity(entities), array.Array<T>.with_capacity(components), array.Array<u32>.with_capacity(components));
+    }
+
+    function len(read self: Self): usize {
+        return self.dense.len();
+    }
+
+    function sparse_len(read self: Self): usize {
+        return self.sparse.len();
+    }
+
+    // The reference's `contains` + `get`: the entity is present when its sparse
+    // slot names a dense index that maps back to the same entity.
+    function index_of(read self: Self, e: u32): usize? {
+        let ei = as_usize(e);
+        if (ei >= self.sparse.len()) {
+            return none;
+        }
+        match (self.sparse.get(ei)) {
+            some(di) => {
+                let d = as_usize(di);
+                match (self.dtoe.get(d)) {
+                    some(stored) => {
+                        if (stored == e) {
+                            return d;
+                        }
+                        return none;
+                    },
+                    none => {
+                        return none;
+                    },
+                }
+            },
+            none => {
+                return none;
+            },
+        }
+    }
+
+    function has(read self: Self, e: u32): bool {
+        match (self.index_of(e)) {
+            some(_) => {
+                return true;
+            },
+            none => {
+                return false;
+            },
+        }
+    }
+
+    function entity_at(read self: Self, i: usize): u32 {
+        match (self.dtoe.get(i)) {
+            some(e) => {
+                return e;
+            },
+            none => {
+                return 0;
+            },
+        }
+    }
+
+    trusted function add(write self: Self, e: u32, move value: T): void {
+        let ei = as_usize(e);
+        while (self.sparse.len() <= ei) {
+            self.sparse.push(0);
+        }
+        let slot = as_u32(self.dense.len());
+        let write sp = self.sparse.slice_mut();
+        sp[ei] = slot;
+        self.dense.push(value);
+        self.dtoe.push(e);
+    }
+
+    // --- the BLK-3 surface ------------------------------------------------
+    //
+    // `at` is the shape the feature exists for: the set hands a caller a place
+    // into its dense block, so `let write t = set.at(i)` writes the element in
+    // place. It is `trusted` because it builds the pointer; everything that
+    // *uses* the place (the systems below) is safe code.
+    trusted function at(write self: Self, i: usize): write T {
+        let write s = self.dense.slice_mut();
+        return place(Ptr<T>.from_address(address_of(s[i])));
+    }
+
+    trusted function read_at(read self: Self, i: usize): read T? {
+        return self.dense.get(i);
+    }
+
+    // The copy-in baseline: a whole `T` is stored into the dense slot.
+    trusted function write_at(write self: Self, i: usize, move value: T): void {
+        let write s = self.dense.slice_mut();
+        s[i] = value;
+    }
+
+    // Bases for a query, taken once at construction so no hot loop copies the
+    // set. Only called when `len() != 0`.
+    trusted function values(write self: Self): Ptr<T> {
+        let write s = self.dense.slice_mut();
+        return Ptr<T>.from_address(address_of(s[0]));
+    }
+
+    trusted function entities(write self: Self): Ptr<u32> {
+        let write s = self.dtoe.slice_mut();
+        return Ptr<u32>.from_address(address_of(s[0]));
+    }
+
+    trusted function sparse_base(write self: Self): Ptr<u32> {
+        let write s = self.sparse.slice_mut();
+        return Ptr<u32>.from_address(address_of(s[0]));
+    }
+}
+
+// --- world ----------------------------------------------------------------
+
+export struct World {
+    positions: SparseSet<Position>,
+    velocities: SparseSet<Velocity>,
+    players: SparseSet<Player>,
+    transforms: SparseSet<Transform>,
+    entities: array.Array<u32>,
+    next_entity: u32,
+}
+
+export extension WorldMethods for World {
+    function new(): World {
+        return World(SparseSet<Position>.new(), SparseSet<Velocity>.new(), SparseSet<Player>.new(), SparseSet<Transform>.new(), array.Array<u32>.new(), 0);
+    }
+
+    function with_capacity(entities: usize, positions: usize, velocities: usize, players: usize, transforms: usize): World {
+        return World(SparseSet<Position>.with_capacity(entities, positions), SparseSet<Velocity>.with_capacity(entities, velocities), SparseSet<Player>.with_capacity(entities, players), SparseSet<Transform>.with_capacity(entities, transforms), array.Array<u32>.with_capacity(entities), 0);
+    }
+
+    function spawn(write self: Self): u32 {
+        let e = self.next_entity;
+        self.next_entity = e + 1;
+        self.entities.push(e);
+        return e;
+    }
+
+    function add_position(write self: Self, e: u32, p: Position): void {
+        self.positions.add(e, p);
+    }
+
+    function add_velocity(write self: Self, e: u32, v: Velocity): void {
+        self.velocities.add(e, v);
+    }
+
+    function add_player(write self: Self, e: u32, p: Player): void {
+        self.players.add(e, p);
+    }
+
+    function add_transform(write self: Self, e: u32, t: Transform): void {
+        self.transforms.add(e, t);
+    }
+
+    function position_of(read self: Self, e: u32): Position? {
+        match (self.positions.index_of(e)) {
+            some(i) => {
+                return self.positions.read_at(i);
+            },
+            none => {
+                return none;
+            },
+        }
+    }
+
+    // The mutable query. Planning it is the reference's `primary_storage` +
+    // `matches` step: iterate the primary storage (positions, here) and keep the
+    // dense index of every entity that also has a velocity. The plan is
+    // materialised once and reused for every pass over the same world - a cached
+    // query, the shape every ECS converges on - so the timed system loop pays
+    // only the per-element work.
+    trusted function query_pv(write self: Self): PVQuery {
+        return self.query_pv_with_capacity(0);
+    }
+
+    // Explicit expected match count; each row stores two dense indexes. Default
+    // queries do not eagerly reserve an upper bound for sparse/disjoint sets.
+    trusted function query_pv_with_capacity(write self: Self, expected_matches: usize): PVQuery {
+        let plen = self.positions.len();
+        let vlen = self.velocities.len();
+        let vsparse_len = self.velocities.sparse_len();
+        let pos_values = if (plen != 0) {
+            self.positions.values();
+        } else {
+            Ptr<Position>.from_address(0);
+        };
+        let pos_entities = if (plen != 0) {
+            self.positions.entities();
+        } else {
+            Ptr<u32>.from_address(0);
+        };
+        let vel_values = if (vlen != 0) {
+            self.velocities.values();
+        } else {
+            Ptr<Velocity>.from_address(0);
+        };
+        let vel_entities = if (vlen != 0) {
+            self.velocities.entities();
+        } else {
+            Ptr<u32>.from_address(0);
+        };
+        let vel_sparse = if (vlen != 0) {
+            self.velocities.sparse_base();
+        } else {
+            Ptr<u32>.from_address(0);
+        };
+        let pairs = array.Array<u32>.with_capacity(expected_matches * 2);
+        let matches = 0;
+        let i = 0;
+        while (i < plen) {
+            let e = pos_entities.raw_offset(as_i64(i)).raw_read();
+            let ei = as_usize(e);
+            if (ei < vsparse_len) {
+                let di = vel_sparse.raw_offset(as_i64(ei)).raw_read();
+                let d = as_usize(di);
+                if (d < vlen) {
+                    if (vel_entities.raw_offset(as_i64(d)).raw_read() == e) {
+                        pairs.push(as_u32(i));
+                        pairs.push(as_u32(d));
+                        matches = matches + 1;
+                    }
+                }
+            }
+            i = i + 1;
+        }
+        let pair_base = Ptr<u32>.from_address(0);
+        if (matches != 0) {
+            let write ps = pairs.slice_mut();
+            pair_base = Ptr<u32>.from_address(address_of(ps[0]));
+        }
+        return PVQuery(pairs, pair_base, pos_values, vel_values, 0, matches, PVRow(Ptr<Position>.from_address(0), Ptr<Velocity>.from_address(0)));
+    }
+}
+
+// --- the (Position, Velocity) query --------------------------------------
+//
+// `next` is the mutable-iteration protocol (Phase 24 rev 27): `has_next` plus a
+// `next(write self): write PVRow`. A row is a pair of pointers, and its
+// accessors return places confined to one field path each, so a system holds a
+// position place and a velocity place at the same time and writes both storage
+// blocks with no store-back.
+
+export struct PVRow {
+    pos: Ptr<Position>,
+    vel: Ptr<Velocity>,
+}
+
+export extension PVRowMethods for PVRow {
+    trusted function position(write self.pos: Self): write Position {
+        return place(self.pos);
+    }
+
+    trusted function velocity(write self.vel: Self): write Velocity {
+        return place(self.vel);
+    }
+
+    trusted function position_copy(read self.pos: Self): Position {
+        return self.pos.raw_read();
+    }
+
+    trusted function velocity_copy(read self.vel: Self): Velocity {
+        return self.vel.raw_read();
+    }
+
+    trusted function store_position(write self.pos: Self, p: Position): void {
+        self.pos.raw_write(p);
+    }
+}
+
+export struct PVQuery {
+    // Owner of the plan block: two `u32` per match (primary dense index, second
+    // set's dense index). Freed with the query.
+    pairs: array.Array<u32>,
+    pair_base: Ptr<u32>,
+    pos_base: Ptr<Position>,
+    vel_base: Ptr<Velocity>,
+    at: usize,
+    len: usize,
+    // The slot the yielded place points at; `next` rewrites it.
+    row: PVRow,
+}
+
+export extension PVQueryMethods for PVQuery {
+    function has_next(read self: Self): bool {
+        return self.at < self.len;
+    }
+
+    function len(read self: Self): usize {
+        return self.len;
+    }
+
+    function reset(write self: Self): void {
+        self.at = 0;
+    }
+
+    trusted function next(write self: Self): write PVRow {
+        let i = self.at;
+        self.at = i + 1;
+        let pi = self.pair_base.raw_offset(as_i64(i * 2)).raw_read();
+        let vi = self.pair_base.raw_offset(as_i64(i * 2 + 1)).raw_read();
+        self.row = PVRow(self.pos_base.raw_offset(as_i64(as_usize(pi))), self.vel_base.raw_offset(as_i64(as_usize(vi))));
+        return place(Ptr<PVRow>.from_address(address_of(self.row)));
+    }
+}
+
+// --- systems --------------------------------------------------------------
+
+// BLK-3: both components are places, so `p.x = ...` writes the world's storage
+// directly.
+export function movement_place(write q: PVQuery): void {
+    for write row of q {
+        let write p = row.position();
+        let write v = row.velocity();
+        p.x = p.x + v.dx;
+        p.y = p.y + v.dy;
+    }
+}
+
+// The same loop without places: read the component out, write the whole
+// component back. This is what the language required before BLK-3.
+export function movement_copy(write q: PVQuery): void {
+    for write row of q {
+        let p = row.position_copy();
+        let v = row.velocity_copy();
+        row.store_position(Position(p.x + v.dx, p.y + v.dy));
+    }
+}
+
+// The bulk component, in place, through the library's own mutable iterator
+// (`Array<T>.iter_mut`, Phase 50 rev 104 / BLK-3 slice 2).
+export function transform_place(write w: World): void {
+    for write t of w.transforms.dense.iter_mut() {
+        t.m[0] = t.m[0] + 1.0;
+        t.m[5] = t.m[5] + 1.0;
+        t.m[10] = t.m[10] + 1.0;
+        t.m[15] = t.m[15] + 1.0;
+    }
+}
+
+// The same, copying the 64-byte component out and back in.
+export function transform_copy(write w: World): void {
+    let n = w.transforms.len();
+    // One exclusive view keeps base/length stable through the loop. The value
+    // copy remains; no optional aggregate is materialized for each read.
+    let write data = w.transforms.dense.slice_mut();
+    let i = 0;
+    while (i < n) {
+        let t = data[i];
+        let m = t.m;
+        m[0] = m[0] + 1.0;
+        m[5] = m[5] + 1.0;
+        m[10] = m[10] + 1.0;
+        m[15] = m[15] + 1.0;
+        data[i] = Transform(m);
+        i = i + 1;
+    }
+}
+
+// --- read-only queries (the reference's `query` benches) ------------------
+
+export function position_sum(read w: World): f32 {
+    let sum = 0.0;
+    for p of w.positions.dense.iter() {
+        sum = sum + p.x;
+    }
+    return sum;
+}
+
+// Position + Velocity through the plan (the reference's two-component query).
+export trusted function pv_sum(read q2: PVQuery): f32 {
+    let sum = 0.0;
+    let i = 0;
+    let n = q2.len();
+    while (i < n) {
+        let pi = q2.pair_base.raw_offset(as_i64(i * 2)).raw_read();
+        let vi = q2.pair_base.raw_offset(as_i64(i * 2 + 1)).raw_read();
+        let p = q2.pos_base.raw_offset(as_i64(as_usize(pi))).raw_read();
+        let v = q2.vel_base.raw_offset(as_i64(as_usize(vi))).raw_read();
+        sum = sum + p.x + v.dx;
+        i = i + 1;
+    }
+    return sum;
+}
+
+// Position + Velocity + Player, iterating the smallest storage (players), the
+// reference's `primary_storage` rule.
+export function pvp_sum(write w: World): f32 {
+    let sum = 0.0;
+    let n = w.players.len();
+    let i = 0;
+    while (i < n) {
+        let e = w.players.entity_at(i);
+        match (w.positions.index_of(e)) {
+            some(pi) => {
+                match (w.velocities.index_of(e)) {
+                    some(vi) => {
+                        match (w.positions.read_at(pi)) {
+                            some(p) => {
+                                match (w.velocities.read_at(vi)) {
+                                    some(v) => {
+                                        sum = sum + p.x + v.dx;
+                                    },
+                                    none => {},
+                                }
+                            },
+                            none => {},
+                        }
+                    },
+                    none => {},
+                }
+            },
+            none => {},
+        }
+        i = i + 1;
+    }
+    return sum;
+}
+
+// --- counts (benchmark plumbing; the benches stay free of library packs) ---
+
+export function count_entities(read w: World): usize {
+    return w.entities.len();
+}
+
+export function count_positions(read w: World): usize {
+    return w.positions.len();
+}
+
+export function count_velocities(read w: World): usize {
+    return w.velocities.len();
+}
+
+export function count_players(read w: World): usize {
+    return w.players.len();
+}
+
+export function count_transforms(read w: World): usize {
+    return w.transforms.len();
+}
+
+export function position_xy(read w: World): f32 {
+    match (w.position_of(0)) {
+        some(p) => {
+            return p.x;
+        },
+        none => {
+            return 0.0;
+        },
+    }
+}
+
+export function transform_diag(read w: World): f32 {
+    match (w.transforms.read_at(0)) {
+        some(t) => {
+            return t.m[0] + t.m[15];
+        },
+        none => {
+            return 0.0;
+        },
+    }
+}
+
+// --- the reference's world construction ----------------------------------
+//
+// `create_world`: 100k entities, Position everywhere, Velocity on even ids,
+// Player on every fourth, and a Transform on every eighth (the bulk case).
+// Used only with the positive reference strides 2/4/8. Avoid n + stride - 1
+// so computing a hint does not overflow before Layout validates its size.
+function stride_count(n: usize, stride: usize): usize {
+    let count = n / stride;
+    if (n % stride != 0) {
+        return count + 1;
+    }
+    return count;
+}
+
+export function build_world(read n: usize): World {
+    let w = World.with_capacity(n, n, stride_count(n, 2), stride_count(n, 4), stride_count(n, 8));
+    let i = 0;
+    while (i < n) {
+        let e = w.spawn();
+        w.add_position(e, Position(as_f32(i), as_f32(i)));
+        if (i % 2 == 0) {
+            w.add_velocity(e, Velocity(1.0, 1.0));
+        }
+        if (i % 4 == 0) {
+            w.add_player(e, Player(100, 0));
+        }
+        if (i % 8 == 0) {
+            w.add_transform(e, Transform([1.0; 16]));
+        }
+        i = i + 1;
+    }
+    return w;
+}

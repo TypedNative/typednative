@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E4602
+// Phase 46 rev 5: a variant arm already covered by an earlier arm can never be
+// selected. The second `Red()` is unreachable; the remaining variants are
+// still covered, so this is E4602 only (no E0311).
+
+enum Color {
+    Red,
+    Green,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        .Red() => { return 1; },
+        .Green() => { return 2; },
+        .Red() => { return 3; },
+    }
+}
+
+function main(): void {
+    print(name(Color.Red));
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    println(math.smoothstep(0.0, 1.0, 0.25) == 0.15625);
+    println(math.smoothstep(0.0, 2.0, vec4(-1.0, 0.0, 1.0, 4.0)) == vec4(0.0, 0.0, 0.5, 1.0));
+    println(math.smoothstep(2.0, 0.0, vec3(-1.0, 0.5, 2.0)) == vec3(1.0, 0.84375, 0.0));
+    println(math.smoothstep(1.0, 1.0, vec3(0.0, 1.0, 2.0)) == vec3(0.0, 1.0, 1.0));
+    println(math.smoothstep(vec2(0.0, 2.0), 1.0, 0.5) == vec2(0.5, 1.0));
+    let huge = math.F64_MAX;
+    let wide = math.smoothstep(-huge, huge, vec<f64, 3>(-huge, 0.0, huge));
+    println(wide == vec<f64, 3>(0.0, 0.5, 1.0));
+    let inf = huge * 2.0;
+    println(math.is_nan(math.smoothstep(0.0, 1.0, inf - inf)) && math.is_nan(math.smoothstep(inf, inf, 0.0)));
+    println(math.smoothstep(0.0, 1.0, inf) == 1.0 && math.smoothstep(0.0, 1.0, -inf) == 0.0);
+}

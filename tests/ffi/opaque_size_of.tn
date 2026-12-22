@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 49 §3.7: `size_of` of an @opaque record needs a complete layout (E4908).
+@opaque
+@repr(C)
+struct Opaque { }
+
+function main(): i32 {
+    //~ ERROR E4908
+    print(size_of<Opaque>());
+    return 0;
+}

@@ -1,0 +1,25 @@
+//@ run-pass
+
+import std.math;
+
+function angles(): vec3 {
+    print("A");
+    return vec3(-math.PI_F32, math.PI_F32 / 2.0, math.TAU_F32);
+}
+
+function main(): void {
+    println(math.approx_equal(math.degrees(angles()), vec3(-180.0, 90.0, 360.0)));
+    let x: f32 = 0.125;
+    println(math.degrees(vec2(x, -x)) == vec2(math.degrees(x), math.degrees(-x)));
+    let full = vec4(-720.0, -45.0, 30.0, 450.0);
+    println(math.approx_equal(math.degrees(math.radians(full)), full));
+    let wide = math.degrees(vec<f64, 3>(-0.0, math.PI, math.PI / 2.0));
+    println(math.signbit(wide.x) && wide.y == 180.0 && wide.z == 90.0);
+    let inf = math.F64_MAX * 2.0;
+    let special = math.degrees(vec<f64, 4>(inf, -inf, inf - inf, 1.0e-200));
+    println(special.x == inf && special.y == -inf && math.is_nan(special.z));
+    println(special.w == math.degrees(1.0e-200) && special.w > 0.0);
+    let pair = vec<f64, 2>(0.25, -3.75);
+    println(math.approx_equal(math.radians(math.degrees(pair)), pair));
+    println(math.degrees(math.PI) == 180.0);
+}

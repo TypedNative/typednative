@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a literal `[T]` temporary at a `write Slice<T>`
+// parameter is E5410; the callee would write through a view whose owner dies at
+// the end of the statement. A named owner at `write` is legal.
+
+function fill(write s: Slice<i32>): void {
+    s[0] = 9;
+}
+
+function main(): void {
+    fill([1, 2, 3]);
+}

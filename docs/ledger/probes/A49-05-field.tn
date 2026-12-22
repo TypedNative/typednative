@@ -1,0 +1,12 @@
+// A49-05 (remaining defect, parcial): an `@opaque` record as a direct field of
+// a non-extern struct is accepted. Spec P49.3.7.1 rejects a direct opaque field
+// by value; the `@repr(C)` record case is covered by the 49A validator.
+@opaque
+@repr(C)
+struct Opaque { }
+
+struct Holder {
+    value: Opaque,
+}
+
+function main(): void { }

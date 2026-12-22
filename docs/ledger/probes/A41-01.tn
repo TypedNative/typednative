@@ -1,0 +1,12 @@
+// A41-01 (defect): `RawColumn::set` copied a non-`Copy` value instead of consuming it, so
+// `h` stayed usable after the store (use-after-move). Defect-time outcome: accepted.
+// Fixed: `h` is moved and the later use is E0801 (phase 41 P41.3.9).
+import core.ops;
+struct Handle { id: i32 }
+Handle implements ops.Drop { function drop(read self): void { print(self.id); } }
+function main(): void {
+    let write col = Handle.allocate(2);
+    let h = Handle(1);
+    col.set(0, h);
+    print(h.id);        // accepted today; must be E0801 (use of moved value)
+}

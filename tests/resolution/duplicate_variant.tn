@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0204
+// A variant name repeated inside one enum is E0204 (phase-02 rev 6). The value
+// namespace insert must not also report E0203 for the same declaration: one
+// defect, one diagnostic (A02-06).
+
+enum Color {
+    Red,
+    Red,
+}

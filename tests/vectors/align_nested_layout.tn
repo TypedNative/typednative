@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 32 §5.3 / P32.2.19 (RC-11 A32-02): an `@align(N)` struct nested as a
+// field of another struct — or following a smaller field — sits at its
+// canonical offset, and a containing struct's size matches, in C and LLVM
+// (before the fix LLVM used its natural 4-byte alignment and diverged from C).
+@align(16)
+struct Inner {
+    v: i32,
+}
+
+struct Outer {
+    a: Inner,
+    b: Inner,
+}
+
+struct Mixed {
+    c: i8,
+    inner: Inner,
+}
+
+function main(): void {
+    print(size_of<Inner>());
+    print(align_of<Inner>());
+    print(size_of<Outer>());
+    print(size_of<Mixed>());
+    let o = Outer(Inner(1), Inner(2));
+    print(address_of(o.b) % 16 == 0);
+    print(o.b.v);
+    let m = Mixed(1, Inner(3));
+    print(address_of(m.inner) % 16 == 0);
+    print(m.inner.v);
+    print("\n");
+}

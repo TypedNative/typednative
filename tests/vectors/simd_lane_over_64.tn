@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3003
+// Phase 34 rev 5 (D2/RC-11): a `simd<T,N>` lane count is at most 64 (a larger
+// count used to OOM the C backend / hang clang).
+
+function main(): void {
+    let s = simd<i32, 65>(1);
+    print(s[0]);
+}

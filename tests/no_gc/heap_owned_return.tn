@@ -1,0 +1,24 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 2: an owned value that escapes its frame is legal (its
+// owner releases it). The value lives in a `Heap + Owned` block; the owner's
+// drop point must release the block itself as well as its contents, or a real
+// `tn_dealloc` leaks it (the emitted-code assertion catches the unpaired
+// `tn_alloc`).
+import alloc.array;
+
+struct Bag {
+    a: array.Array<u32>,
+}
+
+function make(): Bag {
+    let b = Bag(array.Array<u32>.new());
+    b.a.push(7);
+    return b;
+}
+
+function main(): void {
+    let b = make();
+    println(b.a.len());
+    println(b.a.get(0) ?? 0);
+}

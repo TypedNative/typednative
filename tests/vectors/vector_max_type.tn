@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0301
+
+function main(): void {
+    let bound: i32 = 1;
+    let n = max(uvec2(1, 2), bound);
+}

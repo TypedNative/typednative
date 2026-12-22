@@ -1,0 +1,21 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// A31-12: a slice view of a `[mask<9>; 2]` reads the elements at stride 9, and a
+// consuming `move(a[K])` of a `Copyable` mask element (spec P54 §2.7 item 2) copies it.
+
+function second(read s: Slice<mask<9>>): bool {
+    return any(s[1]);
+}
+
+trusted function main(): i32 {
+    let full: mask<9> = simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let one: mask<9> = simd(1, 0, 0, 0, 0, 0, 0, 0, 0) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let a: [mask<9>; 2] = [one, full];
+    let x = move(a[1]);
+    print(all(x));
+    let v = a[0..2];
+    print(second(v));
+    print(all(v[1]));
+    print(Ptr<u8>.from_address(address_of(a) + 9 + 8).raw_read());
+    return 0;
+}

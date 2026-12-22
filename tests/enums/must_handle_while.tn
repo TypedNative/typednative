@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4607
+// Phase 46 rev 13: a `while (let …)` shorthand permits no rejected
+// `@must_handle` value, because the loop has no rejection path.
+
+enum Res {
+    @extraction_target Good(i32),
+    @must_handle Bad(i32),
+}
+
+function main(): void {
+    let r = Res.Good(1);
+    while (let value = r) {
+        print(value);
+    }
+}

@@ -1,0 +1,6 @@
+//@ compile-fail
+// Phase 03 §5.4n: there is no truthiness. `0` is `i32`, not an optional, so
+// `0 ?? 10` is E0301 (not `10`).
+function main(): void {
+    print(0 ?? 10); //~ ERROR E0301
+}

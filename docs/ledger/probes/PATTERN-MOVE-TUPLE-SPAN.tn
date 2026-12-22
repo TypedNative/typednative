@@ -1,0 +1,17 @@
+// OPEN: `let (move a, move b) = make();` is rejected with E2510, but the diagnostic is anchored at
+// line 1 column 1 (the start of the module) instead of the pattern on line 15. The rejection itself is
+// the current behaviour (tuple elements are outside the Phase 28 slice; the consuming form is the
+// design in docs/design/consuming-tuple-unpack.md). The probe runner cannot tell a 1:1 anchor from a
+// real one (`nospan` covers `<unknown>` only), so the outcome is the coarse `rejects:E2510`; the defect
+// is closed when the diagnostic points at line 15, checked by hand until the runner learns the span.
+import core.ops;
+
+struct H { id: i32 }
+H implements ops.Drop {
+    function drop(read self): void { print("d"); }
+}
+function make(): (H, H) { return (H(1), H(2)); }
+function main(): void {
+    let (move a, move b) = make();
+    print("x");
+}

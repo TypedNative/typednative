@@ -1,0 +1,28 @@
+//@ compile-fail
+//~ ERROR E0801
+// `T.raw_write(addr, v)` consumes `v` (Phase 40 P40.4.6/P40.6.1), including in
+// a generic body. Regression (A40-01): the generic lowering kept the value a
+// plain copy, so this was accepted and `r` was dropped even though its bytes
+// were also written into the address - a double drop once that address is read
+// as an owned value. (S17: `Res` is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+trusted function store<T>(addr: usize, move r: Res, marker: T): void {
+    Res.raw_write(addr, r);
+    print(r.v);
+}
+
+function main(): i32 {
+    let r = Res(7, "x");
+    store(address_of(r), r, 0);
+    return 0;
+}

@@ -1,0 +1,39 @@
+name: Phase 64 I4 platform qualification
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [ci/phase64]
+
+permissions:
+  contents: read
+
+jobs:
+  network:
+    uses: ./.github/workflows/process-net-linux.yml
+    with:
+      conformance: true
+  math:
+    uses: ./.github/workflows/math-linux.yml
+  ownership:
+    uses: ./.github/workflows/collections-linux.yml
+
+  report:
+    needs: [network, math, ownership]
+    if: always()
+    runs-on: ubuntu-24.04
+    env:
+      NETWORK: ${{ needs.network.result }}
+      MATH: ${{ needs.math.result }}
+      OWNERSHIP: ${{ needs.ownership.result }}
+    steps:
+      - name: Record revision and require every platform job
+        run: |
+          {
+            echo "### Phase 64 I4 $GITHUB_SHA"
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "- Network and HTTP/2 $NETWORK"
+            echo "- Math and FMA $MATH"
+            echo "- Ownership and I/O $OWNERSHIP"
+          } >> "$GITHUB_STEP_SUMMARY"
+          test "$NETWORK/$MATH/$OWNERSHIP" = success/success/success

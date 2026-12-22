@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0206
+// Phase 03's construction rule: naming a field the type does not declare is E0206, the
+// same code a field *access* with no such field reports.
+struct Opts {
+    workers: i32,
+    require: bool,
+}
+
+function main(): void {
+    let o: Opts = Opts { workers: 1, bogus: true };
+    print(o.workers);
+}

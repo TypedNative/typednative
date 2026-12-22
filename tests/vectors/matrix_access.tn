@@ -1,0 +1,49 @@
+//@ run-pass
+
+@repr(row_major) struct Transform { m: mat3, }
+
+@repr(row_major) struct Rect { m: mat<f32, 2, 3>, }
+
+function source(): mat<f32, 2, 3> {
+    print("M");
+    return mat<f32, 2, 3>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+}
+
+function index(): i32 {
+    print("I");
+    return 1;
+}
+
+function main(): void {
+    let write m = source();
+    print(m[0] == vec2(1.0, 2.0));
+    print(m[2][1]);
+    print(m.col(index()) == vec2(3.0, 4.0));
+    print(source().row(index()) == vec3(2.0, 4.0, 6.0));
+    m[index()][index()] += 2.0;
+    print(m[1].y);
+    m[2] = m[1].yx;
+    print(m.row(0) == vec3(1.0, 3.0, 6.0));
+    m[0].xy = m[0].yx;
+    m[index()] *= 2.0;
+    print(m[1] == vec2(6.0, 12.0));
+    print(m[0] == vec2(2.0, 1.0));
+    let write t = Transform(mat3(1.0));
+    t.m[1][2] = 7.0;
+    print(t.m.row(2) == vec3(0.0, 7.0, 1.0));
+    let k: u8 = 2;
+    print(t.m.col(k).z);
+    let i = mat<i32, 2, 2>(1, 2, 3, 4);
+    print(i.row(0).y);
+    let write r = Rect(m);
+    r.m[2] = vec2(8.0, 9.0);
+    print(r.m.row(1) == vec3(1.0, 12.0, 9.0));
+    print(r.m.col(2).x);
+    let write small = mat<f64, 3, 2>(1.0,2.0,3.0,4.0,5.0,6.0);
+    small[1][0] = 7.0;
+    print(small.col(1).x);
+    print(small.row(2).y);
+    print(transpose(small)[0].y);
+    let line = mat<i32, 1, 2>(11, 12);
+    print(line.row(0).y);
+}

@@ -1,0 +1,114 @@
+// With column vectors T * R * S scales each rotation column independently.
+// The homogeneous column holds translation, unaffected by R or S.
+export struct Trs {
+    translation: vec<f32, 3>,
+    rotation: Quat,
+    scale: vec<f32, 3>,
+
+    function identity(): Trs {
+        return Trs(vec<f32, 3>(0.0, 0.0, 0.0), Quat.identity(), vec<f32, 3>(1.0, 1.0, 1.0));
+    }
+
+    function to_mat4(read self): mat<f32, 4, 4> {
+        return compose_trs_f32(self.translation, self.rotation, self.scale);
+    }
+}
+
+export function compose_trs_f32(translation: vec<f32, 3>, read rotation: Quat,
+                               scale: vec<f32, 3>): mat<f32, 4, 4> {
+    let r = rotation.to_mat3();
+    return mat<f32, 4, 4>(
+        vec<f32, 4>(r[0] * scale.x, 0.0),
+        vec<f32, 4>(r[1] * scale.y, 0.0),
+        vec<f32, 4>(r[2] * scale.z, 0.0),
+        vec<f32, 4>(translation, 1.0));
+}
+
+export struct PlanarTrs {
+    translation: vec<f32, 2>,
+    rotation: f32,
+    scale: vec<f32, 2>,
+
+    function identity(): PlanarTrs {
+        return PlanarTrs(vec<f32, 2>(0.0, 0.0), 0.0, vec<f32, 2>(1.0, 1.0));
+    }
+
+    function to_mat3(read self): mat<f32, 3, 3> {
+        return compose_planar_trs_f32(self.translation, self.rotation, self.scale);
+    }
+}
+
+export function compose_planar_trs_f32(translation: vec<f32, 2>, radians: f32,
+                                      scale: vec<f32, 2>): mat<f32, 3, 3> {
+    let c = cos(radians);
+    let s = sin(radians);
+    return mat<f32, 3, 3>(
+        vec<f32, 3>(c * scale.x, s * scale.x, 0.0),
+        vec<f32, 3>(-s * scale.y, c * scale.y, 0.0),
+        vec<f32, 3>(translation, 1.0));
+}
+
+// The four branches recover 4*q.w*q, 4*q.x*q, 4*q.y*q or 4*q.z*q.
+// Select a well-conditioned component even at a half turn. Normalizing
+// once removes the common factor without dividing by a small component.
+function trs_rotation_f32(x: vec<f32, 3>, y: vec<f32, 3>, z: vec<f32, 3>): Quat? {
+    let trace = x.x + y.y + z.z;
+    let one: f32 = 1.0;
+    if (trace > 0.0) {
+        return Quat.from_xyzw(vec<f32, 4>(y.z - z.y, z.x - x.z, x.y - y.x, one + trace));
+    }
+    if (x.x >= y.y && x.x >= z.z) {
+        return Quat.from_xyzw(vec<f32, 4>(one + x.x - y.y - z.z, x.y + y.x, x.z + z.x, y.z - z.y));
+    }
+    if (y.y >= z.z) {
+        return Quat.from_xyzw(vec<f32, 4>(x.y + y.x, one + y.y - x.x - z.z, y.z + z.y, z.x - x.z));
+    }
+    return Quat.from_xyzw(vec<f32, 4>(x.z + z.x, y.z + z.y, one + z.z - x.x - y.y, x.y - y.x));
+}
+
+// SPEC-GAP: docs/status/phase-30.md#spec_gaps_found
+// A reflection can be factored onto any axis. Always use X so the
+// remaining basis is a proper rotation and round trips are repeatable.
+export function decompose_trs_f32(read m: mat<f32, 4, 4>): Trs? {
+    if (m.row(3) != vec<f32, 4>(0.0, 0.0, 0.0, 1.0)) { return none; }
+    let t = m[3].xyz;
+    if (!is_finite(t.x) || !is_finite(t.y) || !is_finite(t.z)) { return none; }
+    let sx = length(m[0].xyz);
+    let sy = length(m[1].xyz);
+    let sz = length(m[2].xyz);
+    if (!is_finite(sx) || !is_finite(sy) || !is_finite(sz)
+        || sx == 0.0 || sy == 0.0 || sz == 0.0) { return none; }
+    // A subnormal length may round away a substantial part of the norm.
+    // Recover the direction from the scaled vector in that case.
+    let x = if (sx < F32_MIN_POSITIVE) { normalize_or_zero(m[0].xyz) } else { m[0].xyz / sx };
+    let y = if (sy < F32_MIN_POSITIVE) { normalize_or_zero(m[1].xyz) } else { m[1].xyz / sy };
+    let z = if (sz < F32_MIN_POSITIVE) { normalize_or_zero(m[2].xyz) } else { m[2].xyz / sz };
+    let tolerance = F32_EPSILON * 32.0;
+    if (abs(dot(x, y)) > tolerance || abs(dot(x, z)) > tolerance
+        || abs(dot(y, z)) > tolerance) { return none; }
+    if (dot(cross(x, y), z) < 0.0) {
+        x = -x;
+        sx = -sx;
+    }
+    let rotation = try trs_rotation_f32(x, y, z) else { return none; };
+    return Trs(t, rotation, vec<f32, 3>(sx, sy, sz));
+}
+
+export function decompose_planar_trs_f32(read m: mat<f32, 3, 3>): PlanarTrs? {
+    if (m.row(2) != vec<f32, 3>(0.0, 0.0, 1.0)) { return none; }
+    let t = m[2].xy;
+    if (!is_finite(t.x) || !is_finite(t.y)) { return none; }
+    let sx = length(m[0].xy);
+    let sy = length(m[1].xy);
+    if (!is_finite(sx) || !is_finite(sy) || sx == 0.0 || sy == 0.0) { return none; }
+    // A subnormal length may round away a substantial part of the norm.
+    // Recover the direction from the scaled vector in that case.
+    let x = if (sx < F32_MIN_POSITIVE) { normalize_or_zero(m[0].xy) } else { m[0].xy / sx };
+    let y = if (sy < F32_MIN_POSITIVE) { normalize_or_zero(m[1].xy) } else { m[1].xy / sy };
+    if (abs(dot(x, y)) > F32_EPSILON * 32.0) { return none; }
+    if (x.x * y.y - x.y * y.x < 0.0) {
+        x = -x;
+        sx = -sx;
+    }
+    return PlanarTrs(t, atan2_f32(x.y, x.x), vec<f32, 2>(sx, sy));
+}

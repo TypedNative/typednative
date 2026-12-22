@@ -1,0 +1,5 @@
+// A type name used as a value was accepted.
+function main(): i32 {
+    let u = i32;
+    return 0;
+}

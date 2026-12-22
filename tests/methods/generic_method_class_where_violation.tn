@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E4804
+// Phase 48 I1-C: a class generic method's method-level `where` is recorded and
+// checked at the call site and reports the method-level E4804, as an extension
+// or `implements` method does (A48-07).
+
+interface Show {
+    function show(read self): i32;
+}
+
+struct NoShow {
+    v: i32,
+}
+
+class Wrap {
+    base: i32,
+
+    function pick<T>(read self, read x: T): T where T.Implements(Show) {
+        return x;
+    }
+}
+
+function main(): void {
+    let w = Wrap(1);
+    let r = w.pick(NoShow(2));
+    print(r);
+}

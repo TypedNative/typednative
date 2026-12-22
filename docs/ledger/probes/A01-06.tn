@@ -1,0 +1,13 @@
+// A01-06 (impl-defect, media): `??` had no token/production; `a ?? 2` was a
+// parse error. Defect outcome: `rejects:E0002`.
+// CLOSED 2026-10-20 (lexer/parser/ast/ty/hir/pretty): `??` is lexed (adjacent
+// `?`), parsed right-associatively below `||` and above `..`, typed and
+// lowered to `if let`.
+// The optional left operand makes this probe `accepts`; the probes.tsv cell
+// keeps the defect-time `rejects:E0002`.
+function main(): i32 {
+    let a: i32? = 1;
+    let x = a ?? 2;
+    print(x);
+    return 0;
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    let minus: isize = -2;
+    let zero: usize = 0;
+    let high = saturating_cast<isize>(~zero);
+    let low = ~high;
+    println(minus < 0 && high > 0 && low < 0);
+    println(minus / 2 == -1 && math.saturating_sub(zero, 1) == zero);
+    println(math.saturating_add(high, 1) == high && math.saturating_sub(low, 1) == low);
+    println(math.saturating_add(~zero, 1) == ~zero && math.saturating_neg(low) == high);
+    println(math.gcd(minus, 6) == 2 && math.lcm(minus, 3) == 6);
+}

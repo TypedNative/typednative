@@ -1,0 +1,7 @@
+// A large array literal is materialized in a stack temporary before it is
+// copied into the (Heap + Owned) local, so the frame still overflows.
+function main(): i32 {
+    let a: [i32; 4000000] = [1; 4000000];
+    print(a[0]);
+    return 0;
+}

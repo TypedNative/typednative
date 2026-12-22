@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 54 §2.7 item 6 / Phase 03 §5.9 (**E0301**): an `unknown` value does **not**
+// implicitly convert to a concrete type — only `x is T` narrows it. `T -> unknown`
+// and `unknown -> unknown` stay allowed (the run-pass `unknown_parameter.tn` covers
+// the `is` form).
+struct User { id: i32 }
+
+function bad(value: unknown): i32 {
+    let x: i32 = value; //~ ERROR E0301
+    return x;
+}
+
+function main(): void {
+    print(1);
+}

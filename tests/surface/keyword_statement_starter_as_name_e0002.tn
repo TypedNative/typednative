@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0002
+// A01-17: a word that starts a statement or an expression stays reserved as a binding name, and the
+// error ends the parse instead of looping.
+function main(): void { let match = 1; }

@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1501
+// Phase 15 §5.3 (E1501): a managed slice is itself a view into frame
+// storage. Returning it lets a `Heap + Traced` value outlive the
+// `Stack + Local` array it points at.
+
+function f(): Slice<i32> {
+    let a = [1, 2, 3]; //~ ERROR E5410
+    let managed s: Slice<i32> = a[0..2];
+    return s;
+}
+
+function main(): void {
+    print(f()[0]);
+}

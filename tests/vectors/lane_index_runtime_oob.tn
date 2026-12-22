@@ -1,0 +1,13 @@
+//@ runtime-fail
+// A31-08 (phase-31 §2.14, E3001-E3004 + bounds): a **runtime** lane index outside
+// a `vec`'s lane count is a bounds abort, not a read of adjacent memory. The
+// constant-index case is `lane_index_oob.tn` (E0301 at check time); this is the
+// dynamic one, whose execution half is asserted by
+// `crates/driver/tests/codegen.rs::runtime_fail_fixtures_exit_nonzero` on both
+// backends.
+
+function main(): void {
+    let v = vec3(1.0, 2.0, 3.0);
+    let i: i32 = 5;
+    print(v[i]);
+}

@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 50 §3.5: `DefaultHasher.new()` is the associated-function spelling
+// (Phase 48 rev 9) for the v1 zero state. It agrees with the positional
+// `DefaultHasher(0)` construction, and a `new()`-constructed hasher serves a
+// `value.hash(hasher)` call through a `T: Hashable` bound.
+import core.hash;
+
+function digest<T: hash.Hashable>(read value: T): u64 {
+    let write h = hash.DefaultHasher.new();
+    value.hash(h);
+    return h.finish();
+}
+
+function main(): void {
+    let write a = hash.DefaultHasher.new();
+    let write b = hash.DefaultHasher(0);
+    print(a.finish() == b.finish());
+    a.write_u64(7);
+    b.write_u64(7);
+    print(a.finish() == b.finish());
+    print(digest(3) == digest(3));
+    let x: i32 = 3;
+    let write c = hash.DefaultHasher.new();
+    x.hash(c);
+    let write d = hash.DefaultHasher(0);
+    x.hash(d);
+    print(c.finish() == d.finish());
+}

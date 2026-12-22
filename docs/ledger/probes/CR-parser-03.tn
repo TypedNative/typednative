@@ -1,0 +1,20 @@
+// CR-parser-03 (crate-review parser P2) — CLOSED 2026-10-18: phase-01 rev 2
+// (frozen decision 12) freezes struct-literal field shorthand (`Position { x, y }`)
+// and the AST carries `FieldInit.value: Option<Expr>`, but the parser only
+// recognised a struct literal when the brace opened onto `IDENT :`, so the
+// shorthand parsed the value as a block statement and was E0002. The gap is
+// closed: the shorthand is now parsed (the parser synthesises `x: x`). The program
+// below is unchanged, so `probes.tsv` keeps the defect-time outcome
+// `rejects:E0002` (reverify_gaps.py compares against it), while the current
+// observed outcome is `accepts`.
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+function main(): void {
+    let x = 1;
+    let y = 2;
+    let p = Position { x, y };
+    print(p.x);
+}

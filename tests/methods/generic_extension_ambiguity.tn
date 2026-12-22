@@ -1,0 +1,22 @@
+//@ compile-fail
+// Phase 48 §5.3/§5.5: two active anonymous extensions apply to the same
+// receiver and share the first tier with no implicit priority; unresolved
+// overlap is an ambiguity (**E4805**).
+
+struct Wrap<T> {
+    value: T,
+}
+
+extension<T> Wrap<T> {
+    function tag(read self): i32 { return 1; }
+}
+
+extension<T> Wrap<T> {
+    function tag(read self): i32 { return 2; }
+}
+
+function main(): void {
+    let w = Wrap(3);
+    print(w.tag());
+}
+//~ ERROR E4805

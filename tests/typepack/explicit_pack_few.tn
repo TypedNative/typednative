@@ -1,0 +1,13 @@
+//@ compile-fail
+struct Query<...Ts> {}
+
+function two<A, B, ...Ts>(q: Query<Ts>): void {
+    print(0);
+}
+
+function main(): i32 {
+    let q = Query<>();
+    //~ ERROR E3506
+    two<i32>(q);
+    return 0;
+}

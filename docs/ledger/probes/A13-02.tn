@@ -1,0 +1,12 @@
+// `for write` store-back is skipped by `continue`: xs[0] keeps 1 instead of 11.
+function main(): i32 {
+    let xs = [1, 2, 3];
+    for write x of xs {
+        x = x + 10;
+        if (x == 11) { continue; }
+    }
+    print(xs[0]);
+    print(0);
+    print(xs[1]);
+    return 0;
+}

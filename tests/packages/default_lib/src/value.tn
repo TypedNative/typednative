@@ -1,0 +1,5 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+export function value(): i32 {
+    return 1;
+}

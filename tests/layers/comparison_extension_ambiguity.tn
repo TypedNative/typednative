@@ -1,0 +1,31 @@
+//@ compile-fail
+//~ ERROR E4805
+// Phase 50 I2 §9.5#5: two active extension candidates both defining `equals`
+// for the same receiver must not be resolved by import order, prelude status, or
+// declaration order. The call is an ambiguity, never a silent pick.
+//
+// Code note: the extension-vs-extension tie is the Phase 48 extension-lookup
+// ambiguity **E4805**. Phase 24 rev 20 retired its unused E2802 row and Phase 50
+// rev 88 cites E4805 (A24-03).
+
+struct P {
+    x: i32,
+}
+
+extension P {
+    function equals(read self, read other: Self): bool {
+        return true;
+    }
+}
+
+extension P {
+    function equals(read self, read other: Self): bool {
+        return false;
+    }
+}
+
+function main(): void {
+    let a = P(1);
+    let b = P(2);
+    print(a.equals(b));
+}

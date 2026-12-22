@@ -1,0 +1,23 @@
+//@ run-pass
+// G18: bare `print` of every integer width lowers without truncation on both
+// backends. Byte-identical stdout is asserted by the codegen differentials in
+// `crates/driver/tests/codegen.rs` (`unsigned_64_bit_print_full_range`,
+// `unsigned_32_bit_print_full_range`, `signed_64_bit_print_full_range`); this
+// fixture keeps the supported surface type-checked in the directive suite.
+
+function main(): void {
+    let u64max: u64 = 18446744073709551615;
+    let u32max: u32 = 4294967295;
+    let u16max: u16 = 65535;
+    let u8max: u8 = 255;
+    let i64min: i64 = -9223372036854775808;
+    let i32min: i32 = -2147483648;
+    let i8min: i8 = -128;
+    print(u64max); print("\n");
+    print(u32max); print("\n");
+    print(u16max); print("\n");
+    print(u8max); print("\n");
+    print(i64min); print("\n");
+    print(i32min); print("\n");
+    print(i8min); print("\n");
+}

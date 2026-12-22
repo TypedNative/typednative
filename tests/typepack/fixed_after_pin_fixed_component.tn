@@ -1,0 +1,31 @@
+//@ run-pass
+// A37-09 (P37.5.5 rev 9): a `@fixed_after_pin` type with a `@fixed_address`
+// component is non-movable (the component is not movable), while it remains
+// fixed-address and non-trivially relocatable. The same rule applies to a
+// `distinct` whose base is fixed-address.
+@fixed_address
+struct F {
+    v: i32,
+}
+
+@fixed_after_pin
+struct H {
+    f: F,
+}
+
+@fixed_after_pin
+distinct Wrap = F;
+
+function main(): void {
+    print(H.Movable);
+    print("|");
+    print(H.FixedAddress);
+    print("|");
+    print(H.TriviallyRelocatable);
+    print(";");
+    print(Wrap.Movable);
+    print("|");
+    print(Wrap.FixedAddress);
+    print("|");
+    print(Wrap.TriviallyRelocatable);
+}

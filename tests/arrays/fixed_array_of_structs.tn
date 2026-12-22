@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 §2.9 item 3: a fixed array of aggregate (struct) elements — the
+// element stride is the struct's size, read on both backends.
+
+struct Point { x: i32, y: i32 }
+
+function main(): void {
+    let ps: [Point; 2] = [Point(1, 2), Point(3, 4)];
+    print(ps[1].y);
+}

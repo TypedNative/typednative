@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 16 §5.1 (rev 9): reassigning an owned binding drops the replaced value
+// at the reassignment — its lifetime ends there. Before rev 9 the overwritten
+// value was never dropped (only the final one, at the return). Now: "1" (the
+// replaced Handle), "0" (the print), "2" (the final value at the scope end).
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write x = Handle(1);
+    x = Handle(2);
+    print(0);
+}

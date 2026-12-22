@@ -1,0 +1,7 @@
+// Assignment to a `const` was accepted and silently dropped.
+const K: i32 = 1;
+function main(): i32 {
+    K = 2;
+    print(K);
+    return 0;
+}

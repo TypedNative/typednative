@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 30 §2.11/§2.12 (P30.2.11/12) / Phase 31 §2.14 (A30-01/A31-01): a
+// **constant** lane index outside a `vec`/`simd`'s lane count is E0301, as for a
+// fixed array; a runtime index is bounds-checked in codegen (both backends).
+function main(): void {
+    let v = simd(1, 2, 3, 4);
+    print(v[9]); //~ ERROR E0301
+}

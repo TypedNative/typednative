@@ -1,0 +1,11 @@
+//@ run-pass
+//~ WARN W0302
+// Surface review B2: a `Result` dropped by an expression statement is a warning; `let _ = f();`
+// discards it on purpose.
+function f(): Result<i32, u8> { return Ok(1); }
+
+function main(): void {
+    f();
+    let _ = f();
+    print(2);
+}

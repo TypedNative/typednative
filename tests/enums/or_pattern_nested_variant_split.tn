@@ -1,0 +1,55 @@
+//@ run-pass
+// Phase 46 rev 12: two arms may select the same outer variant through different
+// nested payload patterns. Outer-domain coverage still counts the variant as
+// covered (so no E0311), but a partially-covering nested pattern does not make
+// a later same-variant arm unreachable, so no spurious E4602 is reported.
+
+enum Inner {
+    A,
+    B,
+    C,
+}
+
+enum Outer {
+    Wrap(Inner),
+    Done,
+}
+
+function tag(read o: Outer): i32 {
+    match (o) {
+        .Wrap(.A() | .B()) => { return 1; },
+        .Wrap(.C()) => { return 2; },
+        .Done() => { return 3; },
+    }
+}
+
+enum Value {
+    Text(string),
+    Number(i32),
+    Empty,
+}
+
+enum Box {
+    Hold(Value),
+    Nothing,
+}
+
+function size(read b: Box): i32 {
+    match (b) {
+        .Hold(.Text(s)) => { return 1; },
+        .Hold(.Number(n)) => { return 2; },
+        .Hold(.Empty()) => { return 3; },
+        .Nothing() => { return 4; },
+    }
+}
+
+function main(): void {
+    print(tag(Outer.Wrap(Inner.A)));
+    print(tag(Outer.Wrap(Inner.B)));
+    print(tag(Outer.Wrap(Inner.C)));
+    print(tag(Outer.Done));
+    print(size(Box.Hold(Value.Text("x"))));
+    print(size(Box.Hold(Value.Number(7))));
+    print(size(Box.Hold(Value.Empty)));
+    print(size(Box.Nothing));
+}

@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0005
+function main(): void {
+    let x = 0x;
+    print(x);
+}

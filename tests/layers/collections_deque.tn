@@ -1,0 +1,91 @@
+//@ run-pass
+// Phase 50 rev 113: `Deque<T>`, a ring buffer. Order across growth and wrap, both ends, the borrowed
+// cursor, and exactly-once drops of an owning element type.
+import alloc.collections;
+import core.ops;
+
+struct Mark {
+    id: i32,
+}
+
+Mark implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+function show(read v: i32?): void {
+    match (v) {
+        some(x) => { print(x); },
+        none => { print("none"); },
+    }
+    print(" ");
+}
+
+function main(): void {
+    let write d = alloc.collections.Deque<i32>.new();
+    print(d.len());
+    print(" ");
+    let i: i32 = 0;
+    while (i < 10) {
+        d.push_back(i);
+        i = i + 1;
+    }
+    print(d.len());
+    print(" ");
+    let sum: i32 = 0;
+    let n: i32 = 0;
+    while (n < 6) {
+        match (d.pop_front()) {
+            some(v) => { sum = sum + v; },
+            none => { },
+        }
+        n = n + 1;
+    }
+    print(sum);
+    print(" ");
+    // the head has moved: wrap it, then push at the front
+    d.push_back(100);
+    d.push_back(101);
+    d.push_front(-1);
+    d.push_front(-2);
+    print(d.len());
+    print(" ");
+    show(d.front());
+    show(d.back());
+    show(d.get(2));
+    show(d.get(99));
+    let total: i32 = 0;
+    for v of d.iter() {
+        total = total * 3 + v;
+    }
+    print(total);
+    print(" ");
+    show(d.pop_back());
+    d.clear();
+    print(d.is_empty());
+    print(" ");
+    show(d.pop_front());
+    println("");
+    let write m = alloc.collections.Deque<Mark>.new();
+    m.push_back(Mark(1));
+    m.push_back(Mark(2));
+    m.push_front(Mark(0));
+    m.push_back(Mark(3));
+    m.push_back(Mark(4));
+    println("built");
+    // drop while the live range wraps the end of the block (capacity 4: slots 1, 2, 3, then 0)
+    let write w = alloc.collections.Deque<Mark>.new();
+    w.push_back(Mark(10));
+    w.push_back(Mark(11));
+    w.push_back(Mark(12));
+    match (w.pop_front()) {
+        some(x) => { print("popped "); print(x.id); print(" "); },
+        none => { },
+    }
+    w.push_back(Mark(13));
+    w.push_back(Mark(14));
+    println("wrapped");
+}

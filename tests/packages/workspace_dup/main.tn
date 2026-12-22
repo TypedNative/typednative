@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E4419
+function main(): void {
+}

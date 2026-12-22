@@ -1,0 +1,145 @@
+// Archives are tracked by this writer only. Never enumerate a directory
+// or delete an existing file merely because its name resembles an archive.
+export struct Rotation {
+    name: string,
+    size: Bound,
+    period: time.Duration?,
+    records: Bound,
+    bytes: Bound,
+    age: time.Duration?,
+
+    function max_bytes(move self, n: usize): Rotation { self.size = Bound.AtMost(n); return move self; }
+    function every(move self, span: time.Duration): Rotation { self.period = span; return move self; }
+    function keep_files(move self, n: usize): Rotation { self.records = Bound.AtMost(n); return move self; }
+    function keep_bytes(move self, n: usize): Rotation { self.bytes = Bound.AtMost(n); return move self; }
+    function keep_for(move self, span: time.Duration): Rotation { self.age = span; return move self; }
+
+    function open(move self, read dir: fs.Dir): Result<Logger<RotatingFile>, fs.OsError> {
+        let root = try dir.try_clone() else return;
+        let active = paths.Path.from_str(self.name);
+        let dest = RotatingFile(root, active, move self, arrays.Array<fs.File>.with_capacity(1),
+            collections.Deque<Archive>.new(), 0, 0, 0, time.Instant.now());
+        try dest.reopen() else return;
+        return Ok(to(move dest));
+    }
+}
+
+export function rotation(name: string): Rotation {
+    return Rotation(name, Bound.Unlimited, none, Bound.AtMost(5), Bound.Unlimited, none);
+}
+
+@trusted_access
+export struct Archive {
+    path: paths.Path,
+    length: usize,
+    modified: i64,
+    created: time.Instant,
+}
+
+function age_exceeded(read limit: time.Duration?, start: time.Instant): bool {
+    match (limit) {
+        some(span) => { return start.elapsed().as_nanos() >= span.as_nanos(); },
+        none => { return false; },
+    }
+}
+
+@trusted_access
+export struct RotatingFile {
+    dir: fs.Dir,
+    active: paths.Path,
+    options: Rotation,
+    stream: arrays.Array<fs.File>,
+    archives: collections.Deque<Archive>,
+    total: usize,
+    sequence: u64,
+    length: usize,
+    started: time.Instant,
+
+    trusted function reopen(write self): Result<void, fs.OsError> {
+        let file = try self.dir.open(self.active, fs.Mode.Write { writes: .AtEnd, existing: .Keep, absent: .Create }) else return;
+        let length = try file.len() else return;
+        self.stream.clear();
+        self.stream.push(move file);
+        self.length = length;
+        self.started = time.Instant.now();
+        return Ok(());
+    }
+
+    trusted function prune(write self): Result<void, fs.OsError> {
+        while (!self.archives.is_empty()) {
+            {
+                let read oldest = try self.archives.front() else { return Ok(()); };
+                if (!exceeds(self.options.records, self.archives.len()) && !exceeds(self.options.bytes, self.total)
+                    && !age_exceeded(self.options.age, oldest.created)) { break; }
+                // Disown missing or externally modified archives. The directory
+                // must be exclusively managed while inspecting and unlinking.
+                match (self.dir.metadata(oldest.path)) {
+                    Ok(info) => {
+                        if (info.kind is .FileEntry && info.len == oldest.length && info.modified_ns == oldest.modified) {
+                            try self.dir.remove(oldest.path, .FileOnly) else return;
+                        }
+                    },
+                    Err(.NotFound) => {},
+                    Err(e) => { return Err(e); },
+                }
+            }
+            let old = try self.archives.pop_front() else { return Ok(()); };
+            self.total -= old.length;
+        }
+        return Ok(());
+    }
+
+    trusted function rotate(write self): Result<void, fs.OsError> {
+        if (self.stream.is_empty()) { try self.reopen() else return; }
+        if (self.length == 0) { return Ok(()); }
+        // Close before rename for Windows. A failed rename leaves the
+        // original in place and the next write will reopen it.
+        let output = try self.stream.pop() else { return Err(fs.OsError.NotFound); };
+        try output.close() else return;
+        for attempt of 0..1024 {
+            if (self.sequence == 18446744073709551615) { return Err(fs.OsError.AlreadyExists); }
+            self.sequence += 1;
+            let name = own_text(self.options.name);
+            name.push_str(strings.string_view("."));
+            let digits = strings.decimal_u64(self.sequence);
+            name.push_str(digits.as_slice());
+            let path = paths.Path.from_text(name.as_slice());
+            match (self.dir.rename(self.active, path)) {
+                Err(.AlreadyExists) => { continue; },
+                Err(e) => { return Err(e); },
+                Ok(_) => {},
+            }
+            let info = try self.dir.metadata(path) else return;
+            self.total += info.len;
+            self.archives.push_back(Archive(path, info.len, info.modified_ns, time.Instant.now()));
+            try self.reopen() else return;
+            return self.prune();
+        }
+        return Err(fs.OsError.AlreadyExists);
+    }
+}
+
+RotatingFile implements Sink {
+    trusted function emit(write self, read line: strings.StringSlice): Result<void, LogError> {
+        if (self.stream.is_empty()) { try self.reopen() else (let e) { return Err(LogError.Io(e)); }; }
+        try self.prune() else (let e) { return Err(LogError.Io(e)); };
+        let full = false;
+        match (self.options.size) {
+            .AtMost(n) => { full = self.length >= n || line.len() > n - self.length; },
+            .Unlimited => {},
+        }
+        // A single over-limit line occupies a file of its own. Never split it.
+        if (self.length != 0 && (full || age_exceeded(self.options.period, self.started))) {
+            try self.rotate() else (let e) { return Err(LogError.Io(e)); };
+        }
+        let result = write_output<fs.File>(write self.stream.slice_mut()[0], line);
+        match (result) {
+            Ok(_) => { self.length += line.len(); return Ok(()); },
+            Err(e) => {
+                // A partial write may have changed the on-disk length.
+                self.stream.clear();
+                return Err(e);
+            },
+        }
+    }
+}

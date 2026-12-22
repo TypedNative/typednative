@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E3001
+// Phase 31 §4 `type_select(mask<N>, simd<T,N>, simd<T,N>)`: the mask's lane
+// count and the two values' lane counts must agree (E3001, incompatible
+// element/lane types).
+
+function main(): void {
+    let a = simd(1, 2, 3, 4);
+    let m = a > simd(1, 1, 1, 1);
+    let d = select(m, a, simd(9, 9));
+    print(d[0]);
+}

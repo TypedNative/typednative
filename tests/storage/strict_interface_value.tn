@@ -1,0 +1,25 @@
+//@ compile-fail
+//@ compile-flags: --strict-memory
+//~ ERROR E2001
+// Phase 27 rev 5 (G08): an interface value (a fat pointer whose `data` may be a
+// class handle) requires managed storage. Strict memory forbids the implicit GC
+// fallback and reports E2001 (phase-27 §7).
+
+interface Shape {
+    function area(read self): i32;
+}
+
+class Circle {
+    r: i32,
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return self.r;
+    }
+}
+
+function main(): void {
+    let s: Shape = Circle(3);
+    print(s.area());
+}

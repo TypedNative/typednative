@@ -1,0 +1,21 @@
+//@ run-pass
+// G07 rev 8: `else => block` is the fallback arm. It is chosen when no
+// earlier arm matches, and it satisfies exhaustiveness without a `_`. `else`
+// binds no names (a bare binding arm already binds the whole scrutinee).
+
+enum Tag {
+    A(i32),
+    B(i32),
+}
+
+function classify(read t: Tag): i32 {
+    match (t) {
+        .A(n) => { return n; },
+        else => { return 100; },
+    }
+}
+
+function main(): void {
+    print(classify(Tag.A(7)));
+    print(classify(Tag.B(3)));
+}

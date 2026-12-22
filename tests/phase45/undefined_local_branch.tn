@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 45 increment 4: a local `let x: T = undefined;` assigned on both
+// branches of an `if`/`else` is definitely initialized at the join
+// (design §22.4).
+
+function pick(condition: bool): i32 {
+    let result: i32 = undefined;
+    if (condition) {
+        result = 1;
+    } else {
+        result = 2;
+    }
+    return result;
+}
+
+function main(): void {
+    print(pick(true));
+    print(pick(false));
+}

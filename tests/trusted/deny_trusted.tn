@@ -1,0 +1,10 @@
+//@ compile-fail
+//@ compile-flags: --deny-trusted
+//~ ERROR E4013
+trusted function f(): i32 {
+    return 1;
+}
+
+function main(): void {
+    print(f());
+}

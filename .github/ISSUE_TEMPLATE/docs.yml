@@ -1,0 +1,16 @@
+name: Documentation correction
+description: Report an unclear explanation, missing step or broken example.
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page URL or repository path
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: What should change?
+      description: Identify the section, what you tried and the correction you suggest. Remove private details.
+    validations:
+      required: true

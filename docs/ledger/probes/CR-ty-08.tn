@@ -1,0 +1,17 @@
+// CR-ty-08 (crate-review ty P2) — CLOSED 2026-10-17: `push_struct_instance`
+// required every top-level type argument to be in a hand-written whitelist
+// before the canonical `layout::is_concrete` test, so an aggregate instantiated
+// at `Ptr<T>` (or any non-whitelisted concrete argument) was named at the use
+// site but never registered/emitted. While the gap was OPEN `Box<Ptr<i32>>`
+// failed to build: the C backend reported E0702 (clang: undeclared `tn_sN`) and
+// the LLVM backend E0803 (clang: invalid `undef`). The fix deletes the whitelist
+// and relies on `is_concrete` alone, so the instance is emitted on both
+// backends.
+struct Box<T> {
+    p: Ptr<T>,
+}
+
+function main(): void {
+    let b = Box<Ptr<i32>>(undefined);
+    print(1);
+}

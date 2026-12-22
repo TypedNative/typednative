@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E0801
+async function work(): i32 { return 42; }
+function main(): void { let t = work(); println(await t); println(await t); }

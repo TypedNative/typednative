@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 12 §5.5: an element read binding's region ends at its last use, so a
+// later element store through the owner is fine (non-lexical). A12-01 / RC-20.
+function main(): i32 {
+    let xs = [1, 2, 3];
+    let read r = xs[0];
+    print(r);
+    xs[0] = 9;
+    print(xs[0]);
+    return 0;
+}

@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 54 §2.3 item 5 / §2.9 item 3: two const-differing instances of a type
+// with a fixed array field get distinct layout/symbols. The array literal takes
+// the field type at construction (a call position, not an annotated `let`).
+
+struct Fixed<const N: usize> { data: [i32; 3] }
+
+function main(): void {
+    let a = Fixed<2>([10, 11, 12]);
+    let b = Fixed<3>([20, 21, 22]);
+    print(a.data[2] + b.data[2]);
+}

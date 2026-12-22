@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 54 rev 17 (54-B1): a store to the whole owner replaces (and drops) the
+// old value, which releases the block a live view reads. The `let` view is a
+// read access of `xs`, so the assignment is a conflicting write.
+function main(): void {
+    let xs: [i32] = [1, 2];
+    let v: Slice<i32> = xs;
+    xs = [3, 4];
+    println(v[0]);
+}

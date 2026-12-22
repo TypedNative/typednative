@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 50 §3.5: the shipped primitive implementer set. `core.cmp` declares
+// `Equatable` for the scalar kinds (`core.hash` declares the `Hashable` half),
+// so both call forms resolve with no user block: the concrete value receiver —
+// including an unannotated integer literal, defaulted to `i32` before method
+// lookup — and the `T: Equatable` static bound. Re-declaring the conformance is
+// a conflict (E2403), so the set is not overridable.
+import core.cmp;
+
+function same<T: cmp.Equatable>(read a: T, read b: T): bool {
+    return a.equals(b);
+}
+
+function main(): void {
+    let x = 7;
+    let y = 8;
+    print(x.equals(y));
+    print(x.equals(x));
+    print(same(x, y));
+    print(same(x, x));
+    let f: f64 = 1.5;
+    let g: f64 = 1.5;
+    print(f.equals(g));
+    let c: char = 'a';
+    let d: char = 'b';
+    print(c.equals(d));
+    let t: bool = true;
+    print(t.equals(t));
+    let u: usize = 3;
+    print(u.equals(u));
+}

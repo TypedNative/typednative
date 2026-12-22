@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 50 I4 (§5.6, **P50-07-R1/R2**): `StringSlice -> String` — the owning
+// conversion `to_string` (the §5.1 infallible form: it binds the
+// `DefaultAllocator` and aborts on allocation failure) and its explicit-
+// capability companion `try_to_string`. The buffer is byte storage, so the
+// bytes are written at the end pointer and the walked pointer becomes the new
+// end (no numeric conversion exists to add the byte length to the base). Both
+// live in the nominal `StringSliceAccess` interface (E5004 activation).
+import alloc.string;
+
+function main(): void {
+    let bytes: [u8] = [0x68, 0x69, 0x21];
+    match (alloc.string.StringSlice.from_utf8(bytes)) {
+        Ok(v) => {
+            let s = v.to_string();
+            print(s.len());
+            print(s.as_slice().as_bytes()[0]);
+            print(s.as_slice().as_bytes()[2]);
+        },
+        Err(e) => { print(9); },
+    }
+    let empty: [u8] = [];
+    match (alloc.string.StringSlice.from_utf8(empty)) {
+        Ok(v) => {
+            let t = v.to_string();
+            print(t.len());
+            print(t.is_empty());
+            print(t.capacity());
+        },
+        Err(e) => { print(9); },
+    }
+}

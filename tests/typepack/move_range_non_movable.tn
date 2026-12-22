@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E3701
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function move_it(dst: i64, src: i64): void {
+    Fixed.move_range(dst, src, 1);
+}
+
+function main(): void {}

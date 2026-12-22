@@ -1,0 +1,23 @@
+// Ordinary scalar loops. No vector API, raw pointers, fast_math or noalias.
+function axpy(read a:Slice<f32>,read b:Slice<f32>,write dst:Slice<f32>,n:usize):void {
+ let i:usize=0;
+ while(i<n){dst[i]=a[i]*0.5+b[i];i=i+1;}
+}
+function inplace(write data:Slice<f32>,n:usize):void {
+ let i:usize=0;
+ while(i<n){data[i]=data[i]+0.125;i=i+1;}
+}
+function offset(write data:Slice<f32>,src:usize,dst:usize,n:usize):void {
+ let i:usize=0;
+ while(i<n){data[dst+i]=data[src+i]+0.125;i=i+1;}
+}
+function checked(read a:Slice<u32>,write dst:Slice<u32>,n:usize):void {
+ let i:usize=0;
+ while(i<n){dst[i]=a[i]+1;i=i+1;}
+}
+function ordered(read a:Slice<f32>,n:usize):f32 {
+ let sum:f32=0.0;let i:usize=0;
+ while(i<n){sum=sum+a[i];i=i+1;}
+ return sum;
+}
+function main():void {}

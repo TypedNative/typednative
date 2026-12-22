@@ -1,0 +1,222 @@
+//@ run-pass
+// Phase 50 §6.3.3: the allocation-free completion algorithms over the `core.io`
+// protocols. A provider that completes partially is driven to completion through
+// bounded sub-views (`io_subview`), a nonempty operation that reports zero
+// progress is `UnexpectedEof`/`WriteZero`, and a source error is preserved.
+// The algorithms are called with explicit type arguments (inferring a
+// bound-carried parameter is a recorded gap).
+import core.io;
+import core.result;
+
+// The positional write path is driven by a provider that cannot mutate its
+// receiver (`read self`), so progress is counted in a module global.
+let at_calls: usize = 0;
+let at_reads: usize = 0;
+
+struct Mock {
+    calls: usize,
+    zero: bool,
+    fail: bool,
+}
+
+Mock implements io.Reader<io.IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, io.IoError> {
+        return io_step(self, buffer);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return Ok(0);
+    }
+}
+
+Mock implements io.Writer<io.IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, io.IoError> {
+        self.calls = self.calls + 1;
+        if (self.fail) {
+            return Err(io.IoError.Unsupported);
+        }
+        if (self.zero || data.len() == 0) {
+            return Ok(0);
+        }
+        return Ok(1);
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return Ok(0);
+    }
+}
+
+Mock implements io.ReadAt<io.IoError> {
+    function read_at(read self, offset: u64, write buffer: Slice<u8>): Result<usize, io.IoError> {
+        at_reads = at_reads + 1;
+        return io_step(self, buffer);
+    }
+
+    function read_at_vectored(read self, offset: u64, write buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return Ok(0);
+    }
+}
+
+Mock implements io.WriteAt<io.IoError> {
+    function write_at(read self, offset: u64, read data: Slice<u8>): Result<usize, io.IoError> {
+        at_calls = at_calls + 1;
+        if (self.fail) {
+            return Err(io.IoError.Unsupported);
+        }
+        if (self.zero || data.len() == 0) {
+            return Ok(0);
+        }
+        return Ok(1);
+    }
+
+    function write_at_vectored(read self, offset: u64, read buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return Ok(0);
+    }
+}
+
+// One byte of progress per call: a partial provider that the algorithms drive.
+function io_step(write m: Mock, write buffer: Slice<u8>): Result<usize, io.IoError> {
+    m.calls = m.calls + 1;
+    if (m.fail) {
+        return Err(io.IoError.Unsupported);
+    }
+    if (m.zero || buffer.len() == 0) {
+        return Ok(0);
+    }
+    buffer[0] = 42;
+    return Ok(1);
+}
+
+function main(): void {
+    // A partial reader is driven to completion, filling every byte through
+    // bounded sub-views.
+    let write reader = Mock(0, false, false);
+    let __owner_data: [u8] = [0, 0, 0]; let write data: Slice<u8> = __owner_data;
+    match (io.read_exact<Mock, io.IoError>(reader, data)) {
+        Ok(v) => {
+            print(data[0]);
+            print(data[2]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    print(reader.calls);
+
+    // A partial writer takes one chunk at a time.
+    let write writer = Mock(0, false, false);
+    let __owner_payload: [u8] = [1, 2, 3]; let payload: Slice<u8> = __owner_payload;
+    match (io.write_all<Mock, io.IoError>(writer, payload)) {
+        Ok(v) => {
+            print(writer.calls);
+        },
+        Err(e) => {
+            print(8);
+        },
+    }
+
+    // The positional pair advances the offset the same way.
+    let write at_reader = Mock(0, false, false);
+    let __owner_window: [u8] = [0, 0]; let write window: Slice<u8> = __owner_window;
+    match (io.read_at_exact<Mock, io.IoError>(at_reader, 10, window)) {
+        Ok(v) => {
+            print(window[1]);
+            print(at_reads);
+        },
+        Err(e) => {
+            print(7);
+        },
+    }
+    at_calls = 0;
+    let write at_writer = Mock(0, false, false);
+    match (io.write_at_all<Mock, io.IoError>(at_writer, 10, payload)) {
+        Ok(v) => {
+            print(at_calls);
+        },
+        Err(e) => {
+            print(6);
+        },
+    }
+
+    // Zero progress on a nonempty buffer is the defined failure.
+    let write stuck = Mock(0, true, false);
+    match (io.read_exact<Mock, io.IoError>(stuck, window)) {
+        Ok(v) => {
+            print(0);
+        },
+        Err(e) => {
+            match (e) {
+                .UnexpectedEof => {
+                    print(1);
+                },
+                .Source(inner) => {
+                    print(2);
+                },
+            }
+        },
+    }
+    let write stuck_writer = Mock(0, true, false);
+    match (io.write_all<Mock, io.IoError>(stuck_writer, payload)) {
+        Ok(v) => {
+            print(0);
+        },
+        Err(e) => {
+            match (e) {
+                .WriteZero => {
+                    print(3);
+                },
+                .Source(inner) => {
+                    print(4);
+                },
+            }
+        },
+    }
+    at_calls = 0;
+    let write stuck_at = Mock(0, true, false);
+    match (io.write_at_all<Mock, io.IoError>(stuck_at, 10, payload)) {
+        Ok(v) => {
+            print(0);
+        },
+        Err(e) => {
+            match (e) {
+                .WriteZero => {
+                    print(at_calls);
+                },
+                .OffsetOverflow => {
+                    print(7);
+                },
+                .Source(inner) => {
+                    print(4);
+                },
+            }
+        },
+    }
+
+    // A provider error is preserved as `Source`.
+    let write failing = Mock(0, false, true);
+    match (io.read_exact<Mock, io.IoError>(failing, window)) {
+        Ok(v) => {
+            print(0);
+        },
+        Err(e) => {
+            match (e) {
+                .UnexpectedEof => {
+                    print(5);
+                },
+                .Source(inner) => {
+                    match (inner) {
+                        .Unsupported => {
+                            print(6);
+                        },
+                        .Interrupted => {
+                            print(0);
+                        },
+                        .Other => {
+                            print(0);
+                        },
+                    }
+                },
+            }
+        },
+    }
+}

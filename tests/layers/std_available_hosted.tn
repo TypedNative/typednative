@@ -1,0 +1,10 @@
+//@ run-pass
+//@ check-only: cross-target (x86_64-unknown-linux-gnu) build cannot run on the host
+//@ compile-flags: --target-triple=x86_64-unknown-linux-gnu
+// Phase 50 I1 §2.6: the same hosted `std` facility is available on a hosted
+// target, so E5005 does not fire (the availability decision is target-specific).
+import std.io;
+
+function main(): void {
+    print(0);
+}

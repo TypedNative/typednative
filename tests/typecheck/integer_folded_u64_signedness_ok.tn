@@ -1,0 +1,18 @@
+//@ run-pass
+// High-`u64` folded values are accepted for `u64` destinations, including
+// aggregate leaves, references, and numeric generic substitutions (G17 rev 13).
+
+struct Pair { a: u64, b: u64, }
+struct Box<T> { value: T, }
+
+let AGG: Pair = Pair(18446744073709551615, 18446744073709551614);
+let BOXED: Box<u64> = Box(18446744073709551615);
+const HIGH: u64 = 18446744073709551615;
+const COPY: u64 = HIGH;
+
+function identity<T>(x: T): T { return x; }
+
+function main(): void {
+    let runtime: u64 = 18446744073709551615;
+    print(`${AGG.a} ${AGG.b} ${BOXED.value} ${COPY} ${identity(runtime)}`);
+}

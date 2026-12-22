@@ -1,0 +1,39 @@
+//@ run-pass
+// A `Result`/`Optional` payload binding is typed from the payload, so a *struct*
+// payload can be used (field access, method calls) — previously the binding was
+// `unknown`, which only happened to work for scalar payloads because `unknown`
+// unifies with anything (the `some`/`Ok` branches recorded the payload type but
+// the plain-binding branch never consulted it).
+struct H {
+    id: i32,
+}
+
+extension H {
+    function show(read self): i32 {
+        return self.id;
+    }
+}
+
+trusted function make_opt(): H? {
+    return H(7);
+}
+
+trusted function make_res(): Result<H, i32> {
+    return Ok(H(9));
+}
+
+function main(): void {
+    match (make_opt()) {
+        some(v) => { print(v.id); },
+        none => { print(0); },
+    }
+    match (make_res()) {
+        Ok(v) => { print(v.show()); },
+        Err(e) => { print(e); },
+    }
+    let o: H? = H(5);
+    match (o) {
+        some(v) => { print(v.id + v.show()); },
+        none => { print(0); },
+    }
+}

@@ -1,0 +1,14 @@
+// G35-4: explicit type args to a function with a `...Ts` pack are rejected (E3506): arity counts the pack as one.
+struct Query<...Ts> {}
+
+function names<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+    }
+}
+
+function main(): i32 {
+    let q = Query<i32, f64>();
+    names<i32, f64>(q);
+    return 0;
+}

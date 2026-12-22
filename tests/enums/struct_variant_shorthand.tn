@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 46 rev 29: a bare field name in a structured-variant pattern binds the
+// field (`f` = `f: f`), next to `let f`, `f: p` and `f: _`.
+enum Existing { Keep, Truncate }
+enum Mode { Read, Write { existing: Existing, absent: bool } }
+
+function code(m: Mode): i32 {
+    match (m) {
+        .Read => { return 0; },
+        .Write { existing: .Truncate, absent } => {
+            if (absent) { return 2; }
+            return 1;
+        },
+        .Write { existing, absent: _ } => {
+            if (existing is .Keep) { return 3; }
+            return 4;
+        },
+    }
+}
+
+function main(): void {
+    println(code(Mode.Read));
+    println(code(Mode.Write { existing: .Truncate, absent: false }));
+    println(code(Mode.Write { existing: .Truncate, absent: true }));
+    println(code(Mode.Write { existing: .Keep, absent: true }));
+    if (let .Write { existing, let absent } = Mode.Write { existing: .Keep, absent: true }) {
+        println(absent);
+    }
+}

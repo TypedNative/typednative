@@ -1,0 +1,23 @@
+//@ compile-fail
+// Phase 03 §5.4n (rev 21): `??` consumes a non-`Copy` field, which is a
+// partial move. With `--partial-moves` off the form is the frontend's E0012,
+// not a silent copy. (S17: the field is `Name?`; a `string?` field is `Copyable`
+// now, so `??` on it would be a copy.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct O {
+    a: Name?,
+}
+
+function main(): void {
+    let o = O(Name("hi"));
+    //~ ERROR E0012
+    let b = o.a ?? Name("a");
+    print(b.text);
+}

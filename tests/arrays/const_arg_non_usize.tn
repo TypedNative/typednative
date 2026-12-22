@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 54 §2.2 item 2 (P54.2.2.2, A54-05): the v1 const domain is `usize`
+// only. A named `const` retains its declared scalar type, so passing an `i32`
+// const where the parameter is `const N: usize` is E5402.
+struct Buf<const N: usize> {
+    data: [i32; N],
+}
+
+const K: i32 = 4;
+
+function main(): i32 {
+    let b = Buf<K>([1, 2, 3, 4]); //~ ERROR E5402
+    return b.data[0];
+}

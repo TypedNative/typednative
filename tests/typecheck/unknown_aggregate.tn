@@ -1,0 +1,46 @@
+//@ run-pass
+// Phase 52 (`unknown`, design §2.1/§2.4): the box is a two-pointer value with
+// drop glue, so it lives in a struct field, an array, a tuple, a parameter and a
+// return. The conversion is implicit where the expected type is `unknown` (field
+// initializer, array element, tuple element, argument, return), and the way back
+// is `is` on a local or `try_cast`.
+struct Wrap {
+    tag: i32,
+    payload: unknown,
+}
+
+function make(read tag: i32): unknown {
+    return tag;
+}
+
+function peek(read u: unknown): i32 {
+    if (u is i32) {
+        return u;
+    }
+    return -1;
+}
+
+function main(): void {
+    let w = Wrap { tag: 1, payload: 9 };
+    let read p = w.payload;
+    if (p is i32) {
+        println(p);
+    }
+    let xs: [unknown; 2] = [1, 2];
+    let read e = xs[1];
+    if (e is i32) {
+        println(e);
+    }
+    let t: (i32, unknown) = (7, 3);
+    let read f = t.1;
+    if (f is i32) {
+        println(f);
+    }
+    println(peek(make(4)));
+    // A `write` place holding a box frees the old one (design §2.3).
+    let u: unknown = 1;
+    u = 2;
+    if (u is i32) {
+        println(u);
+    }
+}

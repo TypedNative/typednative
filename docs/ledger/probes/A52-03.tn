@@ -1,0 +1,12 @@
+// A52-03 (impl-defect, media): explicit discriminants of a `@repr` enum do not
+// parse. Defect outcome: `rejects:E0002`.
+// CLOSED 2026-10-18 (ast/parser/ty): `A = 1` is parsed and used as the
+// representation discriminant (`VariantDecl.discriminant`,
+// `TypeTables::variant_discriminants`), so this probe is `accepts`. The
+// probes.tsv cell keeps the defect-time `rejects:E0002`.
+@repr(i32)
+enum E { A = 1, B = 2 }
+
+function main(): i32 {
+    return 0;
+}

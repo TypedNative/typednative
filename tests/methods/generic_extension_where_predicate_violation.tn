@@ -1,0 +1,26 @@
+//@ compile-fail
+// Phase 48 §5.1/§5.4: an extension-level `where` predicate that this receiver
+// fails makes the candidate unavailable with the failed-predicate note
+// (**E4803**).
+
+interface Marker {
+    function mark(read self): i32;
+}
+
+struct No {
+    v: i32,
+}
+
+struct Wrap<T> {
+    value: T,
+}
+
+extension<T> Wrap<T> where T.Implements(Marker) {
+    function tag(read self): i32 { return 1; }
+}
+
+function main(): void {
+    let w = Wrap(No(1));
+    print(w.tag());
+}
+//~ ERROR E4803

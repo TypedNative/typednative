@@ -1,0 +1,21 @@
+import core.ops;
+
+// S17 (2026-11-12): the value that is stored out of the region must own storage
+// that dies with the arena. A `string` is a copyable handle to a buffer the
+// allocator owns and never frees per value, so storing one moves nothing out of
+// the region and is accepted; the refused value is a destructor-carrying struct.
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): i32 {
+    let outer = Name("x");
+    region {
+        let s = Name("abc");
+        outer = s;
+    }
+    print(outer.text);
+    return 0;
+}

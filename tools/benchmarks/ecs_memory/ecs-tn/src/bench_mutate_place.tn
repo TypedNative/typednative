@@ -1,0 +1,42 @@
+// `query_mut_position_velocity`, through places: position and velocity are
+// written in the world's dense blocks, with no copy-out and no store-back.
+// This is the BLK-3 shape the benchmark exists to price. The query plan is
+// built once (as a cached query would be) and reused every pass.
+import ecs;
+
+import std.time;
+
+// Allocation counters (Phase 18 section 14): the build links the counting runtime only because
+// this file names them.
+import core.mem;
+
+const ENTITIES: usize = 100000;
+
+const ITERATIONS: usize = 300;
+
+function main(): void {
+    let t0 = time.Instant.now();
+    let w = ecs.build_world(ENTITIES);
+    let t1 = time.Instant.now();
+    let c1 = mem.alloc_count();
+    let expected_matches = ecs.count_velocities(w);
+    let q = w.query_pv_with_capacity(expected_matches);
+    let i = 0;
+    while (i < ITERATIONS) {
+        q.reset();
+        ecs.movement_place(write q);
+        i = i + 1;
+    }
+    let t2 = time.Instant.now();
+    let c2 = mem.alloc_count();
+    print("query_mut_place updates=");
+    print(q.len() * ITERATIONS);
+    print(" checksum=");
+    println(ecs.position_xy(w));
+    print("time setup_us=");
+    print(t1.since(t0).as_micros());
+    print(" work_us=");
+    print(t2.since(t1).as_micros());
+    print(" allocs=");
+    println(c2 - c1);
+}

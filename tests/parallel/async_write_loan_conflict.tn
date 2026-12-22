@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E1101
+import core.task.yield_now;
+struct Value { n: i32 }
+async function work(write v: Value): i32 { await yield_now(); return v.n; }
+function main(): void { let v = Value { n: 1 }; let t = work(v); v.n = 2; println(await t); }

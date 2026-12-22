@@ -1,0 +1,20 @@
+//@ compile-fail
+// P41.3.10 (rev 16): an iterator that borrows its receiver (`Array.iter`) carries a
+// loan on the array while the iterator is live.
+import alloc.array;
+
+function main(): void {
+    let a = array.Array<i32>.with_capacity(2);
+    a.push(7);
+    a.push(8);
+    let it = a.iter();
+    a.push(9); //~ ERROR E1101
+    let v = it.next();
+    match (v) {
+        some(x) => {
+            print(x);
+        },
+        none => {
+        },
+    }
+}

@@ -1,0 +1,31 @@
+//@ run-pass
+// A01-16 (phase-01 §3.1 rev 15): `of`, `build`, `read` and `write` are **contextual**
+// keywords — they may also name a binding, field, member, parameter or type-path
+// segment. In expression position none of their constructs applies, so a function
+// with one of those names is callable: each call below prints 1. Before the fix the
+// head of an expression rejected the keyword ("expected an expression"), which made
+// such a function uncallable and, with a syntax error nearby, drove the parser into a
+// 13.9 GB allocation.
+
+function of(): i32 {
+    return 1;
+}
+
+function build(): i32 {
+    return 1;
+}
+
+function read(): i32 {
+    return 1;
+}
+
+function write(): i32 {
+    return 1;
+}
+
+function main(): void {
+    print(of());
+    print(build());
+    print(read());
+    print(write());
+}

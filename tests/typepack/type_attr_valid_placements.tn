@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 36 rev 5: the type attributes are valid on a struct and on an enum declaration.
+@fixed_after_pin
+@type_guid("9f1c0a2e-0000-4000-8000-0000000000a1")
+struct PinnedVal {
+    v: i32,
+}
+
+@reflect
+enum Mode {
+    On,
+    Off,
+}
+
+function main(): i32 {
+    let p = PinnedVal { v: 7 };
+    print(p.v);
+    return 0;
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 41 rev 9 / E4110 exemption: a `-> write Slice<T>` result aliases for real
+// (Phase 54), so a store through it reaches the owner and is NOT refused.
+function pick(write s: Slice<i32>): write Slice<i32> {
+    return s;
+}
+
+function main(): i32 {
+    let write arr = [1, 2, 3];
+    let write sl = pick(arr[0..3]);
+    sl[0] = 5;
+    print(arr[0]);
+    return 0;
+}

@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 47 §6.4/§7 control: values that satisfy the derived thread properties cross
+// the worker boundary with no diagnostic — `Slice<i32>` captures in a pooled
+// `parallel for`, and an `Arc<i32>` (the `@thread_safe` handle, transferable-and-
+// shareable when `T` is) captured by a `spawn`. Output: `511`.
+import alloc.arc;
+
+function main(): void {
+    let __owner_src: [i32] = [5, 6]; let read src: Slice<i32> = __owner_src;
+    let __owner_picked: [i32] = [0, 0]; let write picked: Slice<i32> = __owner_picked;
+    let two: i64 = 2;
+    parallel for i in 0..two {
+        picked[i] = src[i];
+    }
+    print(picked[0]);
+
+    let read a = alloc.arc.Arc<i32>.new(41);
+    concurrent {
+        spawn {
+            print(a.strong_count());
+        };
+    }
+    print(a.strong_count());
+}

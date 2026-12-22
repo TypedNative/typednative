@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 51 rev 23 (section 2.13): a path that is not valid UTF-8 has no checked text form but
+// always has a lossy one, and `from_bytes` keeps the bytes exactly.
+import std.path.Path;
+import std.path.PathSlice;
+import std.path.PathEncodingError;
+import alloc.array;
+import alloc.string;
+
+function main(): void {
+    // 'f', an invalid byte, 'o'.
+    let raw = alloc.array.Array<u8>.new();
+    raw.push(0x66);
+    raw.push(0xFF);
+    raw.push(0x6F);
+    let p = Path.from_bytes(raw.slice());
+    println(p.len());
+    match (p.as_slice().to_text()) {
+        Ok(_) => { println("text"); },
+        Err(e) => {
+            match (e) {
+                .NotText => { println("not-text"); },
+                _ => { println("other"); },
+            }
+        },
+    }
+    // U+FFFD is three bytes: 1 + 3 + 1.
+    println(p.as_slice().to_text_lossy().len());
+    // Every byte that does not begin a well-formed sequence is one replacement: the valid
+    // two-byte e-acute is kept (2), the truncated E2 82 is two replacements (3 + 3).
+    let tail = alloc.array.Array<u8>.new();
+    tail.push(0xC3);
+    tail.push(0xA9);
+    tail.push(0xE2);
+    tail.push(0x82);
+    println(Path.from_bytes(tail.slice()).as_slice().to_text_lossy().len());
+    println(Path.from_str("plain").as_slice().to_text_lossy().len());
+}

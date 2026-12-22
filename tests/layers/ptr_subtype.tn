@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E5006
+class UniquePtr extends Ptr<i32> {}
+
+function main(): void {}

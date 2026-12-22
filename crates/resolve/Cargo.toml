@@ -1,0 +1,13 @@
+[package]
+name = "resolve"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+span = { workspace = true }
+symbol = { workspace = true }
+diag = { workspace = true }
+ast = { workspace = true }
+parser = { workspace = true }
+pkg = { workspace = true }

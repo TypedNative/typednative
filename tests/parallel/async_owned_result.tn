@@ -1,0 +1,7 @@
+//@ run-pass
+import core.ops;
+import core.task.yield_now;
+struct Mark { id: i32 }
+Mark implements ops.Drop { trusted function drop(read self): void { println(self.id); } }
+async function work(move m: Mark): Mark { await yield_now(); return m; }
+function main(): void { let value = await work(Mark { id: 17 }); println(value.id + 1); }

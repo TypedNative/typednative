@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0314
+
+const BAD: u64 = 18446744073709551616 + 0;
+
+function main(): void {
+    print(BAD);
+}

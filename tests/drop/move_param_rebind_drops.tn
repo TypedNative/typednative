@@ -1,0 +1,61 @@
+//@ run-pass
+// OWN-MOVE-PARAM-REBIND: a by-value parameter owns its value, so a local that receives it (a rebind,
+// a constructor component, a reassignment, a branch or a loop) inherits the drop obligation. Before the
+// fix `let a = q;` cleared the parameter's drop flag and gave `a` no obligation: the destructor never
+// ran. Every value drops exactly once.
+
+import core.ops;
+
+struct H { id: i32 }
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d"); print(self.id); print("|");
+    }
+}
+struct Box { inner: H }
+
+function rebind(move q: H): void {
+    let a = q;
+    print("rebind|");
+}
+function wrap(move q: H): void {
+    let b = Box(q);
+    print("wrap|");
+}
+function reassign(move q: H): void {
+    let write a = H(20);
+    a = q;
+    print("reassign|");
+}
+function branch(move q: H, go: bool): void {
+    if (go) {
+        let a = q;
+        print("taken|");
+    } else {
+        print("skipped|");
+    }
+}
+function twice(move q: H): void {
+    let a = q;
+    let b = a;
+    print("twice|");
+}
+function control(move q: H): void {
+    print("control|");
+}
+function main(): void {
+    rebind(H(1));
+    print("|");
+    wrap(H(2));
+    print("|");
+    reassign(H(3));
+    print("|");
+    branch(H(4), true);
+    print("|");
+    branch(H(5), false);
+    print("|");
+    twice(H(6));
+    print("|");
+    control(H(7));
+    print("end");
+}

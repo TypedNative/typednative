@@ -1,0 +1,51 @@
+//@ run-pass
+// Phase 03 §5.9: a value widens to `T?` at the listed sites when the expected type is
+// known: an array literal element (site 4) and the payload of `Ok`/`Err` (site 6), as
+// well as the argument, annotated `let` and `return` sites that already widened. An
+// unannotated `let` does not widen. Output: `7||9|7|7|7|7|`.
+
+function show(v: i32?): void {
+    if (let x = v) {
+        print(x);
+    }
+}
+
+function take(r: Result<i32?, i32>): void {
+    if (let Ok(v) = r) {
+        show(v);
+    }
+}
+
+function mk(): Result<i32?, i32> {
+    return Ok(7);
+}
+
+function main(): void {
+    let a: [i32?] = [7, none, 9];
+    show(a[0]);
+    print("|");
+    show(a[1]);
+    print("|");
+    show(a[2]);
+    print("|");
+
+    let r: Result<i32?, i32> = Ok(7);
+    if (let Ok(v) = r) {
+        show(v);
+    }
+    print("|");
+
+    let e: Result<i32, i32?> = Err(7);
+    if (let Err(v) = e) {
+        show(v);
+    }
+    print("|");
+
+    take(Ok(7));
+    print("|");
+
+    if (let Ok(v) = mk()) {
+        show(v);
+    }
+    print("|");
+}

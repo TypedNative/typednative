@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 55 §2.1 item 4 (D3b, owner 2026-11-12): the argument of `has_attr` must be
+// a string literal, so the answer is a compile-time constant; anything else is
+// the ordinary operand-type error E0301 at the argument.
+struct P { @skip x: i32 }
+
+function main(): void {
+    let name = "skip";
+    for field f of P.Fields {
+        if (f.has_attr(name)) { //~ ERROR E0301
+            println("skipped");
+        }
+    }
+}

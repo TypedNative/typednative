@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0302
+
+function main(): void {
+    let m = mat2(1.0); print(m.col(0.5).x);
+}

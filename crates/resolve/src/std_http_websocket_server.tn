@@ -1,0 +1,123 @@
+@effect_ceiling("none")
+extern(native) function tn_http_ws_server_step(handle: usize, input: usize, target: usize, target_len: usize,
+                                               origin: usize, origin_len: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_ws_server_reply(handle: usize, status: i64, output: usize, capacity: usize): i64;
+
+trusted function ws_server_step(read exchange: Exchange, target: string, read origin: string?): i64 {
+    let input = exchange.input.slice();
+    let resource = strings.string_view(target).as_bytes();
+    match (origin) {
+        some(value) => {
+            let allowed = strings.string_view(value).as_bytes();
+            return tn_http_ws_server_step(exchange.parser.handle, address_of(input[0]), address_of(resource[0]),
+                resource.len(), address_of(allowed[0]), allowed.len());
+        },
+        none => {
+            return tn_http_ws_server_step(exchange.parser.handle, address_of(input[0]), address_of(resource[0]),
+                resource.len(), 0, 0);
+        },
+    }
+}
+
+trusted function ws_server_reply<E>(read exchange: Exchange, status: i64,
+                                    header_limit: usize): Result<arrays.Array<u8>, HttpError<E>> {
+    let capacity = header_limit;
+    if (capacity > 160) { capacity = 160; }
+    let bytes = arrays.Array<u8>.new();
+    let reserved = try bytes.try_resize(capacity, 0) else { return Err(HttpError.ResourceLimit); };
+    let out = bytes.slice();
+    let code = tn_http_ws_server_reply(exchange.parser.handle, status, address_of(out[0]), capacity);
+    let length = try try_cast<usize>(code) else { return Err(HttpError.HeaderLimit); };
+    bytes.resize(length, 0);
+    return Ok(bytes);
+}
+
+function ws_server_options<E>(target: string, read origin: string?): Result<void, HttpError<E>> {
+    if (strings.string_view(target).len() == 0) { return Err(HttpError.InvalidRequest); }
+    match (origin) {
+        some(value) => {
+            if (strings.string_view(value).len() == 0) { return Err(HttpError.InvalidRequest); }
+        },
+        none => {},
+    }
+    return Ok(());
+}
+
+export function upgrade_websocket_server<T: net.Transport<E>, E>(move transport: T,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<WebSocket<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let options = try ws_server_options<E>(target, origin) else (let err) { return Err(err); };
+    let state = try ws_state<E>(header_limit, message_limit, token, deadline, true) else (let err) { return Err(err); };
+    let stream = arrays.Array<T>.new();
+    stream.push(move transport);
+    while (true) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let status = ws_server_step(state.exchange, target, origin);
+        if (status == -1) {
+            let count = try stream.slice_mut()[0].read_cancellable(write state.exchange.input.slice_mut(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            if (!state.exchange.filled(count)) { return Err(HttpError.InvalidState); }
+            continue;
+        }
+        if (status < 0) { return Err(protocol_error<E>(status)); }
+        let response = try ws_server_reply<E>(state.exchange, status, header_limit)
+            else (let err) { return Err(err); };
+        let sent = try write_all<T, E>(write stream, response.slice(), token, deadline)
+            else (let err) { return Err(err); };
+        let flushed = try stream.slice_mut()[0].flush_cancellable(token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (status == 431) { return Err(HttpError.HeaderLimit); }
+        if (status != 101) { return Err(HttpError.InvalidRequest); }
+        return Ok(WebSocket<T, E>(move stream, move state));
+    }
+}
+
+export function accept_websocket(write listener: net.TcpListener,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<WebSocket<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let stream = try listener.accept_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return upgrade_websocket_server<net.TcpStream, net.NetError>(move stream, target, origin,
+        header_limit, message_limit, token, deadline);
+}
+
+export async function upgrade_websocket_server_async<T: net.AsyncTransport<E>, E>(move transport: T,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncWebSocket<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let options = try ws_server_options<E>(target, origin) else (let err) { return Err(err); };
+    let state = try ws_state<E>(header_limit, message_limit, token, deadline, true) else (let err) { return Err(err); };
+    let stream = arrays.Array<T>.new();
+    stream.push(move transport);
+    while (true) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let status = ws_server_step(state.exchange, target, origin);
+        if (status == -1) {
+            let count = try await stream.slice_mut()[0].read_async_cancellable(write state.exchange.input.slice_mut(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            if (!state.exchange.filled(count)) { return Err(HttpError.InvalidState); }
+            continue;
+        }
+        if (status < 0) { return Err(protocol_error<E>(status)); }
+        let response = try ws_server_reply<E>(state.exchange, status, header_limit)
+            else (let err) { return Err(err); };
+        let sent = try await async_write_all<T, E>(write stream, response.slice(), token, deadline)
+            else (let err) { return Err(err); };
+        if (status == 431) { return Err(HttpError.HeaderLimit); }
+        if (status != 101) { return Err(HttpError.InvalidRequest); }
+        return Ok(AsyncWebSocket<T, E>(move stream, move state));
+    }
+}
+
+export async function accept_websocket_async(write listener: net.TcpListener,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncWebSocket<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let stream = try await listener.accept_async_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return await upgrade_websocket_server_async<net.TcpStream, net.NetError>(move stream, target, origin,
+        header_limit, message_limit, token, deadline);
+}

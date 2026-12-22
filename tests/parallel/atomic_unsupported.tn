@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 47 §7 (increment F): `Atomic<T>` is valid only when the backend has a
+// whole-value atomic operation for the type's size/alignment/representation, so a
+// floating-point element is E4714 rather than a silent fallback to an unrelated
+// synchronization mechanism.
+//~ ERROR E4714
+import core.atomic.Atomic;
+
+function main(): void {
+    let a = Atomic<f64>(0.0);
+    print(a.load());
+}

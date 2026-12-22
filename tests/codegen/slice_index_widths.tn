@@ -1,0 +1,18 @@
+//@ run-pass
+// A slice index may be any integer width. The LLVM backend used to extend every
+// index with a fixed `sext i32`, so `i8`/`i16` indices produced invalid IR; an
+// unsigned index is now zero-extended instead of sign-extended
+// (crate-review codegen-llvm P1).
+
+function main(): i32 {
+    let xs = [10, 20, 30];
+    let a: i8 = 1;
+    let b: u8 = 2;
+    let c: i16 = 0;
+    let d: u32 = 1;
+    print(xs[a]);
+    print(xs[b]);
+    print(xs[c]);
+    print(xs[d]);
+    return 0;
+}

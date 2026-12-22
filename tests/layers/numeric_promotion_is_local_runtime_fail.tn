@@ -1,0 +1,10 @@
+//@ runtime-fail
+// P52-02 (Design 52 §13/§15): the destination does not repair earlier arithmetic. `big + one` is `i32 + i16`,
+// so it is computed in `i32` and overflows there, even though the result is stored in an `i64`.
+function add(big: i32, one: i16): i64 {
+    return big + one;
+}
+
+function main(): void {
+    print(add(2147483647, 1));
+}

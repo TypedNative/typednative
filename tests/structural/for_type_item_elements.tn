@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 55 §2.2 item 2 / L9 (rev 17): `.Elements` at item position iterates
+// the element types of a tuple.
+interface Described {
+    function describe(read self): i32;
+}
+
+for type A of (i32, i64).Elements {
+    A implements Described {
+        function describe(read self): i32 {
+            return 3;
+        }
+    }
+}
+
+function main(): void {
+    let pair: (i32, i64) = (1, 2);
+    print(pair.0.describe());
+    println(pair.1.describe());
+}

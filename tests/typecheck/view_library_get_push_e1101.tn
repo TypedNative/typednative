@@ -1,0 +1,30 @@
+//@ compile-fail
+// P41.3.10 (rev 16): `Array.get` returns a `read T?`; when `T` cannot be copied out
+// (here a type with a destructor), the result keeps borrowing the array, so the owner
+// may not be reallocated while the view is live.
+import alloc.array;
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    trusted function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a = array.Array<H>.with_capacity(1);
+    a.push(H(7));
+    let r = a.get(0);
+    a.push(H(8)); //~ ERROR E1101
+    match (r) {
+        some(v) => {
+            print(v.id);
+        },
+        none => {
+        },
+    }
+}

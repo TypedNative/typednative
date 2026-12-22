@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 46 §2 (P46.2.u7): a `match` expression is an operand, here a call argument.
+// The arm types unify to `i32`; the block arm's trailing expression is its value.
+// The output has no newline: `print` writes "5".
+enum E { A, B }
+
+function plus_one(n: i32): i32 {
+    return n + 1;
+}
+
+function main(): i32 {
+    let e = E.B;
+    print(plus_one(match (e) {
+        .A => 1,
+        .B => { let z = 4; z },
+    }));
+    return 0;
+}

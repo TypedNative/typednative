@@ -1,0 +1,27 @@
+//@ compile-fail
+// A40-12: `take(move self)` consumes a non-`Copyable` receiver, so a second
+// call on the same binding uses a moved value. The annotation sits on the
+// consuming call: that is the use the E0801 must point at (the code and exit
+// are unchanged; only the diagnostic's span and name are at issue).
+// (S17: the receiver is non-`Copy` because of its destructor, not because of a
+// `string` field.)
+import core.ops;
+
+struct S {
+    v: string,
+}
+
+S implements ops.Drop {
+    function drop(read self): void { }
+}
+
+extension S {
+    function take(move self): void {
+    }
+}
+
+function main(): void {
+    let s = S("x");
+    s.take();
+    s.take(); //~ ERROR E0801
+}

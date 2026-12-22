@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 45 increment 5: a valid `requires`/`ensures` pair. `init_db`
+// establishes `db is live`, so `main` proves `use_db`'s `requires` at the
+// call; the proved `requires` seeds `use_db`'s entry state, so its read of
+// `db` (whose establishing store lives in another function) is no longer
+// E4505 — the interprocedural gap increment 4 deferred to E4507.
+
+let db: i32 = undefined;
+
+function init_db(): void ensures db is live {
+    db = 1;
+}
+
+function use_db(): i32 requires db is live {
+    return db;
+}
+
+function main(): void {
+    init_db();
+    print(use_db());
+    print(db);
+}

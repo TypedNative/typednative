@@ -1,0 +1,28 @@
+//@ compile-fail
+//~ ERROR E1001
+// A52-10 (phase-52 §48, P52.48.u1): a downcast **preserves the access mode**, so a
+// `read` operand yields a read view of the payload and mutating it is a mutation
+// through a `read` access — **E1001**, not a fresh owning handle. Before the fix the
+// `some(c)` binding was an owner and `c.tag = 9` was accepted, and the store reached
+// the shared object that `p` only borrows.
+
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+class Cat implements Pet {
+    tag: i32,
+
+    function pet_id(read self): i32 {
+        return 7;
+    }
+}
+
+function mutate(read p: Pet): void {
+    match (try_cast<Cat>(p)) {
+        some(c) => { c.tag = 9; },
+        none => { },
+    }
+}
+
+function main(): void { }

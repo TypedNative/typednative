@@ -1,0 +1,21 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 I7 / §5.2: a `Copy` payload is copied, not moved, so the scrutinee
+// stays fully owned and usable after the match.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function main(): void {
+    let t = Token.Number(7);
+    match (t) {
+        .Word(s) => { print(s); },
+        .Number(move n) => { print(n); },
+    }
+    match (t) {
+        .Number(n) => { print(n); },
+        .Word(s) => { print(s); },
+    }
+}

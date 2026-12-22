@@ -1,0 +1,11 @@
+//@ compile-fail
+// C4 (phase 55 §2.1 item 3): a field handle is not a value - it cannot
+// initialize a binding, be passed, returned, stored or compared.
+struct P { x: i32 }
+
+function main(): void {
+    for field f of P.Fields {
+        let g = f; //~ ERROR E5501
+        println(g.name);
+    }
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+//@ check-only: all six API signatures are checked; execution is covered by net_dns_cancel.rs
+import std.context;
+
+import std.net;
+
+import std.time;
+
+import core.cancellation;
+
+import alloc.array;
+
+function main(ctx: std.context.ProcessContext): void {
+    let token = core.cancellation.CancelToken.signaled();
+    let deadline = std.time.Deadline.never();
+    let a = ctx.net.resolve_dns("127.0.0.1", 7);
+    let b = ctx.net.resolve_dns_until("::1", 8, deadline);
+    let c = ctx.net.resolve_dns_cancellable("example.test.", 9, token, deadline);
+    let d = ctx.net.resolve_dns_async("127.0.0.1", 7);
+    let e = ctx.net.resolve_dns_async_until("::1", 8, deadline);
+    let f = ctx.net.resolve_dns_async_cancellable("example.test.", 9, token, deadline);
+}

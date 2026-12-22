@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 47 §22 (increment E): a floating-point reduction needs an explicitly
+// permitted relaxed policy before the compiler may reassociate, and v1 has no
+// such surface, so an FP accumulator is rejected (E4709).
+//~ ERROR E4709
+function main(): void {
+    let reduce sum: f64 = 0.0 with min;
+    print(sum);
+}

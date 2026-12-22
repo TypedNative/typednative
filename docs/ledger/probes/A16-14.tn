@@ -1,0 +1,28 @@
+// A16-14: a discarded non-`Copy` rvalue is never dropped, and neither is a
+// temporary materialized only to be borrowed by a `read` parameter. The drop
+// elaboration treats a compiler temporary as "not an obligation" (it assumes a
+// context consumes it), which is false for `H(1);` and for `take(H(2))`.
+// While the gap was open this probe printed only "3". It now prints "321": both
+// temporary values drop at the end of `main`, reverse declaration order, after the
+// `print(3)`. (The drop point is the end of the innermost scope, Phase 16 rev 13.)
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function take(read h: H): i32 {
+    return 0;
+}
+
+function main(): void {
+    H(1);        // discarded rvalue: 1 should be printed
+    take(H(2));  // borrowed temporary: 2 should be printed
+    print(3);
+}

@@ -1,0 +1,55 @@
+import std.sync;
+import core.mem;
+import core.ops;
+import alloc.string as strings;
+
+struct Item { id: i32, text: strings.String }
+
+Item implements ops.Drop {
+    trusted function drop(read self): void {
+        if (!self.text.as_slice().equals(strings.string_view("live"))) { print("corrupt"); }
+        print("D");
+        print(self.id);
+    }
+}
+
+function item(id: i32): Item {
+    let text = strings.String.new();
+    text.push_str(strings.string_view("live"));
+    return Item(id, text);
+}
+
+function owning(): void {
+    let m = sync.ConcurrentMap<i32, Item>.with_partitions(0);
+    m.insert(1, item(1));
+    m.insert(1, item(2));
+    if (!m.update(1, (write v) => { v.id = v.id + 1; })) { print("missing"); }
+    if (!m.remove(1)) { print("absent"); }
+    m.insert(2, item(4));
+    if (!m.contains_key(2)) { print("lost"); }
+    let buffer = sync.ConcurrentMap<strings.String, Item>.with_partitions(1);
+    let k = strings.String.new();
+    k.push_str(strings.string_view("k"));
+    buffer.insert(move k, item(5));
+    let key = strings.String.new();
+    key.push_str(strings.string_view("k"));
+    match (buffer.take(key)) {
+        some(v) => { print(v.id); },
+        none => { print("lost"); },
+    }
+    match (buffer.take(key)) {
+        some(v) => { print("twice"); },
+        none => {},
+    }
+    print("end");
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    owning();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

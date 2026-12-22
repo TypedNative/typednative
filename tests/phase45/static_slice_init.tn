@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4510
+// Phase 45 increment 8 (G12): an array literal's language type is a slice
+// (`[]T`), and slices are `NeedsDrop` — so slice-typed local `static let`
+// storage is rejected by the frozen §7 `ConstEligible` gate (E4510), like
+// a `string` static.
+
+function main(): void {
+    static let nums = [1, 2, 3];
+    print(nums[0]);
+}

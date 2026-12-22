@@ -1,0 +1,195 @@
+# gap_id	rc	gap_prefix   (gap_prefix detects report drift; regenerate with care)
+A01-01	RC-01	`break`/`continue` fora de laço aceitos 
+A01-02	RC-01	Alvo de atribuição arbitrário aceito: `1
+A01-03	RC-01	`if let Some(v) = 5` / `= i32?` aceito s
+A01-04	RC-01	função `: i32` sem `return` (corpo vazio
+A02-01	RC-01	Nome de tipo/parâmetro genérico usado co
+A02-02	RC-01	Bindings duplicados em padrão, em lista 
+A03-01	RC-01	`break`/`continue` fora de laço aceitos;
+A03-02	RC-01	Atribuição a alvo inválido/imutável (`1 
+A03-03	RC-01	Função `: i32` sem retorno / expressão f
+A03-04	RC-01	`if … else …` com ramos de tipos diferen
+A03-05	RC-01	`unknown` convertível a qualquer tipo se
+A03-06	RC-01	Comprimento de array ignorado em `unify`
+A04-01	RC-02	`continue` dentro de `for … of`/`for … i
+A04-02	RC-01	`break`/`continue` fora de laço: HIR emi
+A04-03	RC-01	Alvo de atribuição inválido (`1 = 2`, `f
+A05-01	RC-01	`break`/`continue` fora de laço aceitos 
+A05-02	RC-01	função com valor sem `return` em algum c
+A06-01	RC-23	Atribuição a `a[i]` (array fixo/outras b
+A06-08	RC-23	Atribuição a `a[i]` com base **ponteiro/
+A07-01	RC-12	`print(x)` de tipo não-tabelado compila 
+A07-02	RC-10	Overflow/divisão/shift: política indefin
+A07-03	RC-01	Função com valor sem return ⇒ `__builtin
+A08-01	RC-10	Overflow/÷0/shift sem política; `add`/`s
+A08-02	RC-01	Função com valor sem return ⇒ `unreachab
+A08-03	RC-12	`print` de tipo não suportado: LLVM E080
+A10-01	RC-04	Operandos de rvalues de ponteiro bruto/`
+A11-01	RC-20	Mutação do place durante `read` por vias
+A11-02	RC-04	Move dentro de rvalues "narrow" (raw/Pin
+A12-01	RC-20	Acessos por elemento (`let read x = arr[
+A12-02	RC-04	`narrow_rvalue_operands` oculta moves/us
+A13-01	RC-20	`for write` sobre coleção `read`/imutáve
+A13-02	RC-20	`break`/`continue` descartam a mutação d
+A14-01	RC-05	Argumentos passados a callee sem corpo (
+A15-01	RC-05	`Stack + Local` concedido a locais cujo 
+A16-01	RC-08	Binding owned com destrutor em loop drop
+A16-02	RC-08	Drop no fim da função em vez do fim do e
+A17-01	RC-08	Destrutores de valores capturados por mo
+A17-02	RC-05	`closure_escape_scan.scan_stmt` ignora `
+A18-01	RC-07	Sem spill de registradores callee-saved 
+A18-02	RC-07	Campos `Ptr<T>`/`NonNull<T>` não são tra
+A19-01	RC-19	P1900/E2001 só cobrem closure escapante 
+A20-01	RC-19	`--strict-memory` não cobre GC implícito
+A21-01	RC-06	`return`/`break`/`continue` dentro de `r
+A21-02	RC-06	Atribuição `outer = s` (ou `outer = make
+A22-01	RC-11	Struct/enum recursivo por valor sem indi
+A22-02	RC-11	`size_align` devolve (8,8) para `Param`/
+A23-01	RC-05	Resumo interprocedural ignora `VirtualCa
+A23-02	RC-04	`narrow_rvalue_operands` oculta raw/ptr 
+A24-01	RC-03	`==`,`!=`,`<`,`+`… aceitam qualquer par 
+A24-02	RC-20	E2402 inexistente (`for write` sem mutab
+A25-01	RC-16	`extends` com base não-classe (struct/en
+A26-01	RC-16	Método da derivada que redefine virtual 
+A27-01	RC-05	Interface value sobre `struct` (data = e
+A28-01	RC-08	Mover campo de struct com `Drop`/destrut
+A29-01	RC-18	`tn fmt`/`--write` descarta todos os com
+A30-01	RC-13	Índice `v[i]` sem bounds check estático 
+A30-02	RC-03	`-v`, `~v`, `v == v`, `v < v`, `v % v`(f
+A30-03	RC-21	**Dupla/múltipla avaliação de operandos*
+A30-04	RC-03	Elemento não numérico em `vec/mat` e `ab
+A30-05	RC-11	Layout: C `struct{T f[N]}` (sem `aligned
+A30-08	RC-11	Matrix/vec: sem limite superior de lanes
+A31-01	RC-13	Indexação de lane sem checagem (estática
+A31-02	RC-03	`select`/`any`/`all`/`none` aceitam argu
+A31-03	RC-13	`simd != simd` (float): LLVM `one` vs C 
+A31-04	RC-13	Índice `i32` em `simd_load/store` sem `s
+A31-05	RC-03	
+A32-01	RC-11	`@align`/`@repr(packed)` ignorados em in
+A32-02	RC-11	LLVM: struct `@align(N)` sem padding/str
+A32-03	RC-11	`@align` em campo/classe/global/static a
+A32-04	RC-11	`attr_align`: `v as u32` ⇒ `@align(2^32)
+A32-05	RC-11	`layout.rs` vec/mat/simd/array: `as u32`
+A33-01	RC-13	Nenhum `-ffp-contract=off` no C path; "s
+A34-01	RC-11	Classe com campo `vec`/`mat`/`simd` ⇒ se
+A34-02	RC-11	`layout.rs`: `mat3`/`vec<f32,12>` ⇒ size
+A34-03	RC-11	Sem teto de lanes: `simd<i32,4294967297>
+A34-04	RC-03	`saturating_add/sub` e índice de `gather
+A34-05	RC-13	Gate do vetorizador ignorado no backend 
+A34-07	RC-10	O0 ≢ O2: overflow inteiro (C `int` com s
+A34-13	RC-13	`simd_load/store` com índice `i32` variá
+A35-02	RC-01	G35-2: `ForTypePack` com pack não-Tuple 
+A36-02	RC-22	G36-2: `Copyable(enum)` sempre true
+A37-01	RC-08	G37-1: `relocate(<place não-local>)` pod
+A40-01	RC-04	G40-1: `pin(v)`, `raw_write(addr, v)`, `
+A40-02	RC-08	G40-2: destrutor de valor pinned/unpinne
+A40-09	RC-04	G40-10: `raw_copy`/`raw_read` de element
+A42-01	RC-15	G42-1 `meta function`/`const` (e `@attr`
+A42-02	RC-15	G42-2 `where` livre com operando ainda g
+A42-03	RC-15	G42-3 `items_with_attribute` ignora iten
+A42-04	RC-15	G42-4 `const`/meta fn lê `let` global mu
+A43-01	RC-15	G43-1 Declaração local silencia import c
+A44-01	RC-15	G44-1 `build.tn` de **dependência** exec
+A44-02	RC-15	G44-2 hash do pacote ignora qualquer dir
+A45-01	RC-15	G45-1 Ciclo de inicializadores de `let`/
+A45-02	RC-15	G45-2 Atribuição (`=`, `+=`) a `const` a
+A45-03	RC-09	G45-3 `parallel for i in lo..hi` aceita 
+A46-01	RC-16	G1 `match` sobre `Optional`/`Result`/`bo
+A47-01	RC-07	G1 despacho multi-thread **ligado por pa
+A47-02	RC-09	G2 `ThreadTransferable/Shareable` nunca 
+A48-02	RC-16	G2 método inerente (classe/impl) vs exte
+A49-01	RC-17	G1 `extern(native)` emitido com convençã
+A49-04	RC-17	G4 Fonte gerada por translate-c embute l
+A50-layers-prelude-06	RC-03	G-A6 `a == b`/`a < b` sobre struct é ace
+A50-owning-storage-01	RC-06	G-D1 `tn_default_alloc` dentro de `regio
+A50-owning-storage-02	RC-09	G-D2 Rc/Arc/UniquePtr em `parallel for`/
+A50-owning-storage-03	RC-14	G-D3 campos de `Array`/`String`/`StringS
+A50-values-protocols-01	RC-03	G-B1 `a == b`/`a < b` em struct de usuár
+A50-values-protocols-02	RC-14	G-B2 `x is Iface<U>` ignora argumentos d
+A51-01	RC-14	Chamada a `trusted function` (`IoWriteRe
+A54-01	RC-11	G1 `array_size_align`: `saturating_mul(n
+CR-analyses-01	RC-18	Ownership diagnostics are re-emitted onc
+CR-analyses-02	RC-08	A by-value parameter's transferred drop
+CR-build-01	RC-25	Actions execute in declaration order, ne
+CR-codegen-c-01	RC-12	print of a composite is silently dropped
+CR-codegen-llvm-01	RC-26	`index_slice`/`index_slice_unchecked` ha
+CR-driver-01	RC-25	`all_hit` is vacuously true for a progra
+CR-driver-02	RC-25	The E5101 entry-signature rule rejects `
+CR-ffi-c-01	RC-17	`static inline` C definitions are transl
+CR-ffi-c-02	RC-17	An unparsable C enum constant silently b
+CR-mir-01	RC-23	Nested field assignment `x.a.b = v` is d
+CR-pkg-01	RC-15	Generated `.tn` files inside the package
+CR-pretty-01	RC-18	Qualified type paths print `::`, a separ
+CR-pretty-02	RC-18	Declaration attributes are dropped every
+CR-resolve-01	RC-01	`Item::Global`/`Const`/`BuildInput` bypa
+CR-runtime-c-01	RC-07	Managed objects reachable only from prog
+CR-ty-01	RC-11	A by-value recursive aggregate aborts th
+CR-ty-02	RC-22	`type_copyable_of` reports every enum as
+CR-analyses-03	RC-05	Dynamic-dispatch calls contribute no `mo
+CR-analyses-04	RC-24	The vectorization verdict is keyed by `D
+CR-analyses-07	RC-24	Escape and storage maps are keyed by bod
+CR-build-02	RC-24	`ActionKey` omits the package that execu
+CR-build-03	RC-15	Literal `$…` action arguments are silent
+CR-build-04	RC-15	No execution-side hermeticity enforcemen
+CR-build-05	RC-15	The 49C stage writes into the source tre
+CR-codegen-llvm-03	RC-26	Synthetic `@main` hardcodes the entry po
+CR-codegen-llvm-05	RC-12	Bare `print` of a `char`: loud failure o
+CR-driver-07	RC-18	`tn test` silently drops `//@ compile-fl
+CR-driver-08	RC-18	`//@ runtime-fail` never executes the pr
+CR-driver-09	RC-18	77 `run-pass` fixtures have neither an `
+CR-ffi-gen-01	RC-17	An `extern(native)` function declaration
+CR-hir-01	RC-23	Value-typed `if` expressions lower to `C
+CR-hir-02	RC-23	Tuple element assignment is silently dro
+CR-hir-03	RC-20	`for write` store-back is skipped by `br
+CR-mir-02	RC-23	`lower_stmt` and `lower_expr` silently d
+CR-mir-03	RC-04	`walk::stmt_operands` omits `GlobalStore
+CR-mir-06	RC-24	`BodyKey`'s stability claim is not imple
+CR-mir-07	RC-24	`--emit-mir` prints session-local indice
+CR-mir-08	RC-23	A value-producing `if` is unrepresentabl
+CR-link-01	RC-24	`unit_key` rewrites `::` to `__`, so two
+CR-link-02	RC-24	The cache stores the whole program's gen
+CR-link-03	RC-24	The cache key contains no compiler/backe
+CR-runtime-c-06	RC-06	Region allocation is not a safepoint, so
+CR-ty-03	RC-01	`TyCtx::unify` ignores a fixed array's l
+CR-ty-04	RC-11	`size_align` fabricates and truncates si
+A34-14	RC-11	Classe com campo de **instância genérica
+A47-11	RC-06	G12 `parallel { }` com saída antecipada
+CR-ty-07	RC-22	Two owners of "is this type copyable" di
+A18-03	RC-07	Sem raízes globais (`tn_gc_add_root` ine
+A32-06	RC-11	Local `@align` menor que o natural: C `_
+A34-08	RC-26	`sext` em índice unsigned (u8/u16/u32) e
+A40-06	RC-04	G40-6: E4008 só sintático; `raw_copy`=me
+A54-12	RC-20	G12 Condition 3: a copy of an owned view
+A54-13	RC-20	G13 Condition 6: a closure captures a `r
+A14-08	RC-05	Cópia **nomeada** de uma view (`let v =
+A40-11	RC-01	G40-11: consumo implícito de valor `@fix
+A54-14	RC-20	G14 Condition 6 residue (A54-13): a clos
+A28-08	RC-01	Campo não-`Copy` consumido em posição de
+A16-08	RC-08	Atribuição de local não-`Copy` não conso
+A16-09	RC-08	Atribuição a global e a elemento de arra
+A16-10	RC-08	Atribuição a elemento de binding `read`/
+A16-11	RC-08	Campo movido em algum ponto do corpo e s
+A16-12	RC-08	Atribuição a `write` parâmetro inteiro (
+A16-13	RC-08	Valor movido para fora de um global (`le
+A16-15	RC-08	(**fechado**, A16-15) `return <local com
+A25-06	RC-26	`class` com campo do próprio tipo opcion
+A12-08	RC-20	Same-call aliasing: `bump(x, x)` with a
+A46-11	RC-16	G11 `match` sobre enum com payload: sub-
+A52-10	RC-20	**Downcast de um valor `read` perde o mo
+A54-18	RC-01	G18 Um corpo generico `function fill<T>(
+A24-10	RC-20	(**fechado**, A24-10) Um método padrão c
+A41-09	RC-20	(**fechado**, A41-09) Uma view devolvida
+A41-10	RC-20	(**fechado**, A41-10) Uma chamada **dina
+A41-13	RC-20	(**fechado**, A41-13) **Um agregado reto
+A41-14	RC-20	(**fechado**, A41-14) uma view de um par
+A41-15	RC-20	A41-15: a library `Array<Slice<T>>` retu
+A29-06	RC-18	A29-06: `tn fmt` e `fmt --write` removem
+A34-15	RC-10	G15 A34-15: reducao f32 estrita e marcad
+A27-07	RC-20	Coercao de argumento write para interfac
+A16-16	RC-08	(**fechado**, A16-16; sobreposto à exten
+A47-14	RC-06	(**fechado**, A47-14) `return` dentro do
+A47-15	RC-06	(**fechado**, A47-15) `continue` diretam
+A47-17	RC-06	(**fechado**, A47-17) `try e else return
+A47-18	RC-06	(**fechado**, A47-18) uma chamada a uma 
+A47-16	RC-06	(**fechado**, A47-16) a chamada de uma c
+A47-19	RC-06	(**fechado**, A47-19) o resumo de efeito

@@ -1,0 +1,21 @@
+//@ run-pass
+
+import std.math;
+
+function angles(): vec4 {
+    print("A");
+    return vec4(-180.0, 0.0, 90.0, 360.0);
+}
+
+function main(): void {
+    let r = math.radians(angles());
+    println(r == vec4(-math.PI_F32, 0.0, math.PI_F32 / 2.0, math.TAU_F32));
+    let f: f32 = 47.25;
+    println(math.radians(vec2(f, -f)) == vec2(math.radians(f), math.radians(-f)));
+    let wide = math.radians(vec<f64, 3>(180.0, -0.0, math.F64_MAX));
+    println(wide.x == math.PI && math.signbit(wide.y) && math.is_finite(wide.z));
+    let inf = math.F64_MAX * 2.0;
+    let special = math.radians(vec<f64, 2>(-inf, inf - inf));
+    println(special.x == -inf && math.is_nan(special.y));
+    println(math.radians(-90.0) == -math.PI / 2.0);
+}

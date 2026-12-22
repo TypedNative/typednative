@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a nested struct must itself be @repr(public).
+
+struct Inner { a: i32 }
+
+@repr(public)
+struct Outer { i: Inner }
+
+function main(): void { }

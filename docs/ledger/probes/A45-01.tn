@@ -1,0 +1,7 @@
+// Mutually dependent global initializers overflowed the compiler's stack.
+let a = b + 1;
+let b = a + 1;
+function main(): i32 {
+    print(a);
+    return 0;
+}

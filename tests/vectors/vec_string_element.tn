@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3001
+// Phase 30 §2.14 (rev 4): a `vec` element is an integer, unsigned integer or
+// float kind; a `string` element is a type error.
+
+function main(): void {
+    let v = vec<string, 2>("a", "b");
+    print(1);
+}

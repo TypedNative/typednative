@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4608
+// Phase 46: an enum may declare at most one explicit integer representation.
+
+@repr(u8, u16)
+enum E { A, B }
+
+function main(): void {}

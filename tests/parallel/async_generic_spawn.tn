@@ -1,0 +1,6 @@
+//@ run-pass
+import core.task.yield_now;
+let done = 0;
+async function value(): i32 { await yield_now(); return 42; }
+function launch<T>(move x: T): void { concurrent { spawn { let y = await x; done += 1; }; } }
+function main(): void { launch(7); launch(value()); println(done); }

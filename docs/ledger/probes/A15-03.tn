@@ -1,0 +1,7 @@
+// The static size is not consulted for Stack + Local: a 16 MB fixed-array local
+// is placed on the C stack and overflows it. (The literal-initializer form of
+// the same overflow is A15-08.)
+function main(): i32 {
+    let a: [i32; 4000000];
+    return 0;
+}

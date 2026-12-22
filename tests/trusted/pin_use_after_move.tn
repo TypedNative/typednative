@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E0801
+// `pin(v)` consumes `v` (Phase 40): using the source afterwards is a
+// use-after-move. Regression: `pin` used to build its operand as a copy, so
+// the source stayed live and a later use (or a second `pin`) was accepted.
+// (S17: `Res` is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): i32 {
+    let r = Res(7, "x");
+    let p = pin(r);
+    print(r.v);
+    return 0;
+}

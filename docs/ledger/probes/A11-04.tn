@@ -1,0 +1,39 @@
+// A11-04 probe (closed). Both shapes must be accepted: `tn check` exits 0. The defect outcome
+// while open was rejects:E1001 (recorded in probes.tsv, so a regression reproduces it).
+// (1) straight-line: the region was the block-id interval, so the then-branch (where the
+//     read `r` is dead) was wrongly inside it; fixed by the point-level region (P11.5.1).
+// (2) loop-carried: the region was the set of blocks in which `r` is live, so the write after
+//     the last use in the same block was wrongly inside it; fixed by the point-level loop-carried
+//     region (Phase 13 rev 6). Fixtures: tests/access/loop_read_*.tn, closure_extended_loop_write.tn.
+struct P { x: i32 }
+
+function straight(): void {
+    let s = P(1);
+    let c = s.x == 1;
+    let read r = s;
+    if (c) {
+        s.x = 5;
+    } else {
+        print(r.x);
+    }
+}
+
+function looped(): void {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 2) {
+        if (i == 1) {
+            print(r.x);
+            s.x = 5;
+            break;
+        }
+        i = i + 1;
+    }
+}
+
+function main(): i32 {
+    straight();
+    looped();
+    return 0;
+}

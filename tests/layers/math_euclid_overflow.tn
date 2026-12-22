@@ -1,0 +1,7 @@
+//@ runtime-fail
+import std.math;
+
+function main(): void {
+    let a: i32 = -2147483648;
+    println(math.div_euclid(a, -1));
+}

@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E2501
+// Phase 50 I2 §3.5/§9.2: `Hashable extends Equatable` flattens the `Equatable`
+// contract, so an `implements Hashable` block must supply the flattened
+// `equals` alongside `hash`. Omitting it is a required-interface-method
+// conformance failure (Phase 24 E2501); the `hash` method alone is not enough.
+
+import core.hash;
+
+struct K {
+    x: i32,
+}
+
+K implements hash.Hashable {
+    function hash(read self, write hasher: hash.Hasher): void {
+        hasher.write_i32(self.x);
+    }
+}
+
+function main(): void {
+}

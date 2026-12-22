@@ -1,0 +1,84 @@
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_enable_packet_info(handle: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_recv_packet(handle: i64, data: usize, size: i64, source: usize, info: usize, ms: i64, token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_async_try_udp_recv_packet(handle: i64, data: usize, size: i64, source: usize, info: usize, deadline: i64, token: i64, out: usize): i64;
+
+export struct UdpPacketInfo {
+    len: usize,
+    from: SocketAddr,
+    destination: SocketAddr,
+    interface_index: u32,
+}
+
+function decode_udp_packet(count: i64, read from: array.Array<u8>, read info: array.Array<u8>): Result<UdpPacketInfo, NetError> {
+    let len = try try_cast<usize>(count) else { return Err(NetError.InvalidState); };
+    let from_family: i64 = from.slice()[18];
+    let info_family: i64 = info.slice()[18];
+    let source = decode_addr(from_family, from);
+    let native = decode_addr(info_family, info);
+    let destination = SocketAddr(native.family, native.high, native.low, native.port, 0);
+    return Ok(UdpPacketInfo(len, source, destination, address_record_tail(info.slice())));
+}
+
+export extension UdpSocketPacketInfo for UdpSocket {
+    trusted function enable_packet_info(write self): Result<void, NetError> {
+        let result = tn_net_udp_enable_packet_info(net_value(self.handle));
+        if (result < 0) { return Err(net_error(result)); }
+        return Ok(());
+    }
+
+    trusted function recv_packet(write self, write data: Slice<u8>): Result<UdpPacketInfo, NetError> {
+        return self.recv_packet_with(write data, 0 - 1, 0);
+    }
+    trusted function recv_packet_until(write self, write data: Slice<u8>, deadline: time.Deadline): Result<UdpPacketInfo, NetError> {
+        return self.recv_packet_with(write data, deadline_millis(deadline), 0);
+    }
+    trusted function recv_packet_cancellable(write self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<UdpPacketInfo, NetError> {
+        return self.recv_packet_with(write data, deadline_millis(deadline), token.handle);
+    }
+    @trusted_access
+    trusted function recv_packet_with(write self, write data: Slice<u8>, ms: i64, token: i64): Result<UdpPacketInfo, NetError> {
+        let length = try try_cast<i64>(data.len()) else { return Err(NetError.InvalidInput); };
+        let ptr: usize = 0;
+        if (data.len() > 0) { ptr = address_of(data[0]); }
+        let from = address_record();
+        let info = address_record();
+        let sources = from.slice();
+        let destinations = info.slice();
+        let result = tn_net_udp_recv_packet(net_value(self.handle), ptr, length, address_of(sources[0]), address_of(destinations[0]), ms, token);
+        if (result < 0) { return Err(net_error(result)); }
+        return decode_udp_packet(result, from, info);
+    }
+
+    trusted async function recv_packet_async(write self: Self, write data: Slice<u8>): Result<UdpPacketInfo, NetError> {
+        return await self.recv_packet_async_with(write data, time.Deadline.never(), 0);
+    }
+    trusted async function recv_packet_async_until(write self: Self, write data: Slice<u8>, deadline: time.Deadline): Result<UdpPacketInfo, NetError> {
+        return await self.recv_packet_async_with(write data, deadline, 0);
+    }
+    trusted async function recv_packet_async_cancellable(write self: Self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<UdpPacketInfo, NetError> {
+        return await self.recv_packet_async_with(write data, deadline, token.handle);
+    }
+    @trusted_access
+    trusted async function recv_packet_async_with(write self: Self, write data: Slice<u8>, deadline: time.Deadline, token: i64): Result<UdpPacketInfo, NetError> {
+        let length = try try_cast<i64>(data.len()) else { return Err(NetError.InvalidInput); };
+        let from = address_record();
+        let info = address_record();
+        while (true) {
+            let ptr: usize = 0;
+            if (data.len() > 0) { ptr = address_of(data[0]); }
+            let result = AsyncNetResult(0, 0);
+            let sources = from.slice();
+            let destinations = info.slice();
+            let ready = tn_net_async_try_udp_recv_packet(net_value(self.handle), ptr, length,
+                address_of(sources[0]), address_of(destinations[0]), deadline.nanos, token, address_of(result.value));
+            if (ready != 0) {
+                if (result.value < 0) { return Err(async_error(result.value, result.code)); }
+                return decode_udp_packet(result.value, from, info);
+            }
+            let waited = try await async_socket_ready(net_value(self.handle), 1, deadline, token) else (let e) { return Err(e); };
+        }
+    }
+}

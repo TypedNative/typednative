@@ -1,0 +1,68 @@
+/target
+# Build and cache output of package projects (a `target/` beside each package manifest,
+# e.g. the fixtures under tests/packages); generated, never source.
+target/
+# Phase 49C integrated C import generated namespaces (content-keyed).
+.tn-generated/
+# Scratch tree written by the driver's codegen test harness (CARGO_MANIFEST_DIR/target).
+/crates/driver/target/
+/.worktrees
+**/*.rs.bk
+*.pdb
+*.exe
+/sample.tn
+.github
+!/.github/
+/.github/*
+!/.github/ISSUE_TEMPLATE/
+!/.github/badges/
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/manual.yml
+!/.github/workflows/text-linux.yml
+!/.github/workflows/data-linux.yml
+!/.github/workflows/collections-linux.yml
+!/.github/workflows/serde-linux.yml
+!/.github/workflows/math-linux.yml
+!/.github/workflows/phase63-release.yml
+!/.github/workflows/phase64-platform.yml
+!/.github/workflows/phase65-inventory.yml
+!/.github/workflows/phase65-qualification.yml
+!/.github/workflows/phase65-attest.yml
+# LLVM docs: only .github/skills/llvm-doc-extract is committed. The corpus is a
+# local build artifact, and the fetch cache only exists to feed that build.
+# Rebuild with: sphinx_extract.py --release 22.1.0 --fetch-depth 3 --out .llvm-docs
+/.llvm-docs
+/llvm-docs-fetched
+/llvm-docs-md
+
+# Python bytecode from the skill scripts
+__pycache__/
+.zvec-grep
+
+# Local projects under development, kept out of the tree for now: each one is a
+# package with its own `target/` and (for the raylib ones) its upstream checkout.
+/projects
+# Owner research and analysis material, kept out of the tree.
+/reports
+/research_notes
+/target-gate
+
+# Local credentials. Keep documented samples and tracked TLS test vectors.
+.env
+.env.*
+!.env.example
+.npmrc
+.pypirc
+.netrc
+credentials.json
+secrets.json
+id_rsa
+id_ed25519
+*.key
+*.pem
+*.pfx
+*.p12
+*.jks
+*.kdbx
+launch.json

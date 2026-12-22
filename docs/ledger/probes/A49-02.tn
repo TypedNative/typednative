@@ -1,0 +1,11 @@
+// A49-02: a bodyful extern(C) function was never linker-visible (no export
+// control), so it occupied no linker symbol: an import of the same linker name
+// was accepted and the program built (defect outcome `prints:3`). Since phase-49
+// rev 18/19 the definition is ExternalExport under its own name `g`, so the
+// import of symbol `g` collides with it and is E4903 (`rejects:E4903`).
+extern(C) function g(read x: i32): i32 { return x; }
+
+@symbol("g")
+extern(C) function g_import(read x: i32): i32;
+
+function main(): void { print(g(3)); }

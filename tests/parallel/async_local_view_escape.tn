@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E5410
+import core.task.yield_now;
+async function bad(): Slice<i32> { let a: [i32] = [1, 2]; await yield_now(); return a; }
+function main(): void { let s = await bad(); println(s[0]); }

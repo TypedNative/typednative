@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 51 rev 23 (section 2.13): a path is bytes; valid UTF-8 text is always a path, and the text
+// form of a path is an explicit, checked conversion.
+import std.path.Path;
+import std.path.PathSlice;
+import alloc.array;
+import alloc.string;
+
+function main(): void {
+    let p = Path.from_str("caf\u{e9}/x");
+    println(p.len());
+    match (p.as_slice().to_text()) {
+        Ok(t) => { println(t.len()); },
+        Err(_) => { println(-1); },
+    }
+    let q = Path.new().join(p.as_slice());
+    println(q.len());
+    let r = p.join(Path.from_str("y").as_slice());
+    println(r.len());
+    println(p.as_slice().equals(p.as_slice()));
+    println(p.as_slice().equals(r.as_slice()));
+}

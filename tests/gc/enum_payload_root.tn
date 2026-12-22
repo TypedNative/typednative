@@ -1,0 +1,52 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+//@ compile-flags: -O2
+// The key allocation happens after duplicate returns. The only live
+// owner of the copied string is the temporary enum extracted from Ok.
+import alloc.string as s;
+import alloc.array as a;
+
+enum Value {
+    Null,
+    Number(s.String),
+    Text(s.String),
+    Entries(a.Array<Member>),
+}
+struct Member { key: s.String, value: Value }
+
+function duplicate(read value: Value): Result<Value, i32> {
+    match (value) {
+        .Null => { return Ok(Value.Null); },
+        .Number(n) => { return Ok(Value.Number(n.as_slice().to_string())); },
+        .Text(t) => { return Ok(Value.Text(t.as_slice().to_string())); },
+        .Entries(items) => {
+            let result = a.Array<Member>.with_capacity(items.len());
+            for item of items.slice() {
+                let copy = try duplicate(item.value) else return;
+                result.push(Member(item.key.as_slice().to_string(), copy));
+            }
+            return Ok(Value.Entries(result));
+        },
+    }
+}
+
+function main(): i32 {
+    let data = a.Array<Member>.new();
+    data.push(Member(s.string_view("service").to_string(), Value.Text(s.string_view("api").to_string())));
+    data.push(Member(s.string_view("port").to_string(), Value.Number(s.string_view("443").to_string())));
+    let result = a.Array<Member>.new();
+    for item of data.slice() {
+        let copy = try duplicate(item.value) else { return 1; };
+        result.push(Member(item.key.as_slice().to_string(), copy));
+    }
+    for item of result.slice() {
+        match (item.value) {
+            .Text(v) => { if (!v.as_slice().equals(s.string_view("api"))) { return 2; } },
+            .Number(n) => { if (!n.as_slice().equals(s.string_view("443"))) { return 3; } },
+            _ => { return 4; },
+        }
+    }
+    if (result.len() != 2) { return 5; }
+    println(42);
+    return 0;
+}

@@ -1,0 +1,42 @@
+import std.sync;
+import core.hash;
+import core.ops;
+
+@effect_ceiling("may_suspend")
+extern(C) function pause_worker(): void;
+@effect_ceiling("opaque_io")
+extern(C) function write_output(): void;
+
+// The harness changes one hook at a time, including calls through a helper.
+function probe(): void { }
+
+struct Key { id: i32 }
+Key implements hash.Hashable {
+    function equals(read self, read other: Self): bool { /* equality */ return self.id == other.id; }
+    function hash(read self, write hasher: hash.Hasher): void {
+        /* hash */ hasher.write_i32(self.id);
+    }
+}
+
+struct Payload { n: i32 }
+Payload implements ops.Drop {
+    function drop(read self): void { /* drop */ }
+}
+
+function hash_outside_map(write other: hash.Hasher): void {
+    Key(1).hash(write other);
+}
+
+function main(): void {
+    let m = sync.ConcurrentMap<Key, Payload>.new();
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { // loop
+        m.insert(Key(1), Payload(0));
+        m.update(Key(1), (write v) => { /* callback */ v.n = v.n + 1; });
+        m.inspect(Key(1), (read v) => { /* inspect */ let current = v.n; });
+        m.inspect_view(Key(1), (read items) => { /* view */ let current = items[0].n; });
+        m.remove(Key(1));
+    }
+    print("done");
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+//@ compile-flags: --emit-llvm
+// Phase 49 §2.6: the LLVM backend materializes an `extern(C)` function item as
+// a `ptr` to its function symbol and calls indirectly through it.
+
+extern(C) function apply(read cb: extern(C) function(i32) -> i32, read x: i32): i32 {
+    return cb(x);
+}
+
+extern(C) function add_one(read x: i32): i32 { return x + 1; }
+
+function main(): void {
+    let f: extern(C) function(i32) -> i32 = add_one;
+    let result = apply(f, 41);
+    print(result);
+}

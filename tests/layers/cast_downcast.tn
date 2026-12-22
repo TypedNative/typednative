@@ -1,0 +1,48 @@
+//@ run-pass
+// Phase 52 52C §47–§48: `try_cast<T>(value)` is the checked *downcast*, and the identity
+// it tests is the one the `is` test already compares — a class object's header vtable
+// against the candidate vtables of the target. §48 is why the value itself is kept: the
+// result has the same access and ownership mode as the operand, and no copy of a `NeedsDrop`
+// payload appears. A pair the compiler can decide needs no runtime test, which is why an
+// upcast and an unrelated class fold. (An *interface* target needs the interface value — an
+// object plus its itable — and the itable registration for a MIR-built construction, so the
+// pair is refused until that follow-up lands.)
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+class Animal {
+    name: i32,
+}
+
+class Dog extends Animal {
+    tag: i32,
+}
+
+class Cat extends Animal implements Pet {
+    tag: i32,
+
+    function pet_id(read self): i32 {
+        return 7;
+    }
+}
+
+class Rock {
+    weight: i32,
+}
+
+function main(): void {
+    // a Dog behind an Animal
+    let a: Animal = Dog(1, 2);
+    match (try_cast<Dog>(a)) { some(d) => { print(1); }, none => { print(0); }, }
+    match (try_cast<Cat>(a)) { some(c) => { print(9); }, none => { print(2); }, }
+    match (try_cast<Animal>(a)) { some(x) => { print(3); }, none => { print(0); }, }
+
+    // a Cat behind an Animal
+    let c: Animal = Cat(5, 6);
+    match (try_cast<Cat>(c)) { some(x) => { print(5); }, none => { print(0); }, }
+
+    // an unrelated class can never be the target, decided without a test
+    let r: Rock = Rock(8);
+    match (try_cast<Animal>(r)) { some(x) => { print(9); }, none => { print(6); }, }
+}

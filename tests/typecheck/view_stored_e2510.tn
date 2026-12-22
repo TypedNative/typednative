@@ -1,0 +1,31 @@
+//@ compile-fail
+// Phase 41 rev 8 (P41.3.5) + P41.3.6 (no double drop): a view stored into an
+// owning place creates a second owner, so the field is destroyed twice - once
+// by the place, once by the value the view came from.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Box {
+    h: H,
+}
+
+trusted function view(read p: Ptr<H>): read H {
+    return p.raw_read();
+}
+
+trusted function main(): void {
+    let h = H(7);
+    let p = Ptr<H>.from_address(address_of(h));
+    let b = Box(H(1));
+    b.h = view(p); //~ ERROR E2510
+    print(b.h.id);
+}

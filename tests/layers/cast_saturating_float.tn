@@ -1,0 +1,37 @@
+//@ run-pass
+// Phase 52 52B §30–§31: `saturating_cast<T>(float)` — §30's composition spelling
+// (`saturating_cast<i32>(value.trunc())`) needs the float source, and §31 fixes what the
+// clamping does: `+Infinity` becomes the target's `MAX`, `-Infinity` its `MIN`, and a
+// value below an unsigned target's zero becomes `0`. The design leaves one policy open —
+// what a NaN becomes — between `0` and a rejection; the implementation takes `0` (the
+// choice §31 notes makes the cast total, which §23 requires) and records it.
+//
+// A fraction is dropped toward zero by the conversion itself: §30 keeps the fraction
+// policy the caller's, and §33 keeps mathematical rounding (`round()`) distinct from the
+// destination conversion, so `saturating_cast<i32>(3.9)` is `3`.
+function main(): void {
+    // a fraction is dropped toward zero, then the range is clamped
+    print(saturating_cast<i32>(3.9));
+    print(saturating_cast<i32>(-3.9));
+    print(saturating_cast<i32>(2.0e10));
+    print(saturating_cast<i32>(-2.0e10));
+
+    // the infinities clamp to the target's bounds
+    let inf = 1.0e308 * 10.0;
+    print(saturating_cast<i32>(inf));
+    print(saturating_cast<i32>(inf * -1.0));
+
+    // the recorded NaN policy
+    let nan = sqrt(-1.0);
+    print(saturating_cast<i32>(nan));
+
+    // an unsigned target clamps a negative and an over-range value to its bounds
+    print(saturating_cast<u8>(-1.0));
+    print(saturating_cast<u8>(300.5));
+    print(saturating_cast<u64>(1.0e30));
+    print(saturating_cast<i64>(1.0e30));
+
+    // and an in-range value is just converted
+    print(saturating_cast<i8>(127.0));
+    print(saturating_cast<i8>(-128.5));
+}

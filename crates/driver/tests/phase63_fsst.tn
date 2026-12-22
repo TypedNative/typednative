@@ -1,0 +1,133 @@
+import std.archive;
+import alloc.array;
+import core.result;
+
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    for i of 0..a.len() {
+        if (a[i] != b[i]) { return false; }
+    }
+    return true;
+}
+
+function output_limit(move result: Result<array.Array<array.Array<u8>>, archive.ArchiveError>): bool {
+    match (result) {
+        Ok(_) => { return false; },
+        Err(e) => { return e is .OutputLimit; },
+    }
+}
+
+function literal_ok(read bytes: Slice<u8>): bool {
+    return bytes.len() == 39 && bytes[9] == 0 && bytes[29] == 255 &&
+        bytes[30] == 255 && bytes[31] == 255 && bytes[32] == 0;
+}
+
+function main(): i32 {
+    let l = archive.Limits.default();
+    let utf8: [u8; 7] = [195,169,0,240,159,140,141];
+    let raw: [u8; 5] = [255,0,192,128,254];
+    let rows: [Slice<u8>; 5] = [raw[0..0], utf8[..], raw[..], utf8[..], raw[0..0]];
+    let packed = try archive.pack_strings(rows[..], l) else { return 1; };
+    let exact = l.max_entries(5).max_entry_bytes(7).max_output_bytes(19);
+    let decoded = try archive.unpack_strings(packed.slice(), exact) else { return 2; };
+    if (decoded.len() != 5) { return 3; }
+    for i of 0..5 {
+        if (!same(decoded.slice()[i].slice(), rows[i])) { return 4; }
+    }
+    if (!output_limit(archive.unpack_strings(packed.slice(), exact.max_output_bytes(18)))) { return 5; }
+    if (!output_limit(archive.unpack_strings(packed.slice(), exact.max_entry_bytes(6)))) { return 6; }
+    if (!output_limit(archive.unpack_strings(packed.slice(), exact.max_entries(4)))) { return 7; }
+    match (archive.unpack_strings(packed.slice(), l.max_working_bytes(0))) {
+        Ok(_) => { return 8; },
+        Err(e) => { if (!(e is .MemoryLimit)) { return 9; } },
+    }
+    match (archive.pack_strings(rows[..], l.max_working_bytes(0))) {
+        Ok(_) => { return 10; },
+        Err(e) => { if (!(e is .MemoryLimit)) { return 11; } },
+    }
+    match (archive.pack_strings(rows[..], l.max_entry_bytes(6))) {
+        Ok(_) => { return 12; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 13; } },
+    }
+    let empty = try archive.pack_strings(rows[0..0], l.max_output_bytes(29)) else { return 14; };
+    if (empty.len() != 29) { return 15; }
+    let none_left = try archive.unpack_strings(empty.slice(), l.max_output_bytes(0)) else { return 16; };
+    if (none_left.len() != 0) { return 17; }
+    match (archive.pack_strings(rows[0..0], l.max_output_bytes(28))) {
+        Ok(_) => { return 18; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 19; } },
+    }
+    // A row containing distinct bytes has no trained symbol. 255 is escaped too.
+    let literal: [u8; 3] = [255,0,128];
+    let single: [Slice<u8>; 1] = [literal[..]];
+    let escaped = try archive.pack_strings(single[..], l.max_output_bytes(39)) else { return 20; };
+    if (!literal_ok(escaped.slice())) { return 21; }
+    // Hand-built binary column, first literal altered after computing the CRC.
+    let corrupt: [u8; 39] = [84,70,83,49,1,0,0,0,1,0,0,0,10,20,52,1,0,0,0,0,0,0,0,0,0,6,0,0,0,255,254,255,0,255,128,132,7,113,178];
+    match (archive.unpack_strings(corrupt[..], l)) {
+        Ok(_) => { return 22; },
+        Err(e) => { if (!(e is .Integrity)) { return 23; } },
+    }
+    match (archive.unpack_strings(corrupt[0..10], l)) {
+        Ok(_) => { return 24; },
+        Err(e) => { if (!(e is .Truncated)) { return 25; } },
+    }
+    // Correct checksums around an orphan escape and an undefined code.
+    let dangling: [u8; 34] = [84,70,83,49,1,0,0,0,1,0,0,0,10,20,52,1,0,0,0,0,0,0,0,0,0,1,0,0,0,255,66,76,204,140];
+    let unknown: [u8; 34] = [84,70,83,49,1,0,0,0,1,0,0,0,10,20,52,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,207,163,206,161];
+    match (archive.unpack_strings(dangling[..], l)) {
+        Ok(_) => { return 30; },
+        Err(e) => { if (!(e is .InvalidFormat)) { return 31; } },
+    }
+    match (archive.unpack_strings(unknown[..], l)) {
+        Ok(_) => { return 32; },
+        Err(e) => { if (!(e is .InvalidFormat)) { return 33; } },
+    }
+    let repeated: [u8; 256] = [65; 256];
+    let column: [Slice<u8>; 2] = [repeated[..], repeated[..]];
+    let small = try archive.pack_strings(column[..], l) else { return 26; };
+    if (small.len() >= 128 || small.slice()[24] == 0) { return 27; }
+    let expanded = try archive.unpack_strings(small.slice(), l) else { return 28; };
+    if (expanded.len() != 2 || !same(expanded.slice()[0].slice(), repeated[..]) ||
+        !same(expanded.slice()[1].slice(), repeated[..])) { return 29; }
+    // Eight-byte phrases shared across rows, with different suffixes.
+    let phrase: [u8; 33] = [
+        97,98,99,100,101,102,103,104,97,98,99,100,101,102,103,104,
+        97,98,99,100,101,102,103,104,97,98,99,100,101,102,103,104,0
+    ];
+    let varied: [Slice<u8>; 4] = [phrase[..], phrase[0..32], phrase[0..31], phrase[0..30]];
+    let shared = try archive.pack_strings(varied[..], l) else { return 34; };
+    if (shared.len() >= 126) { return 35; }
+    let result = try archive.unpack_strings(shared.slice(), l) else { return 36; };
+    if (result.len() != 4) { return 37; }
+    for i of 0..4 {
+        if (!same(result.slice()[i].slice(), varied[i])) { return 38; }
+    }
+    match (archive.pack_strings(single[..], l.max_output_bytes(38))) {
+        Ok(_) => { return 39; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 40; } },
+    }
+    match (archive.pack_strings(varied[..], l.max_entries(3))) {
+        Ok(_) => { return 41; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 42; } },
+    }
+    let hits = try archive.count_strings(packed.slice(), utf8[..], exact) else { return 43; };
+    let empty = try archive.count_strings(packed.slice(), raw[0..0], exact) else { return 44; };
+    let prefix = try archive.count_strings(shared.slice(), phrase[0..32], l) else { return 45; };
+    let missing = try archive.count_strings(shared.slice(), phrase[0..29], l) else { return 46; };
+    if (hits != 2 || empty != 2 || prefix != 1 || missing != 0) { return 47; }
+    match (archive.count_strings(packed.slice(), raw[..], exact.max_output_bytes(18))) {
+        Ok(_) => { return 48; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 49; } },
+    }
+    match (archive.count_strings(corrupt[..], raw[..], l)) {
+        Ok(_) => { return 50; },
+        Err(e) => { if (!(e is .Integrity)) { return 51; } },
+    }
+    match (archive.count_strings(dangling[..], raw[..], l)) {
+        Ok(_) => { return 52; },
+        Err(e) => { if (!(e is .InvalidFormat)) { return 53; } },
+    }
+    print("ok");
+    return 0;
+}

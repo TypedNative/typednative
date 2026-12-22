@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 54 rev 9 matrix, view of view: a write through the outer `write` view reaches the inner
+// element (`x[0][0]`). This is the legitimate composition; the read copy of the inner view that
+// conflicts with it is covered by slice_read_copy_alive_during_write.tn.
+// Output: `1`.
+function f(write x: Slice<Slice<u8>>): void {
+    x[0][0] = 1;
+    print(x[0][0]);
+}
+
+function main(): void {
+    let __owner_inner: [u8] = [5, 6]; let write inner: Slice<u8> = __owner_inner;
+    let __owner_outer: [Slice<u8>] = [inner]; let write outer: Slice<Slice<u8>> = __owner_outer;
+    f(outer);
+}

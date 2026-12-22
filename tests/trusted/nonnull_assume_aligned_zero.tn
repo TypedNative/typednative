@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4004
+trusted function invalid(): NonNull<i32> {
+    return NonNull<i32>.assume_aligned(0, 4);
+}
+
+function main(): void {}

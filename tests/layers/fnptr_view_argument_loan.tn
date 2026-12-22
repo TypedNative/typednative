@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): an indirect call that receives a view of an owned
+// `[T]` does not conflict with the loan it registers for its own argument. An
+// unknown callee may touch that storage only through the handle it was given.
+@abi("demo.viewloan", major = 1)
+extern(public) function total(read xs: Slice<i32>): i32 {
+    let sum = 0;
+    for v of xs { sum = sum + v; }
+    return sum;
+}
+
+@abi("demo.viewloan", major = 1)
+extern(public) function fill(write xs: Slice<i32>, read v: i32): i32 {
+    let n = 0;
+    for write x of xs { x = v; n = n + 1; }
+    return n;
+}
+
+function main(): void {
+    let xs = [1, 2, 3];
+    let total_fn: extern(public) function(Slice<i32>) -> i32 = total;
+    let fill_fn: extern(public) function(write Slice<i32>, i32) -> i32 = fill;
+    println(total_fn(xs));
+    println(fill_fn(xs, 9));
+    print(xs[0]); print(" "); print(xs[1]); print(" "); print(xs[2]); print("\n");
+}

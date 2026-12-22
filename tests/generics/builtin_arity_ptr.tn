@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3506
+// A22-09: `Ptr` takes 1 type argument; the arity path for built-in generic names
+// (`Slice`, `Ptr`, `NonNull`, `Range*`, `RawColumn`, `AlignedPtr`) reports the
+// declared count too.
+
+function take(p: Ptr<i32, i32>): void {}
+
+function main(): void {}

@@ -1,0 +1,16 @@
+//@ run-pass
+
+function wave<T>(x: T): T {
+    return tan(x);
+}
+
+function main(): void {
+    let x: f32 = sqrt(9.0);
+    let y: f64 = sqrt(4.0 + 5.0);
+    println(x == 3.0 && y == 3.0);
+    println(wave(0.0) == 0.0 && sin(0.0) == 0.0 && cos(0.0) == 1.0 && tan(0.0) == 0.0);
+    println(floor(2.5) == 2.0 && ceil(2.5) == 3.0);
+    println(round(2.5) == 3.0 && trunc(-2.5) == -2.0);
+    println(sqrt(vec2(4.0, 9.0)) == vec2(2.0, 3.0));
+    println(all(sqrt(simd<f32, 2>(4.0, 9.0)) == simd<f32, 2>(2.0, 3.0)));
+}

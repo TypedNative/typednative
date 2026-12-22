@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4507
+// The program entry has no caller that can establish a `requires` clause.
+let db: i32 = undefined;
+
+function main(): void requires db is live { }

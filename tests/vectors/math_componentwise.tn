@@ -1,0 +1,29 @@
+//@ run-pass
+// Component-wise math built-ins, on vectors (lane-wise) and scalars:
+// abs/floor/round/sin/sqrt, min/max, clamp.
+
+function main(): void {
+    let v = vec3(-1.5, 2.5, -3.5);
+    let a = abs(v);
+    print(a.x);
+    print(a.y);
+    print(a.z);
+
+    let f = floor(vec2(1.7, -1.2));
+    print(f.x);
+    print(f.y);
+
+    let m = max(vec2(3.0, 1.0), vec2(2.0, 5.0));
+    print(m.x);
+    print(m.y);
+
+    let c = clamp(vec2(-1.0, 10.0), vec2(0.0, 0.0), vec2(5.0, 5.0));
+    print(c.x);
+    print(c.y);
+
+    print(abs(-2.5));
+    print(min(3.0, 1.0));
+    print(clamp(4.0, 0.0, 2.0));
+    print(sqrt(9.0));
+    print(round(2.5));
+}

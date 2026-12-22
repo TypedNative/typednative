@@ -1,0 +1,36 @@
+//@ run-pass
+// Phase 46 rev 12: an or-pattern at the `while (let …)` conditional position.
+// The scrutinee is re-evaluated each iteration and the loop breaks when either
+// alternative no longer matches.
+
+enum Step {
+    More(i32),
+    Also(i32),
+    Done,
+}
+
+class Source {
+    remaining: i32,
+    alt: bool,
+
+    function next(write self): Step {
+        if (self.remaining <= 0) {
+            return Step.Done;
+        }
+        self.remaining = self.remaining - 1;
+        self.alt = !self.alt;
+        if (self.alt) {
+            return Step.More(self.remaining);
+        }
+        return Step.Also(self.remaining);
+    }
+}
+
+function main(): void {
+    let s = Source(4, false);
+    let total = 0;
+    while (let .More(v) | .Also(v) = s.next()) {
+        total += v;
+    }
+    print(total);
+}

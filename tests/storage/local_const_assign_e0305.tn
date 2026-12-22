@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0305
+// Phase 45 rev 19 (A45-04): a local `const` is immutable.
+function main(): void {
+    const N: i32 = 3;
+    N = 4;
+    print(N);
+}

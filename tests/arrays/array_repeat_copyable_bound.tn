@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 §2.6.3 / rev 16 (A54-17): a generic body may repeat a bare type
+// parameter only when the declaration requires `T.Copyable` - the body is
+// checked once, before substitution, so the bound is what makes the repetition
+// legal. `fill(7)` builds three `i32` elements from the one operand and prints
+// `7 + 7 = 14`.
+function fill<T>(x: T): [T; 3] where T.Copyable {
+    return [x; 3];
+}
+
+function main(): void {
+    let a = fill(7);
+    print(a[0] + a[2]);
+}

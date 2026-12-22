@@ -1,0 +1,32 @@
+//@ run-pass
+// Custom index protocol: a type participates in `for...in` by providing a
+// `len(read self): i32` method; the loop yields indices `0..len`.
+
+struct Row {
+    n: i32,
+}
+
+extension Row {
+    function len(read self): i32 {
+        return self.n;
+    }
+}
+
+class Grid {
+    n: i32,
+
+    function len(read self): i32 {
+        return self.n;
+    }
+}
+
+function main(): void {
+    let r = Row(3);
+    for i in r {
+        print(i);
+    }
+    let g = Grid(2);
+    for j in g {
+        print(j);
+    }
+}

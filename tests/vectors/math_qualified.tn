@@ -1,0 +1,19 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let a = vec3(3.0, 4.0, 0.0);
+    let b = vec3(0.0, 0.0, 1.0);
+    println(math.sqrt(9.0) == sqrt(9.0) && math.abs(-3) == abs(-3));
+    println(math.sin(0.0) == sin(0.0) && math.cos(0.0) == cos(0.0) && math.tan(0.0) == tan(0.0));
+    println(math.floor(2.5) == floor(2.5) && math.ceil(2.5) == ceil(2.5));
+    println(math.round(-2.5) == round(-2.5) && math.trunc(-2.5) == trunc(-2.5));
+    println(math.dot(a, b) == dot(a, b) && math.cross(a, b) == cross(a, b));
+    println(math.length(a) == length(a) && math.length_squared(a) == length_squared(a));
+    println(math.normalize(a) == normalize(a) && math.normalize_or_zero(b) == b);
+    println(math.transpose(mat2(2.0))[1] == vec2(0.0, 2.0));
+    println(math.clamp(a, 1.0, 3.0) == clamp(a, 1.0, 3.0));
+    let s = simd<f32, 2>(4.0, 9.0);
+    println(all(math.min(math.max(math.sqrt(s), 1.0), 2.5) == simd<f32, 2>(2.0, 2.5)));
+}

@@ -1,0 +1,70 @@
+//@ run-pass
+// Phase 50 I2 §3.5/§9.1/§9.4: the `core.hash` protocol. `Hashable extends
+// Equatable`, so an `implements Hashable` block supplies the flattened `equals`
+// alongside `hash`; `hash` contributes to a caller-supplied `Hasher` sink and
+// `DefaultHasher` is the concrete v1 hasher. The library law
+// `a.equals(b) => hash(a) == hash(b)` holds because equal values drive the same
+// `write_*` sequence. `core.hash` is always-importable but **not** prelude-active
+// (`hash_import_required.tn` is the negative half). `Hasher` is object-safe and
+// is passed as a dynamic interface value in `write hasher: Hasher`.
+
+import core.hash;
+
+struct P {
+    x: i32,
+}
+
+P implements hash.Hashable {
+    function equals(read self, read other: Self): bool {
+        return self.x == other.x;
+    }
+
+    function hash(read self, write hasher: hash.Hasher): void {
+        hasher.write_i32(self.x);
+    }
+}
+
+// §3.5: a `hash` call through a `T: Hashable` static bound is an ordinary
+// interface-method call through a bound (not the E4810 generic-interface case).
+function digest<T: hash.Hashable>(read value: T, write hasher: hash.Hasher): void {
+    value.hash(hasher);
+}
+
+function hash_i32(value: i32): u64 {
+    let h = hash.DefaultHasher(0);
+    h.write_i32(value);
+    return h.finish();
+}
+
+function hash_f64(value: f64): u64 {
+    let h = hash.DefaultHasher(0);
+    h.write_f64(value);
+    return h.finish();
+}
+
+function main(): void {
+    // Equal values hash equally through the `DefaultHasher` sink.
+    let a = P(7);
+    let b = P(7);
+    let ha = hash.DefaultHasher(0);
+    digest(a, ha);
+    let hb = hash.DefaultHasher(0);
+    digest(b, hb);
+    let law = ha.finish() == hb.finish();
+
+    // `write_bytes` takes the non-owning `Slice<u8>` view.
+    let bytes: [u8] = [1, 2, 3];
+    let hc = hash.DefaultHasher(0);
+    hc.write_bytes(bytes);
+    let bytes_hash = hc.finish();
+
+    // §3.5: signed zero hashes equally (`-0.0 == 0.0`).
+    let zero_law = hash_f64(-0.0) == hash_f64(0.0);
+    // Determinism.
+    let stable = hash_i32(3) == hash_i32(3);
+
+    print(law);
+    print(bytes_hash > 0);
+    print(zero_law);
+    print(stable);
+}

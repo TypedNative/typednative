@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 54 §2.6 item 1: a fixed-array literal against an `[T; N]` target. The
+// literal must remain a fixed array (not a slice) through HIR/MIR and both
+// backends; the codegen differential asserts byte-identical stdout.
+
+function main(): void {
+    let x: [i32; 3] = [1, 2, 3];
+    print(x[0] + x[1] + x[2]);
+}

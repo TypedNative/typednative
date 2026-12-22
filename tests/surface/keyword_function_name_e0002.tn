@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0002
+// A01-17 (function form): the reserved word is reported and consumed.
+function match(): void { }
+function main(): void { }

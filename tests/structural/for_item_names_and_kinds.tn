@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 55 §2.3 items 4-6: the loop visits the members in the order of item 4,
+// and the handle reports the declared name and the structural kind of each.
+build input parts = items_with_attribute(@part);
+
+@part
+struct Alpha { a: i32 }
+
+@part
+function beta(): void { print(2); }
+
+@part
+struct Gamma { g: i32 }
+
+function main(): void {
+    for item c of parts {
+        print(c.name);
+        print(":");
+        if (c.IsFunction) { print("fn"); }
+        if (c.IsType) { print("type"); }
+        println("");
+    }
+    println(parts.count);
+}

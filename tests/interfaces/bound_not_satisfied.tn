@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E2406
+// A type argument must satisfy the interface bound.
+
+interface Drawable {
+    function draw(read self): void;
+}
+
+struct Blob {
+    x: i32,
+}
+
+function render<T: Drawable>(read value: T): void {
+    value.draw();
+}
+
+function main(): void {
+    render(Blob(1));
+}

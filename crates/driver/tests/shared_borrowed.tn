@@ -1,0 +1,23 @@
+import std.sync;
+import alloc.string as strings;
+import alloc.array as arrays;
+
+function from_read(read s: strings.String): void {
+    let box = sync.Shared<strings.String, sync.Mutex>.new(move s); // E2510
+}
+
+function from_write(write a: arrays.Array<i32>): void {
+    let box = sync.Shared<arrays.Array<i32>, sync.RwLock>.new(move a); // E2510
+}
+
+function take_read(): void {
+    let box = sync.Shared<strings.String, sync.Mutex>.new(strings.String.new());
+    box.read((s) => { let move stolen = s; print(stolen.len()); }); // E2510
+}
+
+function take_write(): void {
+    let box = sync.Shared<strings.String, sync.Mutex>.new(strings.String.new());
+    box.write((write s) => { let move stolen = s; print(stolen.len()); }); // E2510
+}
+
+function main(): void {}

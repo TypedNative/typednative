@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3202
+// Phase 53 §2.15: @repr(public) applies to a struct.
+
+@repr(public)
+class C { a: i32 }
+
+function main(): void { }

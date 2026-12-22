@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 17 rev 4 (A47-07): a non-escaping closure that only reads a `Copy` local
+// captures it by reference when the enclosing body assigns it, so the closure
+// sees the later write instead of a copy taken at creation.
+
+function main(): void {
+    let write n: i32 = 1;
+    let g = () => {
+        print(n);
+    };
+    n = 5;
+    g();
+}

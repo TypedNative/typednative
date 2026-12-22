@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-11 / Phase 03 §5.5b (rev 27): a `let read` binding is not a mutable place.
+function main(): void {
+    let read r = 1;
+    r = 2;
+}

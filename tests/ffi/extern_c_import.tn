@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 49 §2.2: a bodyless `extern(C)` declaration is an external import. It
+// type-checks and its calls lower to the linker symbol (here `abs` through
+// `@symbol`, since the source name stays TypedNative-nominal).
+
+@symbol("abs")
+extern(C) function c_abs(read x: i32): i32;
+
+function main(): void {
+    print(c_abs(-5));
+}

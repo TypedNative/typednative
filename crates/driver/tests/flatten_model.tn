@@ -1,0 +1,17 @@
+import std.json as other_json;
+import std.toml as other_toml;
+import alloc.string as text;
+
+@derive(Json, Toml)
+export struct Address<T> {
+    @serde(alias="zip") postal_code:T,
+    city:text.String,
+}
+
+export function omit_zero(read value: i32): bool { return value == 0; }
+
+@derive(FromToml, ToJson)
+export struct Incoming<T> {
+    @serde(alias="old") count: T,
+    @serde(skip_serializing_if=omit_zero, default=0) rank: i32,
+}

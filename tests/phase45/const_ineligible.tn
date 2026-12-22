@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 45 increment 1 defined `ConstEligible<T> = !FixedAddress && !NeedsDrop`.
+// S17 (2026-11-12) re-decided the `NeedsDrop` half for `string`: the buffer is
+// allocator-owned, so a `string` value has nothing to drop and a `const` of it
+// folds. The refused form is a type with a destructor
+// (`const_needs_drop_e4503.tn`).
+
+const MESSAGE: string = "hello";
+
+function main(): void {
+    print(MESSAGE);
+}

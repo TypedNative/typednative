@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: usize is not a public type, so neither is a usize field.
+
+@repr(public)
+struct R { n: usize }
+
+function main(): void { }

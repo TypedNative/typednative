@@ -1,0 +1,12 @@
+//@ compile-fail
+//@ error: E1103
+import alloc.array;
+function take(move value: [array.Array<i32>?]): void {}
+function main(): void {
+    let first: array.Array<i32>? = array.Array<i32>.new();
+    let owner = [first];
+    let read borrowed = owner;
+    let payload = try borrowed[0] else { return; };
+    take(owner);
+    println(payload.len());
+}

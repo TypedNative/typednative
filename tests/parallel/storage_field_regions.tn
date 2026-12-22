@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 47 rev 80: the fields of an aggregate in program storage are places of their own in the
+// region DAG (the lowering still writes the whole aggregate back, so a region executor must not
+// run two such nodes at once until the store is per field).
+struct P {
+    a: i32,
+    b: i32,
+}
+
+let gl: P = P(0, 0);
+
+function main(): void {
+    parallel {
+        gl.a = 1;
+        gl.b = 2;
+    }
+    parallel {
+        gl.a = gl.a + 10;
+        gl.a = gl.a * 2;
+    }
+    print(gl.a + gl.b);
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 55 §2.3 item 6: `when (c.IsFunction)` selects per member, and the
+// unselected arm is not checked for that member - `c()` is legal only for the
+// function member, and `c.Type.Size` only for the type member.
+build input parts = items_with_attribute(@part);
+
+@part
+struct Alpha { a: i32 }
+
+@part
+function beta(): void { print("B"); }
+
+function main(): void {
+    for item c of parts {
+        when (c.IsFunction) {
+            c();
+        } else {
+            print(c.Type.Size);
+        }
+    }
+    println("");
+}

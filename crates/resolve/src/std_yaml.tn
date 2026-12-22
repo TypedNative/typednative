@@ -1,0 +1,443 @@
+
+import alloc.array as arrays;
+import alloc.string as strings;
+import std.json as json;
+
+export enum YamlValue {
+    Null,
+    Bool(bool),
+    Number(json.JsonNumber),
+    String(strings.String),
+    Sequence(arrays.Array<YamlValue>),
+    Mapping(arrays.Array<YamlEntry>),
+}
+
+export struct YamlEntry {
+    key: YamlValue,
+    value: YamlValue,
+}
+
+export enum YamlErrorKind {
+    Syntax,
+    InvalidUtf8,
+    UnsupportedProperty,
+    MultipleDocuments,
+    DepthLimit,
+    AllocationFailed,
+}
+
+export struct YamlError {
+    kind: YamlErrorKind,
+    line: usize,
+    column: usize,
+}
+
+@effect_ceiling("none")
+extern(native) function tn_yaml_open(input: Ptr<u8>, len: usize): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_yaml_close(handle: Ptr<u8>): void;
+@effect_ceiling("none")
+extern(native) function tn_yaml_next(handle: Ptr<u8>): i32;
+@effect_ceiling("none")
+extern(native) function tn_yaml_line(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_yaml_column(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_yaml_scalar(handle: Ptr<u8>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_yaml_scalar_length(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_yaml_plain(handle: Ptr<u8>): i32;
+
+const STREAM_START: i32 = 1;
+const STREAM_END: i32 = 2;
+const DOCUMENT_START: i32 = 3;
+const DOCUMENT_END: i32 = 4;
+const SCALAR: i32 = 6;
+const SEQUENCE_START: i32 = 7;
+const SEQUENCE_END: i32 = 8;
+const MAPPING_START: i32 = 9;
+const MAPPING_END: i32 = 10;
+const UNSUPPORTED: i32 = -2;
+const MAX_DEPTH: usize = 128;
+
+trusted function error_at(handle: Ptr<u8>, kind: YamlErrorKind): YamlError {
+    return YamlError(kind, tn_yaml_line(handle), tn_yaml_column(handle));
+}
+
+trusted function event_error(handle: Ptr<u8>, kind: i32): YamlError {
+    if (kind == UNSUPPORTED) { return error_at(handle, YamlErrorKind.UnsupportedProperty); }
+    return error_at(handle, YamlErrorKind.Syntax);
+}
+
+trusted function scalar(handle: Ptr<u8>): YamlValue {
+    let len = tn_yaml_scalar_length(handle);
+    let data = tn_yaml_scalar(handle);
+    // LibYAML owns this decoded UTF-8 until the next event.
+    if (tn_yaml_plain(handle) != 0) {
+        let view = strings.StringSlice(data, len);
+        if (len == 0 || view.equals(strings.string_view("null")) || view.equals(strings.string_view("~"))) {
+            return YamlValue.Null;
+        }
+        if (view.equals(strings.string_view("true"))) { return YamlValue.Bool(true); }
+        if (view.equals(strings.string_view("false"))) { return YamlValue.Bool(false); }
+        let first = data.raw_read();
+        if (first == 45 || (first >= 48 && first <= 57)) {
+            let n = try json.parse_number(view) else {
+                return YamlValue.String(strings.copy_utf8(data, len));
+            };
+            return YamlValue.Number(n);
+        }
+    }
+    return YamlValue.String(strings.copy_utf8(data, len));
+}
+
+trusted function read_node(handle: Ptr<u8>, kind: i32, depth: usize): Result<YamlValue, YamlError> {
+    if (depth >= MAX_DEPTH) { return Err(error_at(handle, YamlErrorKind.DepthLimit)); }
+    if (kind == SCALAR) { return Ok(scalar(handle)); }
+    if (kind == SEQUENCE_START) {
+        let items = arrays.Array<YamlValue>.new();
+        while (true) {
+            let next = tn_yaml_next(handle);
+            if (next == SEQUENCE_END) { return Ok(YamlValue.Sequence(items)); }
+            let item = try read_node(handle, next, depth + 1) else (let e) { return Err(e); };
+            items.push(item);
+        }
+    }
+    if (kind == MAPPING_START) {
+        let entries = arrays.Array<YamlEntry>.new();
+        while (true) {
+            let next = tn_yaml_next(handle);
+            if (next == MAPPING_END) { return Ok(YamlValue.Mapping(entries)); }
+            let key = try read_node(handle, next, depth + 1) else (let e) { return Err(e); };
+            let value_kind = tn_yaml_next(handle);
+            let value = try read_node(handle, value_kind, depth + 1) else (let e) { return Err(e); };
+            entries.push(YamlEntry(key, value));
+        }
+    }
+    return Err(event_error(handle, kind));
+}
+
+trusted function read_document(handle: Ptr<u8>): Result<YamlValue, YamlError> {
+    let kind = tn_yaml_next(handle);
+    let value = try read_node(handle, kind, 0) else (let e) { return Err(e); };
+    let end = tn_yaml_next(handle);
+    if (end != DOCUMENT_END) { return Err(event_error(handle, end)); }
+    return Ok(value);
+}
+
+trusted function documents(handle: Ptr<u8>): Result<arrays.Array<YamlValue>, YamlError> {
+    let first = tn_yaml_next(handle);
+    if (first != STREAM_START) { return Err(event_error(handle, first)); }
+    let values = arrays.Array<YamlValue>.new();
+    while (true) {
+        let start = tn_yaml_next(handle);
+        if (start == STREAM_END) { break; }
+        if (start != DOCUMENT_START) { return Err(event_error(handle, start)); }
+        let value = try read_document(handle) else return;
+        values.push(move value);
+    }
+    return Ok(values);
+}
+
+export enum DocumentAction { Continue, Stop }
+
+// The borrowed tree is scoped to one callback. Release it before pulling
+// another event, including on the early-stop path.
+trusted function visit_stream<S>(handle: Ptr<u8>, write state: S,
+    read visit: function(write S, read YamlValue) -> DocumentAction): Result<void, YamlError> {
+    let first = tn_yaml_next(handle);
+    if (first != STREAM_START) { return Err(event_error(handle, first)); }
+    while (true) {
+        let start = tn_yaml_next(handle);
+        if (start == STREAM_END) { break; }
+        if (start != DOCUMENT_START) { return Err(event_error(handle, start)); }
+        let value = try read_document(handle) else return;
+        if (visit(write state, value) is .Stop) { break; }
+    }
+    return Ok(());
+}
+
+export trusted function visit_documents_slice<S>(read input: strings.StringSlice, write state: S,
+    read visit: function(write S, read YamlValue) -> DocumentAction): Result<void, YamlError> {
+    let handle = tn_yaml_open(input.bytes, input.len());
+    if (handle.is_null()) { return Err(YamlError(YamlErrorKind.AllocationFailed, 1, 1)); }
+    let result = visit_stream<S>(handle, write state, visit);
+    tn_yaml_close(handle);
+    return result;
+}
+
+export function visit_documents<S>(input: string, write state: S,
+    read visit: function(write S, read YamlValue) -> DocumentAction): Result<void, YamlError> {
+    return visit_documents_slice<S>(strings.string_view(input), write state, visit);
+}
+
+export trusted function parse_all_slice(read input: strings.StringSlice): Result<arrays.Array<YamlValue>, YamlError> {
+    let handle = tn_yaml_open(input.bytes, input.len());
+    if (handle.is_null()) { return Err(YamlError(YamlErrorKind.AllocationFailed, 1, 1)); }
+    let result = documents(handle);
+    tn_yaml_close(handle);
+    return result;
+}
+
+export function parse_all(read input: string): Result<arrays.Array<YamlValue>, YamlError> {
+    return parse_all_slice(strings.string_view(input));
+}
+
+trusted function read_stream(handle: Ptr<u8>): Result<YamlValue, YamlError> {
+    let first = tn_yaml_next(handle);
+    if (first != STREAM_START) { return Err(event_error(handle, first)); }
+    let start = tn_yaml_next(handle);
+    if (start == STREAM_END) { return Ok(YamlValue.Null); }
+    if (start != DOCUMENT_START) { return Err(event_error(handle, start)); }
+    let value = try read_document(handle) else return;
+    let last = tn_yaml_next(handle);
+    if (last == DOCUMENT_START) { return Err(error_at(handle, YamlErrorKind.MultipleDocuments)); }
+    if (last != STREAM_END) { return Err(event_error(handle, last)); }
+    return Ok(value);
+}
+
+trusted function parse_raw(input: Ptr<u8>, len: usize): Result<YamlValue, YamlError> {
+    let handle = tn_yaml_open(input, len);
+    if (handle.is_null()) { return Err(YamlError(YamlErrorKind.AllocationFailed, 1, 1)); }
+    let result = read_stream(handle);
+    tn_yaml_close(handle);
+    return result;
+}
+
+export function parse(read input: string): Result<YamlValue, YamlError> {
+    return parse_slice(strings.string_view(input));
+}
+
+export trusted function parse_slice(read input: strings.StringSlice): Result<YamlValue, YamlError> {
+    return parse_raw(input.bytes, input.len());
+}
+
+export function parse_bytes(read input: arrays.Array<u8>): Result<YamlValue, YamlError> {
+    let bytes = input.slice();
+    let view = try strings.StringSlice.from_utf8(bytes) else (let e) {
+        match (e) {
+            .InvalidUtf8(at) => {
+                let line: usize = 1;
+                let column: usize = 1;
+                // Count Unicode scalars up to the bad byte, treating CRLF as one break.
+                let i: usize = 0;
+                if (at >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191) { i = 3; }
+                while (i < at) {
+                    let b = bytes[i];
+                    i = i + 1;
+                    if (b == 13 || b == 10) {
+                        if (b == 13 && i < at && bytes[i] == 10) { i = i + 1; }
+                    } else if (b == 194 && i < at && bytes[i] == 133) {
+                        i = i + 1;
+                    } else if (b == 226 && i + 1 < at && bytes[i] == 128 &&
+                               (bytes[i + 1] == 168 || bytes[i + 1] == 169)) {
+                        i = i + 2;
+                    } else {
+                        if (b < 128 || b >= 192) { column = column + 1; }
+                        continue;
+                    }
+                    line = line + 1;
+                    column = 1;
+                }
+                return Err(YamlError(YamlErrorKind.InvalidUtf8, line, column));
+            },
+        }
+    };
+    return parse_slice(view);
+}
+
+trusted function append_span(write out: strings.String, read input: strings.StringSlice, start: usize, end: usize): void {
+    strings.push_bytes_unchecked(write out, input.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+}
+
+function write_hex(write out: strings.String, code: usize): void {
+    let hex = strings.string_view("0123456789abcdef");
+    out.push_str(strings.string_view("\\u"));
+    let shift: usize = 4096;
+    while (shift > 0) {
+        let digit = (code / shift) % 16;
+        append_span(write out, hex, digit, digit + 1);
+        shift = shift / 16;
+    }
+}
+
+// Escape YAML line breaks and characters disallowed in the raw stream.
+function write_string(write out: strings.String, read input: strings.StringSlice): void {
+    out.push_str(strings.string_view("\""));
+    escape_yaml(write out, input, true);
+    out.push_str(strings.string_view("\""));
+}
+
+function escape_yaml(write out: strings.String, read input: strings.StringSlice, quote: bool): void {
+    let bytes = input.as_bytes();
+    let start: usize = 0;
+    let i: usize = 0;
+    while (i < bytes.len()) {
+        let b = bytes[i];
+        let count: usize = 0;
+        let code: usize = wrapping_cast<usize>(b);
+        if (b < 32 || (quote && (b == 34 || b == 92)) || b == 127) {
+            count = 1;
+        } else if (b == 194 && i + 1 < bytes.len() && bytes[i + 1] <= 159) {
+            code = wrapping_cast<usize>(bytes[i + 1]);
+            count = 2;
+        } else if (i + 2 < bytes.len() && b == 226 && bytes[i + 1] == 128 &&
+                   (bytes[i + 2] == 168 || bytes[i + 2] == 169)) {
+            code = 8232 + wrapping_cast<usize>(bytes[i + 2] - 168);
+            count = 3;
+        } else if (i + 2 < bytes.len() && b == 239 &&
+                   ((bytes[i + 1] == 187 && bytes[i + 2] == 191) ||
+                    (bytes[i + 1] == 191 && bytes[i + 2] >= 190))) {
+            code = 65279;
+            if (bytes[i + 1] == 191) {
+                code = 65534 + wrapping_cast<usize>(bytes[i + 2] - 190);
+            }
+            count = 3;
+        }
+        if (count == 0) {
+            i = i + 1;
+        } else {
+            append_span(write out, input, start, i);
+            write_hex(write out, code);
+            i = i + count;
+            start = i;
+        }
+    }
+    append_span(write out, input, start, i);
+}
+
+function write_node(write out: strings.String, read value: YamlValue, depth: usize): bool {
+    if (depth >= MAX_DEPTH) { return false; }
+    match (value) {
+        .Null => { out.push_str(strings.string_view("null")); },
+        .Bool(b) => {
+            if (b) { out.push_str(strings.string_view("true")); }
+            else { out.push_str(strings.string_view("false")); }
+        },
+        .Number(n) => { out.push_str(json.number_text(n)); },
+        .String(s) => { write_string(write out, s.as_slice()); },
+        .Sequence(xs) => {
+            out.push_str(strings.string_view("["));
+            let items = xs.slice();
+            let first = true;
+            for item of items {
+                if (!first) { out.push_str(strings.string_view(", ")); }
+                if (!write_node(write out, item, depth + 1)) { return false; }
+                first = false;
+            }
+            out.push_str(strings.string_view("]"));
+        },
+        .Mapping(xs) => {
+            out.push_str(strings.string_view("{"));
+            let entries = xs.slice();
+            let first = true;
+            for entry of entries {
+                if (!first) { out.push_str(strings.string_view(", ")); }
+                out.push_str(strings.string_view("? "));
+                if (!write_node(write out, entry.key, depth + 1)) { return false; }
+                out.push_str(strings.string_view(" : "));
+                if (!write_node(write out, entry.value, depth + 1)) { return false; }
+                first = false;
+            }
+            out.push_str(strings.string_view("}"));
+        },
+    }
+    return true;
+}
+
+export function stringify_into(write out: strings.String, read value: YamlValue): Result<void, YamlError> {
+    out.clear();
+    if (!write_node(write out, value, 0)) {
+        out.clear();
+        return Err(YamlError(YamlErrorKind.DepthLimit, 1, 1));
+    }
+    return Ok(());
+}
+
+export function stringify(read value: YamlValue): Result<strings.String, YamlError> {
+    let out = strings.String.new();
+    try stringify_into(write out, value) else (let e) { return Err(e); };
+    return Ok(out);
+}
+
+export function stringify_all(read values: arrays.Array<YamlValue>): Result<strings.String, YamlError> {
+    let out = strings.String.new();
+    for value of values.slice() {
+        out.push_str(strings.string_view("---\n"));
+        if (!write_node(write out, value, 0)) { return Err(YamlError(YamlErrorKind.DepthLimit, 1, 1)); }
+        out.push_str(strings.string_view("\n"));
+    }
+    return Ok(out);
+}
+
+// Typed YAML uses the JSON-compatible schema. Preserve number lexemes,
+// duplicate keys and the original JSON conversion error including its path.
+export enum DecodeError {
+    Parse(YamlError),
+    NonStringKey,
+    DepthLimit,
+    Conversion(json.JsonDecodeIssue),
+}
+
+function convert(read value: YamlValue, depth: usize): Result<json.JsonValue, DecodeError> {
+    if (depth >= MAX_DEPTH) { return Err(DecodeError.DepthLimit); }
+    match (value) {
+        .Null => { return Ok(json.JsonValue.Null); },
+        .Bool(b) => { return Ok(json.JsonValue.Bool(b)); },
+        .Number(n) => {
+            let number = try json.parse_number(json.number_text(n)) else (let e) { return Err(DecodeError.Parse(YamlError(YamlErrorKind.Syntax, e.line, e.column))); };
+            return Ok(json.JsonValue.Number(number));
+        },
+        .String(s) => { return Ok(json.JsonValue.String(s.as_slice().to_string())); },
+        .Sequence(items) => {
+            let out = arrays.Array<json.JsonValue>.with_capacity(items.len());
+            for item of items.slice() {
+                let node = try convert(item, depth + 1) else return;
+                out.push(move node);
+            }
+            return Ok(json.JsonValue.Array(out));
+        },
+        .Mapping(items) => {
+            let out = arrays.Array<json.JsonMember>.with_capacity(items.len());
+            for item of items.slice() {
+                match (item.key) {
+                    .String(key) => {
+                        let node = try convert(item.value, depth + 1) else return;
+                        out.push(json.JsonMember(key.as_slice().to_string(), node));
+                    },
+                    _ => { return Err(DecodeError.NonStringKey); },
+                }
+            }
+            return Ok(json.JsonValue.Object(out));
+        },
+    }
+}
+
+export function from_value<T: json.FromJson>(read value: YamlValue): Result<T, DecodeError> {
+    let tree = try convert(value, 0) else return;
+    let result = try json.from_value_detailed<T>(tree) else (let e) { return Err(DecodeError.Conversion(e)); };
+    return Ok(result);
+}
+
+export function decode_slice<T: json.FromJson>(read input: strings.StringSlice): Result<T, DecodeError> {
+    let value = try parse_slice(input) else (let e) { return Err(DecodeError.Parse(e)); };
+    return from_value<T>(value);
+}
+
+export function decode<T: json.FromJson>(read input: string): Result<T, DecodeError> {
+    return decode_slice<T>(strings.string_view(input));
+}
+
+// JSON flow syntax is YAML. Escape additional YAML line separators and
+// disallowed control characters without modifying JSON escape sequences.
+export function encode<T: json.ToJson>(read value: T): Result<strings.String, json.JsonWriteError> {
+    return encode_with<T>(value, .Reject);
+}
+
+export function encode_with<T: json.ToJson>(read value: T, policy: json.NonFinitePolicy): Result<strings.String, json.JsonWriteError> {
+    let flow = try json.encode_with<T>(value, policy) else return;
+    let out = strings.String.new();
+    escape_yaml(write out, flow.as_slice(), false);
+    return Ok(out);
+}

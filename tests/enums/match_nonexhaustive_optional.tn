@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0311
+// A46-01: exhaustiveness covers built-in `Optional`, not only user enums. A
+// `match` with only a `some(x)` arm leaves `none` uncovered, and (before the
+// fix) the HIR lowered `some(x)` as an unconditional fallback, so a `none`
+// value bound a default payload and miscompiled.
+
+function label(read o: i32?): i32 {
+    match (o) {
+        some(x) => { return x + 100; },
+    }
+    return -1;
+}
+
+function main(): void {
+    print(label(7));
+}

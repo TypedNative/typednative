@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4911
+// A49-15 / P49.3.6.1: a read of a foreign global is a C-to-TypedNative
+// materialization. A non-total `@repr(u8)` enum cannot be materialized from
+// arbitrary C bits, so the global's value type is rejected inbound.
+@repr(u8)
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+extern(C) let foreign: Color;
+
+function main(): void {
+    let local = foreign;
+    print("compiled");
+}

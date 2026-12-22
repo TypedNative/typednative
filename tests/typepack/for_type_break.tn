@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3504
+function main(): void {
+    for type T of [i32, f64] {
+        print(T.type_name());
+        break;
+    }
+}

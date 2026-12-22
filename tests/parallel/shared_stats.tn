@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 47 §19 (increment F.2): the critical section is the legal path E4701's
+// "Shared" remedy names — an iteration may update one protected value, because the
+// closure's accesses happen under the lock, inside the compiler-owned primitive, and
+// are therefore not cross-iteration conflicts. v1's serial schedule runs the
+// iterations in logical order on the region's one worker.
+import std.sync;
+
+function main(): void {
+    let write stats = std.sync.Shared<i32, std.sync.Mutex>.new(0);
+    let write lo: i32 = 0;
+    let write hi: i32 = 4;
+    parallel for i in lo..hi {
+        stats.write((write value) => { value += 10; });
+    }
+    print(stats.value);
+    stats.read((value) => { print(value); });
+}

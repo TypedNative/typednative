@@ -1,0 +1,11 @@
+// A successful first check cannot prove an index changed through a write call.
+function bump(write i: usize): void { i = i + 1; }
+function again(write i: usize): void { bump(write i); }
+function main(): void {
+    let xs: [i32; 4] = [10, 20, 30, 40];
+    let i: usize = 0;
+    let a = xs[i];
+    again(write i);
+    let b = xs[i];
+    println(a + b);
+}

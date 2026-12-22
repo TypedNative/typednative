@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 42 Layer B: `meta function` bodies with loops and mutation.
+
+meta function factorial(n: i64): i64 {
+    let result = 1;
+    let i = 1;
+    while (i <= n) {
+        result = result * i;
+        i = i + 1;
+    }
+    return result;
+}
+
+meta function sum_to(n: i64): i64 {
+    let total = 0;
+    let i = 0;
+    while (true) {
+        if (i > n) {
+            break;
+        }
+        total += i;
+        i += 1;
+    }
+    return total;
+}
+
+const F: i64 = factorial(5);
+const S: i64 = sum_to(10);
+
+function main(): void {
+    print(F);
+    print(S);
+}

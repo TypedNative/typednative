@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 32 (A32-06): `@align(N)` on a local is a *minimum* — the effective
+// alignment is `max(required_align(ty), N)` and is never weaker than the
+// type's natural alignment. `@align(2)` on an `i64` local must not under-align
+// the slot (clang rejects `_Alignas(2)` below the natural 8); a stronger
+// `@align` is still honoured. Both backends must agree.
+
+function main(): void {
+    @align(2)
+    let x: i64 = 7;
+    print(x);
+    print(address_of(x) % 8 == 0);
+
+    @align(32)
+    let y: i32 = 9;
+    print(y);
+    print(address_of(y) % 32 == 0);
+}

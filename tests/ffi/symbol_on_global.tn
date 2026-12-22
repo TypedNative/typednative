@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.5: `@symbol` is only valid on an `extern(ABI)` declaration; a
+// global `let` is not one.
+
+@symbol("x")
+let g: i32 = 1;
+
+function main(): void {}

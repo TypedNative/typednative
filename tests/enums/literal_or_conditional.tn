@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 46 rev 15: literal patterns at the conditional positions — an
+// or-pattern of literals `if (let 0 | 1 = x)` and a single literal
+// `if (let 2 = x)` — plus a wildcard-armed nested literal match.
+
+function probe(read x: i32): i32 {
+    if (let 0 | 1 = x) {
+        return 1;
+    }
+    if (let 2 = x) {
+        return 2;
+    }
+    return 3;
+}
+
+enum Val {
+    Zero,
+    One,
+    Other,
+}
+
+function tag(read v: Val): i32 {
+    match (v) {
+        .Zero() => { return 0; },
+        .One() => { return 1; },
+        .Other() => { return 2; },
+    }
+}
+
+function main(): void {
+    print(probe(0));
+    print(probe(1));
+    print(probe(2));
+    print(probe(9));
+    print(tag(Val.Zero));
+    print(tag(Val.One));
+    print(tag(Val.Other));
+}

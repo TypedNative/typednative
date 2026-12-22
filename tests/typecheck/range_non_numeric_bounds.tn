@@ -1,0 +1,7 @@
+//@ compile-fail
+// Phase 03 §5.4l (P03.5.4l, A03-08): a range's bounds must be numeric and
+// unify; a non-numeric bound is E0310 (the declared range diagnostic).
+function main(): void {
+    let a = "a".."b"; //~ ERROR E0310
+    let b = true..false; //~ ERROR E0310
+}

@@ -1,0 +1,26 @@
+//@ run-pass
+// A class with a field of its own optional type (`next: Node?`) is a linked
+// list. The C backend must emit `tn_opt_N` (payload `tn_cN*`) after the forward
+// declaration of `tn_cN` and before the class struct that embeds it by value.
+// Previously clang rejected the generated C ("unknown type name tn_opt_N").
+
+class Node {
+    v: i32,
+    next: Node?,
+}
+
+function main(): void {
+    let head: Node? = none;
+    let i = 0;
+    while (i < 3) {
+        head = Node(i * 10, head);
+        i = i + 1;
+    }
+    let sum = 0;
+    let cur = head;
+    while (let n = cur) {
+        sum = sum + n.v;
+        cur = n.next;
+    }
+    print(sum);
+}

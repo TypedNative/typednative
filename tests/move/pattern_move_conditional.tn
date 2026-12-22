@@ -1,0 +1,45 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 I7: pattern-level `move` at the conditional positions — the bare
+// canonical `Optional` extraction and explicit `Result` payload patterns. On
+// the rejection path the scrutinee is unchanged; on the success path the moved
+// payload binding owns the payload and is used.
+
+struct User { name: string }
+
+function maybe(ok: bool): User? {
+    if (ok) { return User("hi"); }
+    return none;
+}
+
+function load(ok: bool): Result<User, string> {
+    if (ok) { return Ok(User("ok")); }
+    return Err("bad");
+}
+
+function main(): void {
+    let m = maybe(true);
+    if (let move u = m) {
+        print(u.name);
+    } else {
+        print("none");
+    }
+    let n = maybe(false);
+    if (let move u = n) {
+        print(u.name);
+    } else {
+        print("none2");
+    }
+    let r = load(true);
+    if (let Ok(move u) = r) {
+        print(u.name);
+    } else {
+        print("err");
+    }
+    let e = load(false);
+    if (let Err(move s) = e) {
+        print(s);
+    } else {
+        print("ok");
+    }
+}

@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 52 52C §49: a *struct* target for an interface source. The result is the object the
+// interface value carries, loaded out of it — a copy — and §49 admits that only when the struct
+// owns nothing that must be dropped, which the checker enforces (a struct with owned state is
+// refused rather than copied). The decision itself is the `is` test, so a type that implements
+// nothing here is simply not a candidate.
+interface Tagged {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function tag(read self): i32;
+}
+
+struct Box {
+    v: i32,
+}
+
+Box implements Tagged {
+    function tag(read self): i32 {
+        return self.v;
+    }
+}
+
+struct Ball {
+    r: i32,
+}
+
+function main(): void {
+    let t: Tagged = Box(5);
+    match (try_cast<Box>(t)) { some(b) => { print(b.v); }, none => { print(0); }, }
+    // a Ball implements nothing here, so it cannot be the object behind this interface
+    match (try_cast<Ball>(t)) { some(x) => { print(9); }, none => { print(2); }, }
+    // and the operand itself is still usable afterwards (§48)
+    print(t.tag());
+}

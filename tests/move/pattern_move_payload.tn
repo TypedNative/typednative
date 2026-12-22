@@ -1,0 +1,25 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 I7 / Phase 46 pattern-level `move`: a `match` arm consumes one
+// owned payload out of an owned local enum. The moved binding owns the payload
+// and is used; the source payload field is neutralized, so the aggregate's
+// tag-directed drop glue cannot drop it a second time; the other variant's
+// payload is unaffected.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function main(): void {
+    let t = Token.Word("hello");
+    match (t) {
+        .Word(move s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+    let u = Token.Number(42);
+    match (u) {
+        .Word(move s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+}

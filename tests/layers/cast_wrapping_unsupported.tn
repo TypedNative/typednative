@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 52 52B (§24): `wrapping_cast<T>` is defined for integer-to-integer conversion
+// only — "floating-point wrapping conversion is not defined" — so a float source or
+// target is E0302, exactly as it is for `try_cast`. This fixture locks the source half.
+function main(): void {
+    let fraction: f64 = 1.5;
+    let bits = wrapping_cast<u64>(fraction);
+}

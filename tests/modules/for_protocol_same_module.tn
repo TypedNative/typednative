@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): `Stepper` and `StepperIter` are both declared by
+// `for_protocol_owner`, so importing that module activates the `for...of` hook
+// with no separate pack import.
+import for_protocol_owner;
+import for_protocol_owner.Stepper;
+
+function main(): void {
+    let s = Stepper(0);
+    for x of s {
+        print(x);
+    }
+}

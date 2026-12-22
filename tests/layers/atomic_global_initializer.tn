@@ -1,0 +1,12 @@
+//@ run-pass
+// A45-09: `Atomic<T>` constructs as a global initializer (it was E4502 because the struct's fields
+// were collected after the global was folded). Using the global as an atomic receiver is A45-10,
+// covered by tests/parallel/atomic_global_counter.tn.
+import core.atomic.Atomic;
+let counter: Atomic<i64> = Atomic<i64>(7);
+let later: Plain<i32> = Plain<i32>(3);
+struct Plain<T> { value: T }
+function main(): void {
+    print(counter.value);
+    print(later.value);
+}

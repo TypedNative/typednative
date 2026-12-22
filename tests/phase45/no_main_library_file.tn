@@ -1,0 +1,12 @@
+//@ run-pass
+//@ check-only: library file with no `main` - it declares an entry-less surface
+// A45-06 (phase-45 §5.6): a file that declares no `main` has **no exit boundary**,
+// so the exit contracts never apply and the file still checks clean. The string
+// global is a folded literal (a runtime initializer would be E4502 instead), and
+// `start` is an ordinary function — nothing requires an entry point.
+
+let label: string = "ready";
+
+function start(): void {
+    print(label);
+}

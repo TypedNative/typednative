@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.5: `@symbol` applies only to an `extern` declaration.
+
+@symbol("renamed")
+function ordinary(): void {}
+
+function main(): void {}

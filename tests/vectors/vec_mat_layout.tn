@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 30 rev 5 (D2/RC-11): the `vec`/`mat` layout rule —
+// `total = sizeof(T)·lanes`, `align = min(next_power_of_2(total), 16)`,
+// `size = round_up(total, align)`, interior flat/contiguous with end padding.
+// Both backends must report the same `size_of`/`align_of`.
+
+function main(): void {
+    print(size_of<vec2>());
+    print(" ");
+    print(align_of<vec2>());
+    print(" ");
+    print(size_of<vec3>());
+    print(" ");
+    print(align_of<vec3>());
+    print(" ");
+    print(size_of<vec4>());
+    print(" ");
+    print(align_of<vec4>());
+    print(" ");
+    print(size_of<mat3>());
+    print(" ");
+    print(align_of<mat3>());
+    print(" ");
+    print(size_of<mat4>());
+    print(" ");
+    print(align_of<mat4>());
+    print(" ");
+    print(size_of<simd<i32, 4>>());
+    print(" ");
+    print(align_of<simd<i32, 4>>());
+}

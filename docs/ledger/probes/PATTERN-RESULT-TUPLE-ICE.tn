@@ -1,0 +1,18 @@
+// OPEN: an irrefutable tuple subpattern inside Result.Ok reaches HIR Expr::Error
+// after successful type checking. No partial move or consuming binding involved.
+// Defect: E9000. Correct: execute both bindings and drop each H exactly once.
+import core.ops;
+
+struct H { id: i32 }
+H implements ops.Drop {
+    function drop(read self): void { print("d"); print(self.id); }
+}
+function pair(): Result<(H, H), i32> {
+    return Ok((H(1), H(2)));
+}
+function main(): void {
+    match (pair()) {
+        Ok((a, b)) => { print(a.id); print(b.id); },
+        Err(_) => { },
+    }
+}

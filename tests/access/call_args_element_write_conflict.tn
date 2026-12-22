@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E1102
+// Phase 12 §5.5 applied to §5.7: two element places of one array overlap whatever their
+// indices, because the indices are not provably distinct (the same rule as `let` element
+// accesses).
+function two(write a: i32, write b: i32): void {
+    a = a + 1;
+    b = b + 1;
+}
+
+function main(): void {
+    let write a: [i32; 3] = [1, 2, 3];
+    let i: i32 = 0;
+    let j: i32 = 1;
+    two(a[i], a[j]);
+    print(a[0]);
+}

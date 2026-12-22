@@ -1,0 +1,29 @@
+//@ compile-fail
+import alloc.array;
+function put(write x: i32): void { x = 2; }
+function direct(write xs: array.Array<i32>): void {
+    put(write xs.slice()[0]); //~ ERROR E1001
+}
+function block(write xs: array.Array<i32>): void {
+    let write view = { xs.slice() }; //~ ERROR E1001
+}
+function conditional(write xs: array.Array<i32>, pick: bool): void {
+    let write view = if (pick) { xs.slice() } else { xs.slice_mut() }; //~ ERROR E1001
+}
+function tuple(write xs: array.Array<i32>): void {
+    let pair = (xs.slice(), 1);
+    let write view = pair.0; //~ ERROR E1001
+}
+function tail(write xs: array.Array<i32>): void {
+    let write view = xs.slice().tail(0); //~ ERROR E1001
+}
+function component(write xs: array.Array<i32>): void {
+    let pair = (xs.slice(), 1);
+    put(write pair.0[0]); //~ ERROR E1001
+}
+function reassigned(write xs: array.Array<i32>, write other: array.Array<i32>): void {
+    let pair = (other.slice_mut(), 1);
+    pair.0 = xs.slice();
+    put(write pair.0[0]); //~ ERROR E1001
+}
+function main(): void {}

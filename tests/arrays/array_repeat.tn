@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 54 §2.6 item 3 (P54.2.6.3): the repetition form `[value; N]`. It used to
+// be a parse error (A54-03). It evaluates `value` **exactly once**, then
+// initializes `N` elements from it — including at `N == 0`, where the operand is
+// still evaluated once and no element is constructed. `N` may be a literal or a
+// `const`.
+function f(): i32 {
+    print("X");
+    return 7;
+}
+
+const N: usize = 2;
+
+function main(): void {
+    let a = [f(); 3];
+    print(a[0]);
+    print(a[2]);
+    let b = [f(); 0];
+    print(b.len());
+    let c = [f(); N];
+    print(c[1]);
+}

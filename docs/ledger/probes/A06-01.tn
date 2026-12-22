@@ -1,0 +1,8 @@
+// An indexed store through a field base (`b.a[0] = v`) is refused with E9002 instead of being lowered.
+struct B { a: [i32; 3] }
+function main(): i32 {
+    let b = B([1, 2, 3]);
+    b.a[0] = 9;
+    print(b.a[0]);
+    return 0;
+}

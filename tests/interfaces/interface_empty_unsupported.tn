@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E2405
+// Phase 52 52C §44–§45: an interface must carry at least one behavioral requirement,
+// directly or through its supers. An empty one would be a universal dynamic value type
+// under a new name — `AnyValue` by another spelling — which §45 refuses to admit as an
+// implicit marker.
+interface Any {}
+
+function main(): void {}

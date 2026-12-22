@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2608
+// Phase 22 class monomorphization C5b (P22.2.c2, V3): the override is checked
+// against the base signature at the base's arguments. `get(): T` at `B<i32>` is
+// `get(): i32`, so an override returning `string` is not signature-compatible.
+
+class B<T> {
+    a: T,
+    virtual function get(read self): T { return self.a; }
+}
+
+class D extends B<i32> {
+    override function get(read self): string { return "x"; }
+}
+
+function main(): void {
+    let d = D(1);
+}

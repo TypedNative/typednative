@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 53 section 2.18 item 12 (I3b): an interface is a `read` or `write` parameter,
+// the borrowed form. The wire value is a pointer to the pair `{ context*, vtable* }`
+// the host obtained from this library; the thunk neither pins nor unpins, maps the
+// public vtable back to the internal itable, and terminates on a null context or a
+// vtable this library did not produce. The C host in crates/driver/tests/public_abi.rs
+// passes real and forged pairs.
+
+interface Counter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function bump(write self, read by: i32): i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function peek(read self): i32;
+}
+
+class Ctr implements Counter {
+    n: i32,
+    function bump(write self, read by: i32): i32 {
+        self.n = self.n + by;
+        return self.n;
+    }
+    function peek(read self): i32 { return self.n; }
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function make(read start: i32): Counter { return Ctr(start); }
+
+@abi("demo.ifaces", major = 1)
+extern(public) function look(read c: Counter): i32 { return c.peek(); }
+
+@abi("demo.ifaces", major = 1)
+extern(public) function add(write c: Counter, read by: i32): i32 { return c.bump(by); }
+
+function main(): void {
+    let write c: Counter = make(5);
+    print(add(c, 4));
+    print("\n");
+    print(look(c));
+    print("\n");
+}

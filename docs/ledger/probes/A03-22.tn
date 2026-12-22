@@ -1,0 +1,10 @@
+// A03-22: Phase 03 §5.4n has `T? ?? T -> T` and `T? ?? T? -> T?`. With `x: i32??`
+// (T = i32?) the literal `none` fits both, and the spec does not say which wins.
+// The checker always takes the second form (result `i32??`) and the expected type
+// does not break the tie, so this form-1 reading is E0301 (`rejects:E0301`).
+function main(): void {
+    let empty: i32? = none;
+    let x: i32?? = empty;
+    let a: i32? = x ?? none;
+    if (let q = a) { print(q); } else { print(-5); }
+}

@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 22 rev N: the module-qualified form `mod.f<T>(args)` is an
+// explicit-type-argument call too (the prefix names the module, the last
+// segment the function).
+import genmod;
+
+function main(): void {
+    print(genmod.ident<i32>(6));
+    print(genmod.ident<bool>(false));
+}

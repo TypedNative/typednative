@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 50 §3.2 (rev 82): the rule is not struct-specific — an enum operand is a
+// type error for `%` too.
+
+enum E {
+    A,
+    B,
+}
+
+function main(): void {
+    let a = E.A;
+    let b = E.B;
+    let c = a % b;
+    print(1);
+}

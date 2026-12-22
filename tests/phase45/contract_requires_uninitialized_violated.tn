@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4507
+// Phase 45 increment 5: after the first call, `ensures db is live` holds in
+// `main`'s state, so the second call cannot discharge
+// `requires db is uninitialized` (one-shot initialization).
+
+let db: i32 = undefined;
+
+function init_db(): void requires db is uninitialized ensures db is live {
+    db = 7;
+}
+
+function main(): void {
+    init_db();
+    init_db();
+}

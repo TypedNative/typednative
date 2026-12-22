@@ -1,0 +1,29 @@
+//@ run-pass
+// S16: the call-site `write` mark. It is a spelling, not a permission - the
+// callee's declared access decides - so a marked call mutates exactly like an
+// unmarked one (S16 option `c`). The mark is also accepted on a field path and
+// on an indexed element, the two projections the language has.
+struct P { v: i32 }
+
+function bump(write x: P): void {
+    x.v = x.v + 1;
+}
+
+struct Holder { p: P }
+
+function main(): void {
+    let p = P(1);
+    bump(write p);
+    print(p.v);
+    p.v = 5;
+    bump(write p);
+    print(p.v);
+
+    let write h = Holder(P(7));
+    bump(write h.p);
+    print(h.p.v);
+
+    let write cells: [P; 2] = [P(10), P(20)];
+    bump(write cells[0]);
+    print(cells[0].v);
+}

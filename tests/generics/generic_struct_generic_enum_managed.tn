@@ -1,0 +1,35 @@
+//@ run-pass
+// G05: a generic struct holding a generic enum holding a managed value. The
+// per-instance trace must descend into the nested enum payload; the string is
+// read after construction, including after allocation churn.
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+struct Wrap<T> {
+    inner: Box<T>,
+}
+
+function make(move s: string): Wrap<string> {
+    return Wrap(Box.Full(s));
+}
+
+function main(): void {
+    let w: Wrap<string> = make("survives");
+    let i = 0;
+    while (i < 1000) {
+        let churn: Wrap<string> = make("junk");
+        i = i + 1;
+    }
+    match (w.inner) {
+        .Full(s) => { print(s); },
+        _ => { print(-1); },
+    }
+    let e: Wrap<string> = Wrap(Box.Empty);
+    match (e.inner) {
+        .Full(s) => { print(s); },
+        _ => { print(0); },
+    }
+}

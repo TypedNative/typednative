@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 48 §5.1 rule 3: a method generic parameter may not reuse the name of
+// an enclosing block/extension generic (E4802).
+
+struct Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    function shadow<T>(read self, read x: T): T { return x; }
+}
+
+function main(): void {
+    let b = Box(1);
+    print(b.shadow(2));
+}
+//~ ERROR E4802

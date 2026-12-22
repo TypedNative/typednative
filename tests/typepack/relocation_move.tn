@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 37: physical relocation through generated move glue. A movable but
+// non-trivially-relocatable aggregate moves field-wise via `tn_move_<T>`.
+
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+struct Outer {
+    a: i32,
+    p: PinnedValue,
+}
+struct Plain {
+    v: i32,
+}
+
+function main(): void {
+    // (a) trivially relocatable aggregate: bytewise relocation.
+    let p = Plain(5);
+    let q = relocate(p);
+    print(q.v);
+
+    // (b) movable but not trivially relocatable: field-wise generated move.
+    let o = Outer(1, PinnedValue(2));
+    let r = relocate(o);
+    print(r.a);
+    print(r.p.v);
+}

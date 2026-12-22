@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E4005
+// A40-08 (phase-40 §5/§7): `raw_copy` copies bytes, which would bypass a value's
+// drop responsibility. A pointee that needs drop is refused with **E4005**, and
+// the note points at the typed move instead. (S17: a `string` pointee is
+// `Copyable` and owns nothing to drop, so `string.raw_copy` is now a legal
+// bitwise copy of the handle; the fixture pins the rule with a
+// destructor-carrying struct.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+trusted function clone_bytes(read a: Name, read b: Name): void {
+    Name.raw_copy(address_of(a), address_of(b), 4);
+}
+
+function main(): void {
+    clone_bytes(Name(`x`), Name(`y`));
+}

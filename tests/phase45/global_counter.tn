@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 45 increment 2: a top-level `let` is program storage, mutated from a
+// function and read back.
+
+let counter: i32 = 0;
+
+function bump(): void {
+    counter += 1;
+}
+
+function main(): void {
+    bump();
+    bump();
+    print(counter);
+}

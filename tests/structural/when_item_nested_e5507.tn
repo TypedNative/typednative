@@ -1,0 +1,21 @@
+//@ compile-fail
+// Phase 55 \u00a72.2 item 5: an item-level block may not contribute another one.
+when (true) {
+    when (true) { //~ ERROR E5507
+        function g(): i32 {
+            return 1;
+        }
+    } else {
+        function g(): i32 {
+            return 2;
+        }
+    }
+} else {
+    function g(): i32 {
+        return 3;
+    }
+}
+
+function main(): void {
+    println(g());
+}

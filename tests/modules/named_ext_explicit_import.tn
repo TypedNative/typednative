@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 48 I2: explicitly importing the named exported extension activates
+// receiver-dot lookup (`c.bumped()`).
+import named_ext_owner;
+import named_ext_owner.Counter;
+import named_ext_owner.CounterMath;
+
+function main(): void {
+    let c = Counter(41);
+    print(c.bumped());
+}

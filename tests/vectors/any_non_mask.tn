@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3003
+// Phase 31 §4 (`any(mask)`) / §9.5 line 125: `mask<N>` is consumed by
+// `select`/`any`/`all`/`none`. `any` on a non-mask used to be accepted and
+// silently produced `false` on LLVM (a wrong answer, not a diagnostic).
+
+function main(): void {
+    print(any(1));
+}

@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E2501
+// Phase 50 I2 §3.2: a type that claims `implements Comparable` must supply the
+// required `compare` method (reusing Phase 24's conformance diagnostics).
+
+import core.cmp;
+
+struct K {
+    x: i32,
+}
+
+K implements cmp.Comparable {
+}
+
+function main(): void {
+}

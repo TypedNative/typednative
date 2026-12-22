@@ -1,0 +1,28 @@
+//@ run-pass
+// A41-02 (phase-41 §6.3/§9.3, P41.6.1): `RawColumn<T>::push` consumes a
+// non-`Copy` value. Pushing a `Handle` (which has a destructor) into a column that
+// already holds one gives `len() == 2` and the two ids `1` and `2`; the column does
+// not drop its elements, so no destructor runs (a `col.push(v)` that copied instead
+// of moving would be invisible here, which is why `column_set_move_use_bad.tn`
+// pins the move with E0801).
+
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let col = Handle.allocate(1);
+    col.set(0, Handle(1));
+    let col2 = col.push(Handle(2));
+    print(col2.len());
+    print(col2.get(0).id);
+    print(col2.get(1).id);
+}

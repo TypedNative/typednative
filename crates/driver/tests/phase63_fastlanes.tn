@@ -1,0 +1,154 @@
+import alloc.array;
+import core.result;
+import std.archive;
+
+function round_trip(read data: Slice<i64>): i32 {
+    let limits = archive.Limits.default();
+    let wire = try archive.pack_i64(data, limits) else { return 1; };
+    let size = wrapping_cast<u64>(data.len()) * 8;
+    let decoded = try archive.unpack_i64(wire.slice(), limits.max_output_bytes(size)) else { return 2; };
+    if (decoded.len() != data.len()) { return 3; }
+    for i of 0..data.len() {
+        if (decoded.slice()[i] != data[i]) { return 4; }
+    }
+    let total = wrapping_cast<u64>(wire.len());
+    if (total == 0) { return 5; }
+    let exact = try archive.pack_i64(data, limits.max_output_bytes(total)) else { return 6; };
+    if (exact.len() != wire.len()) { return 7; }
+    for i of 0..wire.len() {
+        if (wire.slice()[i] != exact.slice()[i]) { return 8; }
+    }
+    match (archive.pack_i64(data, limits.max_output_bytes(total - 1))) {
+        Ok(_) => { return 9; },
+        Err(e) => { match (e) { .OutputLimit => { }, _ => { return 10; }, } },
+    }
+    if (size != 0) {
+        match (archive.unpack_i64(wire.slice(), limits.max_output_bytes(size - 1))) {
+            Ok(_) => { return 11; },
+            Err(e) => { match (e) { .OutputLimit => { }, _ => { return 12; }, } },
+        }
+    }
+    return 0;
+}
+
+function boundaries(): i32 {
+    let data = array.Array<i64>.new();
+    for i of 0..2049 {
+        // Full blocks use different signed bases and widths. The final
+        // singleton tests the constant-block path after two packed blocks.
+        let value: i64 = wrapping_cast<i64>((i * 37) % 31) - 15;
+        if (i >= 1024) { value = 9223372036854775807 - wrapping_cast<i64>(i % 257); }
+        data.push(value);
+    }
+    let sizes: [usize; 12] = [0, 1, 15, 16, 17, 63, 127, 1023, 1024, 1025, 2048, 2049];
+    for i of 0..12 {
+        let code = round_trip(data.slice()[0..sizes[i]]);
+        if (code != 0) { return code; }
+    }
+    return 0;
+}
+
+function layout(): i32 {
+    let limits = archive.Limits.default();
+    let data = array.Array<i64>.new();
+    data.resize(1024, -9);
+    let constant = try archive.pack_i64(data.slice(), limits) else { return 20; };
+    if (constant.len() >= 128) { return 21; }
+    let code = round_trip(data.slice());
+    if (code != 0) { return code; }
+
+    // A one-bit block adds exactly sixteen 64-bit words to the metadata.
+    // Exercise all lanes and nonconsecutive row groups.
+    // Lane k sets bit (k mod 8) in its first byte. Groups 1 and 4
+    // trade places in the transpose.
+    let write values = data.slice_mut();
+    for i of 0..16 {
+        values[i + 128 * (i % 8)] = -8;
+        values[i + 16] = -8;
+        values[i + 64 + 128] = -8;
+    }
+    match (archive.unpack_f64(constant.slice(), limits)) {
+        Ok(_) => { return 45; },
+        Err(e) => { if (!(e is .InvalidFormat)) { return 46; } },
+    }
+    let narrow = try archive.pack_i64(data.slice(), limits) else { return 22; };
+    if (narrow.len() != constant.len() + 128) { return 23; }
+    // Search independently of the outer envelope's header and CRC size.
+    // Each LE64 word must have bytes [1 << (lane % 8), 2, 0, 0, 1, 0, 0, 0].
+    let first: [u8; 8] = [1,2,4,8,16,32,64,128];
+    let found = false;
+    let payload = narrow.slice();
+    for start of 0..(payload.len() - 127) {
+        let valid = true;
+        for lane of 0..16 {
+            let at = start + 8 * lane;
+            if (payload[at] != first[lane % 8] || payload[at+1] != 2 ||
+                payload[at+2] != 0 || payload[at+3] != 0 || payload[at+4] != 1 ||
+                payload[at+5] != 0 || payload[at+6] != 0 || payload[at+7] != 0) {
+                valid = false;
+            }
+        }
+        if (valid) { found = true; }
+    }
+    if (!found) { return 26; }
+    code = round_trip(data.slice());
+    if (code != 0) { return code; }
+
+    // The unsigned span is UINT64_MAX. Neither subtraction nor a shift
+    // by 64 may be evaluated as signed arithmetic.
+    let write extremes = data.slice_mut();
+    extremes[0] = -9223372036854775807 - 1;
+    extremes[1023] = 9223372036854775807;
+    let wide = try archive.pack_i64(data.slice(), limits) else { return 24; };
+    if (wide.len() != constant.len() + 8192) { return 25; }
+    return round_trip(data.slice());
+}
+
+function invalid(): i32 {
+    let limits = archive.Limits.default();
+    let data: [i64; 6] = [-9223372036854775807 - 1, -1, 0, 1, 2, 9223372036854775807];
+    let wire = try archive.pack_i64(data[..], limits) else { return 30; };
+    let n = wire.len();
+    match (archive.unpack_i64(wire.slice()[0..n-1], limits)) {
+        Ok(_) => { return 31; },
+        Err(_) => { },
+    }
+    let damaged = array.Array<u8>.new();
+    for i of 0..n {
+        let byte = wire.slice()[i];
+        if (i == n / 2) { byte = byte ^ 1; }
+        damaged.push(byte);
+    }
+    match (archive.unpack_i64(damaged.slice(), limits)) {
+        Ok(_) => { return 32; },
+        Err(_) => { },
+    }
+    let write restore = damaged.slice_mut();
+    restore[n / 2] = wire.slice()[n / 2];
+    damaged.push(0);
+    match (archive.unpack_i64(damaged.slice(), limits)) {
+        Ok(_) => { return 33; },
+        Err(_) => { },
+    }
+    let tiny = limits.max_working_bytes(0);
+    match (archive.pack_i64(data[..], tiny)) {
+        Ok(_) => { return 34; },
+        Err(e) => { match (e) { .MemoryLimit => { }, _ => { return 35; }, } },
+    }
+    match (archive.unpack_i64(wire.slice(), tiny)) {
+        Ok(_) => { return 36; },
+        Err(e) => { match (e) { .MemoryLimit => { }, _ => { return 37; }, } },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let code = boundaries();
+    if (code != 0) { return code; }
+    code = layout();
+    if (code != 0) { return code; }
+    code = invalid();
+    if (code != 0) { return code; }
+    print("ok");
+    return 0;
+}

@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I2): a generic interface
+// implemented by a generic class. Each instance's interface value carries the
+// itable of its own instantiation, so `Getter<i32>` and `Getter<bool>` read
+// their own field.
+
+interface Getter<T> {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): T;
+}
+
+class Box<T> {
+    v: T,
+}
+
+Box<T> implements Getter<T> {
+    function get(read self): T {
+        return self.v;
+    }
+}
+
+function main(): void {
+    let a: Getter<i32> = Box<i32>(7);
+    print(a.get());
+    let b: Getter<bool> = Box<bool>(true);
+    if (b.get()) {
+        print(1);
+    } else {
+        print(0);
+    }
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4704
+// Phase 47 §4.1 (increment G): `spawn` has no meaning of its own — its kind comes from
+// the nearest enclosing structured scope, the way `break` resolves to the nearest loop.
+// With no `concurrent` and no `parallel` region there is nothing to resolve to, and
+// there is deliberately no unscoped `spawn`, so it is E4704.
+function work(): void {
+    print(1);
+}
+
+function main(): void {
+    spawn work();
+}

@@ -1,0 +1,121 @@
+//@ run-pass
+//@ check-only: no main
+// Parses and resolves the surface examples from the design.
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+struct Vec3 {
+    x: f64,
+    y: f64,
+    z: f64,
+}
+
+struct File {
+    handle: i32,
+}
+
+struct State {
+    count: i32,
+}
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+enum IOError {
+    NotFound,
+    Denied,
+}
+
+enum Data {
+    Empty,
+    Payload(i32),
+}
+
+function process(read value: Token): void {}
+function consume(move value: User): void { value.age = 1; }
+// A `read` parameter is borrowed and cannot be returned (E2510), so `pop` answers `none`.
+function pop(read queue: Token): Token? { return none; }
+function findUser(id: i32, move user: User): User? { return user; }
+function load(path: string): Result<Data, IOError> { return Ok(Data.Empty); }
+function close(move file: File): void {}
+function use_data(value: Data): void {}
+function use_error(error: IOError): void {}
+
+function greet(read user: User): string {
+    return `Hello ${user.name}`;
+}
+
+function inspect(read value: Vec3): void {}
+
+function rename(write user: User, move name: string): void {
+    user.name = name;
+}
+
+function consume_file(move file: File): void {
+    close(move file);
+}
+
+function loops(values: [i32], write users: [User], queue: Token) {
+    let total = 0;
+    for value of values {
+        total += value;
+    }
+    for write user of users {
+        user.age = 1;
+    }
+    for index in values {
+        print(index);
+    }
+    let n = 0;
+    while (true) {
+        if (n > 10) {
+            break;
+        }
+        n += 1;
+    }
+    while (n > 0) {
+        n -= 1;
+    }
+    while (let item = pop(queue)) {
+        process(item);
+    }
+    let range = 0..10;
+    let slice = values[0..n];
+    let g = () => {
+        return 1;
+    };
+}
+
+function conditional(user: User?, data: Data) {
+    if (let found = user) {
+        print(greet(found));
+    }
+    if (let write editor = user) {
+        editor.name = "Daniel";
+    }
+    if (let Ok(payload) = load("data.bin")) {
+        use_data(payload);
+    } else if (let Err(error) = load("data.bin")) {
+        use_error(error);
+    }
+}
+
+function errors(): Result<Data, IOError> {
+    let data = try load("data.bin") else return;
+    let managed state = State(0);
+    let managed read view = state;
+    return Ok(data);
+}
+
+function main(): void {
+    let user = User("Ada", 36);
+    print(greet(user));
+    print("|");
+    rename(user, "Grace");
+    print(greet(user));
+}

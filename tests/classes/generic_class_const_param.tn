@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 22 class monomorphization C5d (A08-07): a const parameter makes a class
+// generic; each const argument is its own instance (E2205 is retired).
+
+class Buf<const N: usize> {
+    len: usize,
+}
+
+function main(): void {
+    let a = Buf<3>(3);
+    let b = Buf<4>(4);
+    print(a.len);
+    print(b.len);
+}

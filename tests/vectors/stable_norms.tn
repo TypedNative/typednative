@@ -1,0 +1,28 @@
+//@ run-pass
+
+function large(): vec3 {
+    print("V");
+    return vec3(3.0e30, 4.0e30, 0.0);
+}
+
+function main(): void {
+    let tiny = vec3(3.0e-30, -4.0e-30, 0.0);
+    print(abs(length(large()) / 5.0e30 - 1.0) < 0.00001);
+    print(abs(length(tiny) / 5.0e-30 - 1.0) < 0.00001);
+    print(abs(normalize(large()).x - 0.6) < 0.00001);
+    print(abs(normalize(tiny).y + 0.8) < 0.00001);
+    print(abs(normalize_or_zero(large()).x - 0.6) < 0.00001);
+    let zero = vec3(0.0);
+    print(length(zero) == 0.0);
+    print(normalize(zero).x != normalize(zero).x);
+    print(normalize_or_zero(zero) == zero);
+    let inf = large().x / zero.x;
+    let nan = inf - inf;
+    print(normalize_or_zero(vec3(1.0, inf, 2.0)) == zero);
+    print(normalize_or_zero(vec3(nan, 2.0, 1.0)) == zero);
+    print(normalize_or_zero(vec3(3.0e38)).x > 0.57);
+    let wide = vec<f64, 2>(3.0e280, 4.0e280);
+    print(abs(length(wide) / 5.0e280 - 1.0) < 1.0e-12);
+    let small = vec<f64, 2>(3.0e-280, 4.0e-280);
+    print(abs(normalize_or_zero(small).y - 0.8) < 1.0e-12);
+}

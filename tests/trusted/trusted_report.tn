@@ -1,0 +1,15 @@
+//@ run-pass
+//@ compile-flags: --trusted-report
+//@ expect-stdout: trusted f
+//@ expect-stdout: trusted g
+trusted function f(): i32 {
+    return 1;
+}
+
+trusted function g(): i32 {
+    return 2;
+}
+
+function main(): void {
+    print(f() + g());
+}

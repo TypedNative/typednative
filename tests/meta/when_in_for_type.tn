@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 42 Layer A: `when` inside `for type` — the loop variable is bound to
+// each concrete element while the body is unrolled.
+
+struct Big {
+    a: i64,
+    b: i64,
+}
+
+struct Tiny {
+    a: i32,
+}
+
+function classify_all(): void {
+    for type T of [i32, Big, Tiny] {
+        when (T.Size <= 8) {
+            print(1);
+        } else {
+            print(2);
+        }
+    }
+}
+
+function main(): void {
+    classify_all();
+}

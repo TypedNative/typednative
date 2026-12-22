@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 41 P41.3.9 (A41-01): `RawColumn<T>::set` consumes its value. A `Copy` element is
+// stored unchanged, and a freshly constructed `Handle(1)` temporary is moved into the
+// column. The column does not drop its elements, so `Handle` prints nothing here.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let nums = i32.allocate(2);
+    nums.set(0, 7);
+    print(nums.get(0));
+
+    let col = Handle.allocate(1);
+    col.set(0, Handle(1));
+    print(col.get(0).id);
+}

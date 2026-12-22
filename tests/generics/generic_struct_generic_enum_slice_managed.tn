@@ -1,0 +1,35 @@
+//@ run-pass
+// G19: a heap slice of a generic struct containing a generic enum with managed
+// payloads. The slice element stride must use the concrete instance layout; the
+// parametric layout undersized the buffer, so LLVM wrote past the allocation
+// (0xC0000374 heap corruption) and read the wrong element.
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+struct Wrap<T> {
+    value: Box<T>,
+}
+
+function make(move s: string): Wrap<string> {
+    return Wrap(Box.Full(s));
+}
+
+function main(): void {
+    let xs: [Wrap<string>] = [make("alpha"), make("beta"), make("gamma")];
+    let i = 0;
+    while (i < 1000) {
+        let junk: [Wrap<string>] = [make("junk-a"), make("junk-b")];
+        i = i + 1;
+    }
+    match (xs[0].value) {
+        .Full(s) => { print(s); },
+        _ => { print(-1); },
+    }
+    match (xs[2].value) {
+        .Full(s) => { print(s); },
+        _ => { print(-2); },
+    }
+}

@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0311
+// A46-01: a `bool` scrutinee is a finite domain; matching only `true` leaves
+// `false` uncovered.
+
+function bit(read b: bool): i32 {
+    match (b) {
+        true => { return 1; },
+    }
+    return 0;
+}
+
+function main(): void {
+    print(bit(true));
+}

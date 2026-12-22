@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 47 §21 (increment E): an accumulator is only ever combined into, so a
+// plain write that is not the declared combine is E4709.
+//~ ERROR E4709
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    let write lo: i32 = 0;
+    let write hi: i32 = 2;
+    parallel for i in lo..hi {
+        total = 5;
+    }
+    print(total);
+}

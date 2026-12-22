@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4007
+struct Empty {}
+
+trusted function f(e: Empty): void {
+    let x = Empty.raw_read(address_of(e));
+}
+
+function main(): void {}

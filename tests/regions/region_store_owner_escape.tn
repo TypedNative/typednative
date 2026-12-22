@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2101
+// RC-06 / A50-owning-storage-01: an owner allocated inside `region {}` lives in
+// the region's arena, so moving it out (`out = inner`) leaves `out` dangling
+// after the region exits. Phase 21 §5.5 rejects the escape.
+
+import alloc.array;
+
+function main(): i32 {
+    let write out = alloc.array.Array<i32>.new();
+    region {
+        let write inner = alloc.array.Array<i32>.new();
+        inner.push(7);
+        out = inner;
+    }
+    print(out.len());
+    return 0;
+}

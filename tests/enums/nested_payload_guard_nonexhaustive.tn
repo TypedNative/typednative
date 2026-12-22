@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0311
+// Phase 46 A46-11: a guarded arm never covers its variant, whatever its payload
+// pattern, so `.Pair(a, b) if a > 0` leaves `Pair` uncovered.
+
+enum Shape {
+    Pair(i32, i32),
+    Circle,
+}
+
+function f(read s: Shape): i32 {
+    match (s) {
+        .Pair(a, b) if a > 0 => { return a; },
+        .Circle => { return 0; },
+    }
+}
+
+function main(): void {
+    print(f(Shape.Circle));
+}

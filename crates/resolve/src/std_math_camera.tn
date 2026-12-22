@@ -1,0 +1,57 @@
+// Profiles are starting points. The clip-space conventions are independent.
+// SPEC-GAP: docs/status/phase-30.md#spec_gaps_found
+export enum GraphicsApi { DirectX, Vulkan, OpenGL }
+export enum Handedness { Left, Right }
+export enum DepthRange { ZeroToOne, NegativeOneToOne }
+export enum DepthMode { Forward, Reverse }
+export enum YFlip { Keep, InProjection, InViewport }
+
+export struct Camera {
+    handedness: Handedness,
+    depth_range: DepthRange,
+    depth_mode: DepthMode,
+    y_flip: YFlip,
+}
+
+export function camera(api: GraphicsApi): Camera {
+    match (api) {
+        .DirectX => { return Camera(Handedness.Left, DepthRange.ZeroToOne, DepthMode.Forward, YFlip.InViewport); },
+        .Vulkan => { return Camera(Handedness.Right, DepthRange.ZeroToOne, DepthMode.Forward, YFlip.InProjection); },
+        .OpenGL => { return Camera(Handedness.Right, DepthRange.NegativeOneToOne, DepthMode.Forward, YFlip.Keep); },
+    }
+}
+
+function camera_left(read c: Camera): bool {
+    match (c.handedness) {
+        .Left => { return true; },
+        .Right => { return false; },
+    }
+}
+
+function camera_zero_to_one(read c: Camera): bool {
+    match (c.depth_range) {
+        .ZeroToOne => { return true; },
+        .NegativeOneToOne => { return false; },
+    }
+}
+
+function camera_reversed(read c: Camera): bool {
+    match (c.depth_mode) {
+        .Forward => { return false; },
+        .Reverse => { return true; },
+    }
+}
+
+function camera_flip_projection(read c: Camera): bool {
+    match (c.y_flip) {
+        .InProjection => { return true; },
+        _ => { return false; },
+    }
+}
+
+function camera_flip_viewport(read c: Camera): bool {
+    match (c.y_flip) {
+        .InViewport => { return true; },
+        _ => { return false; },
+    }
+}

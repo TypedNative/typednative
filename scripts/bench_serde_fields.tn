@@ -1,0 +1,81 @@
+// -O2 --no-gc. Closed schema with no duplicate keys or escape work.
+// Direct output is an experimental lower bound, not a generic encoder.
+import alloc.array;
+import alloc.string as s;
+import core.mem;
+import std.json as json;
+import std.time;
+
+@derive(Json)
+struct Row { a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool }
+
+function boolean(write out: s.String, value: bool): void {
+    if (value) { out.push_str(s.string_view("true")); }
+    else { out.push_str(s.string_view("false")); }
+}
+
+function direct(write out: s.String, read row: Row): void {
+    out.clear();
+    out.push_str(s.string_view("{\"a\":")); boolean(write out, row.a);
+    out.push_str(s.string_view(",\"b\":")); boolean(write out, row.b);
+    out.push_str(s.string_view(",\"c\":")); boolean(write out, row.c);
+    out.push_str(s.string_view(",\"d\":")); boolean(write out, row.d);
+    out.push_str(s.string_view(",\"e\":")); boolean(write out, row.e);
+    out.push_str(s.string_view(",\"f\":")); boolean(write out, row.f);
+    out.push_str(s.string_view(",\"g\":")); boolean(write out, row.g);
+    out.push_str(s.string_view(",\"h\":")); boolean(write out, row.h);
+    out.push_str(s.string_view("}"));
+}
+
+function main(): i32 {
+    let row = Row(true, false, true, false, true, false, true, false);
+    let tree = json.to_value<Row>(row);
+    let names = array.Array<string>.new();
+    names.push("a");
+    names.push("b");
+    names.push("c");
+    names.push("d");
+    names.push("e");
+    names.push("f");
+    names.push("g");
+    names.push("h");
+    let plan = try json.plan_fields(names) else { return 1; };
+    let out = s.String.with_capacity(128);
+    let reference = try json.encode<Row>(row) else { return 2; };
+    direct(write out, row);
+    if (!reference.as_slice().equals(out.as_slice())) { return 3; }
+    for mode of 0..5 {
+        let before = mem.alloc_count();
+        let start = time.Instant.now();
+        let total: usize = 0;
+        for iteration of 0..20000 {
+            if (mode == 0) {
+                for name of names.slice() {
+                    let bit = try json.required_field<bool>(tree, name) else { return 4; };
+                    if (bit) { total += 1; }
+                }
+            } else if (mode == 1) {
+                let selected = try json.select_fields(plan, tree) else { return 5; };
+                for i of 0..names.len() {
+                    let bit = try json.selected_required<bool>(plan, selected, tree, i) else { return 6; };
+                    if (bit) { total += 1; }
+                }
+            } else if (mode == 2) {
+                let text = try json.encode<Row>(row) else { return 7; };
+                total += text.len();
+            } else if (mode == 3) {
+                try json.stringify_into(write out, tree) else { return 8; };
+                total += out.len();
+            } else {
+                direct(write out, row);
+                total += out.len();
+            }
+        }
+        let ns = start.elapsed().as_nanos();
+        let allocated = mem.alloc_count() - before;
+        if (mode < 2 && total != 80000) { return 9; }
+        if (mode >= 2 && total != reference.len() * 20000) { return 10; }
+        print(mode); print(" ns="); print(ns); print(" alloc="); println(allocated);
+    }
+    return 0;
+}

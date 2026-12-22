@@ -1,0 +1,31 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+//@ compile-flags: -O2
+// Phase 18 §5.3/P18.3.u5 (A18-03, RC-07): a global (program storage) that holds
+// a heap value is a GC root. `g` is assigned a fresh heap string at runtime;
+// `churn` then allocates same-size strings with different bytes, so a buffer the
+// collector freed is reused and overwritten. Without a global root the C backend
+// prints the reused `B`s instead of the original `A`s. Output: 40 `A`s, `2000`,
+// 40 `A`s.
+
+let g: string = undefined;
+
+function churn(n: i32): i32 {
+    let total = 0;
+    let i = 0;
+    while (i < n) {
+        let s = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB".clone();
+        total = total + 1;
+        i = i + 1;
+    }
+    return total;
+}
+
+function main(): void {
+    g = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".clone();
+    let x = churn(2000);
+    print(g);
+    print(x);
+    let owned = move g;
+    print(owned);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E1001
+// Phase 11 (A11-03): a field store through the owner while the read access is
+// still live (its last use is after the store) is the same conflict.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    s.x = 5;
+    print(r.x);
+}

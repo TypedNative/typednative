@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4925
+// Phase 49 rev 19 addendum (E4925): a bodyful extern(C) definition named `main`
+// would define the C entry symbol a second time. It used to fail in clang (E0803).
+extern(C) function main(): void { }

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0314
+
+struct Box { value: u8, }
+
+function main(): void {
+    static let BAD: Box = Box(255 + 1);
+    print(BAD.value);
+}

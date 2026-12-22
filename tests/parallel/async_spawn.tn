@@ -1,0 +1,4 @@
+//@ run-pass
+import core.task.yield_now;
+async function work(x: i32): void { print(x); await yield_now(); print(x + 10); }
+function main(): void { concurrent { spawn work(1); spawn work(2); print(0); } println(9); }

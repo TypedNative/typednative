@@ -1,0 +1,23 @@
+//@ compile-fail
+// Phase 09 §5.6 / A09-09 non-regression: one branch moves `x`, the other does
+// not, so the join is genuinely `MaybeMoved` and the use after the block stays
+// E0803 - it must not become E0801. The condition is a local, not a constant: `if (true)` is a
+// static `if` (Phase 03 §5.12), whose selected arm always runs, so there the move is definite. (S17: `x` is a struct with a destructor,
+// because `string` is `Copyable` now.)
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    let x = Handle(1);
+    let go = true;
+    if (go) {
+        let y = x;
+        print(y);
+    }
+    print(x); //~ ERROR E0803
+}

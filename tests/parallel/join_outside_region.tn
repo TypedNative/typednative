@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4708
+// Phase 47 §24 (increment G): `join;` is a `parallel` region's phase boundary, so the
+// MVP restriction requires it to be a statically unambiguous statement *directly
+// associated* with the region. Outside any region there is nothing to phase, which is
+// E4708.
+function main(): void {
+    join;
+}

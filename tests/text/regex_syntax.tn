@@ -1,0 +1,43 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function main(): i32 {
+    if (!detects("^\\x41\\u00E9\\x{1F469}\\u{1F4A1}$", "Aé👩💡", true)) { return 1; }
+    if (!detects("^[\\u{41}-\\x5A]+$", "AZ", true)) { return 2; }
+    if (!detects("^\\N{latin capital letter a}\\N{HANGUL SYLLABLE GA}\\N{CJK UNIFIED IDEOGRAPH-4E00}$", "A가一", true)) { return 3; }
+    if (!detects("^\\N{LF}$", "\n", true)) { return 4; }
+    if (!detects("^\\Q[a].+\\E?$", "[a].++", false) ||
+        !detects("^\\Q[a].+\\E?$", "[a].", true)) { return 5; }
+    if (!detects("^\\Q\\d.*\\E$", "\\d.*", true) || !detects("^[\\Q]-\\E]+$", "]-", true)) { return 6; }
+    if (!detects("(?x)^ A # ignore ( and [\n B \\  [ #] $", "AB #", true)) { return 7; }
+    if (!detects("(?x)^a (?-x: b ) c$", "a b c", true) || !detects("(?x)^a (?-x: b ) c$", "abc", false)) { return 8; }
+    if (!detects("(?x)^\\Q a# \\E$", " a# ", true)) { return 9; }
+    if (!detects("(?mR)^b$", "a\r\nb\r\nc", true) || !detects("(?mR)^.$", "a\r\n", true)) { return 10; }
+    if (detects("(?mR)^\\n", "\r\n", true) || !detects("(?R)^.$", "\r", false)) { return 11; }
+    if (!detects("^\\p{Block=Basic_Latin}\\p{Age=1.1}$", "Aé", true) ||
+        !detects("^\\p{Age=1.1}$", "💡", false)) { return 12; }
+    match (re.compile("é\n\\x{D800}")) {
+        Err(e) => {
+            if (e.offset != 3 || e.line != 2 || e.column != 1) { return 13; }
+            match (e.kind) { .InvalidEscape => {}, _ => { return 14; } }
+        },
+        _ => { return 15; },
+    }
+    match (re.compile("\\N{NOT A CHARACTER NAME}")) {
+        Err(e) => { if (e.offset != 0) { return 16; } },
+        _ => { return 17; },
+    }
+    if (!detects("(?mR)^(?>b)$", "a\r\nb\rc", true) ||
+        detects("(?mR)^(?>\\n)", "\r\n", true)) { return 18; }
+    if (!detects("(?sR)^.$", "\r", true) ||
+        !detects("(?x)^a # comment\n +$", "aaa", true)) { return 19; }
+    print(1);
+    return 0;
+}

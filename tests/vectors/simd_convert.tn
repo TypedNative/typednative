@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 34: element widening/narrowing conversions on scalars and SIMD values.
+
+function main(): void {
+    let a = simd(1, 2, 3, 4);
+    let b = widen(a);
+    print(b[0]);
+    print(b[3]);
+
+    let c = narrow(b);
+    print(c[2]);
+
+    let f = simd(1.5, 2.5);
+    let g = narrow(f);
+    print(g[0]);
+    print(g[1]);
+
+    let s = widen(g);
+    print(s[0]);
+
+    print(widen(narrow(3.5)));
+}

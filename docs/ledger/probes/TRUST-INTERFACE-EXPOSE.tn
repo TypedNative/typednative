@@ -1,0 +1,14 @@
+interface Protected {
+    @trusted_access
+    function release(read self): void;
+}
+interface Public { function release(read self): void; }
+struct Resource { value: i32 }
+Resource implements Protected {
+    @trusted_access
+    trusted function release(read self): void {}
+}
+Resource implements Public {}
+interface Default { function release(read self): void {} }
+Resource implements Default {}
+function main(): void {}

@@ -1,0 +1,92 @@
+import alloc.array;
+import std.locale as locale;
+import alloc.string as text;
+
+function record(write ranges: array.Array<locale.SegmentRange>, span: locale.SegmentRange): locale.SegmentAction {
+    ranges.push(span);
+    return locale.SegmentAction.Continue;
+}
+
+function compare_ranges(read br: locale.Locale, input: string, mode: locale.Segmentation): i32 {
+    let view = text.string_view(input);
+    let parts = try br.segments_slice(view, mode) else { return 50; };
+    let ranges = array.Array<locale.SegmentRange>.new();
+    try br.visit_segments(input, mode, write ranges,
+        (write out: array.Array<locale.SegmentRange>, span: locale.SegmentRange) => record(write out, span)) else { return 51; };
+    if (ranges.len() != parts.len()) { return 52; }
+    let end: usize = 0;
+    for i of 0..ranges.len() {
+        let span = ranges.slice()[i];
+        if (span.start < end || span.start >= span.end) { return 53; }
+        let part = try view.slice(span.start, span.end) else { return 54; };
+        if (!part.equals(parts.slice()[i].as_slice())) { return 55; }
+        if ((mode is .Sentences) && span.start != end) { return 56; }
+        end = span.end;
+    }
+    if ((mode is .Sentences) && end != view.len()) { return 57; }
+    return 0;
+}
+
+function incremental(read br: locale.Locale): i32 {
+    for input of ["", "!!! ", "Olá! Tudo bem?", "Olá, ภาษาไทย!", "é 42 👩‍💻. Fim!\r\n", "a\u{0}b"] {
+        for mode of [locale.Segmentation.Words, locale.Segmentation.Sentences] {
+            let check = compare_ranges(br, input, mode);
+            if (check != 0) { return check; }
+        }
+    }
+    let source: text.String = "xOlá, ภาษาไทย!";
+    let view = try source.as_slice().slice(1, source.len()) else { return 60; };
+    let ranges = array.Array<locale.SegmentRange>.new();
+    try br.visit_segments_slice(view, .Words, write ranges,
+        (write out: array.Array<locale.SegmentRange>, span: locale.SegmentRange) => record(write out, span)) else { return 61; };
+    if (ranges.len() != 3) { return 62; }
+    let spans = ranges.slice();
+    if (spans[0].start != 0 || spans[0].end != 4 ||
+        spans[1].start != 6 || spans[1].end != 18 ||
+        spans[2].start != 18 || spans[2].end != 27) { return 63; }
+    for i of 0..32 {
+        let total: usize = 0;
+        try br.visit_segments("Olá! Tudo bem?", .Sentences, write total,
+            (write sum: usize, span: locale.SegmentRange) => {
+                sum = sum + span.end - span.start;
+                return locale.SegmentAction.Stop;
+            }) else { return 64; };
+        if (total != 6) { return 65; }
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let check = incremental(br);
+    if (check != 0) { return check; }
+    let sentences = try br.segments("Olá! Tudo bem?", .Sentences) else { return 41; };
+    if (sentences.len() != 2 || !sentences.slice()[1].as_slice().equals(text.string_view("Tudo bem?"))) { return 42; }
+    let words = try br.segments("Olá, ภาษาไทย!", .Words) else { return 43; };
+    if (words.len() != 3 || !words.slice()[2].as_slice().equals(text.string_view("ไทย"))) { return 44; }
+    let es = locale.format(.EsES);
+    let base = br.collation(.Base);
+    let accents = br.collation(.Accent);
+    let c1 = try br.compare("ábaco", "zebra") else { return 1; };
+    match (c1) { .Less => {}, _ => { return 1; } }
+    let c2 = try br.compare("é", "é") else { return 2; };
+    match (c2) { .Equal => {}, _ => { return 2; } }
+    let c3 = try base.compare("AÇÚCAR", "acucar") else { return 3; };
+    match (c3) { .Equal => {}, _ => { return 3; } }
+    let c4 = try accents.compare("CAFE", "café") else { return 4; };
+    match (c4) { .Less => {}, _ => { return 4; } }
+    let c5 = try accents.compare("CAFÉ", "café") else { return 5; };
+    match (c5) { .Equal => {}, _ => { return 5; } }
+    let c6 = try br.compare("café", "CAFÉ") else { return 6; };
+    match (c6) { .Less => {}, _ => { return 6; } }
+    let c7 = try es.collation(.Base).compare("ñ", "nz") else { return 7; };
+    match (c7) { .Greater => {}, _ => { return 7; } }
+    let c8 = try base.compare("ñ", "n") else { return 8; };
+    match (c8) { .Equal => {}, _ => { return 8; } }
+    let c9 = try br.compare_slice(text.string_view(""), text.string_view("a")) else { return 9; };
+    match (c9) { .Less => {}, _ => { return 9; } }
+    let c10 = try base.without_grouping().compare("Ä", "a") else { return 10; };
+    match (c10) { .Equal => {}, _ => { return 10; } }
+    if (es.tag() != "es-ES") { return 11; }
+    return 0;
+}

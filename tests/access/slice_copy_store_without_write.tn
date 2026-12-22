@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 4 (matrix): a copy of a `write` view is a `read` view, so a store through it is E1001 (store through a non-write binding).
+function f(write buffer: Slice<u8>): void {
+    let c = buffer; //~ ERROR E1001
+    c[0] = 1;
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    f(x);
+}

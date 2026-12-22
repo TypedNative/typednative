@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4506
+// Phase 45 rev 14 (G12): a program-storage field write lowers as
+// read-modify-write — one load plus one store for this single statement —
+// so an active `write` region over the same storage reports E4506 once
+// for the operation. The exact count is pinned by the `mir_access` unit
+// test `field_write_in_write_region_reports_e4506_once`.
+
+struct P { v: i32, w: i32, }
+
+let g = P(0, 0);
+
+function main(): void {
+    let write h = g;
+    g.v = 1;
+    print(h.v);
+}

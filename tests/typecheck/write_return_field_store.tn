@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 41 rev 13 / E4110 (BLK-3 slice 1): `UniquePtr<T>.deref_write` returns a place, so a
+// field store through a `let write` binding of it is accepted and reaches the owner (see
+// `tests/layers/write_place_store.tn`); the same store written on the call result itself is
+// refused - the place is bound with `let write`, never used as a value.
+import alloc.unique;
+
+struct Pt {
+    x: i32,
+}
+
+function main(): i32 {
+    let write u = alloc.unique.UniquePtr<Pt>.new(Pt(1));
+    let write r = u.deref_write();
+    r.x = 5;
+    u.deref_write().x = 6; //~ ERROR E4110
+    return 0;
+}

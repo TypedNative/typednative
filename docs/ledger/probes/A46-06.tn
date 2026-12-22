@@ -1,0 +1,12 @@
+// A46-06: a structured enum variant (`Move { x: i32, y: i32 }`, phase 46 P46.2.u2). Open
+// outcome: rejects:E0002 (the declaration did not parse). Closed in rev 21: accepted; the
+// construction and pattern forms are fixtures in tests/enums/struct_variant_*.tn.
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function main(): i32 {
+    let s = Shape.Circle(3);
+    return 0;
+}

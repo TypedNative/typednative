@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: an argument to a `move` parameter consumes
+// the value.
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function take(move n: Fixed): i32 {
+    return n.v;
+}
+
+function main(): void {
+    let n = Fixed(1);
+    print(take(n));
+}

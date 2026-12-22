@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0201
+// Phase 45 increment 3: a local static is visible only within its enclosing
+// function; another function cannot name it.
+
+function owner(): void {
+    static let secret: i32 = 1;
+}
+
+function outsider(): void {
+    print(secret);
+}
+
+function main(): void {}

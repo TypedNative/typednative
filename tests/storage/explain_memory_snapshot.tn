@@ -1,0 +1,33 @@
+//@ run-pass
+//@ check-only: asserts the --explain-memory report, not program stdout
+//@ compile-flags: --explain-memory
+// A15-04 (phase-15 §5.5): the **complete** `--explain-memory` report for one
+// program, one entry per storage kind it reaches — a `Copy` scalar, a `string`,
+// a struct and a class handle — is pinned verbatim by
+// `crates/driver/tests/explain_memory.rs::the_explain_memory_report_is_a_stable_snapshot`.
+// The report is sorted by `(body path, substs fingerprint, local)` and prints the
+// five fields `type`/`access`/`location`/`lifetime`/`reason`, so a format change
+// or a changed reason fails the snapshot instead of drifting silently.
+
+struct P {
+    v: i32,
+}
+
+class C {
+    v: i32,
+}
+
+function make(): i32 {
+    let s = 7;
+    let m = `hi`;
+    let heap = P(1);
+    let handle = C(2);
+    print(m);
+    print(heap.v);
+    print(handle.v);
+    return s;
+}
+
+function main(): void {
+    print(make());
+}

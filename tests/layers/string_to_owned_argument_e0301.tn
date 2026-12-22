@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 03 section 5.11 item 6: only the annotated `let` converts implicitly; an argument is not an
+// implicit site in this slice, so a `string` where a `String` is expected stays a mismatch.
+import alloc.string;
+import alloc.string.String;
+
+function take(read s: String): usize {
+    return s.len();
+}
+
+function main(): void {
+    let named: string = "abc";
+    println(take(named));
+}

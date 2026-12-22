@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+import alloc.scratch;
+function main(): void {
+    let a = scratch.ArenaAllocator.new(128);
+    let b = a;
+    println(a.reserved()); //~ ERROR E0801
+    println(b.reserved());
+}

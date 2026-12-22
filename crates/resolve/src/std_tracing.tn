@@ -1,0 +1,159 @@
+// Contexts are values. There is no ambient span or implicit sink.
+import alloc.string as strings;
+import core.ops;
+import std.log as log;
+import std.rand as random;
+import std.time as time;
+
+export enum TraceError { EmptyName, RandomUnavailable }
+
+// Write complete words, including leading zeroes. Every initialized byte
+// is an ASCII hex digit and copy_utf8 owns the result before we return.
+trusted function hex_id(high: u64, low: u64, wide: bool): strings.String {
+    let bytes: [u8; 32] = [0; 32];
+    let length: usize = if (wide) { 32 } else { 16 };
+    let word = low;
+    for i of 0..length {
+        if (i == 16) { word = high; }
+        let digit = wrapping_cast<u8>(word & 15);
+        bytes[length - 1 - i] = if (digit < 10) { 48 + digit } else { 87 + digit };
+        word = word >> 4;
+    }
+    return strings.copy_utf8(Ptr<u8>.from_address(address_of(bytes)), length);
+}
+
+@trusted_access
+export struct Context {
+    high: u64,
+    low: u64,
+    current: u64,
+    parent: u64,
+    sampled: bool,
+
+    function is_sampled(read self): bool { return self.sampled; }
+
+    function traceparent(read self): strings.String {
+        let out = strings.string_view("00-").to_string();
+        let trace = self.trace_id();
+        let span = self.span_id();
+        out.push_str(trace.as_slice());
+        out.push_str(strings.string_view("-"));
+        out.push_str(span.as_slice());
+        if (self.sampled) { out.push_str(strings.string_view("-01")); }
+        else { out.push_str(strings.string_view("-00")); }
+        return out;
+    }
+
+    function trace_id(read self): strings.String { return hex_id(self.high, self.low, true); }
+    function span_id(read self): strings.String { return hex_id(0, self.current, false); }
+    function parent_span_id(read self): strings.String? {
+        if (self.parent == 0) { return none; }
+        return hex_id(0, self.parent, false);
+    }
+
+    function child(read self, name: string): Result<Span, TraceError> {
+        if (name == "") { return Err(TraceError.EmptyName); }
+        return begin(name, self.high, self.low, self.current, self.sampled);
+    }
+
+    function attach(read self, move entry: log.LogRecord): log.LogRecord {
+        let tagged = entry.put("trace_id", self.trace_id()).put("span_id", self.span_id());
+        if (self.parent == 0) { return move tagged; }
+        return tagged.put("parent_span_id", hex_id(0, self.parent, false));
+    }
+}
+
+@trusted_access
+export struct Span {
+    name: string,
+    ids: Context,
+    started: time.Instant,
+
+    function context(read self): Context { return self.ids; }
+
+    function child(read self, name: string): Result<Span, TraceError> {
+        return self.ids.child(name);
+    }
+
+    function finish(move self): FinishedSpan {
+        return FinishedSpan(self.name, self.ids, self.started.elapsed());
+    }
+}
+
+// The active handle is move-only. Abandoning it has no logging side effects.
+Span implements ops.Drop {
+    function drop(read self): void {}
+}
+
+@trusted_access
+export struct FinishedSpan {
+    name: string,
+    context: Context,
+    duration: time.Duration,
+
+    function sampled_record(read self): log.LogRecord? {
+        if (!self.context.is_sampled()) { return none; }
+        return self.record();
+    }
+
+    function record(read self): log.LogRecord {
+        let entry = log.message(self.name).named("span.finished").duration(self.duration);
+        return self.context.attach(move entry);
+    }
+}
+
+function random_word(): Result<u64, TraceError> {
+    let word = try random.system_u64() else { return Err(TraceError.RandomUnavailable); };
+    return Ok(word);
+}
+
+function begin(name: string, high: u64, low: u64, parent: u64, sampled: bool): Result<Span, TraceError> {
+    let id = try random_word() else return;
+    if (id == 0 || id == parent) { return Err(TraceError.RandomUnavailable); }
+    return Ok(Span(name, Context(high, low, id, parent, sampled), time.Instant.now()));
+}
+
+export enum Sampling { Always, Never, OneIn(u64) }
+
+export function start(name: string): Result<Span, TraceError> {
+    return start_with(name, .Always);
+}
+
+export function start_with(name: string, policy: Sampling): Result<Span, TraceError> {
+    if (name == "") { return Err(TraceError.EmptyName); }
+    let high = try random_word() else return;
+    let low = try random_word() else return;
+    if (high == 0 && low == 0) { return Err(TraceError.RandomUnavailable); }
+    let sampled = false;
+    match (policy) {
+        .Always => { sampled = true; },
+        .Never => {},
+        .OneIn(n) => { sampled = n != 0 && low % n == 0; },
+    }
+    return begin(name, high, low, 0, sampled);
+}
+
+// Strict version 00. Only the sampled flag is propagated. Never use a
+// remote trace ID as proof of identity or authority.
+function hex_word(read data: Slice<u8>, start: usize, n: usize): u64? {
+    let value: u64 = 0;
+    for i of start..start + n {
+        let c = data[i];
+        if (c >= 48 && c <= 57) { value = value * 16 + wrapping_cast<u64>(c - 48); }
+        else if (c >= 97 && c <= 102) { value = value * 16 + wrapping_cast<u64>(c - 87); }
+        else { return none; }
+    }
+    return value;
+}
+
+export function parse_traceparent(read header: strings.StringSlice): Context? {
+    let bytes = header.as_bytes();
+    if (bytes.len() != 55 || bytes[0] != 48 || bytes[1] != 48 ||
+        bytes[2] != 45 || bytes[35] != 45 || bytes[52] != 45) { return none; }
+    let high = try hex_word(bytes, 3, 16) else { return none; };
+    let low = try hex_word(bytes, 19, 16) else { return none; };
+    let span = try hex_word(bytes, 36, 16) else { return none; };
+    let flags = try hex_word(bytes, 53, 2) else { return none; };
+    if ((high == 0 && low == 0) || span == 0) { return none; }
+    return Context(high, low, span, 0, flags % 2 == 1);
+}

@@ -1,0 +1,4 @@
+//@ compile-fail
+//@ compile-flags: --json
+//~ ERROR E0001
+#

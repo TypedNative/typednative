@@ -1,0 +1,19 @@
+//@ run-pass
+// A31-06 (tuple form): a `mask<N>` tuple element is N bytes in memory (0 or 1,
+// alignment 1), like a struct field (spec P31.2.12a). Lane 4 of element 0 is at
+// byte offset 4; `size_of` agrees with the storage layout. An element store and an
+// element read convert between the bytes and the lanes.
+
+trusted function main(): i32 {
+    let write t = (simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0), 0x01020304);
+    let base = address_of(t);
+    print(Ptr<u8>.from_address(base + 4).raw_read());
+    print(size_of<(mask<9>, i32)>());
+    t.0 = simd(1, 2, 3, 4, 5, 6, 7, 8, 9) < simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let m = t.0;
+    print(any(m));
+    let u = (simd(1, 2, 3, 4) > simd(2, 2, 2, 2), 7);
+    print(any(u.0));
+    print(u.1);
+    return 0;
+}

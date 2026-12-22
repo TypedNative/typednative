@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E1001
+// A11-04 (true positive, loop): the write is in the loop body and the read is used after the
+// loop, so the read is live at the write.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 2) {
+        s.x = 5;
+        i = i + 1;
+    }
+    print(r.x);
+}

@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4910
+// Phase 49 §3.6: a bodyful definition's parameter is inbound; `Slice<u8>` is an
+// invariant-bearing inbound value.
+
+extern(C) function g(read s: [u8]): void { }
+
+function main(): void {}

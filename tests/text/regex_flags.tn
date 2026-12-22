@@ -1,0 +1,46 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+import alloc.string as strings;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function main(): i32 {
+    if (!detects("(?i)^café$", "CAFÉ", true)) { return 1; }
+    if (!detects("(?i)^[a-z]+$", "KſA", true)) { return 2; }
+    if (!detects("(?i)^Σ+$", "σςΣ", true)) { return 3; }
+    if (!detects("(?i)^straße$", "STRASSE", false)) { return 4; }
+    if (!detects("^(?i:é)a$", "Éa", true) || !detects("^(?i:é)a$", "ÉA", false)) { return 5; }
+    if (!detects("(?i)^a(?-i:b)c$", "AbC", true) || !detects("(?i)^a(?-i:b)c$", "ABC", false)) { return 6; }
+    if (!detects("^(?:(?i)a)b$", "Ab", true) || !detects("^(?:(?i)a)b$", "AB", false)) { return 7; }
+    if (!detects("^((?i:a)|b)$", "B", false) || !detects("^(?:(?i)a|b)$", "B", true)) { return 8; }
+    if (!detects("(?m)^b$", "a\nb\nc", true) || !detects("^b$", "a\nb\nc", false)) { return 9; }
+    if (!detects("(?m)\\Ab\\z", "a\nb\nc", false) || !detects("(?m)^b$", "b\r\n", false)) { return 10; }
+    if (!detects("(?s)^a.b$", "a\nb", true) || !detects("^a.b$", "a\nb", false)) { return 11; }
+    if (!detects("(?im-s:^a.$)", "z\nAb\nz", true) || !detects("(?s)^a(?-s:.)b$", "a\nb", false)) { return 12; }
+    if (!detects("(?i)^\\p{Lu}$", "é", true) || !detects("(?i)^\\P{Lu}$", "é", false)) { return 13; }
+    if (!detects("(?i)^[^a]$", "A", false) || !detects("(?i)^[\\P{Lu}0]$", "β", false)) { return 14; }
+    if (!detects("(?i)^\\w$", "K", false) || !detects("(?i)^[\\W]$", "K", true)) { return 15; }
+    let lines = try re.compile("(?m)^(?<line>.)$") else { return 16; };
+    let hits = try lines.find_all("a\né\nz") else { return 17; };
+    if (hits.len() != 3 || hits.slice()[1].span.start != 2 || hits.slice()[1].span.end != 4) { return 18; }
+    let replaced = try lines.replace_all("a\né\nz", "<$line>") else { return 19; };
+    if (!replaced.as_slice().equals(strings.string_view("<a>\n<é>\n<z>"))) { return 20; }
+    match (re.compile("é\n(?iy:a)")) {
+        Err(e) => {
+            if (e.offset != 6 || e.line != 2 || e.column != 4) { return 21; }
+            match (e.kind) { .InvalidFlag => {}, _ => { return 22; } }
+        },
+        _ => { return 23; },
+    }
+    match (re.compile("(?i)*")) {
+        Err(e) => { if (e.offset != 4) { return 24; } },
+        _ => { return 25; },
+    }
+    print(1);
+    return 0;
+}

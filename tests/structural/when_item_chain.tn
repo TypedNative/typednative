@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 55 \u00a72.2: the first `else when` whose predicate holds is selected, and
+// the final `else` is the fallback (never reached here).
+when (false) {
+    function selected(): i32 {
+        return 1;
+    }
+} else when (i32.Size == 4) {
+    function selected(): i32 {
+        return 2;
+    }
+} else {
+    function selected(): i32 {
+        return 3;
+    }
+}
+
+function main(): void {
+    println(selected());
+}

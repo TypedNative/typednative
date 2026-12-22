@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 46 rev 9: a malformed parenthesized conditional binding (the closing
+// `)` is missing) is rejected by the general parse errors, not an `E46xx`
+// code.
+//~ ERROR E0002
+function f(maybe: User?) {
+    if (let found = maybe {
+        consume(found);
+    }
+}

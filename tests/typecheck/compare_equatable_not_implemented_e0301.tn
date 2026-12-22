@@ -1,0 +1,24 @@
+//@ compile-fail
+//~ ERROR E0301
+// S18 (1/3), phase 50 rev 100: the rule keys on **conformance**, not on the name.
+// A struct whose `equals` comes from an `extension` has not implemented
+// `core.cmp.Equatable`, so `==` stays the operator-not-defined error.
+import core.cmp;
+
+struct Point {
+    x: i32,
+}
+
+extension Point {
+    function equals(read self, read other: Self): bool {
+        return self.x == other.x;
+    }
+}
+
+function main(): void {
+    let a = Point(1);
+    let b = Point(1);
+    if (a == b) { //~ ERROR E0301
+        print(1);
+    }
+}

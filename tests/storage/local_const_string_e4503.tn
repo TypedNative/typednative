@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 45 rev 19 (A45-04) refused `const` of a block-scope `string` with E4503
+// because the value was `NeedsDrop`. S17 (2026-11-12) makes it eligible: the
+// buffer is allocator-owned and the value owns nothing, so the initializer folds.
+
+function main(): void {
+    const S: string = "hi";
+    print(S);
+}

@@ -1,0 +1,30 @@
+//@ compile-fail
+//~ ERROR E9002
+// A06-06 (phase-45 increment 8, recorded limitation): a field store through
+// program storage lowers **one** field level. `g.inner = v` is a
+// `StoreField`-through-storage; the nested `g.inner.v = v` is not represented,
+// so the store is **refused** with E9002 rather than dropped (a dropped store is
+// a miscompile) — the diagnostic names the assignment target.
+//
+// Before A06-06 this refusal carried no label, which violated
+// `Handler::emit`'s invariant and surfaced as an **E9000 ICE** in a development
+// build; the code and its location are what this fixture pins.
+
+struct Inner {
+    v: i32,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+let g: Outer = Outer(Inner(1));
+
+function bump(): void {
+    g.inner.v = 3;
+}
+
+function main(): void {
+    bump();
+    print(g.inner.v);
+}

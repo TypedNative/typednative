@@ -1,0 +1,16 @@
+// Phase 25 class self-optional field (linked list) fails to compile on the C backend (E0702: unknown type name tn_opt_N).
+class Node {
+    v: i32,
+    next: Node?,
+}
+
+function main(): i32 {
+    let head: Node? = none;
+    let i = 0;
+    while (i < 3) {
+        head = Node(i, head);
+        i = i + 1;
+    }
+    print(i);
+    return 0;
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 54 §2.7 item 2 / rev 5, re-decided by S17 (2026-11-12): an element move
+// used to be refused because a `string` owns storage the drop elaboration
+// releases (Phase 16) - the E5408 test is `Copyable` **and** no drop glue. With
+// `string` a managed handle (`Copyable`, nothing to drop) copying an element out
+// of a slice is a copy, so the array stays usable. The refused form is now a
+// non-`Copyable` element (`element_move_rejected.tn`).
+function second(a: [string]): string {
+    let s = a[1];
+    return s;
+}
+
+function main(): void {
+    let data: [string] = ["alpha", "beta", "gamma"];
+    print(second(data));
+    print(data[2]);
+}

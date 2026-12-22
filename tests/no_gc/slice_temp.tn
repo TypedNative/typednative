@@ -1,0 +1,9 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (rev 9, level 1): a slice literal consumed by `len` or
+// indexing stays inside the statement; its buffer is released after the read
+// (the emitted-code assertion pins the `tn_alloc_desc`/`tn_dealloc` pair).
+function main(): void {
+    println([1, 2, 3].len());
+    println([4, 5, 6][2]);
+}

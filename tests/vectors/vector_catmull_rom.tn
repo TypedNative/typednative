@@ -1,0 +1,17 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    println(math.catmull_rom(0.0, 2.0, 4.0, 6.0, 0.25) == 2.5);
+    println(math.catmull_rom(0.0, 2.0, 4.0, 6.0, 1.5) == 5.0);
+    let a = vec2(-1.0, 1.0);
+    let b = vec2(0.0, 0.0);
+    let c = vec2(1.0, 1.0);
+    let d = vec2(2.0, 4.0);
+    println(math.catmull_rom(a, b, c, d, 0.5) == vec2(0.5, 0.25));
+    println(math.catmull_rom(a, b, c, d, vec2(1.0, 0.0)) == vec2(1.0, 0.0));
+    let h = math.F64_MAX;
+    println(math.catmull_rom(-h, -h, h, h, 0.5) == 0.0);
+    println(math.catmull_rom(h, h, h, h, 0.5) == h);
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 34: gather/scatter with per-lane indices (bounds-checked).
+
+function main(): void {
+    let xs = [10, 20, 30, 40, 50, 60];
+    let g = gather(xs, simd(5, 0, 3, 2));
+    print(g[0]);
+    print(g[1]);
+    print(g[2]);
+    print(g[3]);
+
+    scatter(xs, simd(0, 1, 2, 3), simd(7, 8, 9, 10));
+    for i in 0..6 {
+        print(xs[i]);
+    }
+}

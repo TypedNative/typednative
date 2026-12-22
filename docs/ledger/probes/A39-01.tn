@@ -1,0 +1,15 @@
+// A39-01 probe (regression guard): a tuple whose element carries an access qualifier
+// (`(i32, read Position)`, from a pack) is built from a literal of the inner type.
+// Fixed: a literal's rvalue element is accepted. `rejects:E0301` here would be a regression.
+// Spec P39.3.1: a tuple generated from a pack preserves access qualifiers.
+struct Bundle<...Ts> {
+    items: (i32, Ts...),
+}
+
+struct Position { x: i32 }
+
+function main(): i32 {
+    let b = Bundle<read Position>((0, Position(1)));
+    print(b.items.0);
+    return 0;
+}

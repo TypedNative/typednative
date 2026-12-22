@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4506
+import core.task;
+let counter: i32 = 0;
+function main(): void {
+    let read h = counter;
+    concurrent {
+        spawn { counter = 7; };
+        await task.yield_now();
+        println(h);
+    }
+}

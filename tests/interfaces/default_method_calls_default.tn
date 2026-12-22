@@ -1,0 +1,85 @@
+//@ run-pass
+// A default method whose body calls another default method of the same interface. The implementer
+// overrides neither (`Plain`), one (`Over`), and the receiver is a class, a generic struct, a bound
+// parameter and an interface value. Before, the monomorphized bound call looked only at the
+// implementer's own methods and failed with E9002 "unresolved bound method call".
+interface I {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function a(read self): i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function b(read self): i32 {
+        return self.a() + 1;
+    }
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function c(read self): i32 {
+        return self.b() + 10;
+    }
+}
+
+struct Plain {
+    n: i32,
+}
+
+Plain implements I {
+    function a(read self): i32 {
+        return self.n;
+    }
+}
+
+struct Over {
+    n: i32,
+}
+
+Over implements I {
+    function a(read self): i32 {
+        return self.n;
+    }
+    function b(read self): i32 {
+        return self.n * 100;
+    }
+}
+
+class Cls {
+    n: i32,
+}
+
+Cls implements I {
+    function a(read self): i32 {
+        return self.n;
+    }
+}
+
+struct Wrap<T> {
+    n: T,
+}
+
+Wrap<T> implements I {
+    function a(read self): i32 {
+        return 7;
+    }
+}
+
+function through_iface(read x: I): i32 {
+    return x.c();
+}
+
+function through_bound<T: I>(read x: T): i32 {
+    return x.c();
+}
+
+function main(): void {
+    let p = Plain(5);
+    let o = Over(5);
+    let k = Cls(5);
+    let w = Wrap<i32>(0);
+    print(p.c());
+    print(` `);
+    print(o.c());
+    print(` `);
+    print(k.c());
+    print(` `);
+    print(w.c());
+    print(` `);
+    print(through_iface(p));
+    print(` `);
+    print(through_bound(o));
+    print(` `);
+    println(through_bound(k));
+}

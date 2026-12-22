@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3003
+// Phase 30 rev 6 (A30-08, D2/RC-11): a `mat<T,R,C>` lane count `R·C` is at
+// most 64 (64 lanes is 512 B with an f64 element; `mat<f32,9,8>` is 72 lanes).
+
+function main(): void {
+    print(size_of<mat<f32, 9, 8>>());
+}

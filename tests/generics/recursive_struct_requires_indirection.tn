@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E2201
+// A22-08 (phase-22 §8): a recursive aggregate needs **indirection**. `T?` is an
+// inline optional value (phase-03 §5), not a pointer, so `Node<T>` with a
+// `next: Node<T>?` field contains itself by value and is rejected with **E2201**
+// ("recursive type has infinite size"). A linked list therefore stores its tail
+// behind `Ptr<Node<T>>`.
+
+struct Node<T> {
+    value: T,
+    next: Node<T>?,
+}
+
+function main(): void { }

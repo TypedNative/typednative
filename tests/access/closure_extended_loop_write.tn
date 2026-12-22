@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E1001
+// A11-04 (closure extension of a loop-carried region): `run` captures the `read` copy and runs
+// after the loop, so `r` stays live until that call. The write in the loop is inside that
+// extended region and must still be rejected.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    let run = () => {
+        print(r.x);
+    };
+    let i = 0;
+    while (i < 2) {
+        print(r.x);
+        s.x = 5;
+        i = i + 1;
+    }
+    run();
+}

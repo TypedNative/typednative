@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E1101
+// A `for write` nested inside a default `for...of` over the same collection is
+// a genuine in-loop read/write conflict: the outer read region and the inner
+// write region share live blocks (Phase 13 rev 2, G08). The loop-region fix
+// must not suppress real conflicts.
+
+struct User {
+    age: i32,
+}
+
+function f(users: [User]): void {
+    for user of users {
+        for write w of users {
+            w.age = 1;
+        }
+        print(user.age);
+    }
+}

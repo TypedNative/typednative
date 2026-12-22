@@ -1,0 +1,9 @@
+interface Hidden {
+    @trusted_access
+    trusted function release(read self): void {}
+}
+interface Open { function release(read self): void {} }
+struct Owner {}
+Owner implements Hidden, Open {}
+function invoke<T: Open>(read owner: T): void { owner.release(); }
+function main(): void {}

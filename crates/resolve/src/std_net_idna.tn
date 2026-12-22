@@ -1,0 +1,78 @@
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_idna_ascii(read name: usize, read length: i64, read ascii: usize): i64;
+
+@trusted_access
+export struct DomainName {
+    ace: net_text.String,
+
+    trusted function parse(name: string): Result<DomainName, NetError> {
+        return idna_parse(net_text.string_view(name), false);
+    }
+
+    trusted function as_ascii(read self): net_text.StringSlice {
+        return self.ace.as_slice();
+    }
+}
+
+internal trusted function parse_domain_for_origin(read name: net_text.StringSlice): Result<DomainName, NetError> {
+    return idna_parse(name, true);
+}
+
+trusted function idna_parse(read name: net_text.StringSlice, strip_root_dot: bool): Result<DomainName, NetError> {
+    let bytes = name.as_bytes();
+    if (bytes.len() == 0) { return Err(NetError.InvalidInput); }
+    let length = try try_cast<i64>(bytes.len()) else { return Err(NetError.InvalidInput); };
+    let output = array.Array<u8>.new();
+    let write index: usize = 0;
+    while (index < 254) { output.push(0); index = index + 1; }
+    let input = address_of(bytes[0]);
+    let view = output.slice();
+    let result = tn_net_idna_ascii(input, length, address_of(view[0]));
+    if (result < 0) { return Err(net_error(result)); }
+    let count = try try_cast<usize>(result) else { return Err(NetError.InvalidState); };
+    if (count == 0 || count > 254) { return Err(NetError.InvalidState); }
+    let converted = output.slice();
+    if (strip_root_dot && converted[count - 1] == 46) { count = count - 1; }
+    if (count == 0) { return Err(NetError.InvalidInput); }
+    let text = try net_text.StringSlice.from_utf8(converted[0..count]) else { return Err(NetError.InvalidState); };
+    return Ok(DomainName(text.to_string()));
+}
+
+export extension NetAuthorityResolveDomain for NetAuthority {
+    trusted function resolve_dns_domain(read self, read name: DomainName, port: u16, read options: DnsOptions): Result<array.Array<SocketAddr>, NetError> {
+        return self.resolve_dns_domain_configured(name, port, options, time.Deadline.never(), 0);
+    }
+    trusted function resolve_dns_domain_until(read self, read name: DomainName, port: u16, read options: DnsOptions, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return self.resolve_dns_domain_configured(name, port, options, deadline, 0);
+    }
+    trusted function resolve_dns_domain_cancellable(read self, read name: DomainName, port: u16, read options: DnsOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return self.resolve_dns_domain_configured(name, port, options, deadline, token.handle);
+    }
+    @trusted_access
+    trusted function resolve_dns_domain_configured(read self, read name: DomainName, port: u16, read options: DnsOptions, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+        let text = name.as_ascii();
+        let bytes = text.as_bytes();
+        let size = try try_cast<i64>(bytes.len()) else { return Err(NetError.InvalidInput); };
+        return self.resolve_dns_configured_bytes(address_of(bytes[0]), size, port, options, deadline, token);
+    }
+
+    trusted async function resolve_dns_domain_async(read self, read name: DomainName, port: u16, read options: DnsOptions): Result<array.Array<SocketAddr>, NetError> {
+        return await self.resolve_dns_domain_configured_async(name, port, options, time.Deadline.never(), 0);
+    }
+    trusted async function resolve_dns_domain_async_until(read self, read name: DomainName, port: u16, read options: DnsOptions, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return await self.resolve_dns_domain_configured_async(name, port, options, deadline, 0);
+    }
+    trusted async function resolve_dns_domain_async_cancellable(read self, read name: DomainName, port: u16, read options: DnsOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return await self.resolve_dns_domain_configured_async(name, port, options, deadline, token.handle);
+    }
+    @trusted_access
+    trusted async function resolve_dns_domain_configured_async(read self, read name: DomainName, port: u16, read options: DnsOptions, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+        let text = name.as_ascii();
+        let bytes = text.as_bytes();
+        let size = try try_cast<i64>(bytes.len()) else { return Err(NetError.InvalidInput); };
+        let handle = try self.prepare_dns_configured_task(address_of(bytes[0]), size, port, options, deadline, token) else (let e) { return Err(e); };
+        let outcome = await native_async_result(handle);
+        if (outcome.value < 0) { return Err(async_error(outcome.value, outcome.code)); }
+        return dns_explicit_result(outcome.value);
+    }
+}

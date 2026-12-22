@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 46 rev 9: parenthesized `while (let …)` over a user-enum payload
+// variant. The scrutinee is re-evaluated each iteration and the loop ends when
+// the payload variant no longer matches.
+
+enum Step {
+    More(i32),
+    Done,
+}
+
+class Source {
+    remaining: i32,
+
+    function next(write self): Step {
+        if (self.remaining <= 0) {
+            return Step.Done;
+        }
+        self.remaining = self.remaining - 1;
+        return Step.More(self.remaining);
+    }
+}
+
+function main(): void {
+    let s = Source(3);
+    while (let .More(v) = s.next()) {
+        print(v);
+    }
+}

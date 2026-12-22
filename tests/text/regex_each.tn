@@ -1,0 +1,35 @@
+//@ run-pass
+import std.regex as re;
+import alloc.string as strings;
+import core.mem;
+
+function first(read hit: re.RegexMatch): bool {
+    let word = try hit.capture_named("word") else { return true; };
+    return word.start != 4 || word.end != 6;
+}
+
+function main(): i32 {
+    let keep = (read hit: re.RegexMatch) => true;
+    let rx = try re.compile("(?<word>\\p{L}+)") else { return 1; };
+    let count = try rx.for_each_match("💡é α", (read hit: re.RegexMatch) => first(hit)) else { return 2; };
+    if (count != 1) { return 3; }
+    let all = try rx.for_each_match_slice(strings.string_view("💡é α"), keep) else { return 4; };
+    if (all != 2) { return 5; }
+    let missing = try rx.for_each_match("123", keep) else { return 6; };
+    if (missing != 0) { return 7; }
+    let empty = try re.compile("a*") else { return 8; };
+    let before = mem.alloc_count();
+    let n = try empty.for_each_match("é💡", keep) else { return 9; };
+    let small = mem.alloc_count() - before;
+    let start = mem.alloc_count();
+    let many = try empty.for_each_match("12345678901234567890", keep) else { return 10; };
+    if (mem.alloc_count() - start != small || n != 3 || many != 21) { return 11; }
+    let hard = try re.compile("^(a|aa)+\\1b$") else { return 12; };
+    let input = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac";
+    match (hard.for_each_match(input, keep)) {
+        Err(.MatchLimit) => {},
+        _ => { return 13; },
+    }
+    print(1);
+    return 0;
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 48: extension predicates also gate associated functions.
+struct Box<T> { value: T }
+extension<T> Box<T> where T.Size == 4 {
+    function echo(value: T): T { return value; }
+}
+function main(): void {
+    let v = Box<bool>.echo(true); //~ ERROR E4803
+}

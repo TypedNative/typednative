@@ -1,0 +1,24 @@
+// A41-14: a view of a `read` array parameter stored in an aggregate and
+// returned by value is not registered as a loan. The caller can rebind the
+// owner (the block is released) and the returned view reads freed storage;
+// under `--no-gc` the program prints a stale value.
+//
+// Defect outcome: `check` accepts the program. This is pre-existing (not the
+// `owners` call-result root of 54-B1): the aggregate return is a fresh
+// constructor, so `ReturnAliasMap` contributes nothing for the parameter.
+struct V { s: Slice<i64> }
+
+function makev(read a: [i64]): V {
+    return V { s: a };
+}
+
+function main(): void {
+    let a: [i64] = [7, 8];
+    let h = makev(a);
+    {
+        let b = a;
+        println(b[0]);
+    }
+    let w: [i64] = [11, 12];
+    println(h.s[0]);
+}

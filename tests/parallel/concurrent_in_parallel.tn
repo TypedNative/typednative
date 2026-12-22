@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4705
+// Phase 47 §4.2 (increment G): v1 forbids nesting `concurrent` inside a `parallel`
+// region. `await` cannot suspend in a CPU region (§27), so a nested async scope could
+// only be inert — a construct that exists syntactically and does nothing the region did
+// not already provide — and the design rejects that outright rather than allowing it.
+function work(): void {
+    print(1);
+}
+
+function main(): void {
+    parallel {
+        concurrent {
+            spawn work();
+        }
+    }
+}

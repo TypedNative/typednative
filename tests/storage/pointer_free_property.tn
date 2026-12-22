@@ -1,0 +1,76 @@
+//@ run-pass
+// Phase 18 / Phase 50 allocator: `T.PointerFree` is true only for a type that holds no pointer,
+// handle or closure the collector would follow. Element storage of such a `T` is allocated as a
+// block the collector does not scan; every other `T` keeps the scanned block.
+import alloc.array;
+
+type Four = [i32; 4];
+type Mixed = (i32, f32);
+
+struct Plain {
+    a: i32,
+    b: f32,
+}
+
+enum Shape {
+    Dot,
+    Pair(i32, i32),
+}
+
+struct WithText {
+    name: string,
+}
+
+struct Raw {
+    p: Ptr<u8>,
+}
+
+class Node {
+    v: i32,
+}
+
+function show<T>(label: i32): void {
+    if (T.PointerFree) {
+        print(label);
+    } else {
+        print(0);
+    }
+}
+
+function main(): void {
+    show<i32>(1);
+    show<f64>(2);
+    show<bool>(3);
+    show<Plain>(4);
+    show<Shape>(5);
+    show<Four>(6);
+    show<Mixed>(7);
+    show<WithText>(8);
+    show<string>(9);
+    show<Raw>(10);
+    show<Ptr<u8>>(11);
+    show<Node>(12);
+    println(``);
+    // The values survive collections with both kinds of storage.
+    let nums = array.Array<i32>.new();
+    let nodes = array.Array<Node>.new();
+    let i = 0;
+    while (i < 5000) {
+        nums.push(i);
+        nodes.push(Node(i));
+        i = i + 1;
+    }
+    let sum = 0;
+    let j = 0;
+    while (j < 5000) {
+        match (nodes.get(j)) {
+            some(n) => {
+                sum = sum + n.v;
+            },
+            none => {
+            },
+        }
+        j = j + 1;
+    }
+    println(sum);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 48 I4 (§5.12): `map_error` is an extension over `Result<T,E>` only; a
+// non-`Result` receiver has no such method (no arbitrary error-conversion
+// search).
+
+struct Widget { count: i32 }
+
+function main(): void {
+    let w = Widget(1);
+    let mapped = w.map_error((e) => { return e; });
+    print(mapped.count);
+}
+//~ ERROR E2801

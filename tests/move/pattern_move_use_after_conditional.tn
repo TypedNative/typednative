@@ -1,0 +1,28 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2508
+// Phase 28 I7: a conditional payload move leaves the scrutinee partially moved
+// on the success path; a later whole-aggregate use reports E2508. (S17: `User`
+// is non-`Copy` because of its destructor - a struct that only holds a `string`
+// is `Copyable` now.)
+import core.ops;
+
+struct User { name: string }
+
+User implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function maybe(ok: bool): User? {
+    if (ok) { return User("hi"); }
+    return none;
+}
+
+function f(move m: User?): void {
+    if (let move u = m) {
+        print(u.name);
+    }
+    if (let move v = m) {
+        print(v.name);
+    }
+}

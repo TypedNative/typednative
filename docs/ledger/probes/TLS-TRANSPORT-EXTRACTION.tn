@@ -1,0 +1,8 @@
+import std.net;
+import std.net.tls;
+import alloc.array;
+function steal(move stream: tls.TlsStream<std.net.TcpStream, std.net.NetError>): alloc.array.Array<std.net.TcpStream> {
+    let move inner = stream.inner;
+    return inner;
+}
+function main(): void {}

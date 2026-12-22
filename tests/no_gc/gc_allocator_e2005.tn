@@ -1,0 +1,13 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (level 0): an explicit `GcAllocator` resolves to the
+// collector.
+import alloc.array;
+import alloc.allocator;
+
+function main(): void {
+    let write a = allocator.GcAllocator(); //~ ERROR E2005
+    let xs = array.Array<u32>.with_allocator(write a);
+    xs.push(1);
+    print(xs.len());
+}

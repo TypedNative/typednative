@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 39 P39.3.1: a tuple whose element is access-qualified (`(i32, read Position)`,
+// from a type pack) takes a literal of the element's inner type as a `let` initializer,
+// a call argument, a return value, and through `let` destructuring. A `write` element
+// reads and stores through its tuple like any other element. Output: `579433`.
+
+struct Position { x: i32 }
+struct Bundle<...Ts> { items: (i32, Ts...), }
+
+function show(b: Bundle<read Position>): i32 {
+    return b.items.0;
+}
+
+function make(): Bundle<read Position> {
+    return Bundle<read Position>((9, Position(2)));
+}
+
+function main(): void {
+    let b: Bundle<read Position> = Bundle<read Position>((5, Position(1)));
+    print(b.items.0);
+    print(show(Bundle<read Position>((7, Position(1)))));
+    let m = make();
+    print(m.items.0);
+    let d = Bundle<read Position>((4, Position(3)));
+    let (a, p) = d.items;
+    print(a);
+    print(p.x);
+    let w = Bundle<write Position>((4, Position(3)));
+    print(w.items.1.x);
+}

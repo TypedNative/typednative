@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 47 increment D.2: a `parallel for` body that writes a place carried
+// across iterations is E4701 (reduce / `Atomic<T>` / `Shared<T>` / disjoint
+// partitioning).
+//~ ERROR E4701
+let counter: i32 = 0;
+
+function main(): void {
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        counter = counter + item;
+    }
+}
+

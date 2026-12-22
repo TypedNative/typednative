@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3802
+struct Plain {
+    v: i32,
+}
+
+function main(): void {
+    let d = Plain.reflection();
+    print(d.address() > 0);
+}

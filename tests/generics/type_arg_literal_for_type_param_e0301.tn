@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0301
+// A22-10: a numeric literal in the position of a *type* parameter is a mismatch, not a type the
+// backend later fails to lay out (it used to pass `check` and fail with E0803 in clang).
+export struct W<T, N> {
+    v: T,
+}
+
+function take(read a: W<i32, 3>): void {
+}
+
+function main(): void {
+}

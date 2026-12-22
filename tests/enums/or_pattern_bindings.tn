@@ -1,0 +1,19 @@
+//@ run-pass
+// Consistent bindings across alternatives: both bind `n` with the same
+// payload type, so the shared arm body reads a single binding.
+
+enum Token {
+    Int(i32),
+    Flags(i32),
+}
+
+function value(read t: Token): i32 {
+    match (t) {
+        .Int(n) | .Flags(n) => { return n + 1; },
+    }
+}
+
+function main(): void {
+    print(value(Token.Int(41)));
+    print(value(Token.Flags(1)));
+}

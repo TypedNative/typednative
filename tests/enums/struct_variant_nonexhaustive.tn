@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0311
+// Phase 46 P46.2.u2 / P46.2.u14: a structured variant is a variant of the match like a tuple
+// variant; leaving `Move` without an arm is non-exhaustive.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function show(read s: Shape): i32 {
+    match (s) {
+        .Circle(r) => { return r; },
+    }
+}
+
+function main(): void {
+    print(show(Shape.Circle(1)));
+}

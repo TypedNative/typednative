@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4501
+// Phase 45 increment 1: a `const` requires an initializer.
+
+const MISSING: i64;
+
+function main(): void {}

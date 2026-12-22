@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4804
+// An unbounded generic wrapper cannot launder a non-Copyable element into resize.
+import alloc.array;
+
+function forward<T>(write a: array.Array<T>, read fill: T): void {
+    a.resize(2, fill);
+}

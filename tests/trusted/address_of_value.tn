@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 40 rev 7: `address_of` addresses a *place*. A value that is not a place
+// (a literal, a call result) has no address identity, so it is rejected (E4504)
+// instead of being given a placeholder address that prints as `0`.
+trusted function main_address(): usize {
+    return address_of(5); //~ ERROR E4504
+}
+
+function main(): void {
+    print(1);
+}

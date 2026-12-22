@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3001
+function main(): void {
+    let x0 = abs(true);
+    let x1 = abs("abc");
+    let x2 = min(true, false);
+    let x3 = max(false, true);
+    let x4 = clamp(true, true, false);
+    let x5 = abs(mat2(1.0));
+}

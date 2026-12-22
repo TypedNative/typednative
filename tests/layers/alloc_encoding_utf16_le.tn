@@ -1,0 +1,187 @@
+//@ run-pass
+// Phase 51 51C (Design §8.2): the UTF-16LE inventory entry — the first whose unit is
+// wider than a byte, and the entry the Phase 52 52B widening slice unblocked (§7.2).
+// Little-endian only, with no BOM handling (a leading U+FEFF is a code point like any
+// other), and strict surrogate structure: an unpaired or out-of-order surrogate is
+// `InvalidInput`, while an odd trailing byte or a pair the stream ends inside is
+// `IncompleteInput`. Both directions are incremental; the last case drives the
+// decoder one byte at a time through the adapter, so every unit and pair boundary
+// falls inside a step.
+import alloc.encoding;
+import core.io;
+import alloc.encoding.Utf16LeDecoder;
+import alloc.encoding.Utf16LeEncoder;
+import core.encoding.Bytes;
+import core.encoding.Utf8Text;
+import core.encoding.DecodeError;
+import core.encoding.EncodeError;
+
+// One byte per call, so every unit boundary falls inside a step.
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// Decode `data` into `out`; the produced byte count, or 200 + the error arm.
+function dec(read data: Slice<u8>, write out: Slice<u8>, write c: Utf16LeDecoder): usize {
+    match (c.decode(data, out, true)) {
+        Ok(step) => {
+            return step.produced;
+        },
+        Err(e) => {
+            match (e) {
+                .InvalidInput => {
+                    return 201;
+                },
+                .IncompleteInput => {
+                    return 202;
+                },
+                .OutputTooSmall => {
+                    return 203;
+                },
+                .Unsupported => {
+                    return 204;
+                },
+            }
+        },
+    }
+}
+
+// Encode `data` into `out`; the produced byte count, or 199 on a rejection.
+function enc(read data: Slice<u8>, write out: Slice<u8>, write c: Utf16LeEncoder): usize {
+    match (c.encode(data, out, true)) {
+        Ok(step) => {
+            return step.produced;
+        },
+        Err(e) => {
+            return 199;
+        },
+    }
+}
+
+function main(): void {
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+
+    // "A" is one unit (0x0041) and one UTF-8 byte
+    let __owner_a: [u8] = [65, 0]; let a: Slice<u8> = __owner_a;
+    let write d1 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(a, out, d1));
+    print(out[0]);
+
+    // "é" (U+00E9) is one unit and two UTF-8 bytes
+    let __owner_e_acute: [u8] = [233, 0]; let e_acute: Slice<u8> = __owner_e_acute;
+    let write d2 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(e_acute, out, d2));
+    print(out[0]);
+    print(out[1]);
+
+    // "€" (U+20AC) is one unit and three UTF-8 bytes
+    let __owner_euro: [u8] = [172, 32]; let euro: Slice<u8> = __owner_euro;
+    let write d3 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(euro, out, d3));
+    print(out[0]);
+    print(out[2]);
+
+    // "😀" (U+1F600) is a surrogate pair (0xD83D 0xDE00) and four UTF-8 bytes
+    let __owner_grin: [u8] = [61, 216, 0, 222]; let grin: Slice<u8> = __owner_grin;
+    let write d4 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(grin, out, d4));
+    print(out[0]);
+    print(out[1]);
+    print(out[2]);
+    print(out[3]);
+
+    // an odd trailing byte, and a pair the stream ends inside, are incomplete
+    let __owner_odd: [u8] = [65]; let odd: Slice<u8> = __owner_odd;
+    let write d5 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(odd, out, d5));
+    let __owner_cut: [u8] = [61, 216]; let cut: Slice<u8> = __owner_cut;
+    let write d6 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(cut, out, d6));
+
+    // a trail with no lead, and a lead followed by a non-trail, are invalid
+    let __owner_lone: [u8] = [0, 220]; let lone: Slice<u8> = __owner_lone;
+    let write d7 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(lone, out, d7));
+    let __owner_unpaired: [u8] = [0, 216, 65, 0]; let unpaired: Slice<u8> = __owner_unpaired;
+    let write d8 = Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false);
+    print(dec(unpaired, out, d8));
+
+    // and back: "A", "é", "€", "😀"
+    let write e1 = Utf16LeEncoder(0, 0, 0, 0, 0);
+    print(enc([65], out, e1));
+    print(out[0]);
+    print(out[1]);
+    let write e2 = Utf16LeEncoder(0, 0, 0, 0, 0);
+    print(enc([195, 169], out, e2));
+    print(out[0]);
+    print(out[1]);
+    let write e3 = Utf16LeEncoder(0, 0, 0, 0, 0);
+    print(enc([226, 130, 172], out, e3));
+    print(out[0]);
+    print(out[1]);
+    let write e4 = Utf16LeEncoder(0, 0, 0, 0, 0);
+    print(enc([240, 159, 152, 128], out, e4));
+    print(out[0]);
+    print(out[1]);
+    print(out[2]);
+    print(out[3]);
+
+    // a sequence the stream ends inside is rejected by the encoder
+    let write e5 = Utf16LeEncoder(0, 0, 0, 0, 0);
+    print(enc([195], out, e5));
+
+    // the adapter drives the decoder one byte at a time over "A😀é"
+    let __owner_stream: [u8] = [65, 0, 61, 216, 0, 222, 233, 0]; let stream: Slice<u8> = __owner_stream;
+    match (alloc.encoding.Decoder<Drip, Utf16LeDecoder, DecodeError, Utf8Text>.new(Drip(stream, 0), Utf16LeDecoder(0, false, 0, 0, false, 0, 0, false), 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.decode(out)) {
+                Ok(step) => {
+                    print(step.produced);
+                    print(out[0]);
+                    print(out[1]);
+                    print(out[5]);
+                },
+                Err(e) => {
+                    print(9);
+                },
+            }
+        },
+        Err(e) => {
+            print(8);
+        },
+    }
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 53 section 2.26: `function_at` builds an `extern(public)` function type only.
+
+trusted function build(addr: usize): extern(C) function(i32) -> i32 {
+    return function_at<extern(C) function(i32) -> i32>(addr);
+}
+
+function main(): void { }

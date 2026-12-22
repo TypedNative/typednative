@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0301
+// P52-02: an integer converts implicitly to a float only when the float holds its whole domain. `i32` does
+// not fit `f32`'s 24-bit significand, so the conversion is explicit (`try_cast` or `round_cast`).
+function main(): void {
+    let a: i32 = 16777217;
+    let c: f32 = a;
+    print(c);
+}

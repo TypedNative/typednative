@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E2506
+// An interface with a `move self` method is not object-safe and cannot be used
+// as a value type (it may still be used as a generic constraint).
+
+interface Sink {
+    function consume(move self): void;
+}
+
+function use(read s: Sink): void {
+}
+
+function main(): void {
+}

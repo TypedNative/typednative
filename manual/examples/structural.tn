@@ -1,0 +1,96 @@
+// for field, the handle and the projection e.(f)  (04, "for field")
+struct Row { id: i32, @skip cache: i32, name: string }
+
+struct Box<T> { value: T }
+
+class Base { n: i32 }
+class Derived extends Base { m: i32 }
+
+function names<T>(read v: T): void {
+    for field f of T.Fields { print(f.name); print(" "); }
+    println("");
+}
+
+when (usize.Size == 8) {
+    function word_bits(): i32 {
+        return 64;
+    }
+} else {
+    function word_bits(): i32 {
+        return 32;
+    }
+}
+
+// for type at item position: one declaration set per listed type (04, "when")
+interface Labeled { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function label(read self): i32;
+}
+
+struct Meter { n: i32 }
+struct Gram { n: i32 }
+
+for type T of [Meter, Gram] {
+    T implements Labeled {
+        function label(read self): i32 {
+            return self.n;
+        }
+    }
+}
+
+function show_fields<T>(read v: T): void {
+    for field f of T.Fields {
+        print(f.name);
+        print("=");
+        println(v.(f));
+    }
+}
+
+function show(read r: Row): void {
+    for field f of Row.Fields {
+        if (!f.has_attr("skip")) {
+            print(f.name); print("="); println(r.(f));
+        }
+    }
+}
+
+// for item: an item set, the handle and the per-member when  (04, "for item")
+build input parts = items_with_attribute(@part);
+
+@part
+function answer(): i32 { return 42; }
+
+@part
+struct Choice { pick: i32 }
+
+@part
+struct Wide { a: i64, b: i32 }
+
+function main(): void {
+    for item c of parts {
+        when (c.IsFunction) {
+            print(c.name); print("="); println(c());
+        } else {
+            print(c.name); print(":"); println(c.Type.Size);
+        }
+    }
+
+    show(Row(1, 2, "hi"));
+    names(Row(1, 2, "hi"));
+    show_fields(Row(7, 8, "yo"));
+    println(word_bits());
+    println(Meter(7).label());
+    println(Gram(8).label());
+
+    let b = Box<i32>(9);
+    for field f of Box<i32>.Fields {
+        print(f.name); print(" "); print(f.index); print(" ");
+        print(f.Type.Size); print(" "); println(b.(f));
+    }
+
+    let d = Derived(3, 4);
+    for field f of Derived.Fields {
+        if (f.index == 0) { print("base="); print(d.(f)); }
+        if (f.index == 1) { print(" own="); print(d.(f)); }
+    }
+    println("");
+}

@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 35 rev 12: `E.index` is the position of the element in the domain, from 0.
+struct Pair {
+    a: i32,
+    b: i64,
+    c: i32,
+}
+
+function main(): void {
+    for type F of Pair.Fields {
+        when (F.index == 1) {
+            print(1);
+        } else {
+            print(0);
+        }
+    }
+    for type E of [i32, i64, u8] {
+        when (E.index >= 1) {
+            print(2);
+        } else {
+            print(0);
+        }
+    }
+}

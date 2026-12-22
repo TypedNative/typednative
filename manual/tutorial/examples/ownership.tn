@@ -1,0 +1,36 @@
+// Lesson 6 — ownership and memory.
+import core.ops;
+
+struct Noisy { id: i32 }
+Noisy implements ops.Drop {
+    function drop(read self): void { print(`drop${self.id} `); }
+}
+
+struct Counter { n: i32 }
+
+function peek(read c: Counter): i32 { return c.n; }
+function bump(write c: Counter): void { c.n = c.n + 1; }
+function consume(move n: Noisy): void { print(`consume${n.id} `); }
+
+function main(): void {
+    // A plain value is copied; each copy is independent.
+    let a = Counter(1);
+    let b = a;
+    bump(b);
+    print(peek(a));
+    print(peek(b));
+    println("");                     // 12
+
+    // `write` lends the place mutably; `read` lends it read-only.
+    let c = Counter(10);
+    bump(c);
+    bump(c);
+    print(peek(c));
+    println("");                     // 12
+
+    // A value that owns a resource moves; the owner releases it exactly once.
+    let first = Noisy(1);
+    let second = Noisy(2);
+    consume(first);                  // moved into the callee, dropped there
+    println("end");                  // `second` drops after this line
+}

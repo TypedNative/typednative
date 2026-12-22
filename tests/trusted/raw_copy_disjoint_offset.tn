@@ -1,0 +1,12 @@
+//@ run-pass
+// A40-06: `raw_copy` of two disjoint ranges on the same base is accepted. The
+// byte intervals [8, 16) and [0, 8) touch but do not overlap.
+trusted function f(): i32 {
+    let xs = [1, 2, 3, 4];
+    i32.raw_copy(address_of(xs[0]) + 8, address_of(xs[0]), 8);
+    return xs[2] * 10 + xs[3];
+}
+
+function main(): void {
+    print(f());
+}

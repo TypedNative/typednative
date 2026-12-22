@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 47 increment H1 (library half): `std.parallel.Failures<E>` outside a loop. `record` moves an
+// error into the failure frame, `finish` returns `Err(ParallelFailure<E>)` with the first record as
+// `primary` and the rest in `others`, and a frame with no record finishes `Ok`. The compiler form
+// (`try ... else return` in a `parallel for` body) is the rest of H1.
+import alloc.array;
+import std.parallel.Failures;
+import std.parallel.ParallelFailure;
+
+function report(r: Result<void, ParallelFailure<i32>>): void {
+    match (r) {
+        Ok(_) => println("ok"),
+        Err(e) => {
+            print(e.primary.error);
+            print(" ");
+            println(e.others.len());
+        },
+    }
+}
+
+function main(): void {
+    let clean = Failures<i32>.begin();
+    report(clean.finish());
+    let f = Failures<i32>.begin();
+    f.record(7);
+    f.record(8);
+    f.record(9);
+    report(f.finish());
+}

@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 46 rev 12: an or-pattern at the conditional extraction position
+// (`if (let … | …)`). The scrutinee is evaluated once; a failed alternative
+// tries the next and then the `else`/implicit rejection path.
+
+enum E {
+    A(i32),
+    B(i32),
+    C,
+}
+
+function g(read e: E): i32 {
+    if (let .A(n) | .B(n) = e) {
+        return n + 100;
+    }
+    return 0;
+}
+
+function h(read e: E): i32 {
+    if (let .A(n) | .B(n) = e) {
+        return n;
+    } else {
+        return -1;
+    }
+}
+
+function main(): void {
+    print(g(E.A(1)));
+    print(g(E.B(2)));
+    print(g(E.C));
+    print(h(E.B(7)));
+    print(h(E.C));
+}

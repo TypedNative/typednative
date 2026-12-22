@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 47 follow-up: a compiler-known receiver at an *indexed* place
+// (`items[0].fetch_add(1)`) is bound by reference like a field path, so the atomic
+// operation acts on the element's storage. It used to be E0302 (the projection was refused
+// because the operation would have updated a copy); the refusal is gone with the binding
+// that makes it work. This is also the `parallel for` shape E4701's remedy names, at an
+// element receiver.
+import core.atomic.Atomic;
+
+struct Counter { hits: Atomic<i32> }
+
+function main(): void {
+    let __owner_items: [Atomic<i32>] = [Atomic<i32>(0), Atomic<i32>(0)]; let write items: Slice<Atomic<i32>> = __owner_items;
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    parallel for i in lo..hi {
+        items[0].fetch_add(1);
+    }
+    print(items[0].load());
+    print(items[1].load());
+
+    // An index followed by a field: the element's own field is the atomic place.
+    let __owner_counters: [Counter] = [Counter(Atomic<i32>(0)), Counter(Atomic<i32>(0))]; let write counters: Slice<Counter> = __owner_counters;
+    parallel for i in lo..hi {
+        counters[0].hits.fetch_add(1);
+    }
+    print(counters[0].hits.load());
+    print(counters[1].hits.load());
+
+    // An index chain: the element's own field is a slice of atomics, so the receiver is
+    // two index steps in - the chain a boundary note recorded as open.
+    let __owner_elems: [Atomic<i32>] = [Atomic<i32>(0), Atomic<i32>(0)]; let write elems: Slice<Atomic<i32>> = __owner_elems;
+    let __owner_grid: [Slice<Atomic<i32>>] = [elems]; let write grid: Slice<Slice<Atomic<i32>>> = __owner_grid;
+    parallel for i in lo..hi {
+        grid[0][1].fetch_add(1);
+    }
+    print(grid[0][0].load());
+    print(grid[0][1].load());
+}

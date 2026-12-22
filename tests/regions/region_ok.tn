@@ -1,0 +1,10 @@
+//@ run-pass
+// A region block owns the heap values allocated inside it.
+
+function main(): void {
+    region {
+        let s = `a${"b"}c`;
+        print(s);
+    }
+    print("done");
+}

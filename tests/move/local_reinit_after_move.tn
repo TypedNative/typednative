@@ -1,0 +1,27 @@
+//@ run-pass
+// A09-04 (phase-09 §5.5): assigning to a local in the `Moved` state re-initializes
+// it — the state returns to `Init` for the new value, and only that value's
+// destructor runs. `a` is moved into `b`, then assigned a fresh `R(2)`: the
+// program prints 2 and 1 while both live, and drops 1 then 2 at the end (reverse
+// declaration order), exactly once each. Before the re-init rule the assignment
+// would have been rejected as a use of a moved value.
+
+import core.ops;
+
+struct R {
+    id: i32,
+}
+
+R implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a = R(1);
+    let b = a;
+    a = R(2);
+    print(a.id);
+    print(b.id);
+}

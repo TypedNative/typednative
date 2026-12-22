@@ -1,0 +1,143 @@
+//@ run-pass
+//@ compile-flags: -O2
+// A34-15: ordered folds must preserve cancellation, NaNs, infinities and
+// signed zero. Runtime lengths prevent constant folding the reduction away.
+import alloc.array;
+import core.mem;
+
+function sum32(read a: Slice<f32>, n: usize): f32 {
+    let sum: f32 = 0.0;
+    let i: usize = 0;
+    while (i < n) {
+        sum = sum + a[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+function sum64(read a: Slice<f64>, n: usize): f64 {
+    let sum: f64 = 0.0;
+    let i: usize = 0;
+    while (i < n) {
+        sum = sum + a[i];
+        i = i + 1;
+    }
+    return sum;
+}
+
+// An extra copy must not hide the carried dependence from the gate.
+function sum32_via_next(read a: Slice<f32>, n: usize): f32 {
+    let sum: f32 = 0.0;
+    let i: usize = 0;
+    while (i < n) {
+        let next = sum + a[i];
+        sum = next;
+        i = i + 1;
+    }
+    return sum;
+}
+
+function sum64_via_next(read a: Slice<f64>, n: usize): f64 {
+    let sum: f64 = 0.0;
+    let i: usize = 0;
+    while (i < n) {
+        let next = sum + a[i];
+        sum = next;
+        i = i + 1;
+    }
+    return sum;
+}
+
+function product32(read a: Slice<f32>, n: usize): f32 {
+    let product: f32 = -0.0;
+    let i: usize = 0;
+    while (i < n) {
+        product = product * a[i];
+        i = i + 1;
+    }
+    return product;
+}
+
+function product64(read a: Slice<f64>, n: usize): f64 {
+    let product: f64 = -0.0;
+    let i: usize = 0;
+    while (i < n) {
+        product = product * a[i];
+        i = i + 1;
+    }
+    return product;
+}
+
+trusted function main(): void {
+    let n: usize = mem.black_box<usize>(8);
+    let a = array.Array<f32>.with_capacity(8);
+    let b = array.Array<f64>.with_capacity(8);
+    let i: usize = 0;
+    while (i < 2) {
+        a.push(100000000000000000000.0);
+        a.push(1.0);
+        a.push(-100000000000000000000.0);
+        a.push(3.0);
+        b.push(100000000000000000000.0);
+        b.push(1.0);
+        b.push(-100000000000000000000.0);
+        b.push(3.0);
+        i = i + 1;
+    }
+    println(sum32(a.slice(), n));
+    println(sum64(b.slice(), n));
+    println(sum32_via_next(a.slice(), n));
+    println(sum64_via_next(b.slice(), n));
+
+    // Positive factors retain the sign of the initial negative zero.
+    a.clear();
+    b.clear();
+    i = 0;
+    while (i < n) {
+        a.push(1.0);
+        b.push(1.0);
+        i = i + 1;
+    }
+    let inf32: f32 = 1.0 / 0.0;
+    let inf64: f64 = 1.0 / 0.0;
+    println((1.0 / product32(a.slice(), n)) == -inf32);
+    println((1.0 / product64(b.slice(), n)) == -inf64);
+
+    a.clear();
+    b.clear();
+    a.push(inf32);
+    b.push(inf64);
+    i = 1;
+    while (i < n - 1) {
+        a.push(1.0);
+        b.push(1.0);
+        i = i + 1;
+    }
+    a.push(1.0);
+    b.push(1.0);
+    println(sum32(a.slice(), n) == inf32);
+    println(sum64(b.slice(), n) == inf64);
+    a.pop();
+    b.pop();
+    a.push(-inf32);
+    b.push(-inf64);
+    let nan32 = sum32(a.slice(), n);
+    let nan64 = sum64(b.slice(), n);
+    println(nan32 != nan32);
+    println(nan64 != nan64);
+
+    a.clear();
+    b.clear();
+    a.push(0.0 / 0.0);
+    b.push(0.0 / 0.0);
+    i = 1;
+    while (i < n) {
+        a.push(1.0);
+        b.push(1.0);
+        i = i + 1;
+    }
+    let explicit_nan32 = sum32(a.slice(), n);
+    let explicit_nan64 = sum64(b.slice(), n);
+    println(explicit_nan32 != explicit_nan32);
+    println(explicit_nan64 != explicit_nan64);
+}

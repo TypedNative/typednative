@@ -1,0 +1,11 @@
+//@ run-pass
+// S22 (Phase 43 §5.7): the re-exports are applied to a fixpoint before import
+// targets are bound, so a chain works - `main` imports from `top`, which
+// re-exports what `mid` re-exported from `base`.
+import top.P;
+import top.make;
+
+function main(): void {
+    let p = make(7);
+    println(p.v);
+}

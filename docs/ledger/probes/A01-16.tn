@@ -1,0 +1,16 @@
+function fav(): Result<i32, i32> {
+    return Err(7);
+}
+
+function build(): Result<i32, i32> {
+    let a: [i32; 4] = [1, 2, try fav() else return Err(0), 3];
+    return Ok(a[0]);
+}
+
+function main(): void {
+    match (build()) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+}
+

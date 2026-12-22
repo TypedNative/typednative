@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4903
+// Phase 49 rev 19 (A49-17) §2.9: two bodyful definitions with one linker symbol
+// collide in one link unit.
+@symbol("dup")
+extern(C) function first(read x: i32): i32 { return x; }
+
+@symbol("dup")
+extern(C) function second(read x: i32): i32 { return x + 1; }
+
+function main(): void { }

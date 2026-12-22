@@ -1,0 +1,19 @@
+//@ compile-fail
+// Phase 41 rev 13 / E4110 (BLK-3 slice 1): a `-> write T` result is a place, and a place is
+// bound with `let write`; assigning to the call expression itself is refused (it used to be
+// E0305 with no link to the return access).
+struct B {
+    v: i32,
+}
+
+extension B {
+    trusted function vref(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.v)));
+    }
+}
+
+function main(): i32 {
+    let write b = B(1);
+    b.vref() = 5; //~ ERROR E4110
+    return 0;
+}

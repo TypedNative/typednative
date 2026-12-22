@@ -1,0 +1,35 @@
+//@ run-pass
+// Phase 55 §2.3 item 7: a structural loop nests in the other, in both
+// directions, and each retains its own per-iteration node types.
+build input parts = items_with_attribute(@part);
+
+struct Row { a: i32, b: i32 }
+
+@part
+struct Alpha { x: i32 }
+
+@part
+struct Beta { y: i64 }
+
+function main(): void {
+    for item c of parts {
+        when (c.IsType) {
+            for field f of Row.Fields {
+                if (f.index == 0) {
+                    print(size_of<c.Type>());
+                }
+            }
+        } else { }
+    }
+    println("");
+    for field f of Row.Fields {
+        for item c of parts {
+            when (c.IsType) {
+                if (f.index == 0) {
+                    print(size_of<c.Type>());
+                }
+            } else { }
+        }
+    }
+    println("");
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4807
+// Phase 48 §5.1 rule 5: an exported extension must be named; an anonymous
+// `export extension Receiver { … }` is rejected.
+struct Counter {
+    value: i32
+}
+
+export extension Counter {
+    function bumped(read self): i32 {
+        return self.value + 1;
+    }
+}

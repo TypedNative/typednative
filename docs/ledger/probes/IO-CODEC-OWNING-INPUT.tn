@@ -1,0 +1,14 @@
+import alloc.array;
+import alloc.encoding;
+import alloc.encoding.Utf8Decoder;
+import core.encoding as enc;
+import core.io;
+struct Owner { bytes: alloc.array.Array<u8> }
+Owner implements io.Reader<enc.DecodeError> {
+    function read_bytes(write self, write output: Slice<u8>): Result<usize, enc.DecodeError> { return Ok(0); }
+    function read_vectored(write self, write output: Slice<Slice<u8>>): Result<usize, enc.DecodeError> { return Ok(0); }
+}
+function main(): void {
+    let owner = Owner(alloc.array.Array<u8>.new());
+    let decoder = alloc.encoding.Decoder<Owner, Utf8Decoder, enc.DecodeError, enc.Utf8Text>.new(owner, Utf8Decoder.new(), 8);
+}

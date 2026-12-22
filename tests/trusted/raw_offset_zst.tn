@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4007
+// A40-07 / P40.4.13: a raw offset on a zero-size element has no address meaning.
+struct Empty {}
+
+trusted function f(): void {
+    let base: usize = 16;
+    let moved = Empty.raw_offset(base, 1);
+    print(moved);
+}
+
+function main(): void {}

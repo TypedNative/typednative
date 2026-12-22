@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4316
+// A43-06 (phase-43 §5): module paths are logical paths from the source root; the
+// filesystem-relative spelling (`import ..util;`) is **E4316** at the `..`, never
+// resolved against the importing file's directory.
+
+import ..util;
+
+function main(): void { }

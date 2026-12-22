@@ -1,0 +1,46 @@
+// Experimental raw LZAV format 4. The caller supplies a trusted original
+// length and authenticates the block separately. No std.archive dependency.
+import alloc.array;
+import core.result;
+
+extern(native) function tn_lzav_bound(n: usize): usize;
+extern(native) function tn_lzav_encode(src: usize, n: usize, dst: usize, cap: usize): i32;
+extern(native) function tn_lzav_decode(src: usize, n: usize, dst: usize, expected: usize): i32;
+
+export enum BlockError { InputLimit, OutputLimit, ResourceLimit, InvalidBlock }
+
+export trusted function compress(read data: Slice<u8>, limit: usize): Result<array.Array<u8>, BlockError> {
+    if (data.len() > 1048576) { return Err(BlockError.InputLimit); }
+    let bytes = array.Array<u8>.new();
+    if (data.len() == 0) { return Ok(bytes); }
+    if (limit == 0) { return Err(BlockError.OutputLimit); }
+    let cap = tn_lzav_bound(data.len());
+    if (cap > limit) { cap = limit; }
+    match (bytes.try_resize(cap, 0)) {
+        Err(_) => { return Err(BlockError.ResourceLimit); },
+        Ok(_) => { },
+    }
+    let write view = bytes.slice_mut();
+    let size = tn_lzav_encode(address_of(data[0]), data.len(), address_of(view[0]), cap);
+    if (size < 0) { return Err(BlockError.OutputLimit); }
+    if (size == 0) { return Err(BlockError.ResourceLimit); }
+    bytes.truncate(wrapping_cast<usize>(size));
+    return Ok(bytes);
+}
+
+export trusted function decompress(read data: Slice<u8>, expected: usize, limit: usize): Result<array.Array<u8>, BlockError> {
+    if (expected > limit || expected > 1048576) { return Err(BlockError.OutputLimit); }
+    if (data.len() > tn_lzav_bound(1048576)) { return Err(BlockError.InputLimit); }
+    let bytes = array.Array<u8>.new();
+    if (data.len() == 0 && expected == 0) { return Ok(bytes); }
+    if (data.len() == 0 || expected == 0) { return Err(BlockError.InvalidBlock); }
+    match (bytes.try_resize(expected, 0)) {
+        Err(_) => { return Err(BlockError.ResourceLimit); },
+        Ok(_) => { },
+    }
+    let write view = bytes.slice_mut();
+    if (tn_lzav_decode(address_of(data[0]), data.len(), address_of(view[0]), expected) != 1) {
+        return Err(BlockError.InvalidBlock);
+    }
+    return Ok(bytes);
+}

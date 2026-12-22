@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a) is part of the deferred `Copyable` view model (G12-G14):
+// with the move-only view of 54-B1, holding a write view of `inner` and a second write view
+// through the array is a conflict (E1101). The fixture pins that conservative rule.
+function main(): void {
+    let __owner_inner: [u8] = [1, 2]; let write inner: Slice<u8> = __owner_inner; //~ ERROR E1101
+    let __owner_grid: [Slice<u8>] = [inner[0..2]]; let write grid: Slice<Slice<u8>> = __owner_grid;
+    grid[0][0] = 9;
+    print(inner[0]);
+}

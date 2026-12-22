@@ -1,0 +1,138 @@
+import std.crypto;
+import alloc.array;
+import core.result;
+
+extern(native) function tn_crypto_live_keys(): u32;
+trusted function live_keys(): u32 { return tn_crypto_live_keys(); }
+
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    for i of 0..a.len() { if (a[i] != b[i]) { return false; } }
+    return true;
+}
+
+// RFC 8032 section 7.1, test 1. RFC 8410 wrappers around the published keys.
+function signing_vector(): i32 {
+    let ed: [u8; 48] = [
+        48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32,
+        157, 97, 177, 157, 239, 253, 90, 96, 186, 132, 74, 244, 146, 236, 44, 196,
+        68, 73, 197, 105, 123, 50, 105, 25, 112, 59, 172, 3, 28, 174, 127, 96
+    ];
+    let spki: [u8; 44] = [
+        48, 42, 48, 5, 6, 3, 43, 101, 112, 3, 33, 0, 215, 90, 152, 1,
+        130, 177, 10, 183, 213, 75, 254, 211, 201, 100, 7, 58, 14, 225, 114, 243,
+        218, 166, 35, 37, 175, 2, 26, 104, 247, 7, 81, 26
+    ];
+    let sig: [u8; 64] = [
+        229, 86, 67, 0, 195, 96, 172, 114, 144, 134, 226, 204, 128, 110, 130, 138,
+        132, 135, 127, 30, 184, 229, 217, 116, 216, 115, 224, 101, 34, 73, 1, 85,
+        95, 184, 130, 21, 144, 163, 59, 172, 198, 30, 57, 112, 28, 249, 180, 107,
+        210, 91, 245, 240, 89, 91, 190, 36, 101, 81, 65, 67, 142, 122, 16, 11
+    ];
+    let key = try crypto.Ed25519PrivateKey.import_pkcs8(ed[..], .Der) else { return 1; };
+    let public_key = try key.public_key() else { return 2; };
+    let encoded = try public_key.export_spki(.Der) else { return 3; };
+    if (!same(encoded.slice(), spki[..])) { return 4; }
+    let verifier = try crypto.Ed25519PublicKey.import_spki(spki[..], .Der) else { return 5; };
+    let signed = try key.sign(ed[0..0]) else { return 6; };
+    if (!same(signed.slice(), sig[..])) { return 7; }
+    let valid = try verifier.verify(ed[0..0], sig[..]) else { return 8; };
+    let changed = try verifier.verify(ed[0..1], sig[..]) else { return 9; };
+    if (!valid || changed) { return 10; }
+    match (key.export_pkcs8(.Der, .Deny)) {
+        Ok(_) => { return 11; }, Err(_) => {},
+    }
+    match (crypto.X25519PrivateKey.import_pkcs8(ed[..], .Der)) {
+        Ok(_) => { return 12; }, Err(_) => {},
+    }
+    match (crypto.Ed25519PublicKey.import_spki(spki[0..43], .Der)) {
+        Ok(_) => { return 13; }, Err(_) => {},
+    }
+    match (verifier.verify(ed[0..0], sig[0..63])) {
+        Ok(_) => { return 14; }, Err(_) => {},
+    }
+    return 0;
+}
+
+// RFC 7748 section 6.1, Alice's private key and Bob's public key.
+function agreement_vector(): i32 {
+    let x: [u8; 48] = [
+        48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 110, 4, 34, 4, 32,
+        119, 7, 109, 10, 115, 24, 165, 125, 60, 22, 193, 114, 81, 178, 102, 69,
+        223, 76, 47, 135, 235, 192, 153, 42, 177, 119, 251, 165, 29, 185, 44, 42
+    ];
+    let bob: [u8; 44] = [
+        48, 42, 48, 5, 6, 3, 43, 101, 110, 3, 33, 0, 222, 158, 219, 125,
+        123, 125, 193, 180, 211, 91, 97, 194, 236, 228, 53, 55, 63, 131, 67, 200,
+        91, 120, 103, 77, 173, 252, 126, 20, 111, 136, 43, 79
+    ];
+    let secret: [u8; 32] = [
+        74, 93, 157, 91, 164, 206, 45, 225, 114, 142, 59, 244, 128, 53, 15, 37,
+        224, 126, 33, 201, 71, 209, 158, 51, 118, 240, 155, 60, 30, 22, 23, 66
+    ];
+    let alice = try crypto.X25519PrivateKey.import_pkcs8(x[..], .Der) else { return 15; };
+    let peer = try crypto.X25519PublicKey.import_spki(bob[..], .Der) else { return 16; };
+    let shared = try alice.agree(peer) else { return 17; };
+    if (!crypto.equal_32(shared.slice(), secret[..])) { return 18; }
+    let pem = try alice.export_pkcs8(.Pem, .Allow) else { return 19; };
+    let copy_key = try crypto.X25519PrivateKey.import_pkcs8(pem.slice(), .Pem) else { return 20; };
+    let der = try copy_key.export_pkcs8(.Der, .Allow) else { return 21; };
+    if (!same(der.slice(), x[..])) { return 22; }
+    let zero_peer: [u8; 44] = [
+        48, 42, 48, 5, 6, 3, 43, 101, 110, 3, 33, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+    ];
+    match (crypto.X25519PublicKey.import_spki(zero_peer[..], .Der)) {
+        Ok(invalid_peer) => {
+            match (alice.agree(invalid_peer)) {
+                Ok(_) => { return 43; }, Err(_) => {},
+            }
+        },
+        Err(_) => {},
+    }
+    der.push(0);
+    match (crypto.X25519PrivateKey.import_pkcs8(der.slice(), .Der)) {
+        Ok(_) => { return 44; }, Err(_) => {},
+    }
+    return 0;
+}
+
+function generated(): i32 {
+    let key = try crypto.Ed25519PrivateKey.generate() else { return 23; };
+    let public_key = try key.public_key() else { return 24; };
+    let pem = try public_key.export_spki(.Pem) else { return 25; };
+    let verifier = try crypto.Ed25519PublicKey.import_spki(pem.slice(), .Pem) else { return 26; };
+    let private_pem = try key.export_pkcs8(.Pem, .Allow) else { return 27; };
+    let signer = try crypto.Ed25519PrivateKey.import_pkcs8(private_pem.slice(), .Pem) else { return 28; };
+    let message: [u8; 3] = [97, 98, 99];
+    let signature = try signer.sign(message[..]) else { return 29; };
+    let valid = try verifier.verify(message[..], signature.slice()) else { return 30; };
+    if (!valid) { return 31; }
+    pem.push(10);
+    match (crypto.Ed25519PublicKey.import_spki(pem.slice(), .Pem)) {
+        Ok(_) => { return 32; }, Err(_) => {},
+    }
+    let a = try crypto.X25519PrivateKey.generate() else { return 33; };
+    let b = try crypto.X25519PrivateKey.generate() else { return 34; };
+    let pa = try a.public_key() else { return 35; };
+    let pb = try b.public_key() else { return 36; };
+    let left = try a.agree(pb) else { return 37; };
+    let right = try b.agree(pa) else { return 38; };
+    if (!crypto.equal_32(left.slice(), right.slice())) { return 39; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = signing_vector();
+    if (a != 0) { return a; }
+    if (live_keys() != 0) { return 40; }
+    let b = agreement_vector();
+    if (b != 0) { return b; }
+    if (live_keys() != 0) { return 41; }
+    let c = generated();
+    if (c != 0) { return c; }
+    if (live_keys() != 0) { return 42; }
+    print("ok");
+    return 0;
+}

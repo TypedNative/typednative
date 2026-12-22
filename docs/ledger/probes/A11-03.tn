@@ -1,0 +1,16 @@
+// A11-03 (impl-defect, media): the E1001 alias conflict is not bounded by the
+// read region (`access.end`). A field store to the owner after the last use of
+// the `read` handle is rejected -> false positive. Reported as `accepts`/`prints`
+// while the gap is open; the observed outcome is `rejects:E1001` on both backends.
+// CLOSED 2026-10-18 (analyses/mir_access.rs): the store is now bounded by the
+// read region, so this probe is `accepts` / `prints:1`. The probes.tsv cell
+// keeps the defect-time `rejects:E1001`.
+struct P { x: i32 }
+
+function main(): i32 {
+    let s = P(1);
+    let read r = s;
+    print(r.x);
+    s.x = 5;
+    return 0;
+}

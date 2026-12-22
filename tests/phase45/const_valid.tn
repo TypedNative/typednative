@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 45 increment 1: a valid compile-time `const` of scalar/aggregate value.
+
+const WIDTH: i64 = 4;
+const HEIGHT: i64 = WIDTH * 2;
+const FLAG: bool = true;
+
+function main(): void {
+    print(WIDTH);
+    print(HEIGHT);
+    print(FLAG);
+}

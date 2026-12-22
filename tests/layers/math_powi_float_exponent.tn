@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+
+function main(): void {
+    println(math.powi(2.0, 0.5));
+}

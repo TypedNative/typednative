@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4908
+// Phase 49 §2.4: an `@opaque` record cannot be an array element; array elements
+// are by-value storage.
+
+@opaque
+@repr(C)
+struct Opaque { }
+
+function main(): void {
+    let a: [Opaque; 2] = [Opaque(), Opaque()];
+}

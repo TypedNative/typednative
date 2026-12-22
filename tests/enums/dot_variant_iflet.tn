@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 46 rev 10: leading-`.` variant patterns at the conditional positions —
+// the target parenthesized `if (let .Variant(…) = …)` form, a leading-`.`
+// fieldless form (the unparenthesized `if let` is E0014, phase 46 rev 20).
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(t: Token): void {
+    if (let .Word(s) = t) {
+        print(s);
+    } else {
+        print("other");
+    }
+    if (let .Number(n) = t) {
+        print(n);
+    }
+    if (let .Number(n) = t) {
+        print(n);
+    } else {
+        print(-1);
+    }
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+    show(Token.Number(42));
+}

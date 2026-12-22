@@ -1,0 +1,7 @@
+//@ compile-fail
+//@ error: E4009
+import std.net;
+import std.net.tls;
+import alloc.array;
+function forge(write stream: tls.TlsStream<net.TcpStream, net.NetError>): void { for write item of stream.inner { } }
+function main(): void {}

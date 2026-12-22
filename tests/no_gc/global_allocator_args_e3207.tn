@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 32 §5.5: `@global_allocator` takes no arguments.
+@global_allocator(1) //~ ERROR E3207
+let A: i32 = 0;
+
+function main(): void {
+    print(A);
+}

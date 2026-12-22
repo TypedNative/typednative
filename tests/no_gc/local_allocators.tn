@@ -1,0 +1,63 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+import alloc.scratch;
+import alloc.array;
+import alloc.allocator;
+import core.ops;
+struct D { id: i32, }
+D implements ops.Drop { function drop(read self): void { print(`.`); } }
+
+extern(C) function abort(): void;
+trusted function check(ok: bool): void { if (!ok) { abort(); } }
+
+trusted function main(): void {
+    check(scratch.FixedBufferAllocator.size_of() == 4 * usize.size_of());
+    check(scratch.ArenaAllocator.size_of() == 5 * usize.size_of());
+    let backing: [u8; 128] = [0; 128];
+    let fixed = scratch.FixedBufferAllocator.from_raw_parts(
+        Ptr<u8>.from_address(address_of(backing)), 128);
+    {
+        let xs = array.Array<u32>.with_allocator(write fixed);
+        let i: u32 = 0;
+        while (i < 8) { xs.push(i); i = i + 1; }
+        check(xs.len() == 8);
+        let k: u32 = 0;
+        while (k < 8) { check(xs.slice()[k] == k); k = k + 1; }
+        check(fixed.live_allocations() == 1);
+        check(!fixed.reset());
+    }
+    check(fixed.live_allocations() == 0);
+    check(fixed.reset());
+    check(fixed.used() == 0);
+    check(fixed.reserved() == 128);
+    match (fixed.allocate(allocator.Layout(16384, 8))) {
+        Err(e) => { },
+        Ok(p) => { check(false); },
+    }
+    let arena = scratch.ArenaAllocator.new(1024);
+    {
+        let ys = array.Array<u32>.with_allocator(write arena);
+        let j: u32 = 0;
+        while (j < 1000) { ys.push(j); j = j + 1; }
+        let k: u32 = 0;
+        while (k < 1000) { check(ys.slice()[k] == k); k = k + 1; }
+        check(arena.live_allocations() == 1);
+        check(!arena.reset(0));
+    }
+    {
+        let values = array.Array<D>.with_allocator(write arena);
+        let n = 0;
+        while (n < 17) { values.push(D(1)); n = n + 1; }
+        check(values.len() == 17);
+        check(!arena.reset(0));
+    }
+    check(arena.live_allocations() == 0);
+    let capacity = arena.reserved();
+    check(capacity >= 4000);
+    check(arena.reset(capacity));
+    check(arena.used() == 0);
+    check(arena.reserved() == capacity);
+    check(arena.reset(0));
+    check(arena.reserved() == 0);
+    println(`local allocators: contents, live reset guard, OOM and release passed`);
+}

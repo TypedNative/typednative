@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0314
+
+meta function ignore(n: i8): i8 {
+    return 0;
+}
+
+const BIG: i64 = 128;
+const BAD: i8 = ignore(BIG);
+
+function main(): void {
+    print(BAD);
+}

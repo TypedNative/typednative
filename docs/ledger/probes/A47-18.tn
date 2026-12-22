@@ -1,0 +1,14 @@
+// A47-18: a call to an ordinary function with no effects, inside the body of a `parallel for` that
+// takes the serial schedule (an array, or TN_PARALLEL_SERIAL=1), is judged an unlocalized write
+// carried across iterations (E4701); the same body over a range (pooled schedule) is accepted.
+// `plain` reads and writes nothing outside its own frame, so the two verdicts should agree.
+function plain(i: i32): i32 {
+    return i + 1;
+}
+
+function main(): void {
+    let xs: [i32] = [1, 2, 3];
+    parallel for x of xs {
+        let v = plain(x);
+    }
+}

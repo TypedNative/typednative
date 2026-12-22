@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E2506
+// Phase 52 rev 2: an interface with a receiver-less method has no itable slot to dispatch, so it is not
+// object-safe and cannot be a value type.
+interface Zero {
+    function zero(): Self;
+}
+
+struct C {
+    n: i32,
+}
+
+C implements Zero {
+    function zero(): C {
+        return C(0);
+    }
+}
+
+function main(): void {
+    let z: Zero = C(1);
+}

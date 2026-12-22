@@ -1,0 +1,10 @@
+// CR-ty-06 (crate-review ty P2) — CLOSED 2026-10-17: phase-03 §5.6/§7 require a
+// non-`bool` condition to yield E0309, but `self.expect(cond_ty, bool_ty, span)`
+// funnelled every non-bool condition into `mismatch` -> E0301 ("mismatched
+// types"). While the gap was OPEN `if 10 {}` was E0301; the four condition sites
+// now use `expect_condition`, which reports E0309.
+function main(): void {
+    if (10) {
+        print(1);
+    }
+}

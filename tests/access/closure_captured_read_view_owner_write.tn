@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 6 (A54-13): a closure captures a `read` copy of a view and
+// writes the owner in the same body. The captured copy is a live read access of its root
+// for as long as the closure can run, so the write conflicts exactly as the serial form
+// (`let read c = buffer; buffer[0] = 1; print(c[0]);`, E1101) does.
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer; //~ ERROR E1101
+    let run = () => {
+        buffer[0] = 1;
+        print(c[0]);
+    };
+    run();
+}

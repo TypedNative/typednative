@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4002
+function main(): void {
+    let xs = [10, 20, 30];
+    print(xs.get_unchecked(1));
+}

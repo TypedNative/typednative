@@ -1,0 +1,62 @@
+//@ run-pass
+// A borrowed `PathSlice` returned from a `Path` through generic code: an
+// interface method (`read` result), a generic method of a generic struct, a
+// generic method of a plain struct with an `AsPath` bound, and a free function
+// with the same bound, with both `Path` and `string` implementers. The design
+// note of the fs ergonomics proposal recorded invalid LLVM IR (E0803) for a
+// generic method here; it no longer reproduces, and this test keeps it so.
+import std.path as paths;
+
+interface AsPath {
+    function as_path(read self): read paths.PathSlice;
+}
+
+paths.Path implements AsPath {
+    function as_path(read self): read paths.PathSlice {
+        return self.as_slice();
+    }
+}
+
+string implements AsPath {
+    trusted function as_path(read self): read paths.PathSlice {
+        let words = Ptr<usize>.from_address(address_of(self));
+        let base = Ptr<u8>.from_address(words.raw_read());
+        return paths.PathSlice.of(from_raw_parts(base, words.raw_offset(1).raw_read()));
+    }
+}
+
+struct Holder<T> {
+    p: paths.Path,
+    t: T,
+
+    function view<U>(read self, read u: U): read paths.PathSlice {
+        return self.p.as_slice();
+    }
+}
+
+struct Root {
+    n: i32,
+}
+
+extension Root {
+    function size<P: AsPath>(read self, read p: P): usize {
+        return p.as_path().len();
+    }
+}
+
+function pick<P: AsPath>(read p: P): read paths.PathSlice {
+    return p.as_path();
+}
+
+function main() {
+    let h: Holder<i32> = Holder { p: paths.Path.from_str("abcde"), t: 1 };
+    print(h.view(2).len());
+    print(" ");
+    let q = paths.Path.from_str("xy");
+    print(pick(q).len());
+    print(" ");
+    let r = Root { n: 1 };
+    print(r.size("abcd"));
+    print(" ");
+    print(r.size(q));
+}

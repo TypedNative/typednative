@@ -1,0 +1,7 @@
+// A30-08 (impl-defect, media): there was no upper lane bound for `vec`/`mat`
+// (`simd` is capped by A34-03). `vec<f32, 1000000>` was accepted. Defect
+// outcome (while open): `accepts`; now `rejects:E3003` (A30-08, phase 30 rev 6).
+function main(): i32 {
+    print(size_of<vec<f32, 1000000>>());
+    return 0;
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 46: `@repr(u8)` on a fieldless enum selects a one-byte integer
+// representation (lexical discriminants); `size_of`/`align_of` observe it and
+// `match` still sees the same discriminant.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+function tag(c: Color): i32 {
+    match (c) {
+        .Red() => { return 0; },
+        .Green() => { return 1; },
+        .Blue() => { return 2; },
+    }
+}
+
+function main(): void {
+    let c = Color.Green;
+    print(size_of(c));
+    print(align_of(c));
+    print(tag(c));
+}

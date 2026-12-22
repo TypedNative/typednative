@@ -1,0 +1,372 @@
+import core.io as io;
+import std.fs as fs;
+import std.log as log;
+import alloc.string as s;
+import core.mem;
+import std.json as json;
+
+function records(): i32 {
+    let logger = log.memory().json_lines();
+    let app = log.context("net").text("service", "api").put("port", 443);
+    let child = try app.child("http") else { return 1; };
+    let http = child.put("request", 7);
+    let event = log.message("done").named("request.completed").put("status", 200);
+    match (logger.emit(http, .Info, event)) {
+        Ok(.Written) => {},
+        _ => { return 2; },
+    }
+    if (!logger.sink.buffer.as_slice().equals(s.string_view("{\"level\":\"INFO\",\"category\":\"net.http\",\"event\":\"request.completed\",\"message\":\"done\",\"fields\":{\"service\":\"api\",\"port\":443,\"request\":7,\"status\":200}}\n"))) { return 3; }
+    logger.sink.buffer.clear();
+    try logger.emit(app, .Warn, log.message("next")) else { return 4; };
+    if (!logger.sink.buffer.as_slice().equals(s.string_view("{\"level\":\"WARN\",\"category\":\"net\",\"message\":\"next\",\"fields\":{\"service\":\"api\",\"port\":443}}\n"))) { return 5; }
+    return 0;
+}
+
+let calls: i32 = 0;
+
+function make_record(): log.LogRecord {
+    calls += 1;
+    return log.message("lazy").put("id", calls);
+}
+
+function filters(): i32 {
+    let logger = log.memory().level(.Warn);
+    let base = log.context("net").filter("net.http", .Info).filter("net", .Off);
+    let a = try base.child("http") else { return 6; };
+    let b = try a.child("client") else { return 7; };
+    let c = try base.child("http2") else { return 8; };
+    if (logger.enabled_for(c, .Error) || !logger.enabled_for(b, .Info) ||
+        logger.enabled_for(b, .Debug) || logger.enabled_for(b, .Off)) { return 9; }
+    if (logger.enabled_for(log.context("db"), .Info)) { return 10; }
+    let build = () => make_record();
+    let before = mem.alloc_count();
+    match (logger.lazy(c, .Error, build)) {
+        Ok(.Filtered) => {},
+        _ => { return 11; },
+    }
+    if (calls != 0 || mem.alloc_count() != before || logger.sink.buffer.len() != 0) { return 12; }
+    try logger.lazy(b, .Info, build) else { return 13; };
+    if (calls != 1 || !logger.sink.buffer.as_slice().equals(s.string_view("INFO category=\"net.http.client\" \"lazy\" {\"id\":1}\n"))) { return 14; }
+    let overridden = a.filter("net.http", .Off);
+    if (logger.enabled_for(overridden, .Error)) { return 15; }
+    return 0;
+}
+
+@derive(ToJson)
+struct Detail { token: i32, user: i32, visible: bool }
+@derive(ToJson)
+struct Batch { rows: [Detail; 2] }
+
+function protected_fields(): i32 {
+    let logger = log.memory().json_lines();
+    let base = log.context("app").protect("secret", .Mask).protect("secret", .Omit)
+        .protect("batch.rows.token", .Mask).protect("user", .Omit)
+        .allow("batch").allow("secret").allow("port").put("port", 80).duplicates(.LastWins);
+    let ctx = try base.child("web") else { return 16; };
+    let data = Batch([Detail(77, 11, true), Detail(88, 22, false)]);
+    let entry = log.message("ok").put("batch", data).text("secret", "never")
+        .text("hidden", "never").put("port", 81).put("port", 82);
+    try logger.emit(ctx, .Info, entry) else { return 17; };
+    if (!logger.sink.buffer.as_slice().equals(s.string_view("{\"level\":\"INFO\",\"category\":\"app.web\",\"message\":\"ok\",\"fields\":{\"batch\":{\"rows\":[{\"token\":\"[REDACTED]\",\"visible\":true},{\"token\":\"[REDACTED]\",\"visible\":false}]},\"port\":82}}\n"))) { return 18; }
+    logger.sink.buffer.clear();
+    let strict = log.context("").put("port", 42).duplicates(.Reject);
+    match (logger.emit(strict, .Error, log.message("dup").put("port", 3))) {
+        Err(.DuplicateKey) => {}, _ => { return 19; },
+    }
+    let finite = log.context("").non_finite(.Reject);
+    let bad = log.message("bad").put("value", sqrt(-1.0));
+    match (logger.emit(finite, .Error, bad)) {
+        Err(.NonFinite) => {}, _ => { return 20; },
+    }
+    if (!logger.sink.buffer.is_empty()) { return 21; }
+    try logger.emit(log.context(""), .Info, bad) else { return 22; };
+    if (!logger.sink.buffer.as_slice().equals(s.string_view("{\"level\":\"INFO\",\"message\":\"bad\",\"fields\":{\"value\":null}}\n"))) { return 23; }
+    return 0;
+}
+
+function limits(): i32 {
+    let logger = log.memory();
+    let nested = log.message("line").put("data", Detail(1, 2, true));
+    match (logger.emit(log.context("").max_depth(0), .Info, nested)) {
+        Err(.DepthLimit) => {}, _ => { return 24; },
+    }
+    match (logger.emit(log.context("").max_fields(3), .Info, nested)) {
+        Err(.FieldLimit) => {}, _ => { return 25; },
+    }
+    match (logger.emit(log.context("").max_bytes(9), .Info, log.message("é"))) {
+        Err(.ByteLimit) => {}, _ => { return 26; },
+    }
+    if (!logger.sink.buffer.is_empty()) { return 27; }
+    try logger.emit(log.context("").max_bytes(10), .Info, log.message("é")) else { return 28; };
+    if (!logger.sink.buffer.as_slice().equals(s.string_view("INFO \"é\"\n"))) { return 29; }
+    try logger.emit(log.context("").max_depth(1).max_fields(4), .Info, nested) else { return 30; };
+    return 0;
+}
+
+enum Fault { Healthy, Zero, Partial, FlushFailure }
+struct ShortWriter {
+    fault: Fault,
+    bytes: usize,
+    writes: usize,
+    flushes: usize,
+}
+
+ShortWriter implements io.Writer<fs.OsError>, io.Flush<fs.OsError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, fs.OsError> {
+        self.writes += 1;
+        match (self.fault) {
+            .Zero => { return Ok(0); },
+            .Partial => { if (self.bytes != 0) { return Err(fs.OsError.PermissionDenied); } },
+            _ => {},
+        }
+        let n = data.len();
+        if (n > 3) { n = 3; }
+        self.bytes += n;
+        return Ok(n);
+    }
+
+    function write_vectored(write self, read data: Slice<Slice<u8>>): Result<usize, fs.OsError> {
+        if (data.len() == 0) { return Ok(0); }
+        return self.write_bytes(data[0]);
+    }
+
+    function flush(write self): Result<void, fs.OsError> {
+        self.flushes += 1;
+        match (self.fault) {
+            .FlushFailure => { return Err(fs.OsError.PermissionDenied); },
+            _ => { return Ok(()); },
+        }
+    }
+}
+
+function writers(): i32 {
+    let logger = log.writer(ShortWriter(.Healthy, 0, 0, 0));
+    try logger.info("a") else { return 31; };
+    if (logger.sink.writer.bytes != 9 || logger.sink.writer.writes != 3) { return 32; }
+    try logger.flush() else { return 33; };
+    if (logger.sink.writer.flushes != 1) { return 34; }
+    let zero = log.writer(ShortWriter(.Zero, 0, 0, 0));
+    match (zero.info("b")) {
+        Err(.WriteZero) => {}, _ => { return 35; },
+    }
+    let partial = log.writer(ShortWriter(.Partial, 0, 0, 0));
+    match (partial.emit(log.context(""), .Error, log.message("c"))) {
+        Err(.DeliveryFailed(.Io(.PermissionDenied))) => {},
+        _ => { return 36; },
+    }
+    if (partial.sink.writer.bytes != 3 || partial.sink.writer.writes != 2) { return 37; }
+    let failure = log.writer(ShortWriter(.FlushFailure, 0, 0, 0));
+    match (failure.flush()) {
+        Err(.Io(.PermissionDenied)) => {}, _ => { return 38; },
+    }
+    return 0;
+}
+
+function policies(): i32 {
+    let text = log.memory();
+    let ctx = log.context("").protect("key", .Mask).protect("ignore", .Omit);
+    let entry = log.message("auth").text("key", "first").text("ignore", "omit").text("key", "second");
+    try text.emit(ctx, .Warn, entry) else { return 39; };
+    if (!text.sink.buffer.as_slice().equals(s.string_view("WARN \"auth\" {\"key\":\"[REDACTED]\",\"key\":\"[REDACTED]\"}\n"))) { return 40; }
+    let logger = log.memory().json_lines();
+    let bytes = log.context("").max_bytes(0);
+    match (logger.emit(bytes, .Error, log.message(""))) {
+        Err(.ByteLimit) => {}, _ => { return 41; },
+    }
+    let fields = log.context("").max_fields(0);
+    match (logger.emit(fields, .Info, log.message("").put("k", 0))) {
+        Err(.FieldLimit) => {}, _ => { return 42; },
+    }
+    if (!logger.sink.buffer.is_empty()) { return 43; }
+    try logger.emit(fields, .Info, log.message("hi")) else { return 44; };
+    let direct = log.memory().json_lines();
+    try direct.info("hi") else { return 45; };
+    if (!direct.sink.buffer.equals(logger.sink.buffer)) { return 46; }
+    let more = log.context("api").protect("nested.token", .Mask).put("nested", Detail(3, 2, true));
+    let inherited = try more.child("v1") else { return 47; };
+    text.sink.buffer.clear();
+    try text.emit(inherited, .Warn, log.message("x")) else { return 48; };
+    if (!text.sink.buffer.as_slice().equals(s.string_view("WARN category=\"api.v1\" \"x\" {\"nested\":{\"token\":\"[REDACTED]\",\"user\":2,\"visible\":true}}\n"))) { return 49; }
+    return 0;
+}
+
+struct Counter { calls: usize, size: usize }
+Counter implements log.Sink {
+    function emit(write self, read line: s.StringSlice): Result<void, log.LogError> {
+        self.calls += 1;
+        self.size = line.len();
+        return Ok(());
+    }
+}
+
+function buffers(): i32 {
+    let counter = log.to(Counter(0, 0)).json_lines();
+    let plain = log.context("net.http");
+    let protected = log.context("net.http").protect("path", .Mask).max_bytes(1024);
+    let entry = log.message("request").text("path", "/health").put("status", 200).put("cached", true);
+    let before = mem.alloc_count();
+    try counter.emit(plain, .Info, entry) else { return 50; };
+    if (counter.sink.size != 114 || mem.alloc_count() != before) { return 51; }
+    try counter.emit(protected, .Info, entry) else { return 52; };
+    if (counter.sink.size != 117 || mem.alloc_count() != before) { return 53; }
+
+    let timed = log.to(Counter(0, 0)).json_lines().timestamps();
+    let stamp_start = mem.alloc_count();
+    try timed.emit(protected, .Info, entry) else { return 67; };
+    if (timed.sink.size < 150 || mem.alloc_count() != stamp_start) { return 68; }
+
+    // Force both the line and field path to outgrow their local storage.
+    let key = "longkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkeylongkey";
+    let value = s.String.new();
+    for i of 0..100 { value.push_str(s.string_view("xyzé\n")); }
+    let big = log.message("escaped").put(key, Detail(9, 7, true)).put("more", value);
+    let original = log.memory().json_lines();
+    let actual = log.memory().json_lines();
+    try original.emit(protected, .Warn, big) else { return 54; };
+    let write buf = log.buffer();
+    try actual.emit_into(write buf, protected, .Warn, big) else { return 55; };
+    if (!original.sink.buffer.equals(actual.sink.buffer) || actual.sink.buffer.len() < 800) { return 56; }
+    let start = mem.alloc_count();
+    for i of 0..8 {
+        try counter.emit_into(write buf, protected, .Warn, big) else { return 57; };
+    }
+    if (counter.sink.size != actual.sink.buffer.len() || mem.alloc_count() != start) { return 58; }
+    let bad = log.context("").protect("data.token", .Mask).max_fields(1);
+    let nested = log.message("line").put("data", Detail(1, 2, true));
+    match (counter.emit_into(write buf, bad, .Info, nested)) {
+        Err(.FieldLimit) => {}, _ => { return 59; },
+    }
+    let zero = log.writer(ShortWriter(.Zero, 0, 0, 0));
+    match (zero.emit_into(write buf, plain, .Info, entry)) {
+        Err(.DeliveryFailed(.WriteZero)) => {}, _ => { return 60; },
+    }
+    let fresh = log.context("").protect("data.token", .Mask).max_fields(4);
+    actual.sink.buffer.clear();
+    try actual.emit_into(write buf, fresh, .Info, nested) else { return 61; };
+    if (!actual.sink.buffer.as_slice().equals(s.string_view("{\"level\":\"INFO\",\"message\":\"line\",\"fields\":{\"data\":{\"token\":\"[REDACTED]\",\"user\":2,\"visible\":true}}}\n"))) { return 62; }
+    let prior = calls;
+    let make = () => make_record();
+    try counter.lazy_into(write buf, plain, .Debug, make) else { return 63; };
+    if (calls != prior) { return 64; }
+    try counter.lazy_into(write buf, plain, .Info, make) else { return 65; };
+    if (calls != prior + 1 || counter.sink.calls != 11) { return 66; }
+    return 0;
+}
+
+function scalar_payload(): [log.Field; 3] {
+    calls += 1;
+    return [log.Field.Text("path", "/health"), log.Field.Int("status", 200), log.Field.Bool("cached", true)];
+}
+
+function edge_fields(): [log.Field; 5] {
+    return [log.Field.Text("k\"", "é\n"), log.Field.Int("n", -9223372036854775807 - 1),
+        log.Field.Int("n", 9223372036854775807), log.Field.Int("z", 0), log.Field.Bool("b", false)];
+}
+
+function scalar_fields(): i32 {
+    let ctx = log.context("net.http").filter("net", .Info);
+    let counter = log.to(Counter(0, 0)).json_lines();
+    let make = () => scalar_payload();
+    let previous = calls;
+    let start = mem.alloc_count();
+    match (log.lazy_fields<Counter, 3>(write counter, ctx, .Debug, "request", make)) {
+        Ok(.Filtered) => {}, _ => { return 69; },
+    }
+    if (calls != previous || counter.sink.calls != 0 || mem.alloc_count() != start) { return 70; }
+    try log.lazy_fields<Counter, 3>(write counter, ctx, .Info, "request", make) else { return 71; };
+    if (calls != previous + 1 || counter.sink.size != 114 || mem.alloc_count() != start) { return 72; }
+
+    let owned = () => log.message("request").text("path", "/health").put("status", 200).put("cached", true);
+    let before = mem.alloc_count();
+    try counter.lazy(ctx, .Info, owned) else { return 73; };
+    if (mem.alloc_count() - before > 6 || counter.sink.size != 114) { return 74; }
+
+    let output = log.memory().json_lines();
+    let expected = log.memory().json_lines();
+    try log.lazy_fields<log.Memory, 3>(write output, ctx, .Info, "request", make) else { return 75; };
+    try expected.lazy(ctx, .Info, owned) else { return 76; };
+    let guarded = log.context("net").put("status", 404).duplicates(.LastWins).protect("path", .Mask);
+    try log.lazy_fields<log.Memory, 3>(write output, guarded, .Info, "request", make) else { return 77; };
+    try expected.lazy(guarded, .Info, owned) else { return 78; };
+    if (!output.sink.buffer.equals(expected.sink.buffer)) { return 79; }
+    let reject = log.context("").put("status", 404).duplicates(.Reject);
+    match (log.lazy_fields<log.Memory, 3>(write output, reject, .Info, "request", make)) {
+        Err(.DuplicateKey) => {}, _ => { return 80; },
+    }
+    let limited = log.context("").max_bytes(8);
+    match (log.lazy_fields<log.Memory, 3>(write output, limited, .Info, "request", make)) {
+        Err(.ByteLimit) => {}, _ => { return 81; },
+    }
+    if (!output.sink.buffer.equals(expected.sink.buffer)) { return 82; }
+    let plain = log.memory();
+    let extremes = () => edge_fields();
+    try log.lazy_fields<log.Memory, 5>(write plain, log.context(""), .Info, "x", extremes) else { return 83; };
+    if (!plain.sink.buffer.as_slice().equals(s.string_view("INFO \"x\" {\"k\\\"\":\"é\\n\",\"n\":-9223372036854775808,\"n\":9223372036854775807,\"z\":0,\"b\":false}\n"))) { return 84; }
+    let zero = log.writer(ShortWriter(.Zero, 0, 0, 0));
+    match (log.lazy_fields<log.Output<ShortWriter>, 3>(write zero, ctx, .Info, "request", make)) {
+        Err(.DeliveryFailed(.WriteZero)) => {}, _ => { return 85; },
+    }
+    return 0;
+}
+
+// Verify complete lines at the byte limit, including the final brace and LF.
+function ready_levels(): i32 {
+    let out = log.memory().json_lines().level(.Trace);
+    let ctx = log.context("");
+    let entry = log.message("x");
+    let levels: [log.Level; 5] = [log.Level.Trace, log.Level.Debug, log.Level.Info, log.Level.Warn, log.Level.Error];
+    let labels: [string; 5] = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR"];
+    for i of 0..levels.len() {
+        let expected = s.String.new();
+        expected.push_str(s.string_view("{\"level\":\""));
+        expected.push_str(s.string_view(labels[i]));
+        expected.push_str(s.string_view("\",\"message\":\"x\",\"fields\":{}}\n"));
+        let exact = log.context("").max_bytes(expected.len());
+        let short = log.context("").max_bytes(expected.len() - 1);
+        match (out.emit(short, levels[i], entry)) {
+            Err(.ByteLimit) => {}, _ => { return 86; },
+        }
+        try out.emit(exact, levels[i], entry) else { return 87; };
+        if (!out.sink.buffer.equals(expected)) { return 88; }
+        out.sink.buffer.clear();
+        try out.emit(ctx, levels[i], entry) else { return 89; };
+        if (!out.sink.buffer.equals(expected)) { return 90; }
+        out.sink.buffer.clear();
+    }
+    match (out.emit(ctx, .Off, entry)) {
+        Ok(.Filtered) => {}, _ => { return 91; },
+    }
+    if (!out.sink.buffer.is_empty()) { return 92; }
+    // The closing brace fits byte 256, but its LF needs the next buffer.
+    let text = "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234";
+    try out.emit(ctx, .Info, log.message(text)) else { return 93; };
+    let line = out.sink.buffer.as_slice();
+    if (line.len() != 257 || line.as_bytes()[255] != 125 || line.as_bytes()[256] != 10) { return 94; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let rc = records();
+    if (rc != 0) { return rc; }
+    let fcode = filters();
+    if (fcode != 0) { return fcode; }
+    let redaction = protected_fields();
+    if (redaction != 0) { return redaction; }
+    let checks = limits();
+    if (checks != 0) { return checks; }
+    let io_status = writers();
+    if (io_status != 0) { return io_status; }
+    let more = policies();
+    if (more != 0) { return more; }
+    let reuse = buffers();
+    if (reuse != 0) { return reuse; }
+    let scalars = scalar_fields();
+    if (scalars != 0) { return scalars; }
+    let ready = ready_levels();
+    if (ready != 0) { return ready; }
+    let allocated = mem.alloc_count() - a;
+    if (allocated > 0 && allocated == mem.free_count() - f) { print("balanced"); }
+    return 0;
+}

@@ -1,0 +1,37 @@
+//@ run-pass
+// Phase 51 section 2.9: the monotonic clock. Only properties that hold on any host are
+// asserted (no precise duration, no epoch, no calendar value).
+import std.time;
+
+function main(): void {
+    let a = time.Instant.now();
+    let b = time.Instant.now();
+    let c = time.Instant.now();
+    print(b.since(a).as_nanos() >= 0);
+    print(` `);
+    print(c.since(b).as_nanos() >= 0);
+    print(` `);
+    // An instant later than the reading saturates at zero instead of going negative.
+    print(a.since(c).as_nanos() == 0);
+    print(` `);
+    let e = a.elapsed();
+    print(e.as_secs() < 60);
+    print(` `);
+    let d = time.Duration(1500000000);
+    print(d.as_secs());
+    print(` `);
+    print(d.as_millis());
+    print(` `);
+    print(d.as_micros());
+    print(` `);
+    print(d.as_nanos());
+    print(` `);
+    let max: u64 = 18446744073709551615;
+    print(time.Duration(max).saturating_add(time.Duration(5)).as_nanos() == max);
+    print(` `);
+    print(time.Duration(3).saturating_sub(time.Duration(9)).as_nanos());
+    print(` `);
+    print(time.Duration(9).saturating_sub(time.Duration(3)).as_nanos());
+    print(` `);
+    print(time.Duration.zero().as_nanos());
+}

@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 53 §2.15: `T?`, `Result` and records cross as one cell passed by pointer:
+// `{ tag: u8, payload }` with the payload at the alignment of its widest member.
+// A record may be the payload of `T?` and of a `Result`, and a `Result` may be a
+// `read` parameter. The C host in crates/driver/tests/public_abi.rs reads them.
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+@abi("demo.cells", major = 1)
+extern(public) function pick(read p: Pair?): i64 {
+    let q: Pair = p ?? Pair(0, 0);
+    return q.b;
+}
+
+@abi("demo.cells", major = 1)
+extern(public) function make(read n: i32): Result<Pair, u8> {
+    if (n >= 0) { return Ok(Pair(n, 2 * n)); }
+    return Err(9);
+}
+
+@abi("demo.cells", major = 1)
+extern(public) function unwrap(read r: Result<i32, u8>): i32 {
+    match (r) {
+        Ok(v) => { return v; },
+        Err(e) => { return -1; },
+    }
+}
+
+function main(): void {
+    print(pick(Pair(1, 40)));
+    print("\n");
+    match (make(4)) {
+        Ok(p) => { print(p.b); },
+        Err(e) => { print(0); },
+    }
+    print("\n");
+    print(unwrap(Ok(17)));
+    print("\n");
+}

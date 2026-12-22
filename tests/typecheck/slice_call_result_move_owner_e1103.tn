@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E1103
+// Phase 54 rev 17 (54-B1): a view of a call-result owner's field is a live
+// access of that local; moving the owner while the view is live would release
+// the block the view reads (the diagnostic anchors at the view binding).
+struct H { xs: [i32] }
+
+function make(): H { return H { xs: [1, 2] }; }
+
+function main(): void {
+    let h = make();
+    let v: Slice<i32> = h.xs;
+    let h2 = h;
+    println(v[0]);
+    println(h2.xs[1]);
+}

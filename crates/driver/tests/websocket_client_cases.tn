@@ -1,0 +1,119 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import std.context;
+import std.env;
+import std.http as http;
+import std.net as net;
+import std.time as time;
+
+function expected_error(read err: http.HttpError<net.NetError>, scenario: u16): bool {
+    match (err) {
+        .InvalidResponse => { return scenario == 1; },
+        .InvalidUtf8 => { return scenario == 2; },
+        .InvalidFrame => { return scenario == 3; },
+        .MessageLimit => { return scenario == 4; },
+        .Cancelled => { return scenario == 5 || scenario == 7 || scenario == 8; },
+        .TimedOut => { return scenario == 6; },
+        .Transport(io) => {
+            match (io) { .TimedOut => { return scenario == 6; }, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+}
+
+function text_message(read msg: http.WebSocketMessage): bool {
+    match (msg) {
+        .Text(value) => { return value.as_slice().equals(strings.string_view("olá")); },
+        _ => { return false; },
+    }
+}
+
+function binary_message(read msg: http.WebSocketMessage, length: usize): bool {
+    match (msg) {
+        .Binary(value) => {
+            if (value.len() != length) { return false; }
+            for byte of value.slice() { if (byte != 255) { return false; } }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+function close_message(read msg: http.WebSocketMessage): bool {
+    match (msg) { .Closed => { return true; }, _ => { return false; } }
+}
+
+function blocking(read authority: net.NetAuthority, port: u16, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    if (scenario == 7) { token.cancel(); }
+    let duration = time.Duration(3000000000);
+    if (scenario == 6) { duration = time.Duration(700000000); }
+    let limit: usize = 65536;
+    if (scenario == 4) { limit = 1; }
+    let ws = try http.connect_websocket(authority, net.SocketAddr.loopback_v4(port),
+        "localhost", "/ws", 4096, limit, token, time.Deadline.after(duration))
+        else (let err) { return (scenario == 1 || scenario == 7) && expected_error(err, scenario); };
+    if (scenario == 5 || scenario == 8) { token.cancel(); }
+    if (scenario == 8) {
+        let sent = try ws.send_text("oi") else (let err) { return expected_error(err, scenario); };
+        return false;
+    }
+    if (scenario == 0) {
+        let sent_text = try ws.send_text("oi") else { return false; };
+        let bytes = arrays.Array<u8>.new(); bytes.resize(65536, 127);
+        let sent_short = try ws.send_binary(bytes.slice()[0..130]) else { return false; };
+        let sent_binary = try ws.send_binary(bytes.slice()) else { return false; };
+    }
+    let first = try ws.receive() else (let err) { return expected_error(err, scenario); };
+    if (scenario != 0 || !text_message(first)) { return false; }
+    let second = try ws.receive() else { return false; };
+    if (!binary_message(second, 130)) { return false; }
+    let third = try ws.receive() else { return false; };
+    if (!binary_message(third, 65536)) { return false; }
+    let sent_close = try ws.close() else { return false; };
+    let last = try ws.receive() else { return false; };
+    return close_message(last);
+}
+
+async function asynchronous(read authority: net.NetAuthority, port: u16, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    if (scenario == 7) { token.cancel(); }
+    let duration = time.Duration(3000000000);
+    if (scenario == 6) { duration = time.Duration(700000000); }
+    let limit: usize = 65536;
+    if (scenario == 4) { limit = 1; }
+    let ws = try await http.connect_websocket_async(authority, net.SocketAddr.loopback_v4(port),
+        "localhost", "/ws", 4096, limit, token, time.Deadline.after(duration))
+        else (let err) { return (scenario == 1 || scenario == 7) && expected_error(err, scenario); };
+    if (scenario == 5 || scenario == 8) { token.cancel(); }
+    if (scenario == 8) {
+        let sent = try await ws.send_text("oi") else (let err) { return expected_error(err, scenario); };
+        return false;
+    }
+    if (scenario == 0) {
+        let sent_text = try await ws.send_text("oi") else { return false; };
+        let bytes = arrays.Array<u8>.new(); bytes.resize(65536, 127);
+        let sent_short = try await ws.send_binary(bytes.slice()[0..130]) else { return false; };
+        let sent_binary = try await ws.send_binary(bytes.slice()) else { return false; };
+    }
+    let first = try await ws.receive() else (let err) { return expected_error(err, scenario); };
+    if (scenario != 0 || !text_message(first)) { return false; }
+    let second = try await ws.receive() else { return false; };
+    if (!binary_message(second, 130)) { return false; }
+    let third = try await ws.receive() else { return false; };
+    if (!binary_message(third, 65536)) { return false; }
+    let sent_close = try await ws.close() else { return false; };
+    let last = try await ws.receive() else { return false; };
+    return close_message(last);
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let port = try std.env.var_as<u16>(ctx.environment, "TN_WS_PORT") else { return 2; };
+    let scenario = try std.env.var_as<u16>(ctx.environment, "TN_WS_CASE") else { return 3; };
+    let ok = false;
+    if (scenario >= 100) { ok = await asynchronous(ctx.net, port, scenario - 100); }
+    else { ok = blocking(ctx.net, port, scenario); }
+    if (!ok) { return 4; }
+    return 0;
+}

@@ -1,0 +1,82 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 5: every standard-library owner allocates through the
+// program's global allocator and releases its buffer at its drop point. The
+// counts must match: a leak would leave `allocs > frees`, a double release
+// would corrupt the heap. Covers the owning array/string/unique/rc/arc handles
+// and both hashed collections (entry block plus index table).
+import alloc.array;
+import alloc.allocator;
+import alloc.string as text;
+import alloc.unique;
+import alloc.rc;
+import alloc.arc;
+import alloc.collections;
+
+struct Counting {
+    sys: allocator.SystemAllocator,
+    allocs: usize,
+    frees: usize,
+}
+
+Counting implements allocator.ThreadSafeAllocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.allocs = self.allocs + 1;
+        return self.sys.allocate(layout);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.frees = self.frees + 1;
+        self.sys.deallocate(ptr, layout);
+    }
+}
+
+@global_allocator
+let A: Counting = Counting(allocator.SystemAllocator(), 0, 0);
+
+trusted function main(): void {
+    {
+        let xs = array.Array<u32>.new();
+        xs.push(1);
+        xs.push(2);
+        println(xs.len());
+
+        // Phase 54 design ?8: a `Slice` view argument is E2005 under no-GC, so
+        // the empty-string path pins the constructor/release without `push_str`.
+        let write s = text.String.new();
+        println(s.len());
+
+        let u = unique.UniquePtr<i32>.new(41);
+        println(u.deref());
+
+        let r = rc.Rc<i32>.new(7);
+        println(r.deref());
+
+        let a = arc.Arc<i32>.new(9);
+        println(a.strong_count());
+        println(a.deref());
+
+        let write m = collections.Map<i32, i32>.new();
+        m.insert(1, 10);
+        m.insert(2, 20);
+        m.insert(3, 30);
+        m.insert(4, 40);
+        m.insert(2, 22);
+        println(m.len());
+        println(m.remove(1));
+        println(m.len());
+
+        let write s = collections.Set<i32>.new();
+        s.insert(1);
+        s.insert(2);
+        s.insert(3);
+        s.insert(4);
+        s.insert(5);
+        s.insert(3);
+        println(s.len());
+        println(s.remove(2));
+        println(s.len());
+    }
+    println(A.allocs == A.frees);
+    println(A.allocs);
+}

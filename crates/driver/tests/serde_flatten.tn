@@ -1,0 +1,140 @@
+import core.mem;
+import alloc.string as s;
+import std.json as j;
+import std.toml as t;
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields, rename_all="camelCase")
+struct Record {
+    user_id: i32,
+    @serde(flatten) details: Details,
+    @serde(flatten) flags: Flags,
+    tail: i32,
+}
+
+@derive(Json, Toml)
+@serde(rename_all="kebab-case")
+struct Details {
+    @serde(alias="old", alias="name") full_name: s.String,
+    @serde(flatten) point: Point,
+    @serde(skip) transient: s.String,
+}
+
+@derive(Json, Toml)
+struct Point {
+    @serde(rename="x", alias="legacy_x", default=4) coord: i32,
+    note: s.String?,
+}
+
+@derive(Json, Toml)
+struct Flags {
+    @serde(rename="v", skip_serializing) input: i32,
+    @serde(rename="v", skip_deserializing, default=9) output: i32,
+}
+
+@derive(FromJson, ToToml)
+struct Envelope { head: i32, @serde(flatten) body: Payload }
+
+@derive(FromJson, ToToml)
+@serde(deny_unknown_fields)
+struct Payload { @serde(alias="old") data: i32 }
+
+@derive(ToJson, FromToml)
+struct Other { head: i32, @serde(flatten) body: Content }
+
+@derive(ToJson, FromToml)
+struct Content { data: i32 }
+
+// The complementary directions remain ordinary handwritten conversions.
+Envelope implements j.ToJson, t.FromToml {
+    function to_json(read self): j.JsonValue {
+        return j.to_value<i32>(self.body.data);
+    }
+    function from_toml(read value: t.TomlValue): Result<Envelope, t.TomlDecodeError> {
+        let v = try t.required_field<i32>(value, "manual") else (let e) { return Err(e); };
+        return Ok(Envelope(0, Payload(v)));
+    }
+}
+
+@derive(FromJson, FromToml)
+struct Incoming { @serde(alias="previous") current: i32 }
+
+@derive(Json, Toml)
+struct Filtered<T> {
+    value: T,
+    @serde(flatten, skip_serializing) legacy: Incoming,
+}
+
+function directions(): i32 {
+    let a = try j.decode<Envelope>("{\"head\":1,\"old\":2}") else { return 30; };
+    let b = try t.encode<Envelope>(a) else { return 31; };
+    let c = try t.decode_slice<Other>(b.as_slice()) else { return 32; };
+    let d = try j.encode<Other>(c) else { return 33; };
+    if (!d.as_slice().equals(s.string_view("{\"head\":1,\"data\":2}"))) { return 34; }
+    match (j.decode<Envelope>("{\"head\":1,\"data\":2,\"extra\":3}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("extra"))) { return 35; } },
+        _ => { return 36; },
+    }
+    let loose = try t.decode<Other>("head=1\ndata=2\nextra=3") else { return 37; };
+    if (loose.body.data != 2) { return 38; }
+    let manual = try t.decode<Envelope>("manual=8") else { return 39; };
+    let scalar = try j.encode<Envelope>(manual) else { return 40; };
+    if (!scalar.as_slice().equals(s.string_view("8"))) { return 41; }
+    let filtered = try t.decode<Filtered<i32>>("value=3\nprevious=4") else { return 42; };
+    let only = try j.encode<Filtered<i32>>(filtered) else { return 43; };
+    if (filtered.legacy.current != 4 || !only.as_slice().equals(s.string_view("{\"value\":3}"))) { return 44; }
+    return 0;
+}
+
+function exercise(): i32 {
+    let row = try j.decode<Record>("{\"userId\":1,\"old\":\"abc\",\"v\":7,\"tail\":2}") else { return 1; };
+    if (row.flags.input != 7 || row.details.point.coord != 4 || row.details.transient.len() != 0) { return 2; }
+    let text = try j.encode<Record>(row) else { return 3; };
+    if (!text.as_slice().equals(s.string_view("{\"userId\":1,\"full-name\":\"abc\",\"x\":4,\"v\":9,\"tail\":2}"))) { return 4; }
+    let copy = try j.decode_slice<Record>(text.as_slice()) else { return 5; };
+    if (copy.flags.input != 9) { return 6; }
+    let alt = try t.decode<Record>("userId=2\nname='def'\nlegacy_x=3\nnote='ok'\nv=1\ntail=4") else { return 7; };
+    let wire = try t.encode<Record>(alt) else { return 8; };
+    let back = try t.decode_slice<Record>(wire.as_slice()) else { return 9; };
+    if (back.details.point.coord != 3 || !back.details.full_name.equals(alt.details.full_name)) { return 10; }
+    match (back.details.point.note) { some(n) => { if (n.len() != 2) { return 11; } }, none => { return 12; } }
+    match (j.decode<Record>("{\"userId\":1,\"old\":\"a\",\"name\":\"b\",\"v\":1,\"tail\":0}")) {
+        Err(.Conversion(e)) => { match (e.cause) { .DuplicateField(_) => {}, _ => { return 13; } } },
+        _ => { return 14; },
+    }
+    match (t.decode<Record>("userId=1\nold='a'\nx=3\nlegacy_x=4\nv=1\ntail=0")) {
+        Err(.Conversion(e)) => { match (e.cause) { .DuplicateField(_) => {}, _ => { return 15; } } },
+        _ => { return 16; },
+    }
+    match (t.decode<Record>("userId=1\nold='a'\ntransient=1\nv=1\ntail=0")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("transient"))) { return 17; } },
+        _ => { return 18; },
+    }
+    match (j.decode<Record>("{\"userId\":1,\"name\":\"a\",\"legacy_x\":false}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("legacy_x"))) { return 19; } },
+        _ => { return 20; },
+    }
+    match (t.decode<Record>("userId=1\nname='owned'\nnote='drop'\nv=2")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("tail"))) { return 21; } },
+        _ => { return 22; },
+    }
+    match (j.decode<Record>("{\"userId\":1,\"full-name\":\"a\",\"full-name\":\"b\"}")) {
+        Err(.Conversion(e)) => { match (e.cause) { .DuplicateField(_) => {}, _ => { return 23; } } },
+        _ => { return 24; },
+    }
+    match (j.decode<Record>("{\"userId\":1,\"details\":{}}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("details"))) { return 25; } },
+        _ => { return 26; },
+    }
+    return directions();
+}
+
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

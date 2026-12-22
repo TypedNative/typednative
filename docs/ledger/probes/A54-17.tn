@@ -1,0 +1,19 @@
+// A54-17 (phase 54 2.6.3): the repetition form `[value; N]` REQUIRES
+// `Copyable<T>`, so a non-`Copyable` element must be rejected for that reason at
+// the operand. Defect outcome: E2510 ("cannot move out of a borrowed binding")
+// anchored at 1:1, which is the wrong rule and the wrong span.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a: [H; 2] = [H(1); 2];
+}

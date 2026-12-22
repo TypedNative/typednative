@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4306
+// S22 (Phase 43 §5.7): a re-export publishes one **declaration**. `base` is a
+// module, and a module binding is private to the module that imported it, so
+// `export import base;` is refused instead of re-exporting a whole namespace.
+import base.Thing;
+
+export import base;
+
+function main(): void {
+    let t = Thing { v: 1 };
+    print(t.v);
+}

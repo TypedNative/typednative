@@ -1,0 +1,18 @@
+//@ compile-fail
+//@ error: E1103
+// Moving the aggregate invalidates the derived write handle.
+import alloc.array;
+
+function take(move result: Result<array.Array<i32>, i32>): void {}
+
+function main(): void {
+    let result: Result<array.Array<i32>, i32> = Ok(array.Array<i32>.new());
+    match (result) {
+        Ok(items) => {
+            let write w = items;
+            take(result);
+            w.push(1);
+        },
+        Err(_) => {},
+    }
+}

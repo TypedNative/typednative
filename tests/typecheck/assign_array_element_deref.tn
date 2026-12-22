@@ -1,0 +1,20 @@
+//@ compile-fail
+// A06-08: a **pointer/deref** base — here `p.get()` on a `Pinned<T>`, a
+// `PtrRead` node — returns a *value* (a `read` view), not a place. P06.5.2
+// `place_of` only projects fields/elements from a binding, so `p.get()[0]`
+// names no storage and cannot be assigned. The checker reports the source-level
+// **E0305** at the target (it used to pass the checker and be refused by MIR as
+// the internal E9002). The field/global/`static let`/local bases and nested
+// indexed elements are lowered; a deref/pointer base is a non-place, not an
+// indexable place. `raw_read()[0]` has the same shape and the same code.
+trusted function raw_slot(p: Ptr<[i32; 3]>): i32 {
+    p.raw_read()[0] = 9; //~ ERROR E0305
+    return p.raw_read()[0];
+}
+
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    let p = pin(move a);
+    p.get()[0] = 9; //~ ERROR E0305
+    print(p.get()[0]);
+}

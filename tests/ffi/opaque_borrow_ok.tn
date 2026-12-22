@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 49 §3.7: a `read` parameter and a `Ptr<T>` of an @opaque record borrow and are accepted.
+@opaque
+@repr(C)
+struct Opaque { }
+
+function borrow(read x: Opaque): i32 {
+    return 1;
+}
+
+function through(p: Ptr<Opaque>): Ptr<Opaque> {
+    return p;
+}
+
+function main(): i32 {
+    print(0);
+    return 0;
+}

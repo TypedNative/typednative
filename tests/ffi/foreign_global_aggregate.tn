@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4906
+// Phase 49 §3.4/§3.5: an aggregate foreign-global value cannot cross the C
+// boundary by value; pass `Ptr<T>` instead.
+
+@repr(C)
+struct Vec2C { x: f32, y: f32 }
+
+extern(C) let origin: Vec2C;
+
+function main(): void {}

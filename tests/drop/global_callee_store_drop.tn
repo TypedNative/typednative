@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 45 rev 16 (A16-09 residue 1): a callee that assigns a live global drops the
+// replaced value in the callee's body: `setg` drops Handle 1 ("1"), then "9", then the
+// moved Handle 2 is dropped at the end of main ("2"). Output "192".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = Handle(1);
+
+function setg(): void {
+    g = Handle(2);
+}
+
+function main(): void {
+    setg();
+    print(9);
+    let y = move(g);
+}

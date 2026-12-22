@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 45 increment 4: a global initialized with `undefined` starts in the
+// `Uninitialized` state; assigning it before the first read satisfies the
+// definite-initialization rule (E4505). At codegen the slot is materialized
+// zero-filled (no runtime state flag).
+
+let counter: i32 = undefined;
+
+function main(): void {
+    counter = 42;
+    print(counter);
+}

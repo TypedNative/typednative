@@ -1,0 +1,20 @@
+// A15-01 (impl-defect, alta; RC-05, P15.5.1b / P14.5.1g) -- CLOSED 2026-10-18
+// by A14-02's fix.
+//
+// `Stack + Local` was granted to locals whose escape the phase-14 analysis
+// under-estimated. `g` is embedded transitively (`Outer(Holder(g))`) in a
+// returned aggregate, so the storage decision is no longer the silent
+// `Stack + Local` one: it becomes the traced fallback that `--strict-memory`
+// rejects. The multi-line `--explain-memory` report is not expressible as a
+// probe outcome; the `--strict-memory` error is.
+//
+// Defect outcome (while open): `accepts`; now `rejects:E2001`.
+struct Holder { f: function() -> i32 }
+struct Outer { h: Holder }
+
+function make(): Outer {
+    let g = () => { return 1; };
+    return Outer(Holder(g));
+}
+
+function main(): void { print(make().h.f()); }

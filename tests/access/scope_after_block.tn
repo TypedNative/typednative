@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 54 rev 9, condition 7 (b): a view of a block-declared owner used after the block is E5410 (the owner's scope end is the ScopeEnd marker; the view is live there).
+function main(): void {
+    let write v: Slice<u8> = [0, 0]; //~ ERROR E5410
+    {
+        let write owner: Slice<u8> = [1, 2];
+        v = owner[0..2];
+    }
+    print(v[0]);
+}

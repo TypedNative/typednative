@@ -1,0 +1,13 @@
+import std.toml as t;
+@derive(Toml)
+struct Pair<const N: usize> { data: [i32; N] }
+function main(): i32 {
+    let good = try t.parse("data = [4, 7]") else { return 1; };
+    let p = try t.from_value<Pair<2>>(good) else { return 2; };
+    if (p.data[1] != 7) { return 3; }
+    let bad = try t.parse("data = [1, 2, 3]") else { return 4; };
+    match (t.from_value<Pair<2>>(bad)) {
+        Err(.InvalidField(_)) => { return 0; },
+        _ => { return 5; },
+    }
+}

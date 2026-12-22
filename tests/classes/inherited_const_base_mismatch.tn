@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0301
+class Base<const N: usize> { values: [i32; N] }
+class Derived<const M: usize> extends Base<M> {}
+function test(read d: Derived<4>): void { let read b: Base<5> = d; }

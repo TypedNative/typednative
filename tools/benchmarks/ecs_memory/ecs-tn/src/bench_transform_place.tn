@@ -1,0 +1,37 @@
+// The bulk component (64 bytes) mutated in place, ITERATIONS times, through the
+// library's mutable iterator (`Array<T>.iter_mut`): one place per element.
+import ecs;
+
+import std.time;
+
+// Allocation counters (Phase 18 section 14): the build links the counting runtime only because
+// this file names them.
+import core.mem;
+
+const ENTITIES: usize = 100000;
+
+const ITERATIONS: usize = 200;
+
+function main(): void {
+    let t0 = time.Instant.now();
+    let w = ecs.build_world(ENTITIES);
+    let t1 = time.Instant.now();
+    let c1 = mem.alloc_count();
+    let i = 0;
+    while (i < ITERATIONS) {
+        ecs.transform_place(write w);
+        i = i + 1;
+    }
+    let t2 = time.Instant.now();
+    let c2 = mem.alloc_count();
+    print("transform_place updates=");
+    print(ecs.count_transforms(w) * ITERATIONS);
+    print(" checksum=");
+    println(ecs.transform_diag(w));
+    print("time setup_us=");
+    print(t1.since(t0).as_micros());
+    print(" work_us=");
+    print(t2.since(t1).as_micros());
+    print(" allocs=");
+    println(c2 - c1);
+}

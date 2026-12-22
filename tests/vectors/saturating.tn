@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 34: saturating integer add/subtract, on SIMD values and scalars.
+
+function main(): void {
+    let a = simd(100, 100, -100, 0);
+    let b = simd(100, -100, -100, 0);
+    let c = saturating_add(a, b);
+    print(c[0]);
+    print(c[1]);
+    print(c[2]);
+    print(c[3]);
+
+    let big = saturating_add(simd(2147483647, -2147483648), simd(1, -1));
+    print(big[0]);
+    print(big[1]);
+
+    let s = saturating_sub(simd(5, 5), simd(7, 7));
+    print(s[0]);
+    print(s[1]);
+
+    print(saturating_add(2147483647, 1));
+}

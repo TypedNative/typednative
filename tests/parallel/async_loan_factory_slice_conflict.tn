@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E1101
+import core.task;
+async function work<T>(read xs: Slice<T>): i32 { return 1; }
+function factory<T>(read xs: Slice<T>): task.Task<i32> { return work(xs); }
+function main(): void {
+    let xs: [i32] = [1, 2];
+    let t = factory(xs);
+    xs[0] = 3;
+    println(await t);
+}

@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E0801
+// `T.raw_write(addr, v)` moves `v` into memory (Phase 40): using `v` afterwards
+// is a use-after-move (and, with a destructor, a double drop). Regression: the
+// analyses did not see the operands of raw-pointer rvalues. (S17: `Res` is
+// non-`Copy` because of its destructor.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+trusted function store(addr: usize, move r: Res): i32 {
+    Res.raw_write(addr, r);
+    return r.v;
+}
+
+function main(): i32 {
+    return 0;
+}

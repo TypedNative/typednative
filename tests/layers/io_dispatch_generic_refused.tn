@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E2506
+// Phase 51 §2.8 (51C-R6, P51-19 CLOSED): the generic half of the dispatch
+// boundary. An interface declaring a generic method is not object-safe, so no
+// dynamic value of it can form and no generic method ever rides the vtable.
+// The generic owned-buffer surface (`read_buf`/`write_at_buf`/...) therefore
+// stays static-only in `alloc.io` (Phase 50 §6.3.1). Companion to the run-pass
+// `io_dispatch_boundary.tn`, which pins the non-generic dynamic half.
+interface G {
+    function get<T>(read self, x: T): usize;
+}
+
+struct S {
+    v: i32,
+}
+
+S implements G {
+    function get<T>(read self, x: T): usize {
+        return 1;
+    }
+}
+
+function main(): void {
+    let g: G = S(3);
+    print(g);
+}

@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 22 class monomorphization C4: two instances with different arguments
+// get distinct aggregates, descriptors and constructors.
+
+class Box<T> { value: T }
+
+function main(): void {
+    let a = Box<i32>(7);
+    let b = Box<string>("a");
+    print(a.value);
+    print(b.value);
+}

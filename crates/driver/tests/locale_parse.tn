@@ -1,0 +1,42 @@
+import std.locale as locale;
+import std.date as dt;
+import alloc.string as text;
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let a = try br.parse_date("03/04/2026") else { return 1; };
+    let b = try us.parse_date("03/04/2026") else { return 2; };
+    if (dt.month(a) != 4 || dt.month(b) != 3) { return 3; }
+    let leap = try br.parse_date("29/02/2024") else { return 4; };
+    if (!us.date(leap).as_slice().equals(text.string_view("02/29/2024"))) { return 5; }
+    let v = try br.parse_date_time("29/02/2024 18:05:07") else { return 6; };
+    let w = try us.parse_date_time("02/29/2024, 6:05:07 PM") else { return 7; };
+    if (dt.hour(v) != 18 || !br.date_time(v).equals(br.date_time(w))) { return 8; }
+    let d = try br.parse_date_with("terça-feira, 3 de março de 2026", "EEEE, d 'de' MMMM 'de' yyyy") else { return 9; };
+    if (!br.full_date(d).as_slice().equals(text.string_view("terça-feira, 3 de março de 2026"))) { return 10; }
+    let sat = try br.parse_date_with("sáb, 7 mar 2026", "EEE, d MMM yyyy") else { return 11; };
+    let en = try us.parse_date_with("Saturday, March 7, 2026", "EEEE, MMMM d, yyyy") else { return 12; };
+    if (!br.date(sat).equals(br.date(en))) { return 13; }
+    let local = try us.parse_date_time_with("20260307 12 o'clock AM", "yyyyMMdd h 'o''clock' a") else { return 14; };
+    if (dt.hour(local) != 0 || dt.day(dt.date_of(local)) != 7) { return 15; }
+    let t = try br.parse_timestamp_with("sábado, 7 de março de 2026 22:05:06.123 -04:00", "EEEE, d 'de' MMMM 'de' yyyy HH:mm:ss.SSS XXX") else { return 16; };
+    let iso = try dt.format_iso_timestamp(t) else { return 17; };
+    if (!iso.as_slice().equals(text.string_view("2026-03-08T02:05:06.123Z"))) { return 18; }
+    match (br.parse_date("29/02/2025")) { Err(e) => { match (e) { .InvalidDate => {}, _ => { return 19; } } }, _ => { return 20; } }
+    match (us.parse_date("31/12/2026")) { Err(_) => {}, _ => { return 21; } }
+    match (br.parse_date_with("domingo 07/03/2026", "EEEE dd/MM/yyyy")) {
+        Err(e) => { match (e) { .Parse(i) => { if (i != 0) { return 22; } }, _ => { return 23; } } },
+        _ => { return 24; },
+    }
+    match (br.parse_date_with("7 março/2026", "d MMMM yyyy")) {
+        Err(e) => { match (e) { .Parse(i) => { if (i != 8) { return 25; } }, _ => { return 26; } } },
+        _ => { return 27; },
+    }
+    match (br.parse_timestamp_with("01/01/2026 +24:00", "dd/MM/yyyy XXX")) { Err(_) => {}, _ => { return 28; } }
+    match (br.parse_timestamp_with("01/01/2026", "dd/MM/yyyy")) { Err(_) => {}, _ => { return 29; } }
+    match (us.parse_timestamp_with("2026 Z", "yyyy xxx")) { Err(_) => {}, _ => { return 30; } }
+    let large = try us.parse_date("01/02/+10000") else { return 31; };
+    if (dt.year(large) != 10000) { return 32; }
+    return 0;
+}

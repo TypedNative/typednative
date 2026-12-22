@@ -1,0 +1,91 @@
+import alloc.array;
+import core.ops;
+import core.cmp;
+import alloc.string as strs;
+function main(): void {}
+
+function blocked0(write a: array.Array<i32>): void {
+    let v = a.slice();
+    let _ = a.insert(0, 2); // E1101
+    print(v[0]);
+}
+
+function blocked1(write a: array.Array<i32>): void {
+    let v = a.slice();
+    let _ = a.remove(0); // E1101
+    print(v[0]);
+}
+
+function blocked2(write a: array.Array<i32>): void {
+    let v = a.slice();
+    let _ = a.swap_remove(0); // E1101
+    print(v[0]);
+}
+
+function blocked3(write a: array.Array<i32>): void {
+    let v = a.slice();
+    a.swap(0, 1); // E1101
+    print(v[0]);
+}
+
+function blocked4(write a: array.Array<i32>): void {
+    let v = a.slice();
+    a.truncate(0); // E1101
+    print(v[0]);
+}
+
+function blocked5(write a: array.Array<i32>): void {
+    let v = a.slice();
+    a.reverse(); // E1101
+    print(v[0]);
+}
+
+function blocked6(write a: array.Array<i32>): void {
+    let v = a.slice();
+    a.sort(); // E1101
+    print(v[0]);
+}
+
+struct Owner { n: i32 }
+Owner implements ops.Drop {
+    function drop(read self): void { print(self.n); }
+}
+
+function borrowed_element(write a: array.Array<Owner>): void {
+    let v = a.get(0);
+    a.remove(0); // E1101
+    match (v) { some(x) => { print(x.n); }, none => {} }
+}
+
+function borrowed_iterator(write a: array.Array<Owner>): void {
+    let it = a.iter();
+    a.truncate(0); // E1101
+    for x of it { print(x.n); }
+}
+
+function stored(): void {
+    let s: strs.String = "abc";
+    let v = s.as_slice();
+    let write a = array.Array<strs.StringSlice>.new();
+    let _ = a.insert(0, v); // E5410
+}
+
+function forwarded(move v: strs.StringSlice): Result<void, strs.StringSlice> { return Err(v); }
+
+function escaped(): Result<void, strs.StringSlice> {
+    let s: strs.String = "abc"; // E5410
+    return forwarded(s.as_slice());
+}
+
+function retained(): void {
+    let s: strs.String = "abc";
+    let r = forwarded(s.as_slice());
+    s.clear(); // E1101
+    match (r) { Err(v) => { print(v.len()); }, Ok(_) => {} }
+}
+
+function held_during_custom_sort(write a: array.Array<i32>): void {
+    let v = a.slice();
+    a.sort_by((read x: i32, read y: i32) => x.compare(y)); // E1101
+    print(v[0]);
+}

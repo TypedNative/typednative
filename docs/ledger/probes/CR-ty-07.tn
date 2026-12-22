@@ -1,0 +1,16 @@
+// CR-ty-07 probe (RC-22): the two owners of "is this type copyable" disagreed.
+// A generic aggregate instantiated at a `Copy` payload (`Wrap<i32>`) was copied
+// by the structural `Copyable` derivation but moved by the ownership predicate
+// (`tables::is_copy` read the declared field `T`, never `Copy`), so this source
+// read was E0801 while the gap was open. `is_copy` now delegates to
+// `meta::type_copyable_of`, so the copy leaves `a` usable.
+struct Wrap<T> {
+    v: T,
+}
+
+function main(): void {
+    let a = Wrap(1);
+    let b = a;
+    print(a.v);
+    print(b.v);
+}

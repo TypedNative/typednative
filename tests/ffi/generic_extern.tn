@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4901
+// Phase 49 §2.9 (P49-10c): a generic declaration cannot be a direct external
+// symbol.
+
+extern(C) function f<T>(read x: T): T;
+
+function main(): void {}

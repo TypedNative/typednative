@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 54 §2.8 item 4: `Array<T, N>.len()` is the compile-time constant `N`,
+// materialized by the lowering (a fixed array has no runtime length field).
+
+function main(): void {
+    let x: [i32; 3] = [1, 2, 3];
+    let m: [[i32; 2]; 4] = [[1, 2], [3, 4], [5, 6], [7, 8]];
+    print(x.len() + m.len());
+}

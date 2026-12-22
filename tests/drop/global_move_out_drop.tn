@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 45 P45.5.4 / Phase 16 (A16-09 residue 2): a value moved out of a global is owned by
+// its destination, so it is dropped at the destination's scope end. `y` owns Handle 2 and
+// drops it after the print ("2"); the global is Moved, so it drops nothing at exit. Output
+// "922": the print of 9, the `y.id` read (2), then the drop of `y` (2).
+// The assignment-drop of a global (`g = v` on a live global) is not covered by this fixture:
+// it needs the global's liveness at the store, which the spec does not define across bodies.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = Handle(2);
+
+function main(): void {
+    print(9);
+    let y = move(g);
+    print(y.id);
+}

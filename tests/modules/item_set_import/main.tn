@@ -1,0 +1,8 @@
+//@ compile-fail
+// C31 (phase 55 §2.3 item 8, P55-04): an item set cannot be imported. This
+// compilation reports two E5509 - the publication in `regs.tn` and this import.
+import regs.marks; //~ ERROR E5509
+
+function main(): void {
+    println(marks.count);
+}

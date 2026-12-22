@@ -1,0 +1,20 @@
+//@ run-pass
+// BLK-3 slice 1 (Phase 41 rev 13, P41.3.8): `place(p)` binds the **place**, not a
+// copy. `v` holds the pointer, so the store through it reaches the caller's cell -
+// this is the lowering half, before any `-> write T` call exists.
+struct Cell {
+    id: i32,
+}
+
+trusted function bump(write c: Cell): void {
+    let write v = place(Ptr<i32>.from_address(address_of(c.id)));
+    v = 9;
+}
+
+function main(): void {
+    let c = Cell(1);
+    print(c.id);
+    print(" ");
+    bump(write c);
+    print(c.id);
+}

@@ -1,0 +1,52 @@
+//@ run-pass
+// Phase 32 rev 12 / Phase 56 rev 64: a declaration marked @deprecated warns
+// (W3202) at each use; the declaration itself is not a use.
+@deprecated
+function old(): i32 {
+    return 1;
+}
+
+@deprecated("use New instead")
+struct Old {
+    n: i32,
+}
+
+struct Holder {
+    @deprecated("the field was removed")
+    value: i32,
+
+    @deprecated("use fresh()")
+    function stale(read self): i32 {
+        return 2;
+    }
+
+    function fresh(read self): i32 {
+        return 3;
+    }
+}
+
+@deprecated
+const OLD_LIMIT: i32 = 4;
+
+@deprecated
+let OLD_GLOBAL: i32 = 5;
+
+enum Level {
+    Low,
+    @deprecated("use Low")
+    High,
+}
+
+function main(): void {
+    println(old()); //~ WARN W3202
+    let a = Old { n: 1 }; //~ WARN W3202
+    println(a.n);
+    let h = Holder { value: 2 }; //~ WARN W3202
+    println(h.value); //~ WARN W3202
+    println(h.stale()); //~ WARN W3202
+    println(OLD_LIMIT); //~ WARN W3202
+    println(OLD_GLOBAL); //~ WARN W3202
+    let l = Level.Low;
+    let hi = Level.High; //~ WARN W3202
+    let _ = (l, hi);
+}

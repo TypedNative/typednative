@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 32: heap (GC/region) allocations honor alignment. A slice of an
+// `@align(32)` struct is allocated through the aligned GC path.
+
+@align(32)
+struct Wide {
+    a: i64,
+    b: i64,
+    c: i64,
+    d: i64,
+}
+
+function main(): void {
+    let xs = [Wide(1, 2, 3, 4), Wide(5, 6, 7, 8)];
+    print(xs[0].a + xs[1].d);
+    print(align_of(xs[0]));
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 55 \u00a72.2 item 4: the items of an arm that is not selected are parsed
+// and nothing else - the `else` arm here calls a function that does not exist,
+// and that is not a diagnostic.
+when (true) {
+    function chosen(): i32 {
+        return 1;
+    }
+} else {
+    function chosen(): i32 {
+        return missing_name();
+    }
+}
+
+function main(): void {
+    println(chosen());
+}

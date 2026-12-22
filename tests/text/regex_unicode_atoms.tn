@@ -1,0 +1,64 @@
+//@ run-pass
+import std.regex as re;
+import std.text as text;
+import alloc.array;
+import alloc.string as strings;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function main(): i32 {
+    let input = "é👩‍💻🇧🇷\r\nक्‍ष";
+    let cluster = try re.compile("\\X") else { return 1; };
+    let matches = try cluster.find_all(input) else { return 2; };
+    let index: usize = 0;
+    let iterator = text.grapheme_indices(input);
+    while (index < matches.len()) {
+        let grapheme = try iterator.next() else { return 3; };
+        if (matches.slice()[index].span.start != grapheme.offset ||
+            matches.slice()[index].span.end != grapheme.offset + grapheme.value.as_slice().len()) { return 3; }
+        index = index + 1;
+    }
+    if (index != 5) { return 4; }
+    match (iterator.next()) { some(_) => { return 4; }, none => {} }
+    if (!detects("^\\X+$", input, true) || !detects("^\\X\\p{M}$", "é", false) ||
+        !detects("^(?=\\Xz)\\Xz$", "éz", true)) { return 5; }
+    if (!detects("^\\R+$", "\r\n\r\u{B}\u{C}\u{85}\u{2028}\u{2029}\n", true) ||
+        !detects("^\\R\\n$", "\r\n", false) ||
+        !detects("^\\R\\n$", "\r\n\n", true) ||
+        !detects("^(?>\\R)\\n$", "\r\n", false) ||
+        !detects("^\\R$", "A", false)) { return 6; }
+    if (!detects("(?u)^\\b\\w+\\b$", "áβ٢‿‌", true) ||
+        !detects("(?u)^\\b\\w+\\b$", "💡", false) ||
+        !detects("(?u)^\\w\\B\\w$", "é", true) ||
+        !detects("(?u)^\\w(?-u:\\b)\\w$", "aé", true) ||
+        !detects("(?u)^(?>\\w)\\B\\w$", "é", true) ||
+        !detects("^\\b\\w+\\b$", "é", false) ||
+        !detects("(?u)^[\\w]+$", "α", true)) { return 7; }
+    if (!detects("x\\Z", "x\n", true) ||
+        !detects("x\\z", "x\n", false) ||
+        !detects("(?m)x\\Z", "x\nz\n", false) ||
+        !detects("(?R)x\\Z", "x\r\n", true) ||
+        !detects("(?R)x\\r\\Z", "x\r\n", false) ||
+        !detects("(?R)(?>x)\\Z", "x\r", true)) { return 8; }
+    let contiguous = try re.compile("\\G(?<ch>.)") else { return 9; };
+    let hits = try contiguous.find_all("aé\nz") else { return 10; };
+    if (hits.len() != 2 || hits.slice()[1].span.start != 1 || hits.slice()[1].span.end != 3 ||
+        !detects("\\Gb", "ab", false) || !detects("(?>\\G)b", "ab", false) ||
+        !detects("(?=\\G)b", "b", true)) { return 11; }
+    let cursor = try re.compile("\\G") else { return 12; };
+    let offsets = try cursor.find_all("é") else { return 13; };
+    if (offsets.len() != 2 || offsets.slice()[1].span.start != 2) { return 14; }
+    match (re.compile("é[\\X]")) {
+        Err(e) => {
+            if (e.offset != 3) { return 15; }
+            match (e.kind) { .InvalidEscape => {}, _ => { return 16; } }
+        },
+        _ => { return 17; },
+    }
+    print(1);
+    return 0;
+}

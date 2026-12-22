@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// The local-static fold applies the same unsigned underflow rule (G17 rev 13).
+function main(): void {
+    static let UNDER: u64 = 0 - 1;
+    print(`${UNDER}`);
+}

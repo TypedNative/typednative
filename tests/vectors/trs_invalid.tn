@@ -1,0 +1,48 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let m = mat4(1.0);
+    m[1].x = 0.125;
+    println(missing(math.decompose_trs(m)));
+    m = mat4(1.0);
+    m[0].w = 0.01;
+    println(missing(math.decompose_trs(m)));
+    m = mat4(1.0);
+    m[3].w = 2.0;
+    println(missing(math.decompose_trs(m)));
+    m = mat4(1.0);
+    m[2] = vec4(0.0);
+    println(missing(math.decompose_trs(m)));
+    m[2] = m[1];
+    println(missing(math.decompose_trs(m)));
+    let inf = math.F32_MAX * 2.0;
+    m = mat4(1.0);
+    m[3].x = inf;
+    println(missing(math.decompose_trs(m)));
+    m = mat4(1.0);
+    m[0].z = inf - inf;
+    println(missing(math.decompose_trs(m)));
+    let f = mat3(1.0);
+    f[0].y = 0.1;
+    println(missing(math.decompose_trs(f)));
+    f = mat3(1.0);
+    f[2].z = 0.0;
+    println(missing(math.decompose_trs(f)));
+    f = mat3(1.0);
+    f[0].x = 0.0;
+    println(missing(math.decompose_trs(f)));
+    f[0].x = inf;
+    println(missing(math.decompose_trs(f)));
+    let wide = math.Trs64.identity().to_mat4();
+    wide[1].x = 1.0e-10;
+    println(missing(math.decompose_trs(wide)));
+}

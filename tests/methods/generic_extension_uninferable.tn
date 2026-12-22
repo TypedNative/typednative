@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 48 §5.1 rule 2: every extension block generic must be structurally
+// inferable from the receiver pattern; `T` appears nowhere in `Box` (E4801).
+
+struct Box {
+    value: i32,
+}
+
+extension<T> Box {
+    function get(read self): i32 { return self.value; }
+}
+
+function main(): void {
+    let b = Box(1);
+    print(b.get());
+}
+//~ ERROR E4801

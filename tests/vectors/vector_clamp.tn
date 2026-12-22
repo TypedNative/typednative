@@ -1,0 +1,20 @@
+//@ run-pass
+
+function source(): vec3 { print("V"); return vec3(-2.0, 0.25, 4.0); }
+function low(): f32 { print("L"); return 0.0; }
+function high(): f32 { print("H"); return 1.0; }
+
+function main(): void {
+    let v = clamp(source(), low(), high());
+    println(v == vec3(0.0, 0.25, 1.0));
+    println(clamp(v, 0.1, vec3(0.5)) == vec3(0.1, 0.25, 0.5));
+    println(clamp(v, vec3(0.2), 0.75) == vec3(0.2, 0.25, 0.75));
+    println(clamp(ivec3(-10, 1, 5), -2, 2) == ivec3(-2, 1, 2));
+    let x = simd<i32, 2>(2, 8);
+    println(clamp(x, 0, 4)[1] == 4);
+    println(clamp(4.0, 0.0, 1.0) == 1.0);
+    let d = vec<f64, 5>(1.0, 7.0, -1.0, 1.5, 3.0);
+    println(clamp(d, 0.0, 2.0) == vec<f64, 5>(1.0, 2.0, 0.0, 1.5, 2.0));
+    let u = uvec2(1, 19);
+    println(clamp(u, 3, 12) == uvec2(3, 12));
+}

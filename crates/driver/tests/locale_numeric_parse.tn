@@ -1,0 +1,58 @@
+import std.locale as locale;
+import alloc.string as text;
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let fr = locale.format(.FrFR);
+    let a = try br.parse_number("+1.234,56") else { return 1; };
+    let b = try us.parse_number("1,234.56") else { return 2; };
+    if (a != 1234.56 || a != b) { return 3; }
+    let x = try br.parse_integer("-9.223.372.036.854.775.808") else { return 4; };
+    let y = try us.parse_unsigned("18,446,744,073,709,551,615") else { return 5; };
+    if (x != -9223372036854775807 - 1 || y != 18446744073709551615) { return 6; }
+    match (br.parse_integer("9223372036854775808")) {
+        Err(e) => { match (e) { .OutOfRange(i) => { if (i != 18) { return 7; } }, _ => { return 8; } } },
+        _ => { return 9; },
+    }
+    match (us.parse_unsigned("-1")) { Err(_) => {}, _ => { return 10; } }
+    match (br.parse_unsigned("18446744073709551616")) { Err(_) => {}, _ => { return 11; } }
+    match (br.parse_number("12.34,56")) {
+        Err(e) => { match (e) { .InvalidGrouping(i) => { if (i != 5) { return 12; } }, _ => { return 13; } } },
+        _ => { return 14; },
+    }
+    match (br.parse_number("1.0000")) { Err(_) => {}, _ => { return 15; } }
+    match (br.parse_number("1,2.34")) { Err(_) => {}, _ => { return 16; } }
+    match (us.parse_number("1.")) { Err(_) => {}, _ => { return 17; } }
+    match (br.parse_integer("1,00")) { Err(_) => {}, _ => { return 18; } }
+    match (br.without_grouping().parse_number("1.234")) { Err(_) => {}, _ => { return 19; } }
+    match (fr.parse_number("1 23")) {
+        Err(e) => { match (e) { .InvalidGrouping(i) => { if (i != 6) { return 20; } }, _ => { return 21; } } },
+        _ => { return 22; },
+    }
+    let cash = try fr.currency(-12345.5) else { return 23; };
+    let money = try fr.parse_currency_slice(cash.as_slice()) else { return 24; };
+    let percent = try br.parse_percent("12,5%") else { return 25; };
+    if (money != -12345.5 || percent != 0.125) { return 26; }
+    let real = try br.parse_currency("-R$ 123,45") else { return 27; };
+    if (real != -123.45) { return 28; }
+    match (br.parse_currency("123,45")) { Err(_) => {}, _ => { return 29; } }
+    let z = try us.parse_number("-0.00") else { return 30; };
+    let out = try us.number(z) else { return 31; };
+    if (!out.as_slice().equals(text.string_view("-0"))) { return 32; }
+    match (br.parse_number("")) { Err(_) => {}, _ => { return 33; } }
+    match (br.parse_number("1,,2")) { Err(_) => {}, _ => { return 34; } }
+    let high = try us.parse_integer("+9,223,372,036,854,775,807") else { return 35; };
+    if (high != 9223372036854775807) { return 36; }
+    match (us.parse_number("1,2,345")) { Err(_) => {}, _ => { return 37; } }
+    match (us.parse_percent("")) { Err(_) => {}, _ => { return 38; } }
+    match (br.parse_number(",5")) { Err(_) => {}, _ => { return 39; } }
+    match (br.parse_number("NaN")) { Err(_) => {}, _ => { return 40; } }
+    let too_big = text.String.new();
+    for i of 0..320 { too_big.push_str(text.string_view("9")); }
+    match (us.parse_number_slice(too_big.as_slice())) {
+        Err(e) => { match (e) { .OutOfRange(_) => {}, _ => { return 41; } } },
+        _ => { return 42; },
+    }
+    return 0;
+}

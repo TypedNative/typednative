@@ -1,0 +1,4 @@
+//@ compile-fail
+// Phase 22 §5.6 / rev 14 (A22-07): a const parameter makes `main` generic too,
+// so it is **E2206** as well.
+function main<const N: usize>(): void { } //~ ERROR E2206

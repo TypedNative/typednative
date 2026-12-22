@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 rev 7 (G08): a default `for x of coll` element binding carries the
+// loop's declared access, which is `read` (Phase 13 rev 1 §5.2/§11.2: "default
+// loop access is `read` and never consumes"). A `write self` method call
+// through the element therefore fails the §5.3 receiver-access rule with E2803
+// instead of being accepted as an owning binding.
+
+struct Item {
+    v: i32,
+}
+
+extension Item {
+    function bump(write self): i32 {
+        self.v = self.v + 1;
+        return self.v;
+    }
+}
+
+function main(): void {
+    let items: [Item] = [Item(1), Item(2)];
+    for it of items {
+        print(it.bump());
+    }
+}

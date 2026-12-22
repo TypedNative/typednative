@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E0012
+function f(user: User) {
+    let move name = user.name;
+}

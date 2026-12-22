@@ -1,0 +1,20 @@
+// A46-05 (impl-defect, media): `match` as an expression is absent (parse error).
+// Defect outcome: `rejects:E0002`.
+// The arms use the canonical leading-`.` variant patterns (Phase 46 rev 10); a
+// bare `A` is a binding, not a variant (Phase 46 §2, E4601).
+// CLOSED 2026-10-18 (ast/parser/ty/hir): `match` is now an expression
+// (`ExprKind::Match`), so this probe is `accepts`. The probes.tsv cell keeps the
+// defect-time `rejects:E0002`.
+enum E { A, B }
+
+function f(e: E): i32 {
+    let x = match (e) {
+        .A => 1,
+        .B => 2,
+    };
+    return x;
+}
+
+function main(): i32 {
+    return f(E.A);
+}

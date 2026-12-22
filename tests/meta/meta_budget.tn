@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4207
+// Mutual recursion is not a direct self-call (E4210 does not fire); the
+// evaluation-depth budget reports E4207 instead of hanging.
+meta function a(x: i64): i64 {
+    return b(x);
+}
+
+meta function b(x: i64): i64 {
+    return a(x);
+}
+
+const N: i64 = a(1);
+
+function main(): void {
+    print(N);
+}

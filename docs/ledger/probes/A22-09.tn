@@ -1,0 +1,7 @@
+function load(): Result<i32> {
+    return Ok(1);
+}
+
+function main(): void {
+    print(0);
+}

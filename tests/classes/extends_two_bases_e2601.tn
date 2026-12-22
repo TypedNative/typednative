@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2601
+// A25-02: a class may have at most one base class (Phase 25 §7). A second base
+// in a comma-separated `extends` list used to be a generic parse error (E0002)
+// at the missing `{`; now it is E2601 at the declaration.
+
+class B {
+}
+
+class C {
+}
+
+class D extends B, C {
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,76 @@
+//@ run-pass
+// Phase 50 I4 (§5.1, **P50-07-R2**): `Allocator.reallocate` is a **default
+// method** — an implementer declares only `allocate`/`deallocate` and inherits
+// it. The default allocates the new extent through the same capability, copies
+// the shorter of the two extents byte-wise (the runtime byte copy), and
+// deallocates the old block.
+import alloc.allocator;
+
+// Rev118: allocator callback records; the caller reports after reallocation.
+let released: usize = 0;
+let old_area: i64 = 0;
+let new_area: i64 = 0;
+
+struct TwoSlots {
+    first: Ptr<u8>,
+    second: Ptr<u8>,
+    calls: usize,
+}
+
+TwoSlots implements allocator.Allocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        if (self.calls == 0) {
+            self.calls = 1;
+            return Ok(NonNull<u8>.from_ptr(self.first));
+        }
+        if (self.calls == 1) {
+            self.calls = 2;
+            return Ok(NonNull<u8>.from_ptr(self.second));
+        }
+        return Err(allocator.AllocError.OutOfMemory);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        released += 1;
+    }
+    // No `reallocate`: the interface default must satisfy the contract.
+}
+
+// Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code constructs it
+// through the validated `Layout.new`, not the raw aggregate.
+function layout_of(size: usize, align: usize): allocator.Layout {
+    match (allocator.Layout.new(size, align)) {
+        Ok(l) => { return l; },
+        Err(_) => { return allocator.Layout.of<u8>(); },
+    }
+}
+
+trusted function main(): void {
+    let write slots = TwoSlots(
+        Ptr<u8>.from_address(address_of(old_area)),
+        Ptr<u8>.from_address(address_of(new_area)),
+        0,
+    );
+    // Phase 40 §7 rev 9: `Layout` is `@trusted_access`; construct it through
+    // the validated `Layout.new` rather than the raw aggregate.
+    let small = layout_of(4, 4);
+    let large = layout_of(8, 4);
+    match (slots.allocate(small)) {
+        Ok(p) => {
+            Ptr<u8>.from_ptr(p).raw_write(7);
+            match (slots.reallocate(p, small, large)) {
+                Ok(q) => {
+                    print(released * 9);
+                    // The preserved byte, copied by the default body.
+                    print(Ptr<u8>.from_ptr(q).raw_read());
+                },
+                Err(e) => {
+                    print(0);
+                },
+            }
+        },
+        Err(e) => {
+            print(0);
+        },
+    }
+}

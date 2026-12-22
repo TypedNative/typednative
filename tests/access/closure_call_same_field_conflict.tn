@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1102
+// Phase 23 closure-target union (G04): the resolved closure target modifies
+// the same field the live `write` access covers, so the call still conflicts.
+// Guards the soundness direction of the union (no true conflict accepted).
+
+struct P { v: i32, w: i32, }
+
+function main(): void {
+    let p = P(0, 0);
+    let write a = p.v;
+    let bump_v = (write t: P) => { t.v = 1; };
+    bump_v(p);
+    print(a);
+}

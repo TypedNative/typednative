@@ -1,0 +1,27 @@
+//@ run-pass
+// S01: `Ok` and `Err` are prelude names, not keywords. Construction, `match`,
+// `if (let …)` and `try … else` keep their behaviour on both backends.
+function load(ok: bool): Result<i32, string> {
+    if (ok) {
+        return Ok(7);
+    }
+    return Err("bad");
+}
+
+function get(ok: bool): i32 {
+    let v = try load(ok) else { -1 };
+    return v;
+}
+
+function main(): void {
+    let x: Result<i32, string> = Ok(4);
+    match (x) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+    if (let Err(e) = load(false)) {
+        print(e);
+    }
+    print(get(true));
+    print(get(false));
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+// C8 (phase 55 §2.1 item 6): the projection has the named access's rules, so
+// binding a non-`Copy` field is the same deferred partial move as `w.h`.
+import core.ops;
+
+struct H { s: string }
+
+H implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct Wrap { h: H, n: i32 }
+
+function main(): void {
+    let w = Wrap(H("x"), 2);
+    for field f of Wrap.Fields {
+        let taken = w.(f); //~ ERROR E0012
+        println(taken);
+    }
+}

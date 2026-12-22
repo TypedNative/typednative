@@ -1,0 +1,21 @@
+//@ run-pass
+// S16 + A01-16: `write` is the access mark only where a value starts the
+// argument. `write(x)` therefore stays a call to the function `write`, nested or
+// not; a bare `write` stays a name (see `write_arg_bare_name_e0201.tn`).
+function write(x: i32): i32 {
+    return x + 1;
+}
+
+function take(x: i32): i32 {
+    return x;
+}
+
+function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+function main(): void {
+    print(write(1));
+    print(take(write(2)));
+    print(add(take(write(3)), 4));
+}

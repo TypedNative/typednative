@@ -1,0 +1,21 @@
+//@ run-pass
+// Optional codegen: widening `User` to `User?` and `if let` binding.
+
+struct User {
+    name: string,
+}
+
+function wrap(move u: User): User? {
+    return u;
+}
+
+function use(m: User?): void {
+    if (let u = m) {
+        print(u.name);
+    }
+}
+
+function main(): void {
+    let u = User("dan");
+    use(wrap(u));
+}

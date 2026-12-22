@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 12 §5.7: `v.push(v.len())` is accepted. The `len` call is an rvalue argument: it is
+// evaluated before the call and holds no access across it. The receiver is `write self`.
+import alloc.array;
+
+function main(): void {
+    let write v = alloc.array.Array<usize>.with_capacity(4);
+    v.push(v.len());
+    v.push(v.len());
+    print(v.len());
+    print(v.slice()[1]);
+}

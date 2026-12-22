@@ -1,0 +1,4 @@
+//@ run-pass
+import core.task.yield_now;
+struct Counter { n: i32, async function add(write self, x: i32): i32 { await yield_now(); self.n += x; return self.n; } }
+function main(): void { let c = Counter { n: 40 }; println(await c.add(2)); println(c.n); }

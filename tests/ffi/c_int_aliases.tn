@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 49 §3.8/§6.6 (Table 3.8): the target-correct C integer aliases. Each
+// `c_*` name resolves to the concrete scalar of the selected target profile, so
+// a `translate-c` binding spelled with them stays target-independent. The
+// `size_of` values are the same on both v1 profiles for every alias except
+// `c_long`/`c_ulong`, so the sidecar is host-independent; the profile-dependent
+// width of `c_long` is asserted by the `c_long_alias_resolves_per_target`
+// driver test instead.
+
+@symbol("abs")
+extern(C) function c_abs(read x: c_int): c_int;
+
+function main(): void {
+    print(c_abs(-5));
+    print("\n");
+    print(size_of<c_char>());
+    print("\n");
+    print(size_of<c_short>());
+    print("\n");
+    print(size_of<c_int>());
+    print("\n");
+    print(size_of<c_longlong>());
+    print("\n");
+    print(size_of<c_size_t>());
+    print("\n");
+    print(size_of<c_ptrdiff_t>());
+    print("\n");
+    let small: c_long = -7;
+    let big: c_ulonglong = 42;
+    print(small);
+    print("\n");
+    print(big);
+    print("\n");
+}

@@ -1,0 +1,66 @@
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_connect_fast_open(addr: usize, family: i64, port: i64, scope: i64, data: usize, length: i64, ms: i64, token: i64, accepted: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_async_connect_fast_open_task(addr: usize, family: i64, port: i64, scope: i64, data: usize, length: i64, deadline: i64, token: i64): usize;
+
+export struct FastOpenConnection {
+    stream: TcpStream,
+    initial_sent: usize,
+}
+
+@trusted_access
+trusted function fast_open_connection(handle: i64, accepted: i64): Result<FastOpenConnection, NetError> {
+    let stream = TcpStream(net_pointer(handle), false);
+    let count = try try_cast<usize>(accepted) else { return Err(NetError.InvalidState); };
+    return Ok(FastOpenConnection(move stream, count));
+}
+
+export extension NetAuthorityFastOpen for NetAuthority {
+    trusted function listen_fast_open(read self, addr: SocketAddr, backlog: i32, options: SocketBindOptions): Result<TcpListener, NetError> {
+        return self.listen_configured(addr, backlog, options, bind_flags(options, false) + 4);
+    }
+
+    trusted function connect_fast_open(read self, addr: SocketAddr, read initial: Slice<u8>): Result<FastOpenConnection, NetError> {
+        return self.connect_fast_open_with(addr, initial, 0 - 1, 0);
+    }
+    trusted function connect_fast_open_until(read self, addr: SocketAddr, read initial: Slice<u8>, deadline: time.Deadline): Result<FastOpenConnection, NetError> {
+        return self.connect_fast_open_with(addr, initial, deadline_millis(deadline), 0);
+    }
+    trusted function connect_fast_open_cancellable(read self, addr: SocketAddr, read initial: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<FastOpenConnection, NetError> {
+        return self.connect_fast_open_with(addr, initial, deadline_millis(deadline), token.handle);
+    }
+    @trusted_access
+    trusted function connect_fast_open_with(read self, addr: SocketAddr, read initial: Slice<u8>, ms: i64, token: i64): Result<FastOpenConnection, NetError> {
+        let allowed = try check_endpoint(self.policy, 1, addr, false) else (let error) { return Err(error); };
+        let length = try try_cast<i64>(initial.len()) else { return Err(NetError.InvalidInput); };
+        if (length == 0) { return Err(NetError.InvalidInput); }
+        let bytes = addr.address_bytes(); let view = bytes.slice();
+        let accepted: i64 = 0;
+        let result = tn_net_connect_fast_open(address_of(view[0]), family_code(addr.family), addr.port, addr.scope,
+            address_of(initial[0]), length, ms, token, address_of(accepted));
+        if (result < 0) { return Err(net_error(result)); }
+        return fast_open_connection(result, accepted);
+    }
+
+    trusted async function connect_fast_open_async(read self: Self, addr: SocketAddr, read initial: Slice<u8>): Result<FastOpenConnection, NetError> {
+        return await self.connect_fast_open_async_with(addr, initial, time.Deadline.never(), 0);
+    }
+    trusted async function connect_fast_open_async_until(read self: Self, addr: SocketAddr, read initial: Slice<u8>, deadline: time.Deadline): Result<FastOpenConnection, NetError> {
+        return await self.connect_fast_open_async_with(addr, initial, deadline, 0);
+    }
+    trusted async function connect_fast_open_async_cancellable(read self: Self, addr: SocketAddr, read initial: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<FastOpenConnection, NetError> {
+        return await self.connect_fast_open_async_with(addr, initial, deadline, token.handle);
+    }
+    @trusted_access
+    trusted async function connect_fast_open_async_with(read self: Self, addr: SocketAddr, read initial: Slice<u8>, deadline: time.Deadline, token: i64): Result<FastOpenConnection, NetError> {
+        let allowed = try check_endpoint(self.policy, 1, addr, false) else (let error) { return Err(error); };
+        let length = try try_cast<i64>(initial.len()) else { return Err(NetError.InvalidInput); };
+        if (length == 0) { return Err(NetError.InvalidInput); }
+        let bytes = addr.address_bytes(); let view = bytes.slice();
+        let handle = tn_net_async_connect_fast_open_task(address_of(view[0]), family_code(addr.family), addr.port, addr.scope,
+            address_of(initial[0]), length, deadline.nanos, token);
+        let result = await native_async_result(handle);
+        if (result.value < 0) { return Err(async_error(result.value, result.code)); }
+        return fast_open_connection(result.value, result.code);
+    }
+}

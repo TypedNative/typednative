@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0311
+// A46-01: a `Result` scrutinee must cover both `Ok` and `Err`. Matching only
+// `Ok` leaves `Err` uncovered.
+
+function value(read r: Result<i32, string>): i32 {
+    match (r) {
+        Ok(v) => { return v; },
+    }
+    return -1;
+}
+
+function main(): void {
+    print(value(Ok(1)));
+}

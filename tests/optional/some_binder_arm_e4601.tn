@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4601
+// S23 (phase 46 rev 26): a `match` arm that binds a bare `some` is an
+// irrefutable binding, not the optional test - the same ambiguous-looking form
+// the enum rule rejects. Write `some(v)` to test the payload.
+function main(): void {
+    let o: i32? = 5;
+    match (o) {
+        some => { print(9); }, //~ ERROR E4601
+        none => { print(0); },
+    }
+}

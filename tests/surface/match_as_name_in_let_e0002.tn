@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E0002
+// A01-18: the initializer form of the same mistake.
+function main(): void { let x = match; print(x); }

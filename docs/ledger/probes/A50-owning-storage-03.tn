@@ -1,0 +1,7 @@
+// Public mutable field Array.length is writable outside trusted: `a.length = 10` is accepted.
+import alloc.array;
+function main(): i32 {
+    let write a = alloc.array.Array<i32>.new();
+    a.length = 10;
+    return 0;
+}

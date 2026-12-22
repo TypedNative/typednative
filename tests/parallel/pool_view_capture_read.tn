@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 47 / Phase 54 rev 9 condition 7 (d), the pool sink: a `parallel for` body that captures a view of a
+// local of the enclosing frame reads it through the pool, and the view's owner outlives the region (the pool
+// joins before the statement ends). The captured view is read only, so nothing escapes. Output: `7`.
+function main(): void {
+    let __owner_base: [i32] = [4, 5, 6, 7]; let write base: Slice<i32> = __owner_base;
+    let read src = base[0..4];
+    let __owner_out: [i32] = [0, 0, 0, 0]; let write out: Slice<i32> = __owner_out;
+    let write hi: i64 = 4;
+    parallel for i in 0..hi {
+        out[i] = src[i];
+    }
+    print(out[3]);
+}

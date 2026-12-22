@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 42 Layer C (part 1): `build input` capabilities. `items_with_attribute`
+// is deterministic and requires no ambient authority; the set's `.count` is the
+// number of members (Phase 55 §2.3 item 3, rev 12).
+
+build input commands = items_with_attribute(@command);
+
+@command
+function hello(): void {
+    print(1);
+}
+
+@command
+function world(): void {
+    print(2);
+}
+
+function main(): void {
+    print(commands.count);
+}

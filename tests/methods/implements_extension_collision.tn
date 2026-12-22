@@ -1,0 +1,24 @@
+//@ compile-fail
+//~ ERROR E4805
+// A48-02: the same collision through a struct `implements` method (the method
+// is registered on the type like a class method) and a homogeneous extension.
+interface Shape {
+    function area(read self): i32;
+}
+
+struct P {
+    x: i32,
+}
+
+P implements Shape {
+    function area(read self): i32 { return self.x + 1; }
+}
+
+extension P {
+    function area(read self): i32 { return self.x + 100; }
+}
+
+function main(): void {
+    let p = P(10);
+    print(p.area());
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 30 §2.4/§7 (P30.2.4, E3004): a `vec` member access is a component or
+// swizzle, and a bad one is the specific E3004 ("invalid swizzle lane"), not the
+// generic field-lookup E0206 (Phase 02 §7) — the same "specific code wins" rule
+// as E1301/E0309 (A30-06). `.w` is a lane index out of range for a `vec3`, and
+// `q` is not a component at all.
+function main(): void {
+    let v = vec3(1.0, 2.0, 3.0);
+    print(v.w); //~ ERROR E3004
+    print(v.xq); //~ ERROR E3004
+}

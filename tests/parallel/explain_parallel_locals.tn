@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 47 H2b (step 1): the static DAG orders nodes that touch the same plain local. The first node
+// writes `x` and the second reads it, so `--explain-parallel` shows the dependency (it used to say
+// `edges: 0`); `y` and `z` are touched by one node each and stay independent of it.
+function main(): void {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    parallel {
+        x = 5;
+        y = x + 1;
+        z = 9;
+    }
+    print(y + z);
+}

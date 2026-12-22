@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0203
+// S01: `Ok` is a prelude name. A module-level item with that name is a duplicate
+// definition, as a module-level `none` is.
+function Ok(x: i32): i32 {
+    return x;
+}
+
+function main(): void {
+}

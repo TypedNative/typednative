@@ -1,0 +1,112 @@
+import alloc.allocator;
+import core.ops;
+
+// Checked CPU allocator operations, including fatal checks, have no source async/I/O effects.
+// Private runtime state: four/five native words, ordered as in Phase 50 5.12.
+// A local capability; backing storage and erased handles obey Phase 50 5.1.
+export interface FixedBufferAccess extends allocator.Allocator {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function reset(write self): bool;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function used(read self): usize;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function reserved(read self): usize;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function live_allocations(read self): usize;
+}
+
+export interface ArenaAccess extends allocator.Allocator {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function reset(write self, retain_bytes: usize): bool;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function used(read self): usize;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function reserved(read self): usize;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function live_allocations(read self): usize;
+}
+
+@trusted_access
+@thread_bound
+export struct FixedBufferAllocator {
+    state: [usize; 4],
+}
+
+@trusted_access
+@thread_bound
+export struct ArenaAllocator {
+    state: [usize; 5],
+}
+
+@effect_ceiling("none")
+extern(native) function tn_fixed_allocate(state: usize, size: usize, align: usize): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_fixed_deallocate(state: usize, ptr: Ptr<u8>, size: usize, align: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_fixed_reset(state: usize): i32;
+@effect_ceiling("none")
+extern(native) function tn_fixed_drop(state: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_arena_allocate(state: usize, size: usize, align: usize): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_arena_deallocate(state: usize, ptr: Ptr<u8>, size: usize, align: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_arena_reset(state: usize, retain_bytes: usize): i32;
+@effect_ceiling("none")
+extern(native) function tn_arena_used(state: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_arena_drop(state: usize): void;
+
+extension FixedBufferAllocator {
+    // The caller proves writable, stable storage outlives all capability users.
+    trusted function from_raw_parts(buffer: Ptr<u8>, length: usize): FixedBufferAllocator {
+        return FixedBufferAllocator([buffer.address(), length, 0, 0]);
+    }
+}
+
+extension ArenaAllocator {
+    function new(chunk_size: usize): ArenaAllocator {
+        if (chunk_size == 0) {
+            return ArenaAllocator([0, 0, 4096, 0, 0]);
+        }
+        return ArenaAllocator([0, 0, chunk_size, 0, 0]);
+    }
+}
+
+FixedBufferAllocator implements FixedBufferAccess, ops.Drop {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        let checked = try allocator.Layout.new(layout.size, layout.align) else return;
+        let p = tn_fixed_allocate(address_of(self.state), checked.size, checked.align);
+        if (p.is_null()) { return Err(allocator.AllocError.OutOfMemory); }
+        return Ok(NonNull<u8>.from_ptr(p));
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        tn_fixed_deallocate(address_of(self.state), Ptr<u8>.from_ptr(ptr), layout.size, layout.align);
+    }
+
+    trusted function reset(write self): bool {
+        return tn_fixed_reset(address_of(self.state)) != 0;
+    }
+
+    function used(read self): usize { return self.state[2]; }
+    function reserved(read self): usize { return self.state[1]; }
+    function live_allocations(read self): usize { return self.state[3]; }
+
+    trusted function drop(read self): void { tn_fixed_drop(address_of(self.state)); }
+}
+
+ArenaAllocator implements ArenaAccess, ops.Drop {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        let checked = try allocator.Layout.new(layout.size, layout.align) else return;
+        let p = tn_arena_allocate(address_of(self.state), checked.size, checked.align);
+        if (p.is_null()) { return Err(allocator.AllocError.OutOfMemory); }
+        return Ok(NonNull<u8>.from_ptr(p));
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        tn_arena_deallocate(address_of(self.state), Ptr<u8>.from_ptr(ptr), layout.size, layout.align);
+    }
+
+    trusted function reset(write self, retain_bytes: usize): bool {
+        return tn_arena_reset(address_of(self.state), retain_bytes) != 0;
+    }
+
+    trusted function used(read self): usize { return tn_arena_used(address_of(self.state)); }
+    function reserved(read self): usize { return self.state[4]; }
+    function live_allocations(read self): usize { return self.state[3]; }
+
+    trusted function drop(read self): void { tn_arena_drop(address_of(self.state)); }
+}

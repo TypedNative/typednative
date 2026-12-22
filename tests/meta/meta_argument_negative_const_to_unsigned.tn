@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0314
+
+meta function ignore(n: u64): u64 {
+    return 0;
+}
+
+const NEGATIVE: i64 = -1;
+const BAD: u64 = ignore(NEGATIVE);
+
+function main(): void {
+    print(BAD);
+}

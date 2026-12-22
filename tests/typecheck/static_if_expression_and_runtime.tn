@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 03 §5.12: the expression form folds too, and a run-time condition is an ordinary
+// `if` that keeps both arms (a mutable local is not a constant).
+const WIDE: bool = true;
+
+function pick(): i32 {
+    return if (WIDE) { 64 } else { 32 };
+}
+
+function main(): void {
+    println(pick());
+    let n = 5;
+    if (n == 5) { println(1); } else { println(2); }
+    n = 6;
+    if (n == 5) { println(1); } else { println(2); }
+    let v = if (1 < 2) { 10 } else { 20 };
+    println(v);
+}

@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 §5.5 (G08): a call through a generic bound must satisfy the
+// contract method's declared receiver access. A `read`-bound `T: Mover`
+// receiver cannot call a `write self` contract method — E2803, exactly as
+// for a concrete or interface-value receiver. E2502 stays declaration-side.
+
+interface Mover {
+    function bump(write self): void;
+}
+
+struct Box2 {
+    v: i32,
+}
+
+Box2 implements Mover {
+    function bump(write self): void {
+        self.v = self.v + 1;
+    }
+}
+
+function poke<T: Mover>(read x: T): void {
+    x.bump();
+}
+
+function main(): void {
+}

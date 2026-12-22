@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E2101
+// RC-06 / A21-02: pushing a region value into a collection that outlives the
+// region stores a pointer into the arena; the collection dangles after the
+// region exits. Phase 21 §5.5 rejects the escape. (S17: the element is a
+// destructor-carrying struct; a `string` is allocator-owned and copies, which
+// `region_store_string_copy_ok.tn` shows.)
+import core.ops;
+import alloc.array;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): i32 {
+    let write outer = alloc.array.Array<Name>.new();
+    region {
+        let s = Name("abc");
+        outer.push(s);
+    }
+    print(outer.len());
+    return 0;
+}

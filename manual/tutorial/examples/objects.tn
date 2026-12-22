@@ -1,0 +1,58 @@
+// Lesson 5 — declarations and object-oriented types.
+struct Vec2 { x: i32, y: i32 }
+
+extension Vec2 {
+    function plus(read self, read other: Vec2): Vec2 {
+        return Vec2(self.x + other.x, self.y + other.y);
+    }
+    function length_squared(read self): i32 {
+        return self.x * self.x + self.y * self.y;
+    }
+}
+
+interface Shape { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function name(read self): string; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function area(read self): i32; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    // A default method, shared by every implementer.
+    function describe(read self): void {
+        println(`${self.name()}: ${self.area()}`);
+    }
+}
+
+class Circle implements Shape {
+    radius: i32,
+    function name(read self): string { return "circle"; }
+    function area(read self): i32 { return 3 * self.radius * self.radius; }
+}
+
+class Rect implements Shape {
+    w: i32,
+    h: i32,
+    function name(read self): string { return "rect"; }
+    function area(read self): i32 { return self.w * self.h; }
+}
+
+enum Direction { North, South, }
+
+distinct UserId = i32;
+type Count = i32;                        // a module-local alias, not a new type
+
+function main(): void {
+    let a = Vec2(1, 2);
+    let b = Vec2(10, 20);
+    let c = a.plus(b);                   // extension method
+    println(c.x);                        // 11
+    println(c.length_squared());         // 605
+
+    let s: Shape = Circle(2);            // a class-backed interface value
+    s.describe();                        // circle: 12
+    let r: Shape = Rect(3, 4);
+    r.describe();                        // rect: 12
+
+    println(Direction.North is Direction.North); // true
+
+    let id = UserId.distinct(7);         // a distinct value has its own type
+    println(id.underlying());            // 7
+    let count: Count = 3;                // the alias is i32
+    println(count + 2);                  // 5
+}

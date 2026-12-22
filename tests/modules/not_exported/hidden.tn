@@ -1,0 +1,6 @@
+//@ run-pass
+//@ check-only: no main; helper module (helper only)
+// Helper for `not_exported/main.tn`: `helper` is deliberately not exported.
+function helper(): i32 {
+    return 9;
+}

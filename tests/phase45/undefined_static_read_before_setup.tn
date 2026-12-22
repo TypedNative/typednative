@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 increment 4: a local `static let` read before its setup store in
+// the same body is E4505 (cross-function setup contracts are deferred to
+// E4507).
+
+function peek(): i32 {
+    static let cached: i32 = undefined;
+    return cached;
+}
+
+function main(): void {}

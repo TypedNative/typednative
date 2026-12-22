@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3303
+@fast_math(strict)
+function poly(x: f64): f64 {
+    return x;
+}
+
+function main(): void {
+    print(poly(3.0));
+}

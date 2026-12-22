@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0301
+
+function main(): void {
+    let bound: f64 = 1.0;
+    let n = min(bound, vec2(0.0));
+}

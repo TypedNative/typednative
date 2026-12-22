@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3501
+function main(): void {
+    for type F of i32.Methods {
+        print(F.type_name());
+    }
+}

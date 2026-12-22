@@ -1,0 +1,10 @@
+//@ run-pass
+import core.task;
+let counter: i32 = 0;
+async function change(): void { counter = 7; }
+function make(): task.Task<void> { return change(); }
+function main(): void {
+    let read h = counter;
+    let t = make();
+    println(h);
+}

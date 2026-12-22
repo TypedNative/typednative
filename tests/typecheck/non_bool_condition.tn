@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0309
+function f(): void {
+    if (10) {
+    }
+}

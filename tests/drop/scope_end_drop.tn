@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 16 §5.1 (rev 9): a drop is inserted at the end of the innermost scope
+// containing the binding, not at the end of the function. `a` is declared in a
+// nested block, so its destructor runs at the block's end — before `print(0)`.
+// Before rev 9 the drop was placed only before the `return`, so the output was
+// "01". The differential asserts byte-identical stdout on both backends: "10".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    {
+        let a = Handle(1);
+    }
+    print(0);
+}

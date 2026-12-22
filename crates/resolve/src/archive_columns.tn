@@ -1,0 +1,121 @@
+
+extern(native) function tn_column_pack(kind: i32, src: usize, count: usize, output: u64,
+    memory: u64, dst: usize, capacity: usize, size_out: usize): i32;
+extern(native) function tn_column_unpack(kind: i32, src: usize, size: usize, output: u64,
+    memory: u64, dst: usize, capacity: usize, count_out: usize): i32;
+
+function column_error(rc: i32): ArchiveError {
+    if (rc == 3) { return ArchiveError.Truncated; }
+    if (rc == 4) { return ArchiveError.Integrity; }
+    if (rc == 5) { return ArchiveError.OutputLimit; }
+    if (rc == 6) { return ArchiveError.MemoryLimit; }
+    return ArchiveError.InvalidFormat;
+}
+
+trusted function pack_column(kind: i32, src: usize, count: usize, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    let size: usize = 0;
+    let rc = tn_column_pack(kind, src, count, limits.output, limits.memory, 0, 0, address_of(size));
+    if (rc != 0) { return Err(column_error(rc)); }
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(size, 0)) {
+        Err(_) => { return Err(ArchiveError.MemoryLimit); },
+        Ok(_) => {},
+    }
+    let write dst = bytes.slice_mut();
+    let status = tn_column_pack(kind, src, count, limits.output, limits.memory,
+        address_of(dst[0]), dst.len(), address_of(size));
+    if (status != 0) { return Err(column_error(status)); }
+    return Ok(bytes);
+}
+
+export trusted function pack_i64(read data: Slice<i64>, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    let src: usize = 0;
+    if (data.len() != 0) { src = address_of(data[0]); }
+    return pack_column(1, src, data.len(), limits);
+}
+
+export trusted function unpack_i64(read data: Slice<u8>, read limits: Limits): Result<array.Array<i64>, ArchiveError> {
+    let count: usize = 0;
+    let src = zip_address(data);
+    let rc = tn_column_unpack(1, src, data.len(), limits.output, limits.memory, 0, 0, address_of(count));
+    if (rc != 0) { return Err(column_error(rc)); }
+    let values = array.Array<i64>.new();
+    if (count == 0) { return Ok(values); }
+    match (values.try_resize(count, 0)) {
+        Err(_) => { return Err(ArchiveError.MemoryLimit); },
+        Ok(_) => {},
+    }
+    let write dst = values.slice_mut();
+    let status = tn_column_unpack(1, src, data.len(), limits.output, limits.memory,
+        address_of(dst[0]), dst.len(), address_of(count));
+    if (status != 0) { return Err(column_error(status)); }
+    return Ok(values);
+}
+
+export trusted function pack_f64(read data: Slice<f64>, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    let src: usize = 0;
+    if (data.len() != 0) { src = address_of(data[0]); }
+    return pack_column(2, src, data.len(), limits);
+}
+
+export trusted function unpack_f64(read data: Slice<u8>, read limits: Limits): Result<array.Array<f64>, ArchiveError> {
+    let count: usize = 0;
+    let src = zip_address(data);
+    let rc = tn_column_unpack(2, src, data.len(), limits.output, limits.memory, 0, 0, address_of(count));
+    if (rc != 0) { return Err(column_error(rc)); }
+    let values = array.Array<f64>.new();
+    if (count == 0) { return Ok(values); }
+    match (values.try_resize(count, 0.0)) {
+        Err(_) => { return Err(ArchiveError.MemoryLimit); },
+        Ok(_) => {},
+    }
+    let write dst = values.slice_mut();
+    let status = tn_column_unpack(2, src, data.len(), limits.output, limits.memory,
+        address_of(dst[0]), dst.len(), address_of(count));
+    if (status != 0) { return Err(column_error(status)); }
+    return Ok(values);
+}
+
+// Direct TNC queries validate the entire frame and charge the same logical
+// output (8 bytes per element) and working limits as unpack_i64/unpack_f64.
+// No decoded column is allocated. An empty column yields zero.
+extern(native) function tn_column_query(kind: i32, src: usize, size: usize, output: u64,
+    memory: u64, needle: usize, result: usize): i32;
+
+export trusted function count_i64(read data: Slice<u8>, value: i64, read limits: Limits): Result<u64, ArchiveError> {
+    let count: u64 = 0;
+    let rc = tn_column_query(1, zip_address(data), data.len(), limits.output, limits.memory,
+        address_of(value), address_of(count));
+    if (rc != 0) { return Err(column_error(rc)); }
+    return Ok(count);
+}
+
+// Numeric equality matches either sign of zero. NaNs never match.
+export trusted function count_f64(read data: Slice<u8>, value: f64, read limits: Limits): Result<u64, ArchiveError> {
+    let count: u64 = 0;
+    let rc = tn_column_query(2, zip_address(data), data.len(), limits.output, limits.memory,
+        address_of(value), address_of(count));
+    if (rc != 0) { return Err(column_error(rc)); }
+    return Ok(count);
+}
+
+// Left fold from zero. A valid column with any intermediate i64 overflow
+// yields Ok(none), even if subsequent values would cancel the overflow.
+export trusted function sum_i64(read data: Slice<u8>, read limits: Limits): Result<i64?, ArchiveError> {
+    let total: i64 = 0;
+    let rc = tn_column_query(1, zip_address(data), data.len(), limits.output, limits.memory,
+        0, address_of(total));
+    if (rc == 7) { return Ok(none); }
+    if (rc != 0) { return Err(column_error(rc)); }
+    let present: i64? = total;
+    return Ok(present);
+}
+
+// Left fold from +0.0, including ALP exceptions in their original positions.
+export trusted function sum_f64(read data: Slice<u8>, read limits: Limits): Result<f64, ArchiveError> {
+    let total: f64 = 0.0;
+    let rc = tn_column_query(2, zip_address(data), data.len(), limits.output, limits.memory,
+        0, address_of(total));
+    if (rc != 0) { return Err(column_error(rc)); }
+    return Ok(total);
+}

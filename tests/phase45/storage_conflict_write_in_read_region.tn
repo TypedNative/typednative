@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4506
+// Phase 45 increment 10 (G12): a `write` to program storage while a
+// `read` access over the same storage is active is a conflict — the
+// storage row of the E11xx matrix (design §18, frozen decision 7).
+
+let counter: i32 = 0;
+
+function main(): void {
+    let read h = counter;
+    counter = 1;
+    print(h);
+}

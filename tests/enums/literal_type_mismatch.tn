@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 46 rev 15: an integer literal pattern must unify with the scrutinee
+// type; a `string` scrutinee cannot be compared to an integer constant.
+
+function probe(read s: string): void {
+    match (s) {
+        1 => { print(1); },
+        _ => { print(0); },
+    }
+}
+
+function main(): void {
+    probe("x");
+}

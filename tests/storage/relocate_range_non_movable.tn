@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4101
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function move_it(dst: i64, src: i64): void {
+    Fixed.relocate_range(dst, src, 1);
+}
+
+function main(): void {}

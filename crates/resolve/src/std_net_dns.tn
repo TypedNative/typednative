@@ -1,0 +1,105 @@
+// Concatenated after std_net.tn in the same module (Phase 51 section 2.28).
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_resolve(read name: usize, read len: i64, read port: i64, read timeout_ms: i64, read token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_resolve_len(read handle: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_resolve_addr(read handle: i64, read index: i64, read out: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_resolve_close(read handle: i64): i64;
+
+// Sole native owner throughout conversion, including every early error return.
+struct DnsResultGuard {
+    handle: i64,
+}
+
+DnsResultGuard implements ops.Drop {
+    trusted function drop(read self): void {
+        tn_net_resolve_close(self.handle);
+    }
+}
+
+@trusted_access
+trusted function dns_resolve_with(name: string, port: u16, timeout_ms: i64, token: i64): Result<array.Array<SocketAddr>, NetError> {
+    return dns_resolve_bytes(net_text.string_view(name).as_bytes(), port, timeout_ms, token);
+}
+
+trusted function dns_resolve_bytes(read name: Slice<u8>, port: u16, timeout_ms: i64, token: i64): Result<array.Array<SocketAddr>, NetError> {
+    if (name.len() == 0) { return Err(NetError.InvalidInput); }
+    let len = try try_cast<i64>(name.len()) else { return Err(NetError.InvalidInput); };
+    let handle = tn_net_resolve(address_of(name[0]), len, port, timeout_ms, token);
+    if (handle < 0) { return Err(net_error(handle)); }
+    return dns_explicit_result(handle);
+}
+
+internal trusted function resolve_http_name(read authority: NetAuthority, read name: net_text.StringSlice,
+        port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+    let allowed = try check_resolve(authority.policy) else (let e) { return Err(e); };
+    return dns_resolve_bytes(name.as_bytes(), port, deadline_millis(deadline), token.handle);
+}
+
+export extension NetAuthorityResolveMethods for NetAuthority {
+    trusted function resolve(read self, name: string, port: u16): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return dns_resolve_with(name, port, 0 - 1, 0);
+    }
+
+    trusted function resolve_until(read self, name: string, port: u16, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return dns_resolve_with(name, port, deadline_millis(deadline), 0);
+    }
+
+    trusted function resolve_cancellable(read self, name: string, port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return dns_resolve_with(name, port, deadline_millis(deadline), token.handle);
+    }
+}
+
+// Explicit DNS uses the same sole-owner result ABI; system resolution stays separate.
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_resolve_dns(read name: usize, read len: i64, read port: i64, read timeout_ms: i64, read token: i64): i64;
+
+@trusted_access
+trusted function dns_resolve_dns_with(name: string, port: u16, timeout_ms: i64, token: i64): Result<array.Array<SocketAddr>, NetError> {
+    let words = Ptr<usize>.from_address(address_of(name));
+    let len = try try_cast<i64>(words.raw_offset(1).raw_read()) else { return Err(NetError.InvalidInput); };
+    let handle = tn_net_resolve_dns(words.raw_read(), len, port, timeout_ms, token);
+    if (handle < 0) { return Err(net_error(handle)); }
+    return dns_explicit_result(handle);
+}
+
+trusted function dns_explicit_result(handle: i64): Result<array.Array<SocketAddr>, NetError> {
+    let guard = DnsResultGuard(handle);
+    let count = tn_net_resolve_len(guard.handle);
+    if (count < 0) { return Err(net_error(count)); }
+    let result = array.Array<SocketAddr>.new();
+    let bytes = array.Array<u8>.new();
+    let write byte: usize = 0;
+    while (byte < 24) { bytes.push(0); byte = byte + 1; }
+    let write index: i64 = 0;
+    while (index < count) {
+        let view = bytes.slice();
+        let family = tn_net_resolve_addr(guard.handle, index, address_of(view[0]));
+        if (family < 0) { return Err(net_error(family)); }
+        result.push(decode_addr(family, bytes));
+        index = index + 1;
+    }
+    return Ok(result);
+}
+
+export extension NetAuthorityDnsResolveMethods for NetAuthority {
+    trusted function resolve_dns(read self, name: string, port: u16): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return dns_resolve_dns_with(name, port, 0 - 1, 0);
+    }
+
+    trusted function resolve_dns_until(read self, name: string, port: u16, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return dns_resolve_dns_with(name, port, deadline_millis(deadline), 0);
+    }
+
+    trusted function resolve_dns_cancellable(read self, name: string, port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return dns_resolve_dns_with(name, port, deadline_millis(deadline), token.handle);
+    }
+}

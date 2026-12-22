@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E2401
+// Struct fields are not enumerable; `for...in` on a struct is an error
+// (no `next` protocol method exists).
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+function f(user: User): void {
+    for field in user {
+        print(field);
+    }
+}

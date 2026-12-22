@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0314
+
+const MIN: i64 = -9223372036854775808;
+const BAD: i64 = -MIN;
+
+function main(): void {
+    print(BAD);
+}

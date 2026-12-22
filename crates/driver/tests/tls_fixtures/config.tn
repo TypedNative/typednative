@@ -1,0 +1,82 @@
+function main(): void {
+    println(config_error<tls.VerificationTime>(tls.VerificationTime.from_unix_seconds(0 - 1), 1));
+    println(config_error<tls.VerificationTime>(tls.VerificationTime.from_unix_seconds(32535216000), 1));
+    let first = try tls.VerificationTime.from_unix_seconds(0) else { return; };
+    let last = try tls.VerificationTime.from_unix_seconds(32535215999) else { return; };
+    println("time-bounds");
+    let empty = alloc.array.Array<u8>.new();
+    println(config_error<tls.TrustStore>(tls.TrustStore.from_pem(empty.slice()), 1));
+    let garbage = owned("not a certificate");
+    println(config_error<tls.TrustStore>(tls.TrustStore.from_pem(garbage.as_slice().as_bytes()), 2));
+    let chain = server_pem(); let key = server_key_pem(); let wrong = wrong_key_pem();
+    println(config_error<tls.TrustStore>(tls.TrustStore.from_pem(chain.as_slice().as_bytes()), 2));
+    println(config_error<tls.ServerIdentity>(tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), empty.slice()), 1));
+    println(config_error<tls.ServerIdentity>(tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), garbage.as_slice().as_bytes()), 3));
+    println(config_error<tls.ServerIdentity>(tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), wrong.as_slice().as_bytes()), 4));
+    let trust = try roots(false) else { return; };
+    let copy = try trust.clone() else { return; };
+    let cert = try identity() else { return; };
+    let cert_copy = try cert.clone() else { return; };
+    let alpn = protocols();
+    @INVALID_NAMES@
+    let upper = try client_config("LOCALHOST", 1735689600, false, alpn.slice()) else { return; };
+    let cloned = try upper.clone() else { return; };
+    let server = try server_config(alpn.slice()) else { return; };
+    let server_copy = try server.clone() else { return; };
+    println("clones");
+    let empty_view = empty.slice();
+    let bad_owner: [Slice<u8>] = [empty_view]; let bad: Slice<Slice<u8>> = bad_owner;
+    println(config_error<tls.TlsClientConfig>(client_config("localhost", 1735689600, false, bad), 1));
+    println(config_error<tls.TlsServerConfig>(server_config(bad), 1));
+    let p = alloc.array.Array<u8>.new(); p.push(104); p.push(50);
+    let p_view = p.slice(); let p_view_again = p.slice();
+    let duplicate_owner: [Slice<u8>] = [p_view, p_view_again]; let duplicate: Slice<Slice<u8>> = duplicate_owner;
+    println(config_error<tls.TlsClientConfig>(client_config("localhost", 1735689600, false, duplicate), 1));
+    println(config_error<tls.TlsServerConfig>(server_config(duplicate), 1));
+    let nul = alloc.array.Array<u8>.new(); nul.push(104); nul.push(0); nul.push(50);
+    let nul_view = nul.slice();
+    let embedded_owner: [Slice<u8>] = [nul_view]; let embedded: Slice<Slice<u8>> = embedded_owner;
+    println(config_error<tls.TlsClientConfig>(client_config("localhost", 1735689600, false, embedded), 1));
+    println(config_error<tls.TlsServerConfig>(server_config(embedded), 1));
+    let long = alloc.array.Array<u8>.new(); let i: usize = 0;
+    while (i < 256) { long.push(65); i = i + 1; }
+    let long_view = long.slice();
+    let oversized_owner: [Slice<u8>] = [long_view]; let oversized: Slice<Slice<u8>> = oversized_owner;
+    println(config_error<tls.TlsClientConfig>(client_config("localhost", 1735689600, false, oversized), 1));
+    println(config_error<tls.TlsServerConfig>(server_config(oversized), 1));
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return; };
+    let domain = try std.net.DomainName.parse("bücher.test") else { return; };
+    let typed_roots = try trust.clone() else { return; };
+    let typed = try tls.TlsClientConfig.new_for_domain(typed_roots, domain, at, alpn.slice()) else { return; };
+    let client_cert = try tls.ClientIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes()) else { return; };
+    let optional_client: tls.ClientIdentity? = client_cert;
+    let resumable = try tls.TlsClientConfig.new_with_options(copy, "localhost", at, alpn.slice(), optional_client, true) else { return; };
+    let optional_roots: tls.TrustStore? = trust;
+    let mutual = try tls.TlsServerConfig.new_with_options(cert_copy, at, alpn.slice(), optional_roots, true) else { return; };
+    let platform = tls.TrustStore.from_system();
+    match (platform) {
+        Ok(snapshot) => {
+            let clone = try snapshot.clone() else { return; };
+        },
+        Err(error) => {
+            match (error) { .Unsupported => {}, _ => { return; } }
+        },
+    }
+    let routed_name = try std.net.DomainName.parse("LOCALHOST") else { return; };
+    let routed_identity = try identity() else { return; };
+    let fallback = try identity() else { return; };
+    let routes: [tls.TlsServerRoute] = [tls.TlsServerRoute(routed_name, routed_identity, none)];
+    let routed = try tls.TlsServerConfig.new_routed(move fallback, at, alpn.slice(),
+        none, true, routes) else { return; };
+    let slot = try tls.TlsServerConfigSlot.new(routed) else { return; };
+    let copy_slot = try slot.clone() else { return; };
+    let old = try slot.snapshot() else { return; };
+    let published = try copy_slot.replace(routed) else { return; };
+    let current = try slot.snapshot() else { return; };
+    let checked_roots = try roots(false) else { return; };
+    let malformed: [u8] = [48, 0];
+    let malformed_view: Slice<u8> = malformed;
+    let crls: [Slice<u8>] = [malformed_view];
+    if (!config_error<tls.TrustStore>(checked_roots.with_required_crls(crls), 2)) { return; }
+    println("config-done");
+}

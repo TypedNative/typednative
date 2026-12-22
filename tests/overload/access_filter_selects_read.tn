@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 24 rev 4 (G08): overload members differing only in access demands
+// resolve by call-site availability. The read-bound receiver selects the
+// `read self` member (previously E2702); same for the free-group parameter.
+
+struct S { v: i32, }
+
+extension S {
+    function get_ro(read self): i32 { return self.v; }
+    function get_rw(write self): i32 { self.v = self.v + 100; return self.v; }
+    function get = overload { get_ro, get_rw };
+}
+
+function free_pick(read x: S): i32 { return x.v; }
+function free_pickw(write x: S): i32 { return x.v + 1000; }
+function free = overload { free_pick, free_pickw };
+
+function main(): void {
+    let s = S(5);
+    let read r = s;
+    print(r.get());
+    print(free(r));
+}

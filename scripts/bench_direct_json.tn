@@ -1,0 +1,77 @@
+// Supply the relative path to twitter.json. Each sample reports total
+// and callback nanoseconds. Their difference includes preflight and finish.
+import alloc.array;
+import alloc.string as strings;
+import core.io;
+import std.context;
+import std.env;
+import std.fs;
+import std.json as json;
+import std.path;
+import std.time as time;
+
+struct Projection { elapsed: u64, count: usize }
+
+Projection implements json.FromTokens {
+    function from_tokens(write reader: json.TokenReader, read root: json.Token): Result<Projection, json.JsonError> {
+        let start = time.Instant.now();
+        if (json.token_tag(root) != 123) { return Err(json.token_error(reader, root, .ExpectedValue)); }
+        let count: usize = 0;
+        let more = true;
+        while (more) {
+            let key = try json.expect_token(write reader, 34, .ExpectedKey) else return;
+            let colon = try json.expect_token(write reader, 58, .ExpectedColon) else return;
+            let value = try json.next_token(write reader) else return;
+            if (json.token_key_is(reader, key, "statuses")) {
+                if (json.token_tag(value) != 91) { return Err(json.token_error(reader, value, .ExpectedValue)); }
+                let another = true;
+                while (another) {
+                    let entry = try json.next_token(write reader) else return;
+                    try json.skip_token_value(write reader, entry) else return;
+                    count += 1;
+                    another = try json.token_container_more(write reader, 93) else return;
+                }
+            } else {
+                try json.skip_token_value(write reader, value) else return;
+            }
+            more = try json.token_container_more(write reader, 125) else return;
+        }
+        return Ok(Projection(start.elapsed().as_nanos(), count));
+    }
+}
+
+function benchmark(read view: strings.StringSlice): i32 {
+    for i of 0..32 {
+        let start = time.Instant.now();
+        let result = try json.decode_direct_slice<Projection>(view) else { return 1; };
+        let total = start.elapsed().as_nanos();
+        if (result.count != 100) { print(result.count); return 2; }
+        if (i > 0) { print(total); print(" "); println(result.elapsed); }
+    }
+    return 0;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args_os();
+    let path = try args.get(1) else {
+        println("Usage: bench_direct_json <fixture path relative to the current directory>");
+        return 7;
+    };
+    let cwd = try ctx.environment.current_dir_os() else {
+        println("Could not determine the current directory");
+        return 8;
+    };
+    let root = try ctx.filesystem.open_root(cwd.as_slice()) else {
+        println("Could not open the current directory");
+        return 8;
+    };
+    let bytes = try root.read_file(path.as_slice(), io.ByteLimit.Unlimited) else {
+        println("Could not read the Twitter fixture");
+        return 9;
+    };
+    let view = try strings.StringSlice.from_utf8(bytes.slice()) else {
+        println("Twitter fixture must be UTF-8");
+        return 10;
+    };
+    return benchmark(view);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0305
+// A `const` is an immutable binding: assigning to it is E0305. It used to be
+// accepted and silently dropped, so the program printed the old value on both
+// backends (audit A45-02).
+
+const K: i32 = 1;
+
+function main(): i32 {
+    K = 2;
+    print(K);
+    return 0;
+}

@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 35: `for type E of T.Elements` structural tuple-element iteration, for
+// a concrete tuple, through a generic parameter, and over a type pack.
+
+struct Query<...Ts> {}
+
+function describe(): void {
+    for type E of (i32, i64, u8).Elements {
+        print(E.type_name());
+        print(E.Size);
+    }
+}
+
+function describe_generic<T>(value: T): void {
+    let v = value;
+    for type E of T.Elements {
+        print(E.type_name());
+    }
+}
+
+function describe_pack<...Ts>(q: Query<Ts>): void {
+    for type E of Ts.Elements {
+        print(E.type_name());
+    }
+}
+
+function main(): void {
+    describe();
+    describe_generic((1, 2));
+    describe_pack(Query<i32, u8>());
+}

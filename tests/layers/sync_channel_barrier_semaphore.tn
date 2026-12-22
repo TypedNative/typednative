@@ -1,0 +1,48 @@
+//@ run-pass
+// A47-08 / Phase 47 §F (design §26/§19): the `std.sync` communication surface.
+// `Channel`, `Barrier` and `Semaphore` are declared over the shipped runtime
+// primitives, so a use resolves and runs. This program stays on the
+// non-blocking / single-participant paths a serial region can run: a bounded
+// channel drained with `try_receive`, a one-participant barrier, and semaphore
+// permits taken without waiting.
+import std.sync;
+
+function main(): void {
+    // A bounded channel of three elements: send in order, drain in order.
+    let ch = std.sync.Channel<i32>.bounded(3);
+    print(ch.capacity());
+    ch.send(10);
+    ch.send(20);
+    ch.send(30);
+    match (ch.try_receive()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    match (ch.try_receive()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    match (ch.try_receive()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    // The ring is drained: the next take is empty.
+    match (ch.try_receive()) {
+        some(v) => { print(9); },
+        none => { print(7); },
+    }
+
+    // A one-participant barrier is the degenerate rendezvous: it returns at once,
+    // and its sense reversal serves repeated rounds.
+    let barrier = std.sync.Barrier.new(1);
+    barrier.wait();
+    barrier.wait();
+    print(5);
+
+    // A semaphore with one permit: acquire, observe exhaustion, release.
+    let sem = std.sync.Semaphore.new(1);
+    print(sem.try_acquire());
+    print(sem.try_acquire());
+    sem.release();
+    print(sem.try_acquire());
+}

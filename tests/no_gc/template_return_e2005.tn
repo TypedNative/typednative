@@ -1,0 +1,12 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (rev 9, level 1): a returned template outlives the
+// statement and the caller; without an owned-string return type it has no
+// deterministic owner.
+function make(n: i32): string {
+    return `x${n}y`; //~ ERROR E2005
+}
+
+function main(): void {
+    print(make(3));
+}

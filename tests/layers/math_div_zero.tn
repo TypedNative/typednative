@@ -1,0 +1,7 @@
+//@ runtime-fail
+import std.math;
+
+function main(): void {
+    let a: i32 = 0;
+    println(math.wrapping_div(1, a));
+}

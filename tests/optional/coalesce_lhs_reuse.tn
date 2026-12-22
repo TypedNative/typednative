@@ -1,0 +1,21 @@
+//@ compile-fail
+// Phase 03 §5.4n (rev 20): `??` consumes its left operand; using the operand
+// afterwards is refused by the ordinary move rules. The move is unconditional
+// and crosses the `match` block boundary, so the cross-block dataflow reports
+// it as a definite move (E0801; A09-09). (S17: the operand is `Name?`, not
+// `string?` - `string` is `Copyable` now, so `??` on it would not move.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    let x: Name? = Name("hi");
+    let a = x ?? Name("a");
+    let b = x ?? Name("b"); //~ ERROR E0801
+    print(a.text);
+    print(b.text);
+}

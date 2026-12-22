@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E0803
+// CR-analyses-06: a move on some loop iterations leaves the value `MaybeMoved`
+// at the loop head and after the loop; both uses are E0803 (not E0801).
+// (S17: the value is a struct with a destructor, because `string` is
+// `Copyable` now.)
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    let x = Handle(1);
+    let i = 0;
+    while (i < 2) {
+        if (i == 1) {
+            let y = x;
+            print(y);
+        }
+        i = i + 1;
+    }
+    print(x);
+}

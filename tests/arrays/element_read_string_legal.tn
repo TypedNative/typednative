@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 §2.7 item 2: a `read` or `write` projection of a `string` element through an
+// index does not consume it, so it is legal with a runtime index. Only a consuming
+// `let s = a[i]` is refused (element_move_string_rejected.tn). Output: `yy`.
+
+function show(read s: string): void {
+    print(s);
+}
+
+function main(): void {
+    let a: [string] = ["x", "yy"];
+    let i: usize = 1;
+    show(a[i]);
+}

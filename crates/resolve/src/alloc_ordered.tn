@@ -1,0 +1,161 @@
+// Flat ordered collections. Binary search by key, with deterministic
+// ascending traversal. Insertion and removal move one contiguous range.
+export struct OrderedEntry<K, V> {
+    key: K,
+    value: V,
+}
+
+// The base points at element zero even for a subrange. Keeping the base
+// pointer live also roots the backing allocation during GC.
+@trusted_access
+@borrowed_resource("cursor")
+export struct OrderedMapIter<K, V> {
+    base: Ptr<OrderedEntry<K, V>>,
+    at: usize,
+    end: usize,
+}
+
+OrderedMapIter<K, V> implements iter.Iterator<OrderedEntry<K, V>> {
+    trusted function next(write self): read OrderedEntry<K, V>? {
+        if (self.at >= self.end) { return none; }
+        let i = try try_cast<i64>(self.at) else { return none; };
+        self.at += 1;
+        return self.base.raw_offset(i).raw_read();
+    }
+}
+
+@trusted_access
+export struct OrderedMap<K: cmp.Comparable, V> {
+    data: array.Array<OrderedEntry<K, V>>,
+}
+
+export extension<K: cmp.Comparable, V> OrderedMapMethods for OrderedMap<K, V> {
+    trusted function new(): OrderedMap<K, V> {
+        return OrderedMap<K, V>(array.Array<OrderedEntry<K, V>>.new());
+    }
+
+    trusted function len(read self): usize { return self.data.len(); }
+    trusted function is_empty(read self): bool { return self.data.is_empty(); }
+
+    trusted function entry(read self, index: usize): read OrderedEntry<K, V>? {
+        return self.data.get(index);
+    }
+
+    trusted function locate(read self, read key: K): Result<usize, usize> {
+        let lo: usize = 0;
+        let hi = self.len();
+        while (lo < hi) {
+            let mid = lo + (hi - lo) / 2;
+            match (self.data.slice()[mid].key.compare(key)) {
+                .Less => { lo = mid + 1; },
+                .Greater => { hi = mid; },
+                .Equal => { return Ok(mid); },
+            }
+        }
+        return Err(lo);
+    }
+
+    trusted function lower_bound(read self, read key: K): usize {
+        match (self.locate(key)) {
+            Ok(i) => { return i; },
+            Err(i) => { return i; },
+        }
+    }
+
+    trusted function upper_bound(read self, read key: K): usize {
+        match (self.locate(key)) {
+            Ok(i) => { return i + 1; },
+            Err(i) => { return i; },
+        }
+    }
+
+    trusted function iter(read self): read OrderedMapIter<K, V> {
+        let entries = self.data.slice();
+        let address: usize = 0;
+        if (entries.len() != 0) { address = address_of(entries[0]); }
+        return OrderedMapIter<K, V>(Ptr<OrderedEntry<K, V>>.from_address(address), 0, entries.len());
+    }
+
+    trusted function range(read self, read start: K, read end: K): read OrderedMapIter<K, V> {
+        let view = self.iter();
+        return OrderedMapIter<K, V>(view.base, self.lower_bound(start), self.lower_bound(end));
+    }
+
+    trusted function get(read self, read key: K): read V? {
+        let i = try self.locate(key) else { return none; };
+        match (self.data.get(i)) {
+            some(item) => { return item.value; },
+            none => { return none; },
+        }
+    }
+
+    trusted function insert(write self, move key: K, move value: V): bool {
+        match (self.locate(key)) {
+            Ok(i) => {
+                let write items = self.data.slice_mut();
+                items[i].value = move value;
+                return false;
+            },
+            Err(i) => {
+                let _ = self.data.insert(i, OrderedEntry<K, V>(move key, move value));
+                return true;
+            },
+        }
+    }
+
+    trusted function remove(write self, read key: K): bool {
+        let i = try self.locate(key) else { return false; };
+        let removed = try self.data.remove(i) else { return false; };
+        return true;
+    }
+}
+
+@trusted_access
+@borrowed_resource("cursor")
+export struct OrderedSetIter<T> {
+    base: Ptr<OrderedEntry<T, bool>>,
+    at: usize,
+    end: usize,
+}
+
+OrderedSetIter<T> implements iter.Iterator<T> {
+    trusted function next(write self): read T? {
+        if (self.at >= self.end) { return none; }
+        let i = try try_cast<i64>(self.at) else { return none; };
+        self.at += 1;
+        let entry = self.base.raw_offset(i).raw_read();
+        return entry.key;
+    }
+}
+
+@trusted_access
+export struct OrderedSet<T: cmp.Comparable> {
+    data: OrderedMap<T, bool>,
+}
+
+export extension<T: cmp.Comparable> OrderedSetMethods for OrderedSet<T> {
+    trusted function new(): OrderedSet<T> { return OrderedSet<T>(OrderedMap<T, bool>.new()); }
+    trusted function len(read self): usize { return self.data.len(); }
+    trusted function is_empty(read self): bool { return self.data.is_empty(); }
+    trusted function insert(write self, move key: T): bool { return self.data.insert(move key, true); }
+    trusted function remove(write self, read key: T): bool { return self.data.remove(key); }
+    trusted function lower_bound(read self, read key: T): usize { return self.data.lower_bound(key); }
+    trusted function upper_bound(read self, read key: T): usize { return self.data.upper_bound(key); }
+    trusted function iter(read self): read OrderedSetIter<T> {
+        let view = self.data.iter();
+        return OrderedSetIter<T>(view.base, view.at, view.end);
+    }
+    trusted function range(read self, read start: T, read end: T): read OrderedSetIter<T> {
+        let view = self.data.range(start, end);
+        return OrderedSetIter<T>(view.base, view.at, view.end);
+    }
+    trusted function contains(read self, read key: T): bool {
+        match (self.data.locate(key)) { Ok(_) => { return true; }, Err(_) => { return false; } }
+    }
+    trusted function get(read self, index: usize): read T? {
+        match (self.data.entry(index)) {
+            some(item) => { return item.key; },
+            none => { return none; },
+        }
+    }
+}

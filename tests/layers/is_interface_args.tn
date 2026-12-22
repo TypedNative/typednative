@@ -1,0 +1,86 @@
+//@ run-pass
+// Phase 50 §3.4 / P50-I4-R2 (A50-values-protocols-02): `x is Iface<U>` must
+// compare the interface's *type arguments*, not just the interface. Before the
+// fix the same-interface arm folded to `true` for every instantiation, so
+// `Iface<i32> is Iface<bool>` answered `true` — a static/dynamic inconsistency
+// (the conversion `Iface<i32> -> Iface<bool>` is E0301). The class/struct
+// source now reads the implementer's direct `implements Interface<Args>` clause
+// the same way the conversion does; an interface reached only through a base
+// class keeps its permissive dynamic answer (the inherited-interface residual).
+// A *different* interface still goes to the runtime identity.
+interface Iface<T> {
+    function get(read self): T;
+}
+
+interface Other {
+    function o(read self): i32;
+}
+
+class C {
+    v: i32,
+}
+
+C implements Iface<i32> {
+    function get(read self): i32 {
+        return self.v;
+    }
+}
+
+struct S {
+    v: i32,
+}
+
+S implements Iface<i32> {
+    function get(read self): i32 {
+        return self.v;
+    }
+}
+
+// A generic implementer: `Wrap<T> implements Iface<T>`.
+struct Wrap<T> {
+    v: T,
+}
+
+Wrap<T> implements Iface<T> {
+    function get(read self): T {
+        return self.v;
+    }
+}
+
+class Both implements Iface<i32>, Other {
+    v: i32,
+
+    function get(read self): i32 {
+        return self.v;
+    }
+
+    function o(read self): i32 {
+        return self.v;
+    }
+}
+
+function main(): void {
+    // interface-value source: the static type names the instantiation
+    let i: Iface<i32> = C(1);
+    if (i is Iface<bool>) { print(1); } else { print(0); }
+    if (i is Iface<i32>) { print(1); } else { print(0); }
+
+    // class source with a direct implements clause
+    let c = C(2);
+    if (c is Iface<bool>) { print(1); } else { print(0); }
+    if (c is Iface<i32>) { print(1); } else { print(0); }
+
+    // struct source with a direct implements clause
+    let s = S(3);
+    if (s is Iface<bool>) { print(1); } else { print(0); }
+    if (s is Iface<i32>) { print(1); } else { print(0); }
+
+    // a generic implementer at a concrete instantiation
+    let w = Wrap<i32>(4);
+    if (w is Iface<bool>) { print(1); } else { print(0); }
+    if (w is Iface<i32>) { print(1); } else { print(0); }
+
+    // a different interface stays a runtime question (this value implements both)
+    let b: Iface<i32> = Both(5);
+    if (b is Other) { print(1); } else { print(0); }
+}

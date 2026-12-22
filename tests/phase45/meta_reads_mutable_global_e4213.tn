@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E4213
+// A45-06 (phase-45 §2.u11, phase-42): a `meta function` (and therefore a `const`
+// initializer that calls one) is evaluated at compile time against constants, so it
+// may **not** read a mutable global — the value at that point is not part of the
+// compile-time world. The audit's probe ("C = the initial value") is stale: the
+// read is **E4213**, at the read and again at the `const` whose initializer is then
+// not constant.
+
+let base: i32 = 10;
+
+meta function peek(): i32 {
+    return base;
+}
+
+const C: i32 = peek();
+
+function main(): void {
+    base = 99;
+    print(C);
+}

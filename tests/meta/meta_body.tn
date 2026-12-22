@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 42 Layer B: `meta function` bodies with locals and `if`/`else`.
+
+meta function clamp100(v: i64): i64 {
+    let doubled = v * 2;
+    if (doubled > 100) {
+        return 100;
+    } else {
+        return doubled;
+    }
+}
+
+const A: i64 = clamp100(10);
+const B: i64 = clamp100(90);
+
+function main(): void {
+    print(A);
+    print(B);
+}

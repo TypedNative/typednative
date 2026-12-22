@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4708
+// Phase 47 §24 (increment G): the boundary must not be divergent or conditional — a
+// `join;` inside a nested block is reached only on some paths, which is the
+// "divergent conditional barrier behavior" the MVP restriction forbids. Dynamic
+// rendezvous is the library `Barrier` of §25.
+function main(): void {
+    let write flag: bool = true;
+    parallel {
+        if (flag) {
+            join;
+        }
+    }
+}

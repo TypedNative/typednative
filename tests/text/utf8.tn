@@ -1,0 +1,49 @@
+//@ run-pass
+// Phase 59 section 2.3: one-scalar UTF-8 decoding (errors at the offsets `from_utf8` reports) and encoding.
+import std.text as text;
+import alloc.string as strs;
+import alloc.array;
+
+function bytes_of(read values: Slice<i32>): array.Array<u8> {
+    let out = array.Array<u8>.new();
+    for v of values {
+        out.push(wrapping_cast<u8>(v));
+    }
+    return out;
+}
+
+function decode(read values: Slice<i32>, at: usize): void {
+    let b = bytes_of(values);
+    match (text.decode_utf8(b.slice(), at)) {
+        Ok(d) => { print(`ok ${text.scalar(d.value)} ${d.length}`); },
+        Err(e) => { match (e) { .InvalidUtf8(o) => { print(`err ${o}`); }, } },
+    }
+    match (strs.StringSlice.from_utf8(b.slice())) {
+        Ok(_) => { println(" | valid"); },
+        Err(e) => { match (e) { .InvalidUtf8(o) => { println(` | from_utf8 ${o}`); }, } },
+    }
+}
+
+function main(): void {
+    decode([0x41], 0);
+    decode([0xC3, 0xA9], 0);
+    decode([0xE2, 0x82, 0xAC], 0);
+    decode([0xF0, 0x9F, 0x98, 0x80], 0);
+    decode([0x61, 0xC3, 0xA9], 1);
+    decode([0xC0, 0x80], 0);
+    decode([0xED, 0xA0, 0x80], 0);
+    decode([0xF4, 0x90, 0x80, 0x80], 0);
+    decode([0xE2, 0x82], 0);
+    decode([0x80], 0);
+    decode([0x41], 1);
+    let s = strs.String.new();
+    text.push_char(write s, 'a');
+    text.push_char(write s, 'é');
+    text.push_char(write s, '€');
+    text.push_char(write s, '😀');
+    println(s.len());
+    for c of text.chars(s.as_slice()) {
+        print(`${text.scalar(c)} `);
+    }
+    println("");
+}

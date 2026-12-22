@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 40 DoD: a small `Vec`-like structure built only on the trusted
+// primitives (`pin`, `Ptr<T>`, `from_raw_parts`, `get_unchecked`).
+
+trusted function sum_unchecked(s: Slice<i32>, n: i64): i32 {
+    let total = 0;
+    let i = 0;
+    while (i < n) {
+        total = total + s.get_unchecked(i);
+        i = i + 1;
+    }
+    return total;
+}
+
+trusted function vec_like_sum(): i32 {
+    let p = pin((1, 2, 3));
+    let base = Ptr<i32>.from_address(p.address());
+    let s = from_raw_parts(base, 3);
+    return sum_unchecked(s, 3);
+}
+
+function main(): void {
+    print(vec_like_sum());
+}

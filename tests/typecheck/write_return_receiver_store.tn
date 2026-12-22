@@ -1,0 +1,26 @@
+//@ compile-fail
+// Phase 41 rev 13 / E4110 (BLK-3 slice 1): a `write self` method on the **place** bound with
+// `let write` is accepted (it reaches the owner); the same method called on the call result
+// itself is refused - the result is a place and is not a value.
+struct B {
+    v: i32,
+}
+
+extension B {
+    trusted function vref(write self): write B {
+        return place(Ptr<B>.from_address(address_of(self)));
+    }
+
+    function bump(write self): void {
+        self.v = self.v + 1;
+    }
+}
+
+function main(): i32 {
+    let write b = B(1);
+    let write r = b.vref();
+    r.bump();
+    b.vref().bump(); //~ ERROR E4110
+    print(b.v);
+    return 0;
+}

@@ -1,0 +1,185 @@
+import std.sync;
+import std.time;
+import core.cancellation as cancel;
+import alloc.string as s;
+import core.mem;
+import core.task;
+
+async function producer(read tx: sync.Sender<s.String>, read live: cancel.CancelToken): void {
+    let limit = time.Deadline.after(time.Duration.from_secs(5));
+    let a = await tx.send_async(s.string_view("a").to_string(), live, limit);
+    try a else { print("send"); return; };
+    let b = await tx.send_async(s.string_view("bb").to_string(), live, limit);
+    try b else { print("send"); return; };
+    tx.close();
+}
+
+async function consumer(read rx: sync.Receiver<s.String>, read live: cancel.CancelToken): void {
+    let limit = time.Deadline.after(time.Duration.from_secs(5));
+    let first_result = await rx.receive_async(live, limit);
+    let first = try first_result else { print("first"); return; };
+    let second_result = await rx.receive_async(live, limit);
+    let second = try second_result else { print("second"); return; };
+    let end = await rx.receive_async(live, limit);
+    match (end) {
+        Err(.Closed) => { print(first.len()); print(second.len()); },
+        _ => { print("close"); },
+    }
+}
+
+async function limits(read pair: sync.Endpoints<s.String>): void {
+    let live = cancel.CancelToken.new();
+    let stopped = cancel.CancelToken.signaled();
+    stopped.cancel();
+    let timeout = await pair.receiver.receive_async(live, time.Deadline.after(time.Duration.from_millis(2)));
+    match (timeout) { Err(.TimedOut) => {}, _ => { print("timeout"); } }
+    let sent = await pair.sender.send_async(s.string_view("keep").to_string(), stopped, time.Deadline.never());
+    match (sent) {
+        Err(e) => { if (!(e.kind is .Cancelled) || e.value.len() != 4) { print("lost"); } },
+        _ => { print("cancel"); },
+    }
+}
+
+async function stop(read token: cancel.CancelToken): void {
+    await task.yield_now();
+    token.cancel();
+}
+
+async function blocked_send(read tx: sync.Sender<s.String>, read token: cancel.CancelToken): void {
+    let limit = time.Deadline.after(time.Duration.from_secs(5));
+    let sent = await tx.send_async(s.string_view("keep").to_string(), token, limit);
+    match (sent) {
+        Err(e) => { if (!(e.kind is .Cancelled) || e.value.len() != 4) { print("cancelled send"); } },
+        _ => { print("unexpected send"); },
+    }
+}
+
+async function blocked_receive(read rx: sync.Receiver<s.String>, read token: cancel.CancelToken): void {
+    let limit = time.Deadline.after(time.Duration.from_secs(5));
+    let got = await rx.receive_async(token, limit);
+    match (got) { Err(.Cancelled) => {}, _ => { print("cancelled receive"); } }
+}
+
+async function send_timeout(read tx: sync.Sender<s.String>, read live: cancel.CancelToken): void {
+    let limit = time.Deadline.after(time.Duration.from_millis(2));
+    let sent = await tx.send_async(s.string_view("stay").to_string(), live, limit);
+    match (sent) {
+        Err(e) => { if (!(e.kind is .TimedOut) || e.value.len() != 4) { print("timed send"); } },
+        _ => { print("send timeout"); },
+    }
+}
+
+function interrupted(): void {
+    let pair = sync.channel<s.String>(1);
+    let recv = cancel.CancelToken.new();
+    concurrent { spawn blocked_receive(pair.receiver, recv); spawn stop(recv); }
+    try pair.sender.try_send(s.string_view("first").to_string()) else { print("fill"); return; };
+    let live = cancel.CancelToken.new();
+    concurrent { spawn send_timeout(pair.sender, live); }
+    let send = cancel.CancelToken.signaled();
+    concurrent { spawn blocked_send(pair.sender, send); spawn stop(send); }
+    let first = try pair.receiver.try_receive() else { print("lost"); return; };
+    if (!first.as_slice().equals(s.string_view("first"))) { print("FIFO"); }
+}
+
+// Select the first waiter and cancel it before it can run. The second
+// waiter must inherit the sole available item or slot, without another I/O.
+async function give_item(read tx: sync.Sender<s.String>, read first: cancel.CancelToken): void {
+    await task.yield_now();
+    try tx.try_send(s.string_view("next").to_string()) else { print("publish"); return; };
+    first.cancel();
+}
+
+async function give_slot(read rx: sync.Receiver<s.String>, read first: cancel.CancelToken): void {
+    await task.yield_now();
+    let item = try rx.try_receive() else { print("free"); return; };
+    if (item.len() != 4) { print("wrong initial"); }
+    first.cancel();
+}
+
+async function take_item(read pair: sync.Endpoints<s.String>, read token: cancel.CancelToken,
+        closed: bool): void {
+    let got = await pair.receiver.receive_async(token, time.Deadline.after(time.Duration.from_secs(3)));
+    match (got) {
+        Ok(v) => { if (closed || !v.as_slice().equals(s.string_view("next"))) { print("value"); } },
+        Err(e) => { if (!closed || !(e is .Closed)) { print("missed item"); } },
+    }
+}
+
+async function put_item(read pair: sync.Endpoints<s.String>, read token: cancel.CancelToken,
+        closed: bool): void {
+    let sent = await pair.sender.send_async(s.string_view("next").to_string(), token,
+        time.Deadline.after(time.Duration.from_secs(3)));
+    match (sent) {
+        Ok(_) => { if (closed) { print("sent after close"); } },
+        Err(e) => {
+            if (!closed || !(e.kind is .Closed) || !e.value.as_slice().equals(s.string_view("next"))) {
+                print("missed slot");
+            }
+        },
+    }
+}
+
+async function close_both(read pair: sync.Endpoints<s.String>): void {
+    await task.yield_now();
+    pair.sender.close();
+    pair.receiver.close();
+}
+
+function handoff(): void {
+    let live = cancel.CancelToken.new();
+    let pair = sync.channel<s.String>(1);
+    let recv = cancel.CancelToken.signaled();
+    concurrent {
+        spawn blocked_receive(pair.receiver, recv);
+        spawn take_item(pair, live, false);
+        spawn give_item(pair.sender, recv);
+    }
+    try pair.sender.try_send(s.string_view("fill").to_string()) else { print("not drained"); return; };
+    let send = cancel.CancelToken.signaled();
+    concurrent {
+        spawn blocked_send(pair.sender, send);
+        spawn put_item(pair, live, false);
+        spawn give_slot(pair.receiver, send);
+    }
+    concurrent {
+        for i of 0..8 { spawn put_item(pair, live, true); }
+        spawn close_both(pair);
+    }
+    let final_item = try pair.receiver.try_receive() else { print("lost queued item"); return; };
+    if (!final_item.as_slice().equals(s.string_view("next"))) { print("wrong queued item"); }
+    let empty = sync.channel<s.String>(1);
+    concurrent {
+        for i of 0..8 { spawn take_item(empty, live, true); }
+        spawn close_both(empty);
+    }
+}
+
+function exercise(): void {
+    handoff();
+    interrupted();
+    {
+        let idle = sync.channel<s.String>(1);
+        concurrent { spawn limits(idle); }
+    }
+    let pair = sync.channel<s.String>(1);
+    let live = cancel.CancelToken.new();
+    try pair.sender.try_send(s.string_view("ok").to_string()) else { print("syncerr"); return; };
+    let got = try pair.receiver.try_receive() else { print("no item"); return; };
+    if (got.len() != 2) { print("bad"); }
+    concurrent {
+        spawn producer(pair.sender, live);
+        spawn consumer(pair.receiver, live);
+    }
+    match (pair.sender.try_send(s.string_view("end").to_string())) {
+        Err(e) => { print(e.value.len()); },
+        _ => { print("unexpected"); },
+    }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|"); print(mem.alloc_count() - a); print("/"); print(mem.free_count() - f);
+}

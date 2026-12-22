@@ -1,0 +1,23 @@
+// Linux only. The runner sets RLIMIT_FSIZE and ignores SIGXFSZ, then
+// verifies that a failed append is not acknowledged or retried as a whole.
+import std.log as log;
+import std.context;
+import std.path as paths;
+import std.fs as fs;
+import alloc.string as strings;
+import alloc.array;
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    let root = paths.Path.from_text(args.slice()[1].as_slice());
+    let dir = try ctx.filesystem.open_root(root.as_slice()) else { return 1; };
+    let output = try log.rotation("partial.log").open(dir) else { return 2; };
+    match (output.info("partial")) { Err(_) => {}, _ => { return 3; } }
+    try output.sink.rotate() else { return 4; };
+    try output.info("ok") else { return 5; };
+    let path = paths.Path.from_str("/dev");
+    let dev = try ctx.filesystem.open_root(path.as_slice()) else { return 6; };
+    let full = try log.rotation("full").open(dev) else { return 7; };
+    match (full.info("full")) { Err(_) => {}, _ => { return 8; } }
+    return 0;
+}

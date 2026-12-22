@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 50 I2 (§3.2/§3.5): a protocol method whose parameter is `Self`
+// (`Equatable.equals`, `Comparable.compare`) resolves through the receiver's
+// substitution — for a concrete receiver and through a `T: I` static bound
+// alike. Both cases previously reported `expected `T`, found `T``, so a
+// `T: Equatable`/`T: Comparable` bound was unusable.
+import core.cmp;
+
+struct P {
+    x: i32,
+}
+
+P implements cmp.Equatable, cmp.Comparable {
+    function equals(read self, read other: Self): bool {
+        return self.x == other.x;
+    }
+
+    function compare(read self, read other: Self): cmp.Ordering {
+        if (self.x < other.x) { return cmp.Ordering.Less; }
+        if (self.x > other.x) { return cmp.Ordering.Greater; }
+        return cmp.Ordering.Equal;
+    }
+}
+
+function same<T: cmp.Equatable>(read a: T, read b: T): bool {
+    return a.equals(b);
+}
+
+function rank<T: cmp.Comparable>(read a: T, read b: T): cmp.Ordering {
+    return a.compare(b);
+}
+
+function main(): void {
+    print(P(7).equals(P(7)));
+    print(P(7).equals(P(8)));
+    print(same(P(3), P(3)));
+    match (rank(P(3), P(4))) {
+        .Less => { print(1); },
+        .Equal => { print(2); },
+        .Greater => { print(3); },
+    }
+}

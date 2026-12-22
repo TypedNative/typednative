@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 42 staging: a `const` value parameterizes a fixed-size array type.
+
+const COUNT: i64 = 4;
+
+struct Buffer {
+    data: [i32; COUNT],
+}
+
+function main(): void {
+    print(Buffer.Size);
+    print(Buffer.field_type_name(0));
+}

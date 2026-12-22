@@ -1,0 +1,407 @@
+// Each dispatched stream is pinned until its handler releases it.
+extern(native) function tn_h2_server_new(state: i64, socket: usize, limit: usize, maximum: usize): usize;
+extern(native) function tn_h2_server_drop(handle: usize): void;
+extern(native) function tn_h2_server_stop(handle: usize): void;
+extern(native) function tn_h2_server_watch(handle: usize, token: i64): i64;
+extern(native) function tn_h2_server_wait(handle: usize, deadline: i64): i64;
+extern(native) function tn_h2_stream_park(request: usize): i64;
+extern(native) function tn_h2_server_next(handle: usize): usize;
+extern(native) function tn_h2_server_part(request: usize, part: i64, out: usize): usize;
+extern(native) function tn_h2_server_field(request: usize, name: usize, n: usize, value: usize, v: usize): i64;
+extern(native) function tn_h2_server_send(request: usize, status: i64, body: usize, length: usize): i64;
+
+struct H2Server { handle: usize }
+H2Server implements h2ops.Drop {
+    trusted function drop(read self): void { tn_h2_server_drop(self.handle); }
+}
+
+trusted function h2_part(request: usize, part: i64): arrays.Array<u8> {
+    let size = tn_h2_server_part(request, part, 0);
+    let bytes = arrays.Array<u8>.new();
+    bytes.resize(size, 0);
+    if (size > 0) {
+        let view = bytes.slice_mut();
+        let copied = tn_h2_server_part(request, part, address_of(view[0]));
+    }
+    return move bytes;
+}
+
+trusted function h2_context(request: usize, read token: cancel.CancelToken, deadline: time.Deadline):
+        Result<http.RouteContext, http.SendError<HttpsError>> {
+    let method = h2_part(request, 0);
+    let path = h2_part(request, 1);
+    let m = try strings.StringSlice.from_utf8(method.slice()) else { return Err(http.SendError.InvalidRequest); };
+    let p = try strings.StringSlice.from_utf8(path.slice()) else { return Err(http.SendError.InvalidRequest); };
+    let headers = http.header_fields(h2_part(request, 2), false);
+    return Ok(http.RouteContext(http.RouteStream(request), m.to_string(), p.to_string(), move headers, token.clone(), deadline, arrays.Array<http.RouteParam>.new()));
+}
+
+trusted function h2_response_fields(request: usize, read reply: http.RouteReply): bool {
+    for i of 0..reply.headers.len() {
+        let name = strings.string_view(reply.headers.slice()[i].name).as_bytes();
+        let value = strings.string_view(reply.headers.slice()[i].value).as_bytes();
+        if (name.len() == 0) { return false; }
+        let data: usize = 0;
+        if (value.len() > 0) { data = address_of(value[0]); }
+        if (tn_h2_server_field(request, address_of(name[0]), name.len(), data, value.len()) != 0) { return false; }
+    }
+    return true;
+}
+
+// Success transfers the final handler pin to the session.
+trusted function h2_respond(request: usize, read reply: http.RouteReply): bool {
+    if (!h2_response_fields(request, reply)) { return false; }
+    let bytes = reply.body.slice();
+    let body: usize = 0;
+    if (bytes.len() > 0) { body = address_of(bytes[0]); }
+    return tn_h2_server_send(request, reply.status, body, bytes.len()) == 0;
+}
+
+function h2_running(read token: cancel.CancelToken, deadline: time.Deadline): Result<void, http.SendError<HttpsError>> {
+    if (token.is_cancelled()) { return Err(http.SendError.Cancelled); }
+    if (deadline.expired()) { return Err(http.SendError.TimedOut); }
+    return Ok(());
+}
+
+extern(native) function tn_h2_server_release(request: usize, failed: i64): void;
+extern(native) function tn_h2_server_wait_body(request: usize): i64;
+extern(native) function tn_h2_server_begin(request: usize, status: i64): i64;
+extern(native) function tn_h2_server_io(request: usize, bytes: usize, length: usize, writing: i64): i64;
+
+export extension Http2Streaming for http.RouteContext {
+    trusted function begin_response(read self, read head: http.RouteReply): Result<void, http.HttpError<u8>> {
+        if (self.token.is_cancelled()) { return Err(http.HttpError.Cancelled); }
+        if (self.deadline.expired()) { return Err(http.HttpError.TimedOut); }
+        if (self.stream.handle == 0 || head.body.len() != 0) { return Err(http.HttpError.InvalidState); }
+        if (!h2_response_fields(self.stream.handle, head)) { return Err(http.HttpError.InvalidResponse); }
+        if (tn_h2_server_begin(self.stream.handle, head.status) != 0) { return Err(http.HttpError.InvalidResponse); }
+        return Ok(());
+    }
+
+    trusted function read_body(read self, write output: Slice<u8>): Result<usize, http.HttpError<u8>> {
+        if (output.len() == 0) { return Ok(0); }
+        while (true) {
+            let live = try h2_stream_check(self) else (let err) { return Err(err); };
+            let count = tn_h2_server_io(self.stream.handle, address_of(output[0]), output.len(), 0);
+            if (count == -4) { continue; }
+            if (count == -2) {
+                let waited = try h2_stream_wait(self) else (let err) { return Err(err); };
+                continue;
+            }
+            let checked = try h2_stream_check(self) else (let err) { return Err(err); };
+            return h2_count(count);
+        }
+    }
+
+    trusted function write_body(read self, read bytes: Slice<u8>): Result<void, http.HttpError<u8>> {
+        let at: usize = 0;
+        while (at < bytes.len()) {
+            let live = try h2_stream_check(self) else (let err) { return Err(err); };
+            let count = tn_h2_server_io(self.stream.handle, address_of(bytes[at]), bytes.len() - at, 1);
+            if (count == -4) { continue; }
+            if (count == -2) {
+                let waited = try h2_stream_wait(self) else (let err) { return Err(err); };
+                continue;
+            }
+            let n = try h2_count(count) else (let err) { return Err(err); };
+            at = at + n;
+        }
+        return h2_stream_check(self);
+    }
+
+    trusted async function read_body_async(read self, write output: Slice<u8>): Result<usize, http.HttpError<u8>> {
+        if (output.len() == 0) { return Ok(0); }
+        while (true) {
+            let live = try h2_stream_check(self) else (let err) { return Err(err); };
+            let count = tn_h2_server_io(self.stream.handle, address_of(output[0]), output.len(), 2);
+            if (count == -4) { continue; }
+            if (count == -2) {
+                let waited = try await h2_stream_wait_async(self) else (let err) { return Err(err); };
+                continue;
+            }
+            let checked = try h2_stream_check(self) else (let err) { return Err(err); };
+            return h2_count(count);
+        }
+    }
+
+    trusted async function write_body_async(read self, read bytes: Slice<u8>): Result<void, http.HttpError<u8>> {
+        let at: usize = 0;
+        while (at < bytes.len()) {
+            let live = try h2_stream_check(self) else (let err) { return Err(err); };
+            let count = tn_h2_server_io(self.stream.handle, address_of(bytes[at]), bytes.len() - at, 3);
+            if (count == -4) { continue; }
+            if (count == -2) {
+                let waited = try await h2_stream_wait_async(self) else (let err) { return Err(err); };
+                continue;
+            }
+            let n = try h2_count(count) else (let err) { return Err(err); };
+            at = at + n;
+        }
+        return h2_stream_check(self);
+    }
+}
+
+function h2_count(n: i64): Result<usize, http.HttpError<u8>> {
+    if (n == -3) { return Err(http.HttpError.InvalidState); }
+    if (n < 0) { return Err(http.HttpError.Closed); }
+    let count = try try_cast<usize>(n) else { return Err(http.HttpError.ResourceLimit); };
+    return Ok(count);
+}
+
+trusted function h2_stream_check(read ctx: http.RouteContext): Result<void, http.HttpError<u8>> {
+    if (ctx.token.is_cancelled()) { return Err(http.HttpError.Cancelled); }
+    if (ctx.deadline.expired()) { return Err(http.HttpError.TimedOut); }
+    if (ctx.stream.handle == 0) { return Err(http.HttpError.InvalidState); }
+    return Ok(());
+}
+
+trusted function h2_stream_wait(read ctx: http.RouteContext): Result<void, http.HttpError<u8>> {
+    if (tn_h2_stream_park(ctx.stream.handle) != 0) { return h2_stream_check(ctx); }
+    // Synchronous handler running on the cooperative async server.
+    let waited = try h2_wait(H2Registration(tn_h2_body_event(ctx.stream.handle, 0)), ctx.token, ctx.deadline) else (let err) {
+        let live = try h2_stream_check(ctx) else (let stop) { return Err(stop); };
+        return Err(http.HttpError.ResourceLimit);
+    };
+    return Ok(());
+}
+
+trusted async function h2_stream_wait_async(read ctx: http.RouteContext): Result<void, http.HttpError<u8>> {
+    let waited = try await h2_wait_async(H2Registration(tn_h2_body_event(ctx.stream.handle, 1)), ctx.token, ctx.deadline) else (let err) {
+        let live = try h2_stream_check(ctx) else (let stop) { return Err(stop); };
+        return Err(http.HttpError.ResourceLimit);
+    };
+    return Ok(());
+}
+
+trusted async function h2_worker(read router: http.Router, move ctx: http.RouteContext, request: usize): void {
+    let reply = try await router.dispatch_async(ctx) else (let err) {
+        tn_h2_server_release(request, 1);
+        return;
+    };
+    if (ctx.token.is_cancelled() || ctx.deadline.expired() || !h2_respond(request, reply)) {
+        tn_h2_server_release(request, 1);
+        return;
+    }
+}
+
+extern(native) function tn_h2_server_start(request: usize, callback: usize): i64;
+extern(native) function tn_h2_server_join(handle: usize, callback: usize): usize;
+
+// The serving thread holds both read loans and the closure until all
+// workers join. Each worker owns its context and the pinned request.
+trusted function h2_blocking_worker(routes: usize, stop: usize, deadline: time.Deadline, request: usize): void {
+    let routers = from_raw_parts(Ptr<http.Router>.from_address(routes), 1);
+    let tokens = from_raw_parts(Ptr<cancel.CancelToken>.from_address(stop), 1);
+    h2_dispatch_blocking(routers[0], tokens[0], deadline, request);
+}
+
+trusted function h2_dispatch_blocking(read router: http.Router, read token: cancel.CancelToken,
+        deadline: time.Deadline, request: usize): void {
+    let ctx = try h2_context(request, token, deadline) else (let err) {
+        tn_h2_server_release(request, 1);
+        return;
+    };
+    if (!router.streams(ctx) && tn_h2_server_wait_body(request) != 0) { return; }
+    let reply = try router.dispatch(ctx) else (let err) {
+        tn_h2_server_release(request, 1);
+        return;
+    };
+    if (token.is_cancelled() || deadline.expired() || !h2_respond(request, reply)) {
+        tn_h2_server_release(request, 1);
+        return;
+    }
+}
+
+trusted function h2_drive_blocking(handle: usize, read callback: function(usize) -> void,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<void, http.SendError<HttpsError>> {
+    while (true) {
+        let active = try h2_running(token, deadline) else (let err) { return Err(err); };
+        let request = tn_h2_server_next(handle);
+        let checked = try h2_running(token, deadline) else (let err) { return Err(err); };
+        if (request == 1) { return Ok(()); }
+        if (request == 3) { return Err(http.SendError.Http(http.HttpError.InvalidState)); }
+        if (request == 2) { return Err(http.SendError.Http(http.HttpError.UnexpectedEof)); }
+        if (request == 4) { continue; }
+        if (request == 0) {
+            if (tn_h2_server_wait(handle, deadline.nanos) != 0) {
+                return Err(http.SendError.Http(http.HttpError.InvalidState));
+            }
+            continue;
+        }
+        if (tn_h2_server_start(request, address_of(callback)) == 0) { return Err(http.SendError.ResourceLimit); }
+    }
+}
+
+export trusted function serve_http2(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read router: http.Router, header_limit: usize, max_requests: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<usize, http.SendError<HttpsError>> {
+    if (header_limit < 16 || header_limit > 1048576 || max_requests == 0) { return Err(http.SendError.InvalidOptions); }
+    let start = try h2_running(token, deadline) else (let err) { return Err(err); };
+    let tcp = try listener.accept_cancellable(token, deadline) else (let err) {
+        let active = try h2_running(token, deadline) else (let stop) { return Err(stop); };
+        return Err(http.SendError.Network(err));
+    };
+    // Independent workers can finish small replies back-to-back. Do not
+    // wait for the previous stream's TCP ACK before sending the next one.
+    let immediate = try tcp.set_nodelay(true) else (let err) { return Err(http.SendError.Network(err)); };
+    let transport = try tls.handshake_server_cancellable<net.TcpStream, net.NetError>(move tcp, config, token, deadline)
+        else (let err) {
+            let active = try h2_running(token, deadline) else (let stop) { return Err(stop); };
+            return Err(http.SendError.Secure(HttpsError.Handshake(err)));
+        };
+    let selected = try transport.negotiated_alpn() else { return Err(http.SendError.Secure(HttpsError.UnexpectedProtocol)); };
+    let name = try strings.StringSlice.from_utf8(selected.slice()) else { return Err(http.SendError.Secure(HttpsError.UnexpectedProtocol)); };
+    if (!name.equals(strings.string_view("h2"))) { return Err(http.SendError.Secure(HttpsError.UnexpectedProtocol)); }
+    let handle = tn_h2_server_new(transport.state.handle, transport.inner.slice()[0].handle.address(), header_limit, max_requests);
+    if (handle == 0) { return Err(http.SendError.ResourceLimit); }
+    let server = H2Server(handle);
+    if (tn_h2_server_watch(server.handle, token.handle) == 0) { return Err(http.SendError.ResourceLimit); }
+    let routes = address_of(router);
+    let stop = address_of(token);
+    let worker: function(usize) -> void = (request) => h2_blocking_worker(routes, stop, deadline, request);
+    let result = h2_drive_blocking(server.handle, worker, token, deadline);
+    let served = tn_h2_server_join(server.handle, address_of(worker));
+    let completed = try result else (let err) { return Err(err); };
+    return Ok(served);
+}
+
+export trusted async function serve_http2_async(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read router: http.Router, header_limit: usize, max_requests: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<usize, http.SendError<HttpsError>> {
+    if (header_limit < 16 || header_limit > 1048576 || max_requests == 0) { return Err(http.SendError.InvalidOptions); }
+    let start = try h2_running(token, deadline) else (let err) { return Err(err); };
+    let tcp = try await listener.accept_async_cancellable(token, deadline) else (let err) {
+        let active = try h2_running(token, deadline) else (let stop) { return Err(stop); };
+        return Err(http.SendError.Network(err));
+    };
+    let transport = try await tls.handshake_server_async_cancellable<net.TcpStream, net.NetError>(move tcp, config, token, deadline)
+        else (let err) {
+            let active = try h2_running(token, deadline) else (let stop) { return Err(stop); };
+            return Err(http.SendError.Secure(HttpsError.Handshake(err)));
+        };
+    let selected = try transport.negotiated_alpn() else { return Err(http.SendError.Secure(HttpsError.UnexpectedProtocol)); };
+    let name = try strings.StringSlice.from_utf8(selected.slice()) else { return Err(http.SendError.Secure(HttpsError.UnexpectedProtocol)); };
+    if (!name.equals(strings.string_view("h2"))) { return Err(http.SendError.Secure(HttpsError.UnexpectedProtocol)); }
+    let handle = tn_h2_server_new(transport.state.handle, transport.inner.slice()[0].handle.address(), header_limit, max_requests);
+    if (handle == 0) { return Err(http.SendError.ResourceLimit); }
+    let server = H2Server(handle);
+    let served: usize = 0;
+    let outcome: Result<void, http.SendError<HttpsError>> = Ok(());
+    concurrent {
+        while (true) {
+            let active = try h2_running(token, deadline) else (let err) { outcome = Err(err); break; };
+            let request = tn_h2_server_next(server.handle);
+            let checked = try h2_running(token, deadline) else (let err) { outcome = Err(err); break; };
+            if (request == 1) { break; }
+            if (request == 2) { outcome = Err(http.SendError.Http(http.HttpError.UnexpectedEof)); break; }
+            if (request == 3) { outcome = Err(http.SendError.Http(http.HttpError.InvalidState)); break; }
+            if (request == 4) { await h2task.yield_now(); continue; }
+            if (request == 0) {
+                let waited = try await h2_wait_async(H2Registration(tn_h2_driver_event(server.handle)), token, deadline)
+                    else (let err) { outcome = Err(err); break; };
+                continue;
+            }
+            let ctx = try h2_context(request, token, deadline) else (let err) { outcome = Err(err); break; };
+            if (!router.streams(ctx) && tn_h2_server_wait_body(request) != 0) { continue; }
+            spawn h2_worker(router, move ctx, request);
+            served = served + 1;
+        }
+        tn_h2_server_stop(server.handle);
+    }
+    let completed = try outcome else (let err) { return Err(err); };
+    return Ok(served);
+}
+
+// The listener stays with the caller. Configuration and routes are reused
+// across connections, with one absolute stop time and an optional per-call cap.
+@trusted_access
+export struct Http2Server {
+    config: tls.TlsServerConfig,
+    router: http.Router,
+    headers: usize,
+    requests: usize,
+    connections: usize?,
+    token: cancel.CancelToken,
+    until: time.Deadline,
+    span: time.Duration?,
+
+    function new(move config: tls.TlsServerConfig, move router: http.Router): Http2Server {
+        return Http2Server(move config, move router, 16384, 100, none, cancel.CancelToken.new(), time.Deadline.never(), none);
+    }
+
+    function header_limit(move self, bytes: usize): Http2Server {
+        self.headers = bytes;
+        return move self;
+    }
+
+    function max_requests_per_connection(move self, count: usize): Http2Server {
+        self.requests = count;
+        return move self;
+    }
+
+    function max_connections(move self, count: usize): Http2Server {
+        self.connections = count;
+        return move self;
+    }
+
+    function cancellation(move self, read token: cancel.CancelToken): Http2Server {
+        self.token = token.clone();
+        return move self;
+    }
+
+    function deadline(move self, until: time.Deadline): Http2Server {
+        self.until = until;
+        return move self;
+    }
+
+    function timeout(move self, span: time.Duration): Http2Server {
+        self.span = span;
+        return move self;
+    }
+
+    trusted function serve_once(read self, write listener: net.TcpListener): Result<usize, http.SendError<HttpsError>> {
+        return serve_http2(write listener, self.config, self.router, self.headers, self.requests,
+            self.token, h2_connection_deadline(self));
+    }
+
+    trusted function serve(read self, write listener: net.TcpListener): Result<void, http.SendError<HttpsError>> {
+        let remaining = self.connections;
+        while (true) {
+            if (let some(count) = remaining) {
+                if (count == 0) { return Err(http.SendError.InvalidOptions); }
+            }
+            let served = try self.serve_once(write listener) else (let err) { return Err(err); };
+            if (let some(count) = remaining) {
+                if (count == 1) { return Ok(()); }
+                remaining = count - 1;
+            }
+        }
+    }
+
+    trusted async function serve_once_async(read self, write listener: net.TcpListener): Result<usize, http.SendError<HttpsError>> {
+        return await serve_http2_async(write listener, self.config, self.router, self.headers, self.requests,
+            self.token, h2_connection_deadline(self));
+    }
+
+    trusted async function serve_async(read self, write listener: net.TcpListener): Result<void, http.SendError<HttpsError>> {
+        let remaining = self.connections;
+        while (true) {
+            if (let some(count) = remaining) {
+                if (count == 0) { return Err(http.SendError.InvalidOptions); }
+            }
+            let served = try await self.serve_once_async(write listener) else (let err) { return Err(err); };
+            if (let some(count) = remaining) {
+                if (count == 1) { return Ok(()); }
+                remaining = count - 1;
+            }
+        }
+    }
+}
+
+function h2_connection_deadline(read server: Http2Server): time.Deadline {
+    if (let some(span) = server.span) {
+        let local = time.Deadline.after(span);
+        if (local.nanos < server.until.nanos) { return local; }
+    }
+    return server.until;
+}

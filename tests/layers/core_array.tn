@@ -1,0 +1,75 @@
+//@ run-pass
+// Phase 50 I4 (§5.5, **P50-07-R1/R2**): the dynamic owning `Array<T>` — the first
+// non-byte owning container. Typed element storage: growth allocates a new block
+// through the stored capability, *relocates* the live elements with the Phase 37
+// move glue (never a byte copy of a non-trivially-relocatable `T`), and releases
+// the old block through the same capability. Element counts are `usize` and the
+// `raw_offset` index is an exact `try_cast<i64>` (frozen Phase 40 §4; Phase 52
+// 52B). The surface is declared through the nominal `ArrayAccess<T>` interface
+// (E5004 activation).
+//
+// The `Handle` half is the §5.7 lifecycle check: the fourth push grows 4 -> 8
+// with four live droppable elements, so the growth must *move* them (no drop runs
+// during growth) and every element must drop exactly once at scope end — the
+// elements destroy in reverse index order (Phase 16 settled 2026-10-07), the
+// `54321` tail of the output.
+import alloc.array;
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    trusted function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    print(a.len());
+    print(a.is_empty());
+    print(a.capacity());
+    a.push(1);
+    a.push(2);
+    print(a.len());
+    print(a.capacity());
+    // The fifth push grows 4 -> 8 with four live elements, which the growth must
+    // relocate: every element must still read back in order.
+    a.push(3);
+    a.push(4);
+    a.push(5);
+    print(a.capacity());
+    print(a.slice()[0]);
+    print(a.slice()[1]);
+    print(a.slice()[2]);
+    print(a.slice()[3]);
+    print(a.slice()[4]);
+    print(a.len());
+    match (a.pop()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    print(a.len());
+    match (a.pop()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    a.clear();
+    print(a.is_empty());
+    print(a.capacity());
+    match (a.pop()) {
+        some(v) => { print(9); },
+        none => { print(1); },
+    }
+    let write b = alloc.array.Array<Handle>.new();
+    b.push(Handle(1));
+    b.push(Handle(2));
+    b.push(Handle(3));
+    b.push(Handle(4));
+    print(b.capacity());
+    b.push(Handle(5));
+    print(b.capacity());
+    print(b.len());
+}

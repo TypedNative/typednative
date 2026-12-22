@@ -1,0 +1,22 @@
+//@ run-pass
+// Nominal `implements`: a struct provides an interface's required method, which
+// is then called with static dispatch via method-call syntax.
+
+interface Printable {
+    function print(read self): void;
+}
+
+struct User {
+    name: string,
+}
+
+User implements Printable {
+    function print(read self): void {
+        print(self.name);
+    }
+}
+
+function main(): void {
+    let u = User("dan");
+    u.print();
+}

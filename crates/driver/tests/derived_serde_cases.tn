@@ -1,0 +1,60 @@
+import alloc.array as arrays;
+import std.json as json;
+import std.toml as toml;
+import alloc.string as strings;
+
+@derive(Json, Toml)
+struct Config {
+    @serde(rename = "app-name") name: strings.String,
+    @serde(default = 8080) port: u16,
+    enabled: bool?,
+}
+
+@derive(Json, Toml)
+struct Bundle {
+    config: Config,
+    ports: arrays.Array<u16>,
+}
+
+@derive(Json)
+struct Label {
+    @serde(default = "hello") msg: strings.String,
+}
+
+function main(): i32 {
+    let empty = try json.parse("{}") else { return 18; };
+    let label = try json.from_value<Label>(empty) else { return 19; };
+    if (label.msg.len() != 5) { return 20; }
+    let j = try json.parse("{\"app-name\":\"test\"}") else { return 1; };
+    let config = try json.from_value<Config>(j) else { return 2; };
+    if (config.port != 8080) { return 3; }
+    let table = toml.to_value<Config>(config);
+    let again = try toml.from_value<Config>(table) else { return 4; };
+    let out = json.to_value<Config>(again);
+    let actual = try json.stringify(out) else { return 5; };
+    let expected: strings.String = "{\"app-name\":\"test\",\"port\":8080}";
+    if (!actual.equals(expected)) { return 6; }
+    let ports = arrays.Array<u16>.new();
+    ports.push(80);
+    ports.push(443);
+    let bundle = Bundle(config, ports);
+    let jt = json.to_value<Bundle>(bundle);
+    let jb = try json.from_value<Bundle>(jt) else { return 7; };
+    let tt = toml.to_value<Bundle>(jb);
+    let tb = try toml.from_value<Bundle>(tt) else { return 8; };
+    if (tb.ports.slice()[1] != 443 || tb.config.port != 8080) { return 9; }
+    let bad = try json.parse("{\"app-name\":\"x\",\"port\":-1}") else { return 10; };
+    match (json.from_value<Config>(bad)) {
+        Err(.InvalidField(_)) => {},
+        _ => { return 11; },
+    }
+    let src = try toml.parse("app-name = 'server'\nenabled = true\n") else { return 12; };
+    let server = try toml.from_value<Config>(src) else { return 13; };
+    match (server.enabled) { some(flag) => { if (!flag) { return 14; } }, none => { return 15; } }
+    let duplicate = try json.parse("{\"app-name\":\"x\",\"app-name\":\"y\"}") else { return 16; };
+    match (json.from_value<Config>(duplicate)) {
+        Err(.DuplicateField(_)) => {},
+        _ => { return 17; },
+    }
+    return 0;
+}

@@ -1,0 +1,40 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let id = math.Quat.identity();
+    let x = vec3(1.0, 0.0, 0.0);
+    let y = vec3(0.0, 1.0, 0.0);
+    let z = vec3(0.0, 0.0, 1.0);
+    let half = math.Quat.from_axis_angle(z, math.PI_F32) ?? id;
+    let middle = math.slerp(id, half, 0.5);
+    println(math.approx_equal(middle.rotate(x), y));
+    println(math.slerp(id, half, 0.0).xyzw() == id.xyzw());
+    println(math.slerp(id, half, 1.0).xyzw() == half.xyzw());
+    println(id.slerp(half, -1.0).xyzw() == id.xyzw());
+    println(id.slerp(half, 1.1).xyzw() == half.xyzw());
+    let opposite = math.Quat.from_xyzw(-middle.xyzw()) ?? id;
+    println(math.approx_equal(middle.slerp(opposite, 0.5).rotate(x), y));
+    println(middle.slerp(middle, 0.7).xyzw() == middle.xyzw());
+    let long = math.Quat.from_axis_angle(z, math.PI_F32 * 1.5) ?? id;
+    let short = math.slerp(id, long, 0.5);
+    println(math.approx_equal(short.rotate(x), normalize_or_zero(x - y)));
+    let quarter = id.slerp(half, 0.25);
+    println(math.approx_equal(quarter.rotate(x), normalize_or_zero(x + y)));
+    let tiny = math.Quat.from_axis_angle(z, 0.0001) ?? id;
+    let close = math.slerp(id, tiny, 0.25);
+    println(abs(close.rotate(x).y - 0.000025) < 0.00000001);
+    println(abs(length(close.xyzw()) - 1.0) < 0.000001);
+    let inf = math.F32_MAX * 2.0;
+    println(id.slerp(half, inf - inf).xyzw() == id.xyzw());
+    let dx = vec<f64, 3>(1.0, 0.0, 0.0);
+    let dy = vec<f64, 3>(0.0, 1.0, 0.0);
+    let dz = vec<f64, 3>(0.0, 0.0, 1.0);
+    let start = math.Quat64.identity();
+    let end = math.Quat64.from_axis_angle(dz, math.PI * 0.75) ?? start;
+    let q = math.slerp(start, end, 1.0 / 3.0);
+    println(length(q.rotate(dx) - normalize_or_zero(dx + dy)) < 1.0e-14);
+    let small = math.Quat64.from_axis_angle(dz, 1.0e-10) ?? start;
+    println(abs(start.slerp(small, 0.25).rotate(dx).y - 2.5e-11) < 1.0e-22);
+}

@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 55 §2.2 item 2: the loop's name is replaced wherever it names the
+// element - an annotation, a constructor call and a struct literal.
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+for type T of [Pair] {
+    function named(): T {
+        return T { a: 1, b: 2 };
+    }
+
+    function positional(): T {
+        return T(3, 4);
+    }
+}
+
+function main(): void {
+    let p = named();
+    let q = positional();
+    println(p.a);
+    println(q.b);
+}

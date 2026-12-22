@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 40 rev 7: `address_of` on a *projected place* — a field path
+// (`x.a`, `x.a.b`) or an indexed element (`s[i]`) — is the address of that
+// place, not of a materialized copy. Both are inside `trusted` code, as the
+// raw surface requires.
+
+struct Inner { n: usize }
+struct Outer { inner: Inner, m: usize }
+
+trusted function set_inner_n(write o: Outer, v: usize): void {
+    let p = Ptr<usize>.from_address(address_of(o.inner.n));
+    p.raw_write(v);
+}
+
+trusted function set_m(write o: Outer, v: usize): void {
+    let p = Ptr<usize>.from_address(address_of(o.m));
+    p.raw_write(v);
+}
+
+trusted function set_elem(write s: Slice<u8>, i: usize, v: u8): void {
+    let p = Ptr<u8>.from_address(address_of(s[i]));
+    p.raw_write(v);
+}
+
+trusted function read_back(read s: Slice<u8>, i: usize): u8 {
+    let p = Ptr<u8>.from_address(address_of(s[i]));
+    return p.raw_read();
+}
+
+function main(): void {
+    let write o = Outer(Inner(1), 2);
+    set_inner_n(o, 7);
+    set_m(o, 8);
+    print(o.inner.n);
+    print(o.m);
+    let __owner_b: [u8] = [0, 0, 0]; let write b: Slice<u8> = __owner_b;
+    set_elem(b, 2, 5);
+    print(b[2]);
+    print(read_back(b, 2));
+}

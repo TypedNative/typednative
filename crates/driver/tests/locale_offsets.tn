@@ -1,0 +1,26 @@
+import std.date as dt;
+import alloc.string as text;
+
+function main(): i32 {
+    let t = try dt.parse_iso_timestamp("2026-01-01T01:02:03.456Z") else { return 1; };
+    let west = try dt.utc_offset(-4) else { return 2; };
+    let east = try dt.utc_offset_minutes(330) else { return 3; };
+    let name = dt.zone_name(west);
+    if (dt.zone_name(east) != "UTC+05:30" || name != "UTC-04:00") { return 4; }
+    if (dt.offset_seconds(t, west) != -14400 || dt.offset_seconds(t, east) != 19800) { return 5; }
+    let a = try dt.format_in_zone(t, west, "dd/MM/yyyy HH:mm:ss.SSS XXX") else { return 6; };
+    if (!a.as_slice().equals(text.string_view("31/12/2025 21:02:03.456 -04:00"))) { return 7; }
+    let b = try dt.format_in_zone(t, east, "HH:mm XXX") else { return 8; };
+    if (!b.as_slice().equals(text.string_view("06:32 +05:30"))) { return 9; }
+    let back = try dt.from_zoned_with(dt.to_zoned(t, east), east, .Reject) else { return 10; };
+    if (dt.unix_millis(t) != dt.unix_millis(back)) { return 11; }
+    let zero = try dt.utc_offset(0) else { return 12; };
+    let z = try dt.format_in_zone(t, zero, "XXX xxx") else { return 13; };
+    if (!z.as_slice().equals(text.string_view("Z +00:00"))) { return 14; }
+    match (dt.utc_offset(-24)) { Err(_) => {}, _ => { return 15; } }
+    match (dt.utc_offset(2147483647)) { Err(_) => {}, _ => { return 16; } }
+    match (dt.utc_offset_minutes(1440)) { Err(_) => {}, _ => { return 17; } }
+    let small = try dt.utc_offset_minutes(-30) else { return 18; };
+    if (dt.zone_name(small) != "UTC-00:30") { return 19; }
+    return 0;
+}

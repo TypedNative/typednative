@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0301
+// A03-19 / Phase 03 rev 23: `is` does not accept a nested optional `T??`, whose
+// two absent states one test cannot tell apart; it is taken apart with `match`
+// or `if (let ...)`.
+
+function main(): void {
+    let n: i32?? = none;
+    if (n is i32) { print(1); }
+}

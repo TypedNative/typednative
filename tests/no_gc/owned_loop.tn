@@ -1,0 +1,10 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 54 rev 17 (54-B1) / Phase 20 rev 11 level 2: the loop operand's owned
+// literal lives through the loop (the compound temporary scope) and is released
+// after it; the loop is not an E2005 escape.
+function main(): void {
+    for x of [1, 2, 3] {
+        println(x);
+    }
+}

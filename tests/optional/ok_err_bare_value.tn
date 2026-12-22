@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0201
+// S01: `Ok` is a constructor that takes a payload. A bare `Ok` is not a value.
+function main(): void {
+    let x = Ok;
+}

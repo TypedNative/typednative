@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 52 52C §47: `try_cast` to an *interface* target stays unsupported. The identity test
+// is available (§46's `is` folds a class that implements the interface), but the accepted
+// value's itable belongs to its **dynamic** class, and a statically built class value's
+// header records only its own vtable — so reaching that itable needs the interface
+// representation's own link. The direction is refused loudly rather than emitted with the
+// static class's itable, which would dispatch to the wrong method.
+//
+// (§37's integer-to-float direction used to be locked here; it is a checked conversion now —
+// see `cast_int_to_float.tn`.)
+interface Pet {
+    function pet_id(read self): i32;
+}
+
+class Cat implements Pet {
+    tag: i32,
+
+    function pet_id(read self): i32 {
+        return 7;
+    }
+}
+
+function main(): void {
+    let c: Cat = Cat(1);
+    let p = try_cast<Pet>(c);
+}

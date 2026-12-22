@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): `Semaphore` and `SemaphoreMethods` are both declared by
+// `std.sync`, so importing that module activates the pack. The type is named
+// through the module boundary; the method needs no separate import.
+import std.sync;
+
+function main(): void {
+    let write s = std.sync.Semaphore.new(1);
+    if (s.try_acquire()) {
+        print("ok");
+    } else {
+        print("err");
+    }
+}

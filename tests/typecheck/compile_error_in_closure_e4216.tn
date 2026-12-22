@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 42 rev 25: a closure body is not part of the structural selection.
+function f<T>(read x: T): void {
+    when (T.Size > 0) {
+        let g = () => {
+            compile_error("not here"); //~ ERROR E4216
+        };
+        g();
+    } else {
+        print(1);
+    }
+}
+
+function main(): void {
+    f<i32>(1);
+}

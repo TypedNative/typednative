@@ -1,0 +1,30 @@
+name: Release privacy and licenses
+on:
+  workflow_call:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Check tracked files and distribution inventory
+        run: |
+          python -B scripts/phase65/test_privacy.py
+          python -B scripts/phase65/privacy.py
+          python -B scripts/phase65/notices.py
+          python -B scripts/phase63/test_distribution.py
+          python -B scripts/phase64/test_reproduce.py
+          python -B scripts/phase64/test_lifecycle.py

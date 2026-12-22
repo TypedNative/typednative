@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a view of a call-result owner stored in an aggregate
+// that outlives the statement (`return S { s: make() }`) is the temporary-loan
+// escape. The call-result owner is a temporary, not a named owner.
+struct S { s: Slice<i32> }
+
+function make(): [i32] { return [1, 2]; }
+
+function f(): S { return S { s: make() }; }
+
+function main(): void {
+    println(f().s[0]);
+}

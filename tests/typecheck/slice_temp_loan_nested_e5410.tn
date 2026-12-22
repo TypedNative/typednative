@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): the loan composes through view-returning calls; a
+// view of a literal passed through `g` into `f` is still a view of the
+// temporary, so binding the result escapes it.
+
+function g(read s: Slice<i32>): Slice<i32> {
+    return s;
+}
+
+function f(read s: Slice<i32>): Slice<i32> {
+    return s;
+}
+
+function main(): void {
+    let v = f(g([1, 2]));
+    print(v[0]);
+}

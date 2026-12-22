@@ -1,0 +1,16 @@
+//@ run-pass
+// Tuple payload destructuring: a tuple sub-pattern binds through the
+// existing HIR `destructure` helper.
+
+enum Token {
+    Word((i32, i32)),
+    Number(i32),
+}
+
+function main(): void {
+    let t = Token.Word((1, 2));
+    if (let .Word((a, b)) = t) {
+        print(a);
+        print(b);
+    }
+}

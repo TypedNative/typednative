@@ -1,0 +1,101 @@
+//@ run-pass
+// Phase15rev8 section5.1c: payload ownership survives stack-local owner returns.
+import alloc.array;
+import alloc.allocator;
+import core.mem;
+
+struct Counting { sys: allocator.SystemAllocator, allocs: usize, frees: usize, last_free_at: usize, }
+Counting implements allocator.ThreadSafeAllocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.allocs = self.allocs + 1;
+        return self.sys.allocate(layout);
+    }
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.frees = self.frees + 1;
+        self.last_free_at = self.allocs;
+        self.sys.deallocate(ptr, layout);
+    }
+}
+@global_allocator
+let A: Counting = Counting(allocator.SystemAllocator(), 0, 0, 0);
+struct Row { x: i32, y: i32, z: i32, }
+struct Owner { rows: array.Array<Row>, tag: i32, }
+struct Pair { left: array.Array<i32>, right: array.Array<i32>, tag: i32, }
+function scalar(seed: i32): i32 { return seed * 3 + 7; }
+function named(seed: i32): Owner {
+    let rows = array.Array<Row>.with_capacity(4);
+    let i: i32 = 0;
+    while (i < 4) { rows.push(Row(seed+i, scalar(seed+i), seed-i)); i = i + 1; }
+    let result = Owner(rows, seed);
+    return result;
+}
+function direct(seed: i32): Owner {
+    let rows = array.Array<Row>.with_capacity(4);
+    rows.push(Row(seed, scalar(seed), seed+2));
+    return Owner(rows, seed);
+}
+function bare(seed: i32): array.Array<i32> {
+    let rows = array.Array<i32>.new();
+    rows.reserve(4);
+    rows.push(seed); rows.push(seed+1); rows.push(seed+2);
+    return rows;
+}
+function branches(seed: i32): Owner {
+    let rows = array.Array<Row>.with_capacity(4);
+    rows.push(Row(seed, seed+1, seed+2));
+    if (seed < 0) { let early = Owner(rows, -1); return early; }
+    let result = Owner(rows, 1);
+    return result;
+}
+function tuple(seed: i32): (array.Array<i32>,i32) {
+    let rows = array.Array<i32>.with_capacity(4);
+    rows.push(seed);
+    let result = (rows, seed+1);
+    return result;
+}
+function pair(seed: i32): Pair {
+    let a = array.Array<i32>.with_capacity(4);
+    let b = array.Array<i32>.with_capacity(4);
+    a.push(seed); b.push(seed+1);
+    let result = Pair(a,b,seed+2);
+    return result;
+}
+function check(ok: bool): void { if (!ok) { allocator.abort_fatal(); } }
+function main(): void {
+    let at = mem.alloc_count();
+    {
+        let value = named(11);
+        println(mem.alloc_count() - at);
+        // Refuse a premature payload Drop before constructing/dereferencing a view.
+        check(A.allocs == 1 && A.frees == 0);
+        check(value.tag == 11 && value.rows.len() == 4);
+        let view = value.rows.slice();
+        let i: i32 = 0;
+        while (i < 4) { check(view[i].x == 11+i && view[i].y == scalar(11+i) && view[i].z == 11-i); i = i+1; }
+    }
+    check(A.frees == 1);
+    at = mem.alloc_count();
+    { let value = direct(20); println(mem.alloc_count()-at); let v = value.rows.slice(); check(v[0].x == 20 && v[0].y == 67 && v[0].z == 22 && value.tag == 20); }
+    at = mem.alloc_count();
+    { let value = bare(30); println(mem.alloc_count()-at); let v = value.slice(); check(v.len() == 3 && v[0] == 30 && v[1] == 31 && v[2] == 32); }
+    at = mem.alloc_count();
+    { let value = branches(-5); println(mem.alloc_count()-at); let v = value.rows.slice(); check(value.tag == -1 && v[0].x == -5 && v[0].y == -4 && v[0].z == -3); }
+    at = mem.alloc_count();
+    { let value = branches(5); println(mem.alloc_count()-at); let v = value.rows.slice(); check(value.tag == 1 && v[0].x == 5 && v[0].y == 6 && v[0].z == 7); }
+    at = mem.alloc_count();
+    { let value = tuple(40); println(mem.alloc_count()-at); let v = value.0.slice(); check(v[0] == 40 && value.1 == 41); }
+    at = mem.alloc_count();
+    { let value = pair(50); println(mem.alloc_count()-at); let a = value.left.slice(); let b = value.right.slice(); check(a[0] == 50 && b[0] == 51 && value.tag == 52); }
+    check(A.allocs == 9 && A.frees == 9);
+    {
+        let value = named(60);
+        check(A.allocs == 10 && A.frees == 9);
+        value = named(70);
+        check(A.allocs == 11 && A.frees == 10 && A.last_free_at == 11);
+        let v = value.rows.slice();
+        let i: i32 = 0;
+        while (i < 4) { check(v[i].x == 70+i && v[i].y == scalar(70+i) && v[i].z == 70-i); i = i+1; }
+    }
+    check(A.allocs == 11 && A.frees == 11);
+    println("owner returns: fields, moves, overwrite order, payload Drop passed");
+}

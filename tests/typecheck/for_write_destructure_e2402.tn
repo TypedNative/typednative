@@ -1,0 +1,12 @@
+//@ compile-fail
+// BLK-3 slice 2 (Phase 24 rev 27): the element is a place; destructuring one is refused (E2402)
+// until the query item is designed.
+import alloc.array;
+
+function main(): void {
+    let write a = alloc.array.Array<(i32, i32)>.new();
+    a.push((1, 2));
+    for write (p, q) of a { //~ ERROR E2402
+        p = 5;
+    }
+}

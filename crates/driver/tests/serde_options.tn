@@ -1,0 +1,108 @@
+import core.mem;
+import alloc.array as a;
+import std.json as j;
+import std.toml as t;
+import alloc.string as s;
+@derive(Json, Toml)
+@serde(rename_all = "camelCase")
+struct Person {
+    @serde(skip) token: s.String,
+    @serde(skip, default = 7) cache: i32,
+    @serde(skip) session: bool?,
+    @serde(skip) scratch: a.Array<i32>,
+    @serde(alias = "id", alias = "old_id") user_id: i32,
+    @serde(rename = "display-name") full_name: s.String,
+}
+@derive(Json, Toml)
+@serde(rename_all = "snake_case", deny_unknown_fields)
+enum Event { @serde(alias = "Ready") HTTPReady { statusCode: i32 }, Idle }
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Strict { @serde(alias = "old") current: i32, @serde(skip) secret: i32 }
+@derive(Json, Toml)
+struct Empty { @serde(skip) hidden: i32 }
+@derive(Json, Toml)
+@serde(deny_unknown_fields, rename_all = "kebab-case")
+struct Outer {
+    @serde(alias = "people") user_list: a.Array<Strict>,
+    @serde(alias = "n", default = 4) item_count: i32,
+}
+function exercise(): i32 {
+    let v = try j.parse("{\"cache\":44,\"token\":false,\"old_id\":2,\"display-name\":\"hello\"}") else { return 1; };
+    let x = try j.from_value<Person>(v) else { return 2; };
+    if (x.scratch.len() != 0 || x.cache != 7 || x.token.len() != 0) { return 13; }
+    match (x.session) { some(_) => { return 14; }, none => {} }
+    let tv = t.to_value<Person>(x);
+    let y = try t.from_value<Person>(tv) else { return 3; };
+    if (y.user_id != 2) { return 4; }
+    let ev = try t.parse("variant='Ready'\nstatus_code=5") else { return 5; };
+    let event = try t.from_value<Event>(ev) else { return 6; };
+    let json = j.to_value<Event>(event);
+    let wire = try j.stringify(json) else { return 7; };
+    if (!wire.as_slice().equals(s.string_view("{\"variant\":\"http_ready\",\"status_code\":5}"))) { return 8; }
+    let dupe = try t.parse("userId=1\nid=2\ndisplay-name='x'") else { return 9; };
+    match (t.from_value<Person>(dupe)) { Err(.DuplicateField(_)) => {}, _ => { return 10; } }
+    let output = j.to_value<Person>(y);
+    let text = try j.stringify(output) else { return 11; };
+    if (!text.as_slice().equals(s.string_view("{\"userId\":2,\"display-name\":\"hello\"}"))) { return 12; }
+    let old = try j.parse("{\"old\":3}") else { return 15; };
+    let ok = try j.from_value<Strict>(old) else { return 16; };
+    if (ok.current != 3 || ok.secret != 0) { return 17; }
+    let bad = try t.parse("current=4\nsecret=2") else { return 18; };
+    match (t.from_value_detailed<Strict>(bad)) {
+        Err(e) => { if (!e.path.as_slice().equals(s.string_view("secret"))) { return 19; } },
+        _ => { return 20; },
+    }
+    let other = try j.parse("{\"variant\":\"idle\",\"status_code\":1}") else { return 21; };
+    match (j.from_value<Event>(other)) { Err(_) => {}, _ => { return 22; } }
+    let all = try j.from_value<Empty>(old) else { return 23; };
+    if (all.hidden != 0) { return 24; }
+    let first = try j.decode<Person>("{\"id\":5,\"display-name\":\"ok\"}") else { return 25; };
+    let tw = try t.encode<Person>(first) else { return 26; };
+    let second = try t.decode_slice<Person>(tw.as_slice()) else { return 27; };
+    let jw = try j.encode<Person>(second) else { return 28; };
+    let third = try j.decode_slice<Person>(jw.as_slice()) else { return 29; };
+    if (third.user_id != 5 || !third.full_name.equals(first.full_name)) { return 30; }
+    match (j.decode<Strict>("{\n bad")) {
+        Err(.Syntax(e)) => { if (e.line != 2) { return 31; } },
+        _ => { return 32; },
+    }
+    match (t.decode<Strict>("bad = ")) {
+        Err(.Syntax(e)) => { if (e.line != 1) { return 33; } },
+        _ => { return 34; },
+    }
+    match (j.decode<Strict>("{\"old\":1,\"typo\":2}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("typo"))) { return 35; } },
+        _ => { return 36; },
+    }
+    match (t.decode<Strict>("old='wrong'")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("old"))) { return 37; } },
+        _ => { return 38; },
+    }
+    match (j.decode<Person>("{\"id\":2,\"old_id\":2,\"display-name\":\"x\"}")) {
+        Err(.Conversion(e)) => {
+            match (e.cause) { .DuplicateField(_) => {}, _ => { return 39; } }
+        },
+        _ => { return 40; },
+    }
+    match (t.decode<Outer>("people=[{old=1},{old=2,extra=true}]")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("people[1].extra"))) { return 41; } },
+        _ => { return 42; },
+    }
+    let group = try j.decode<Outer>("{\"people\":[{\"old\":7}]}") else { return 43; };
+    let out = try j.encode<Outer>(group) else { return 44; };
+    if (!out.as_slice().equals(s.string_view("{\"user-list\":[{\"current\":7}],\"item-count\":4}"))) { return 45; }
+    let group2 = try t.decode<Outer>("user-list=[]\nn=6") else { return 46; };
+    if (group2.item_count != 6) { return 47; }
+    match (t.encode<i32>(1)) { Err(.ExpectedTable) => {}, _ => { return 48; } }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

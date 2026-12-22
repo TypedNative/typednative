@@ -1,0 +1,730 @@
+// Phase 60: bounded, incremental codecs. Each step commits a whole scalar,
+// replacement, byte quantum or BOM to the output.
+import core.encoding.UnicodeEncoding;
+
+@trusted_access
+export struct CodecWindow {
+    bytes: [u8; 4],
+    count: usize,
+
+    function push(write self, byte: u8): void {
+        self.bytes[self.count] = byte;
+        self.count = self.count + 1;
+    }
+
+    function discard(write self, n: usize): void {
+        let remaining = self.count - n;
+        for i of 0..remaining { self.bytes[i] = self.bytes[i + n]; }
+        self.count = remaining;
+    }
+}
+
+function empty_window(): CodecWindow { return CodecWindow([0; 4], 0); }
+
+function utf8_prefix(read window: CodecWindow): strings.Utf8Prefix {
+    return strings.classify_utf8(window.bytes, 0, window.count);
+}
+
+function scalar_utf8_len(value: u32): usize {
+    if (value < 128) { return 1; }
+    if (value < 2048) { return 2; }
+    if (value < 65536) { return 3; }
+    return 4;
+}
+
+function put_utf8(write output: Slice<u8>, at: usize, value: u32, n: usize): void {
+    if (n == 1) { output[at] = wrapping_cast<u8>(value); return; }
+    output[at + n - 1] = 128 | wrapping_cast<u8>(value & 63);
+    if (n == 2) { output[at] = 192 | wrapping_cast<u8>(value >> 6); return; }
+    output[at + n - 2] = 128 | wrapping_cast<u8>((value >> 6) & 63);
+    if (n == 3) { output[at] = 224 | wrapping_cast<u8>(value >> 12); return; }
+    output[at + 1] = 128 | wrapping_cast<u8>((value >> 12) & 63);
+    output[at] = 240 | wrapping_cast<u8>(value >> 18);
+}
+
+function read_unit(read window: CodecWindow, at: usize, width: usize, big: bool): u32 {
+    let value: u32 = 0;
+    for i of 0..width {
+        let index = at + i;
+        if (!big) { index = at + width - 1 - i; }
+        value = (value << 8) | wrapping_cast<u32>(window.bytes[index]);
+    }
+    return value;
+}
+
+function put_unit(write output: Slice<u8>, at: usize, width: usize, big: bool, value: u32): void {
+    let rest = value;
+    for i of 0..width {
+        let index = at + i;
+        if (big) { index = at + width - 1 - i; }
+        output[index] = wrapping_cast<u8>(rest);
+        rest = rest >> 8;
+    }
+}
+
+function unicode_prefix(read window: CodecWindow, codec: UnicodeEncoding): strings.Utf8Prefix {
+    let width: usize = 2;
+    let big = false;
+    match (codec) {
+        .Utf8 => { return utf8_prefix(window); },
+        .Utf16Le => {},
+        .Utf16Be => { big = true; },
+        .Utf32Le => { width = 4; },
+        .Utf32Be => { width = 4; big = true; },
+    }
+    if (window.count < width) { return strings.Utf8Prefix.Incomplete; }
+    let value = read_unit(window, 0, width, big);
+    if (value >= 55296 && value <= 57343) {
+        if (width == 4 || value >= 56320) { return strings.Utf8Prefix.Invalid(width); }
+        if (window.count < 4) { return strings.Utf8Prefix.Incomplete; }
+        let trail = read_unit(window, 2, 2, big);
+        if (trail < 56320 || trail > 57343) { return strings.Utf8Prefix.Invalid(2); }
+        return strings.Utf8Prefix.Scalar(65536 + ((value - 55296) << 10) + trail - 56320, 4);
+    }
+    if (value > 1114111) { return strings.Utf8Prefix.Invalid(width); }
+    return strings.Utf8Prefix.Scalar(value, width);
+}
+
+export enum BomMode { Plain, Any, Utf8Only }
+
+@trusted_access
+export struct UnicodeReader {
+    pending: CodecWindow,
+    codec: UnicodeEncoding,
+    decided: bool,
+    bom: BomMode,
+    lossy: bool,
+    replaced: usize,
+}
+
+function unicode_reader(codec: UnicodeEncoding, lossy: bool): UnicodeReader {
+    return UnicodeReader(empty_window(), codec, true, BomMode.Plain, lossy, 0);
+}
+
+function sniff_window(read state: UnicodeReader, final: bool): encoding.BomSniff {
+    match (state.bom) {
+        .Utf8Only => {
+            if (state.pending.count != 0 && state.pending.bytes[0] != 239) { return encoding.BomSniff.NotFound; }
+        },
+        _ => {},
+    }
+    return encoding.sniff_bom_prefix(state.pending.bytes, state.pending.count, final);
+}
+
+function decode_unicode(write state: UnicodeReader, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+    let at: usize = 0;
+    let out: usize = 0;
+    while (!state.decided) {
+        match (sniff_window(state, final && at == input.len())) {
+            .Found(bom) => {
+                state.codec = bom.encoding;
+                state.pending.discard(bom.length);
+                state.decided = true;
+            },
+            .NotFound => { state.decided = true; },
+            .NeedMore => {
+                if (at == input.len()) {
+                    return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedInput));
+                }
+                state.pending.push(input[at]);
+                at = at + 1;
+            },
+        }
+    }
+    while (true) {
+        if (state.pending.count == 0 && at == input.len()) {
+            if (final) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.Finished)); }
+            return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedInput));
+        }
+        let value: u32 = 65533;
+        let used = state.pending.count;
+        let replaced = true;
+        match (unicode_prefix(state.pending, state.codec)) {
+            .Scalar(scalar, length) => { value = scalar; used = length; replaced = false; },
+            .Invalid(length) => {
+                if (!state.lossy) { return Err(DecodeError.InvalidInput); }
+                used = length;
+            },
+            .Incomplete => {
+                if (at < input.len()) {
+                    state.pending.push(input[at]);
+                    at = at + 1;
+                    continue;
+                }
+                if (!final) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedInput)); }
+                if (!state.lossy) { return Err(DecodeError.IncompleteInput); }
+            },
+        }
+        let n = scalar_utf8_len(value);
+        if (output.len() - out < n) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedOutput)); }
+        put_utf8(write output, out, value, n);
+        state.pending.discard(used);
+        if (replaced) { state.replaced = state.replaced + 1; }
+        out = out + n;
+    }
+}
+
+@trusted_access
+export struct BomDecoder {
+    state: UnicodeReader,
+
+    function chosen(read self): UnicodeEncoding? {
+        if (!self.state.decided) { return none; }
+        return self.state.codec;
+    }
+    function replacements(read self): usize { return self.state.replaced; }
+}
+extension BomDecoder {
+    function new(fallback: UnicodeEncoding): BomDecoder {
+        return BomDecoder(UnicodeReader(empty_window(), fallback, false, BomMode.Any, false, 0));
+    }
+    function lossy(fallback: UnicodeEncoding): BomDecoder {
+        return BomDecoder(UnicodeReader(empty_window(), fallback, false, BomMode.Any, true, 0));
+    }
+}
+BomDecoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_unicode(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf8BomDecoder {
+    state: UnicodeReader,
+
+    function replacements(read self): usize { return self.state.replaced; }
+}
+extension Utf8BomDecoder {
+    function new(): Utf8BomDecoder {
+        return Utf8BomDecoder(UnicodeReader(empty_window(), UnicodeEncoding.Utf8, false, BomMode.Utf8Only, false, 0));
+    }
+    function lossy(): Utf8BomDecoder {
+        return Utf8BomDecoder(UnicodeReader(empty_window(), UnicodeEncoding.Utf8, false, BomMode.Utf8Only, true, 0));
+    }
+}
+Utf8BomDecoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_unicode(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf8LossyDecoder {
+    state: UnicodeReader,
+
+    function replacements(read self): usize { return self.state.replaced; }
+}
+extension Utf8LossyDecoder {
+    function new(): Utf8LossyDecoder {
+        return Utf8LossyDecoder(unicode_reader(UnicodeEncoding.Utf8, true));
+    }
+}
+Utf8LossyDecoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_unicode(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf16Decoder {
+    state: UnicodeReader,
+
+    function replacements(read self): usize { return self.state.replaced; }
+}
+extension Utf16Decoder {
+    function le(): Utf16Decoder {
+        return Utf16Decoder(unicode_reader(UnicodeEncoding.Utf16Le, false));
+    }
+    function be(): Utf16Decoder {
+        return Utf16Decoder(unicode_reader(UnicodeEncoding.Utf16Be, false));
+    }
+    function le_lossy(): Utf16Decoder {
+        return Utf16Decoder(unicode_reader(UnicodeEncoding.Utf16Le, true));
+    }
+    function be_lossy(): Utf16Decoder {
+        return Utf16Decoder(unicode_reader(UnicodeEncoding.Utf16Be, true));
+    }
+}
+Utf16Decoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_unicode(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf32Decoder {
+    state: UnicodeReader,
+
+    function replacements(read self): usize { return self.state.replaced; }
+}
+extension Utf32Decoder {
+    function le(): Utf32Decoder {
+        return Utf32Decoder(unicode_reader(UnicodeEncoding.Utf32Le, false));
+    }
+    function be(): Utf32Decoder {
+        return Utf32Decoder(unicode_reader(UnicodeEncoding.Utf32Be, false));
+    }
+    function le_lossy(): Utf32Decoder {
+        return Utf32Decoder(unicode_reader(UnicodeEncoding.Utf32Le, true));
+    }
+    function be_lossy(): Utf32Decoder {
+        return Utf32Decoder(unicode_reader(UnicodeEncoding.Utf32Be, true));
+    }
+}
+Utf32Decoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_unicode(write self.state, input, write output, final);
+    }
+}
+
+export enum TextTarget { Unicode(UnicodeEncoding), Ascii, Latin1, Windows1252, Latin9 }
+
+@trusted_access
+export struct TextWriter {
+    pending: CodecWindow,
+    target: TextTarget,
+    bom: bool,
+}
+
+function text_writer(target: TextTarget, bom: bool): TextWriter {
+    return TextWriter(empty_window(), target, bom);
+}
+
+function windows1252_scalar(byte: u8): u32 {
+    let table: [u32; 32] = [
+        8364, 129, 8218, 402, 8222, 8230, 8224, 8225,
+        710, 8240, 352, 8249, 338, 141, 381, 143,
+        144, 8216, 8217, 8220, 8221, 8226, 8211, 8212,
+        732, 8482, 353, 8250, 339, 157, 382, 376,
+    ];
+    if (byte < 128 || byte >= 160) { return wrapping_cast<u32>(byte); }
+    return table[wrapping_cast<usize>(byte - 128)];
+}
+
+// ISO-8859-15 replaces exactly eight Latin-1 code points.
+function latin9_scalar(b: u8): u32 {
+    match (b) {
+        164 => { return 8364; },
+        166 => { return 352; },
+        168 => { return 353; },
+        180 => { return 381; },
+        184 => { return 382; },
+        188 => { return 338; },
+        189 => { return 339; },
+        190 => { return 376; },
+        _ => { return wrapping_cast<u32>(b); },
+    }
+}
+
+function single_byte_value(target: TextTarget, value: u32): u8? {
+    match (target) {
+        .Ascii => {
+            if (value < 128) { return wrapping_cast<u8>(value); }
+        },
+        .Latin1 => {
+            if (value <= 255) { return wrapping_cast<u8>(value); }
+        },
+        .Latin9 => {
+            if (value <= 255) {
+                let b = wrapping_cast<u8>(value);
+                if (latin9_scalar(b) == value) { return b; }
+                return none;
+            }
+            match (value) {
+                8364 => { return 164; },
+                352 => { return 166; },
+                353 => { return 168; },
+                381 => { return 180; },
+                382 => { return 184; },
+                338 => { return 188; },
+                339 => { return 189; },
+                376 => { return 190; },
+                _ => { return none; },
+            }
+        },
+        .Windows1252 => {
+            if (value < 128 || (value >= 160 && value <= 255)) { return wrapping_cast<u8>(value); }
+            for byte of 128..160 {
+                let candidate = wrapping_cast<u8>(byte);
+                if (windows1252_scalar(candidate) == value) { return candidate; }
+            }
+        },
+        _ => {},
+    }
+    return none;
+}
+
+function emit_unicode(codec: UnicodeEncoding, value: u32, write output: Slice<u8>, at: usize): usize {
+    let width: usize = 2;
+    let big = false;
+    let pair = value >= 65536;
+    match (codec) {
+        .Utf8 => {
+            let n = scalar_utf8_len(value);
+            if (output.len() - at < n) { return 0; }
+            put_utf8(write output, at, value, n);
+            return n;
+        },
+        .Utf16Le => {},
+        .Utf16Be => { big = true; },
+        .Utf32Le => { width = 4; pair = false; },
+        .Utf32Be => { width = 4; big = true; pair = false; },
+    }
+    if (pair) {
+        if (output.len() - at < 4) { return 0; }
+        let supplementary = value - 65536;
+        put_unit(write output, at, 2, big, 55296 + (supplementary >> 10));
+        put_unit(write output, at + 2, 2, big, 56320 + (supplementary & 1023));
+        return 4;
+    }
+    if (output.len() - at < width) { return 0; }
+    put_unit(write output, at, width, big, value);
+    return width;
+}
+
+function encode_text(write state: TextWriter, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+    let at: usize = 0;
+    let out: usize = 0;
+    if (state.bom) {
+        match (state.target) {
+            .Unicode(codec) => {
+                out = emit_unicode(codec, 65279, write output, 0);
+                if (out == 0) { return Ok(encoding.EncodeStep(0, 0, encoding.EncodeStatus.NeedOutput)); }
+            },
+            _ => {},
+        }
+        state.bom = false;
+    }
+    while (true) {
+        if (state.pending.count == 0 && at == input.len()) {
+            if (final) { return Ok(encoding.EncodeStep(at, out, encoding.EncodeStatus.Finished)); }
+            return Ok(encoding.EncodeStep(at, out, encoding.EncodeStatus.NeedInput));
+        }
+        match (utf8_prefix(state.pending)) {
+            .Invalid(_) => { return Err(EncodeError.InvalidInput); },
+            .Incomplete => {
+                if (at < input.len()) {
+                    state.pending.push(input[at]);
+                    at = at + 1;
+                    continue;
+                }
+                if (final) { return Err(EncodeError.InvalidInput); }
+                return Ok(encoding.EncodeStep(at, out, encoding.EncodeStatus.NeedInput));
+            },
+            .Scalar(value, _) => {
+                let n: usize = 0;
+                match (state.target) {
+                    .Unicode(codec) => { n = emit_unicode(codec, value, write output, out); },
+                    _ => {
+                        let byte = try single_byte_value(state.target, value) else { return Err(EncodeError.InvalidInput); };
+                        if (out < output.len()) { output[out] = byte; n = 1; }
+                    },
+                }
+                if (n == 0) {
+                    // The last byte completes this scalar. Leave it with the caller
+                    // so the encoder retains only an incomplete UTF-8 prefix.
+                    state.pending.count = state.pending.count - 1;
+                    return Ok(encoding.EncodeStep(at - 1, out, encoding.EncodeStatus.NeedOutput));
+                }
+                out = out + n;
+                state.pending.count = 0;
+            },
+        }
+    }
+}
+
+function decode_single(target: TextTarget, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+    let at: usize = 0;
+    let out: usize = 0;
+    while (at < input.len()) {
+        let byte = input[at];
+        let value = wrapping_cast<u32>(byte);
+        match (target) {
+            .Ascii => { if (byte >= 128) { return Err(DecodeError.InvalidInput); } },
+            .Windows1252 => { value = windows1252_scalar(byte); },
+            .Latin9 => { value = latin9_scalar(byte); },
+            _ => {},
+        }
+        let n = scalar_utf8_len(value);
+        if (output.len() - out < n) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedOutput)); }
+        put_utf8(write output, out, value, n);
+        out = out + n;
+        at = at + 1;
+    }
+    if (final) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.Finished)); }
+    return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedInput));
+}
+
+export struct AsciiDecoder {}
+extension AsciiDecoder {
+    function new(): AsciiDecoder { return AsciiDecoder(); }
+}
+AsciiDecoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_single(TextTarget.Ascii, input, write output, final);
+    }
+}
+
+export struct Latin1Decoder {}
+extension Latin1Decoder {
+    function new(): Latin1Decoder { return Latin1Decoder(); }
+}
+Latin1Decoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_single(TextTarget.Latin1, input, write output, final);
+    }
+}
+
+export struct Latin9Decoder {}
+extension Latin9Decoder {
+    function new(): Latin9Decoder { return Latin9Decoder(); }
+}
+Latin9Decoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_single(TextTarget.Latin9, input, write output, final);
+    }
+}
+
+export struct Windows1252Decoder {}
+extension Windows1252Decoder {
+    function new(): Windows1252Decoder { return Windows1252Decoder(); }
+}
+Windows1252Decoder implements encoding.DecodeCodec<DecodeError, Utf8Text> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        return decode_single(TextTarget.Windows1252, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf8BomEncoder { state: TextWriter, }
+extension Utf8BomEncoder {
+    function new(): Utf8BomEncoder {
+        return Utf8BomEncoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf8), true));
+    }
+}
+Utf8BomEncoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf16Encoder { state: TextWriter, }
+extension Utf16Encoder {
+    function le(): Utf16Encoder {
+        return Utf16Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf16Le), false));
+    }
+    function be(): Utf16Encoder {
+        return Utf16Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf16Be), false));
+    }
+    function le_with_bom(): Utf16Encoder {
+        return Utf16Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf16Le), true));
+    }
+    function be_with_bom(): Utf16Encoder {
+        return Utf16Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf16Be), true));
+    }
+}
+Utf16Encoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Utf32Encoder { state: TextWriter, }
+extension Utf32Encoder {
+    function le(): Utf32Encoder {
+        return Utf32Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf32Le), false));
+    }
+    function be(): Utf32Encoder {
+        return Utf32Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf32Be), false));
+    }
+    function le_with_bom(): Utf32Encoder {
+        return Utf32Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf32Le), true));
+    }
+    function be_with_bom(): Utf32Encoder {
+        return Utf32Encoder(text_writer(TextTarget.Unicode(UnicodeEncoding.Utf32Be), true));
+    }
+}
+Utf32Encoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct AsciiEncoder { state: TextWriter, }
+extension AsciiEncoder {
+    function new(): AsciiEncoder {
+        return AsciiEncoder(text_writer(TextTarget.Ascii, false));
+    }
+}
+AsciiEncoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Latin1Encoder { state: TextWriter, }
+extension Latin1Encoder {
+    function new(): Latin1Encoder {
+        return Latin1Encoder(text_writer(TextTarget.Latin1, false));
+    }
+}
+Latin1Encoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Latin9Encoder { state: TextWriter, }
+extension Latin9Encoder {
+    function new(): Latin9Encoder {
+        return Latin9Encoder(text_writer(TextTarget.Latin9, false));
+    }
+}
+Latin9Encoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+@trusted_access
+export struct Windows1252Encoder { state: TextWriter, }
+extension Windows1252Encoder {
+    function new(): Windows1252Encoder {
+        return Windows1252Encoder(text_writer(TextTarget.Windows1252, false));
+    }
+}
+Windows1252Encoder implements encoding.EncodeCodec<EncodeError, Utf8Text> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        return encode_text(write self.state, input, write output, final);
+    }
+}
+
+export enum UrlPadding { Unpadded, Padded, Either }
+
+@trusted_access
+export struct Base64UrlDecoder {
+    pending: CodecWindow,
+    mode: UrlPadding,
+    pad: usize,
+    closed: bool,
+}
+extension Base64UrlDecoder {
+    function new(): Base64UrlDecoder { return Base64UrlDecoder(empty_window(), UrlPadding.Unpadded, 0, false); }
+    function padded(): Base64UrlDecoder { return Base64UrlDecoder(empty_window(), UrlPadding.Padded, 0, false); }
+    function any_padding(): Base64UrlDecoder { return Base64UrlDecoder(empty_window(), UrlPadding.Either, 0, false); }
+}
+
+function url_value(ch: u8): u8 {
+    if (ch == 45) { return 62; }
+    if (ch == 95) { return 63; }
+    if (ch == 43 || ch == 47) { return 255; }
+    return b64_value(ch);
+}
+
+function url_char(value: u8): u8 {
+    if (value == 62) { return 45; }
+    if (value == 63) { return 95; }
+    return b64_char(value);
+}
+
+Base64UrlDecoder implements encoding.DecodeCodec<DecodeError, Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, DecodeError> {
+        let at: usize = 0;
+        let out: usize = 0;
+        while (true) {
+            while (self.pending.count < 4 && at < input.len()) {
+                if (self.closed) { return Err(DecodeError.InvalidInput); }
+                let ch = input[at];
+                let value: u8 = 0;
+                if (ch == 61) {
+                    match (self.mode) {
+                        .Unpadded => { return Err(DecodeError.InvalidInput); },
+                        _ => {},
+                    }
+                    if (self.pending.count < 2) { return Err(DecodeError.InvalidInput); }
+                    self.pad = self.pad + 1;
+                } else {
+                    if (self.pad != 0) { return Err(DecodeError.InvalidInput); }
+                    value = url_value(ch);
+                    if (value == 255) { return Err(DecodeError.InvalidInput); }
+                }
+                self.pending.push(value);
+                at = at + 1;
+            }
+            let count = self.pending.count;
+            if (count < 4) {
+                if (!final) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedInput)); }
+                if (count == 0) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.Finished)); }
+                if (self.pad != 0) { return Err(DecodeError.InvalidInput); }
+                if (count == 1) { return Err(DecodeError.IncompleteInput); }
+                match (self.mode) {
+                    .Padded => { return Err(DecodeError.IncompleteInput); },
+                    _ => {},
+                }
+            }
+            let n = count - self.pad - 1;
+            if ((n == 1 && (self.pending.bytes[1] & 15) != 0) ||
+                (n == 2 && (self.pending.bytes[2] & 3) != 0)) {
+                return Err(DecodeError.InvalidInput);
+            }
+            if (output.len() - out < n) { return Ok(encoding.DecodeStep(at, out, encoding.DecodeStatus.NeedOutput)); }
+            output[out] = (self.pending.bytes[0] << 2) | (self.pending.bytes[1] >> 4);
+            if (n > 1) {
+                output[out + 1] = ((self.pending.bytes[1] & 15) << 4) | (self.pending.bytes[2] >> 2);
+            }
+            if (n > 2) {
+                output[out + 2] = ((self.pending.bytes[2] & 3) << 6) | self.pending.bytes[3];
+            }
+            out = out + n;
+            self.pending.count = 0;
+            self.closed = self.pad > 0 || count < 4;
+            self.pad = 0;
+        }
+    }
+}
+
+@trusted_access
+export struct Base64UrlEncoder {
+    pending: CodecWindow,
+    padding: bool,
+}
+extension Base64UrlEncoder {
+    function new(): Base64UrlEncoder { return Base64UrlEncoder(empty_window(), false); }
+    function padded(): Base64UrlEncoder { return Base64UrlEncoder(empty_window(), true); }
+}
+Base64UrlEncoder implements encoding.EncodeCodec<EncodeError, Bytes> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, EncodeError> {
+        let at: usize = 0;
+        let out: usize = 0;
+        while (true) {
+            while (self.pending.count < 3 && at < input.len()) {
+                self.pending.push(input[at]);
+                at = at + 1;
+            }
+            let count = self.pending.count;
+            if (count < 3 && !final) { return Ok(encoding.EncodeStep(at, out, encoding.EncodeStatus.NeedInput)); }
+            if (count == 0) { return Ok(encoding.EncodeStep(at, out, encoding.EncodeStatus.Finished)); }
+            let n = count + 1;
+            if (self.padding) { n = 4; }
+            if (output.len() - out < n) { return Ok(encoding.EncodeStep(at, out, encoding.EncodeStatus.NeedOutput)); }
+            let a = self.pending.bytes[0];
+            let b: u8 = 0;
+            let c: u8 = 0;
+            if (count > 1) { b = self.pending.bytes[1]; }
+            if (count > 2) { c = self.pending.bytes[2]; }
+            output[out] = url_char(a >> 2);
+            output[out + 1] = url_char(((a & 3) << 4) | (b >> 4));
+            if (count > 1) { output[out + 2] = url_char(((b & 15) << 2) | (c >> 6)); }
+            else if (self.padding) { output[out + 2] = 61; }
+            if (count > 2) { output[out + 3] = url_char(c & 63); }
+            else if (self.padding) { output[out + 3] = 61; }
+            self.pending.count = 0;
+            out = out + n;
+        }
+    }
+}

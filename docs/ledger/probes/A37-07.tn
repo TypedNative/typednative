@@ -1,0 +1,14 @@
+// A37-07: a heap-backed slice/owned-slice descriptor must not inherit the
+// element's `@fixed_after_pin`; the descriptor's elements do not move with it
+// (P37.6.4). Defect-time outcome: both holders report `true`.
+@fixed_after_pin
+struct P { v: i32 }
+
+struct Holder { items: Slice<P> }
+struct Owned { items: [P] }
+
+function main(): void {
+    print(Holder.FixedAfterPin);
+    print("|");
+    print(Owned.FixedAfterPin);
+}

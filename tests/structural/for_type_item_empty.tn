@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 55 §2.2 item 2: an empty domain contributes nothing, and its body is
+// only parsed (`nope` never exists, which is why `main` cannot call it).
+for type T of [] {
+    function nope(): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    println(7);
+}

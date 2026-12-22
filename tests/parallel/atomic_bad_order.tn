@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 47 §20 (increment F): an operation's ordering argument must be an
+// `AtomicOrdering` variant, because the ordering is compiled into the operation.
+//~ ERROR E4714
+import core.atomic.Atomic;
+
+function main(): void {
+    let a = Atomic<i32>(0);
+    print(a.load(1));
+}

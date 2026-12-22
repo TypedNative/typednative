@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4306
+// S22 (Phase 43 §5.7): a re-export publishes the declaration's own name, so it
+// takes no alias - the alias belongs to the importing side.
+export import shapes.Point as P;
+
+function main(): void {
+    print(1);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (matrix): a copy of an element view (`let write inner = outer[0]`) is derived from `outer`, so writing through `outer[0][0]` while `inner` is live is E1102.
+function f(write outer: Slice<Slice<u8>>): void {
+    let write inner = outer[0]; //~ ERROR E1102
+    outer[0][0] = 1;
+    inner[0] = 2;
+}
+
+function main(): void {
+    let __owner_a: [u8] = [1, 2]; let write a: Slice<u8> = __owner_a;
+    let __owner_outer: [Slice<u8>] = [a]; let write outer: Slice<Slice<u8>> = __owner_outer;
+    f(outer);
+}

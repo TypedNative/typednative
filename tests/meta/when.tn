@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 42 Layer A: `when` structural compile-time selection. The taken arm is
+// decided at monomorphization from the concrete type arguments.
+
+struct Position {
+    x: i32,
+}
+
+@fixed_after_pin
+struct Slot {
+    v: i32,
+}
+
+function describe<T>(value: T) where T.Movable {
+    let keep = value;
+    when (T.TriviallyRelocatable) {
+        print(1);
+    } else when (T.FixedAfterPin) {
+        print(2);
+    } else {
+        print(3);
+    }
+}
+
+function main(): void {
+    describe(Position(1));
+    describe(Slot(2));
+    when (Position.Copyable) {
+        print(10);
+    } else {
+        print(20);
+    }
+}

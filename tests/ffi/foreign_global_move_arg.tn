@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4915
+// Phase 49 §2.7 (A49-10): `move(GLOBAL)` in argument position is the same move of
+// foreign-owned storage as the binding form, and is rejected by the move half of E4915.
+
+@symbol("global_counter")
+extern(C) let global_counter: i32;
+
+function take(v: i32): void {
+    print(v);
+}
+
+function main(): void {
+    take(move(global_counter));
+}

@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): an unannotated array literal is the owned `[T]`;
+// the binding is legal and indexing/`len` work over the owner.
+
+function main(): void {
+    let xs = [1, 2, 3];
+    println(xs[0]);
+    println(xs.len());
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// G05 remainder (rev 4): a generic function whose body builds and returns a
+// slice of its type parameter (`[T]`). The parametric `Slice(T)` must not seed
+// codegen metadata; each monomorphized instance gets its concrete element
+// descriptor. Previously LLVM reported E0801 (`cannot generate LLVM for type
+// `T``). The codegen differential is `generic_slice_of_type_param`.
+
+function collect<T>(a: T, b: T): [T] {
+    let v: [T] = [a, b];
+    return v;
+}
+
+function first<T>(read v: [T]): T {
+    return v[0];
+}
+
+function main(): void {
+    let s: [string] = collect("a", "b");
+    print(first(s));
+    print(first(collect("x", "y")));
+    let n: [i32] = collect(1, 2);
+    print(first(n));
+}

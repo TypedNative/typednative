@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E5409
+// Phase 52 (`unknown`, docs/design/unknown-runtime-representation-proposal.md §2.2/§2.4):
+// the box owns one bitwise copy of its payload, so only a `Copy`, self-contained
+// value may be boxed. `H` declares a destructor: it owns heap state that must be
+// dropped exactly once, which a bitwise copy would duplicate.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let h = H(1);
+    let u: unknown = h;
+    print(u is H);
+}

@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 22 class monomorphization C5d (A08-07): the generic class chain (`Base<T>`
+// implements `ops.AsPtr<T>`, `Mid<U>` extends `Base<U>`) is accepted, and the
+// derived class conforms to `ops.AsPtr<i32>` at its own field.
+
+import core.ops;
+
+class Base<T> implements ops.AsPtr<T> {
+    ptr: Ptr<T>,
+    function as_ptr(read self): Ptr<T> { return self.ptr; }
+}
+
+class Mid<U> extends Base<U> {}
+
+class Derived extends Mid<i32> implements ops.AsPtr<i32> {
+    ptr2: Ptr<i32>,
+    function as_ptr(read self): Ptr<i32> { return self.ptr2; }
+}
+
+trusted function main(): void {
+    let x = 7;
+    let d = Derived(Ptr<i32>.from_address(address_of(x)), Ptr<i32>.from_address(address_of(x)));
+    print(d.as_ptr().address() != 0);
+}

@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4509
+// A45-05 / P45.5.4: a `move` out of program storage inside a loop is a lifecycle
+// error (the storage may already be `Moved` on the next iteration), not a
+// definite-initialization "may be undefined" (E4505). The loop's back edge keeps
+// `Moved` off the joined state, so the evidence is taken from the reachable
+// predecessor chain.
+
+let g: string = "x";
+
+function main(): void {
+    let i = 0;
+    while (i < 2) {
+        let y = move(g);
+        print(y);
+        i = i + 1;
+    }
+}

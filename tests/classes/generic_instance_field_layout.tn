@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 34 §6.5 / P34.L.1 (A34-14, RC-11): a class whose field is a
+// *generic-instance* struct (`Array<i32>`) used to be under-allocated by the
+// LLVM backend. Its type descriptor and `tn_alloc_desc` call carried
+// `{ i64 8, i64 8 }` while the emitted `%tn_cN` aggregate was 48 bytes,
+// because the checker's `class_size` was computed before the instance's
+// substituted fields were recorded. The object size is now computed from the
+// class's field types at emission time, so the allocation, the descriptor and
+// the emitted aggregate agree — and both backends print the same values.
+
+import alloc.array;
+
+class Holder {
+    a: alloc.array.Array<i32>,
+}
+
+function main(): void {
+    let a = alloc.array.Array<i32>.new();
+    a.push(11);
+    a.push(22);
+    let h = Holder(a);
+    print(h.a.len());
+    print(h.a.slice()[0]);
+    print(h.a.slice()[1]);
+}

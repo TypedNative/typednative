@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4806
+// Phase 48 rev 15 (S20): a pack declared by a module *other* than its receiver
+// type's is not activated by importing that module. `ForeignMath` is visible
+// here (its module is imported) but not active, so `w.bumped()` is E4806 and
+// needs `import foreign_pack.ForeignMath`.
+import foreign_owner;
+import foreign_owner.Widget;
+import foreign_pack;
+
+function main(): void {
+    let w = Widget(41, 0);
+    print(w.bumped());
+}

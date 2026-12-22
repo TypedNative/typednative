@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4701
+// Determinism (Phase 47, Phase 17 capture mode): a `parallel for` body that writes a field of a captured `Copy`
+// struct carries the write across iterations. Captured by reference now, the write is seen and refused (before the
+// by-reference capture the write went to a copy and was lost, so the check could not see it).
+struct Cell {
+    n: i32,
+}
+function main(): void {
+    let write c = Cell(0);
+    let hi: i64 = 4;
+    parallel for i in 0..hi {
+        c.n = c.n + 1;
+    }
+    print(c.n);
+}

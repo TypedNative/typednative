@@ -1,0 +1,10 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 54 §2.7 item 5: a fixed array's managed elements stay live across a
+// collection. The differential runs it with `TN_GC_THRESHOLD=1` so every
+// allocation collects while the array is live.
+
+function main(): void {
+    let a: [string; 2] = ["x", "y"];
+    print(a[0]);
+}

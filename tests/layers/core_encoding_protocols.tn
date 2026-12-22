@@ -1,0 +1,63 @@
+//@ run-pass
+// Phase 50 §6.3 (P50-09 resolved): the `core.encoding` codec protocols. A user
+// codec implements `DecodeCodec<DecodeError, Bytes>` — the domain marker is a
+// static constraint, not a runtime value — and a concrete call drives it, so the
+// step struct, the status enum, and `DecodeError.IncompleteInput` are exercised.
+// The owning `Decoder`/`Encoder` adapters and the built-in codecs are
+// `alloc.encoding`.
+import core.encoding;
+import core.result;
+
+struct Echo {
+    seen: usize,
+}
+
+Echo implements encoding.DecodeCodec<encoding.DecodeError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, encoding.DecodeError> {
+        self.seen = self.seen + 1;
+        print(3);
+        return Err(encoding.DecodeError.IncompleteInput);
+    }
+}
+
+function main(): void {
+    let write codec = Echo(0);
+    let __owner_input: [u8] = [1, 2]; let input: Slice<u8> = __owner_input;
+    let __owner_output: [u8] = [0, 0]; let output: Slice<u8> = __owner_output;
+    match (codec.decode(input, output, true)) {
+        Ok(step) => {
+            print(step.consumed);
+        },
+        Err(e) => {
+            match (e) {
+                .InvalidInput => {
+                    print(1);
+                },
+                .IncompleteInput => {
+                    print(2);
+                },
+                .OutputTooSmall => {
+                    print(4);
+                },
+                .Unsupported => {
+                    print(5);
+                },
+            }
+        },
+    }
+    match (encoding.DecodeStatus.NeedOutput) {
+        .Continue => {
+            print(6);
+        },
+        .NeedInput => {
+            print(7);
+        },
+        .NeedOutput => {
+            print(8);
+        },
+        .Finished => {
+            print(9);
+        },
+    }
+    print(codec.seen);
+}

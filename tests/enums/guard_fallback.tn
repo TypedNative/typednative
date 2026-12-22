@@ -1,0 +1,21 @@
+//@ run-pass
+// G07 rev 7: a guarded arm plus an unguarded `_` fallback. A false guard
+// falls through to `_`, and the guarded arm never counts as the fallback.
+
+enum Tag {
+    A(i32),
+    B(i32),
+}
+
+function classify(read t: Tag): i32 {
+    match (t) {
+        .A(n) if n > 0 => { return 1; },
+        _ => { return 2; },
+    }
+}
+
+function main(): void {
+    print(classify(Tag.A(5)));
+    print(classify(Tag.A(-1)));
+    print(classify(Tag.B(9)));
+}

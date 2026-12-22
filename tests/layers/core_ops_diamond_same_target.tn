@@ -1,0 +1,13 @@
+//@ run-pass
+import core.ops;
+
+interface Left<T> extends ops.Deref<T> {}
+interface Right<T> extends ops.Deref<T> {}
+interface Both<T> extends Left<T>, Right<T> {}
+struct Cell { value: i32 }
+
+Cell implements Both<i32> {
+    function deref(read self): i32 { return self.value; }
+}
+
+function main(): void { print(Cell(3).deref()); }

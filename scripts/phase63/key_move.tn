@@ -1,0 +1,10 @@
+import std.crypto;
+
+function consume(move key: crypto.Key): void { }
+
+function twice(move key: crypto.Key): void {
+    consume(key);
+    consume(key); //~ ERROR E0801
+}
+
+function main(): void { }

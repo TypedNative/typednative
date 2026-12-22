@@ -1,0 +1,140 @@
+//@ run-pass
+import alloc.array;
+import alloc.encoding.Decoder;
+import alloc.encoding.Encoder;
+import core.encoding;
+import core.io;
+import core.ops;
+import core.testing;
+
+let reader_drops: i32 = 0;
+let writer_drops: i32 = 0;
+let codec_drops: i32 = 0;
+let written: usize = 0;
+
+function bytes(): array.Array<u8> {
+    let data = array.Array<u8>.new();
+    data.push(65); data.push(66); data.push(67);
+    return data;
+}
+
+struct Reader { data: array.Array<u8>, at: usize, fail: bool }
+Reader implements ops.Drop {
+    function drop(read self): void { reader_drops += 1; }
+}
+Reader implements io.Reader<io.IoError> {
+    function read_bytes(write self, write out: Slice<u8>): Result<usize, io.IoError> {
+        if (self.fail) { return Err(io.IoError.Other); }
+        if (out.len() == 0 || self.at == self.data.len()) { return Ok(0); }
+        out[0] = try self.data.get(self.at) else { return Ok(0); };
+        self.at += 1;
+        return Ok(1);
+    }
+    function read_vectored(write self, write out: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return self.read_bytes(write out[0]);
+    }
+}
+
+struct Writer { data: array.Array<u8>, fail: bool }
+Writer implements ops.Drop {
+    function drop(read self): void { writer_drops += 1; }
+}
+Writer implements io.Writer<io.IoError> {
+    function write_bytes(write self, read input: Slice<u8>): Result<usize, io.IoError> {
+        if (self.fail) { return Err(io.IoError.Other); }
+        let n: usize = if (input.len() == 0) { 0 } else { 1 };
+        if (n != 0) { self.data.push(input[0]); written += 1; }
+        return Ok(n);
+    }
+    function write_vectored(write self, read input: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        return self.write_bytes(input[0]);
+    }
+}
+
+struct Codec { state: array.Array<u8>, fail: bool }
+Codec implements ops.Drop {
+    function drop(read self): void { codec_drops += 1; }
+}
+Codec implements encoding.DecodeCodec<io.IoError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write out: Slice<u8>, final: bool): Result<encoding.DecodeStep, io.IoError> {
+        testing.assert(self.state.len() == 3);
+        if (self.fail) { return Err(io.IoError.Other); }
+        if (input.len() == 0) {
+            let status = if (final) { encoding.DecodeStatus.Finished } else { encoding.DecodeStatus.NeedInput };
+            return Ok(encoding.DecodeStep(0, 0, status));
+        }
+        if (out.len() == 0) { return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedOutput)); }
+        out[0] = input[0];
+        return Ok(encoding.DecodeStep(1, 1, encoding.DecodeStatus.Continue));
+    }
+}
+Codec implements encoding.EncodeCodec<io.IoError, encoding.Bytes> {
+    function encode(write self, read input: Slice<u8>, write out: Slice<u8>, final: bool): Result<encoding.EncodeStep, io.IoError> {
+        testing.assert(self.state.len() == 3);
+        if (self.fail) { return Err(io.IoError.Other); }
+        if (input.len() == 0) {
+            let status = if (final) { encoding.EncodeStatus.Finished } else { encoding.EncodeStatus.NeedInput };
+            return Ok(encoding.EncodeStep(0, 0, status));
+        }
+        if (out.len() == 0) { return Ok(encoding.EncodeStep(0, 0, encoding.EncodeStatus.NeedOutput)); }
+        out[0] = input[0];
+        return Ok(encoding.EncodeStep(1, 1, encoding.EncodeStatus.Continue));
+    }
+}
+
+function decode_case(source_error: bool, codec_error: bool): void {
+    let reader = Reader(bytes(), 0, source_error);
+    let codec = Codec(bytes(), codec_error);
+    let decoder = try alloc.encoding.Decoder<Reader, Codec, io.IoError, encoding.Bytes>.new(reader, codec, 2) else { testing.assert(false); return; };
+    let output: [u8] = [0, 0, 0, 0];
+    let write out: Slice<u8> = output;
+    match (decoder.decode(write out)) {
+        Ok(step) => {
+            testing.assert(!source_error && !codec_error);
+            testing.assert(step.produced == 3 && out[0] == 65 && out[2] == 67);
+        },
+        Err(e) => { testing.assert(source_error || codec_error); },
+    }
+}
+
+function encode_case(sink_error: bool, codec_error: bool): void {
+    let writer = Writer(bytes(), sink_error);
+    let codec = Codec(bytes(), codec_error);
+    let encoder = try alloc.encoding.Encoder<Writer, Codec, io.IoError, encoding.Bytes>.new(writer, codec, 2) else { testing.assert(false); return; };
+    let data: [u8] = [65, 66, 67];
+    let input: Slice<u8> = data;
+    match (encoder.encode(input, false)) {
+        Ok(step) => {
+            testing.assert(!sink_error && !codec_error && step.consumed == 3);
+            match (encoder.finish()) {
+                Ok(step) => { },
+                Err(e) => { testing.assert(false); },
+            }
+        },
+        Err(e) => { testing.assert(sink_error || codec_error); },
+    }
+}
+
+function construction_failure(): void {
+    let capacity: usize = 9223372036854775808;
+    match (alloc.encoding.Decoder<Reader, Codec, io.IoError, encoding.Bytes>.new(Reader(bytes(), 0, false), Codec(bytes(), false), capacity)) {
+        Ok(value) => { testing.assert(false); },
+        Err(error) => { match (error) { .SizeOverflow => { }, _ => { testing.assert(false); }, } },
+    }
+    match (alloc.encoding.Encoder<Writer, Codec, io.IoError, encoding.Bytes>.new(Writer(bytes(), false), Codec(bytes(), false), capacity)) {
+        Ok(value) => { testing.assert(false); },
+        Err(error) => { match (error) { .SizeOverflow => { }, _ => { testing.assert(false); }, } },
+    }
+}
+
+function exercise(): void {
+    decode_case(false, false); encode_case(false, false);
+    decode_case(true, false); encode_case(true, false);
+    decode_case(false, true); encode_case(false, true);
+    construction_failure();
+}
+
+function main(): void {
+    exercise();
+    println(reader_drops); println(writer_drops); println(codec_drops); println(written);
+}

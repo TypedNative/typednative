@@ -1,0 +1,27 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 6 (A54-14): the closure is stored through a nested field
+// (`outer.inner.run`, lowered through a write access reference) and the aggregate is then
+// copied. The captured read stays live through the copy until the aggregate family's last
+// use, so the owner write between the two calls through the copy is E1101.
+struct Inner {
+    run: function() -> void,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer; //~ ERROR E1101
+    let outer = Outer(Inner(() => {
+        print(0);
+    }));
+    outer.inner.run = () => {
+        print(c[0]);
+    };
+    let copy = outer;
+    copy.inner.run();
+    buffer[0] = 1;
+    copy.inner.run();
+}

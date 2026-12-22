@@ -1,0 +1,12 @@
+//@ run-pass
+import core.task;
+async function work(read xs: Slice<i32>): i32 { return xs[0]; }
+function factory(write xs: Slice<i32>): task.Task<i32> { return work(xs); }
+function main(): void {
+    let xs: [i32] = [1, 2];
+    let t = factory(write xs);
+    println(xs[0]);
+    println(await t);
+    xs[0] = 3;
+    println(xs[0]);
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ error: E4009
+import alloc.array;
+import std.net;
+import std.net.tls;
+function steal(move stream: tls.TlsStream<std.net.TcpStream, std.net.NetError>): std.net.TcpStream? {
+    return stream.inner.pop();
+}
+function main(): void {}

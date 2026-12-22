@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E2605
+// `virtual`/`override` are only allowed on class methods.
+
+struct User {
+    x: i32,
+}
+
+extension User {
+    virtual function m(read self): void {
+    }
+}
+
+function main(): void {
+}

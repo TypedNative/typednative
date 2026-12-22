@@ -1,0 +1,12 @@
+//@ run-pass
+
+struct Inner { value: u8, }
+struct Outer { inner: Inner, }
+
+let GOOD: Outer = Outer(Inner(254 + 1));
+let ALSO_GOOD: (i16, (u8, i32)) = (32766 + 1, (254 + 1, 2));
+
+function main(): void {
+    print(GOOD.inner.value);
+    print(ALSO_GOOD.0);
+}

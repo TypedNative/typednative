@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 40: `from_raw_parts`, `from_ptr_unchecked`, and direct pinning of a
+// `@fixed_address` value.
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function one(v: i32): i32 {
+    let p = pin(v);
+    let np = Ptr<i32>.from_address(p.address());
+    let s = from_raw_parts(np, 1);
+    return s[0];
+}
+
+trusted function addr_eq(addr: usize): bool {
+    let np = NonNull<i32>.from_ptr_unchecked(Ptr<i32>.from_address(addr));
+    return np.address() == addr;
+}
+
+function main(): void {
+    let f = pin(Fixed(7));
+    print(f.get().v);
+    print(one(42));
+    let x = 5;
+    print(addr_eq(address_of(x)));
+}

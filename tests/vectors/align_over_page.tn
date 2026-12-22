@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E3205
+// Phase 32 rev 3 (D2/RC-11): `@align(N)` is at most 4096 (one page). A larger
+// request used to be accepted.
+
+@align(8192)
+struct Big {
+    v: i32,
+}
+
+function main(): void {
+    print(size_of<Big>());
+}

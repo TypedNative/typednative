@@ -1,0 +1,12 @@
+//@ run-pass
+//@ compile-flags: --strict-memory
+// Deterministic programs compile under strict memory (no implicit fallback).
+
+function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+function main(): void {
+    let total = add(2, 3);
+    print(total);
+}

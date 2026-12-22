@@ -1,0 +1,242 @@
+import alloc.array;
+import std.archive;
+import core.io;
+import core.result;
+
+// Independently cap reads and writes so both loops must resume partial I/O.
+function storage(): array.Array<u8> {
+    let bytes = array.Array<u8>.new();
+    bytes.resize(16384, 0);
+    return bytes;
+}
+
+struct Buffer {
+    bytes: array.Array<u8>,
+    length: usize,
+    pos: usize,
+    chunk: usize,
+}
+
+Buffer implements io.Reader<i32>, io.Writer<i32> {
+    function read_bytes(write self, write dst: Slice<u8>): Result<usize, i32> {
+        let n = self.length - self.pos;
+        if (n > self.chunk) { n = self.chunk; }
+        if (n > dst.len()) { n = dst.len(); }
+        for i of 0..n { dst[i] = self.bytes.slice()[self.pos + i]; }
+        self.pos = self.pos + n;
+        return Ok(n);
+    }
+    function write_bytes(write self, read src: Slice<u8>): Result<usize, i32> {
+        let n = src.len() | 0;
+        if (n > self.chunk) { n = self.chunk; }
+        if (n > 16384 - self.length) { return Err(1); }
+        let write dest = self.bytes.slice_mut();
+    for i of 0..n { dest[self.length + i] = src[i] | 0; }
+        self.length = self.length + n;
+        return Ok(n);
+    }
+    function read_vectored(write self, write dst: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(2);
+    }
+    function write_vectored(write self, read src: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(3);
+    }
+}
+
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    for i of 0..a.len() { if (a[i] != b[i]) { return false; } }
+    return true;
+}
+
+function error_code(e: archive.ArchiveError): i32 {
+    match (e) {
+        .InvalidFormat => { return 1; },
+        .Truncated => { return 2; },
+        .Integrity => { return 3; },
+        .OutputLimit => { return 4; },
+        _ => { return 5; },
+    }
+}
+
+// Require the same result from the byte API and one-byte streaming reads.
+// Reading one byte at a time puts trailing bytes in a separate provider call.
+function check_frame(format: archive.Compression, read wire: [u8; 64], count: usize, expected: i32): bool {
+    let abc: [u8; 3] = [97,98,99];
+    let limits = archive.Limits.default().max_output_bytes(3);
+    match (archive.decompress(wire[0..count], format, limits)) {
+        Ok(raw) => { if (expected != 0 || !same(raw.slice(), abc[..])) { return false; } },
+        Err(e) => { if (expected == 0 || error_code(e) != expected) { return false; } },
+    }
+    let write source = Buffer(storage(), 0, 0, 1);
+    source.length = count;
+    let write dest = source.bytes.slice_mut();
+    for i of 0..count { let byte: u8 = wire[i] | 0; dest[i] = byte; }
+    let write sink = Buffer(storage(), 0, 0, 1);
+    let write progress: u64 = 99;
+    match (archive.decompress_stream<Buffer, Buffer, i32, i32>(
+        write source, write sink, format, limits, write progress)) {
+        Ok(n) => {
+            if (source.pos != source.length || expected != 0 || n != 3 || progress != n) { return false; }
+            return same(sink.bytes.slice()[0..sink.length], abc[..]);
+        },
+        Err(e) => {
+            if (sink.length > 3 || progress != wrapping_cast<u64>(sink.length)) { return false; }
+            match (e) {
+                .CodecError(cause) => { return expected != 0 && error_code(cause) == expected; },
+                _ => { return false; },
+            }
+        },
+    }
+}
+
+function bytes_case(format: archive.Compression, read data: Slice<u8>): i32 {
+    let limits = archive.Limits.default();
+    let size = wrapping_cast<u64>(data.len());
+    match (archive.compress(data, format)) {
+        Err(_) => { return 9; },
+        Ok(encoded) => {
+            if (encoded.len() == 0) { return 10; }
+            let total = wrapping_cast<u64>(encoded.len());
+            match (archive.compress_with_limits(data, format, limits.max_output_bytes(total))) {
+                Err(_) => { return 11; },
+                Ok(exact) => { if (!same(exact.slice(), encoded.slice())) { return 12; } },
+            }
+            match (archive.compress_with_limits(data, format, limits.max_output_bytes(total - 1))) {
+                Ok(_) => { return 13; },
+                Err(e) => { if (error_code(e) != 4) { return 14; } },
+            }
+            match (archive.decompress(encoded.slice(), format, limits.max_output_bytes(size))) {
+                Err(_) => { return 15; },
+                Ok(raw) => { if (!same(raw.slice(), data)) { return 16; } },
+            }
+            if (size != 0) {
+                match (archive.decompress(encoded.slice(), format, limits.max_output_bytes(size - 1))) {
+                    Ok(_) => { return 17; },
+                    Err(e) => { if (error_code(e) != 4) { return 18; } },
+                }
+            }
+        },
+    }
+    return 0;
+}
+
+function round_trip(format: archive.Compression, size: usize, chunk: usize): i32 {
+    let write source = Buffer(storage(), size, 0, chunk);
+    let write dest = source.bytes.slice_mut();
+    for i of 0..size { dest[i] = wrapping_cast<u8>(i * 31 + i / 257); }
+    let status = bytes_case(format, source.bytes.slice()[0..size]);
+    if (status != 0) { return status; }
+    let write packed = Buffer(storage(), 0, 0, 31);
+    let write sink = Buffer(storage(), 0, 0, 17);
+    let write progress: u64 = 99;
+    let limits = archive.Limits.default();
+    let total = wrapping_cast<u64>(size);
+    match (archive.compress_stream<Buffer, Buffer, i32, i32>(
+        write source, write packed, format, limits, write progress)) {
+        Err(_) => { return 19; },
+        Ok(n) => {
+            if (source.pos != size || n == 0 || n != progress || n != wrapping_cast<u64>(packed.length)) { return 20; }
+        },
+    }
+    let encoded_size = progress;
+    source.pos = 0;
+    packed.length = 0;
+    match (archive.compress_stream<Buffer, Buffer, i32, i32>(
+        write source, write packed, format, limits.max_output_bytes(encoded_size), write progress)) {
+        Err(_) => { return 28; },
+        Ok(n) => { if (n != encoded_size || progress != n || n != wrapping_cast<u64>(packed.length)) { return 29; } },
+    }
+    match (archive.decompress_stream<Buffer, Buffer, i32, i32>(
+        write packed, write sink, format, limits.max_output_bytes(total), write progress)) {
+        Err(_) => { return 21; },
+        Ok(n) => {
+            if (n != total || progress != n || packed.pos != packed.length) { return 22; }
+            if (!same(source.bytes.slice()[0..size], sink.bytes.slice()[0..sink.length])) { return 23; }
+        },
+    }
+    if (size != 0) {
+        packed.pos = 0;
+        sink.length = 0;
+        match (archive.decompress_stream<Buffer, Buffer, i32, i32>(
+            write packed, write sink, format, limits.max_output_bytes(total - 1), write progress)) {
+            Ok(_) => { return 24; },
+            Err(e) => {
+                match (e) {
+                    .CodecError(cause) => { if (error_code(cause) != 4) { return 25; } },
+                    _ => { return 26; },
+                }
+            },
+        }
+        if (progress >= total || progress != wrapping_cast<u64>(sink.length)) { return 27; }
+    }
+    source.pos = 0;
+    packed.length = 0;
+    match (archive.compress_stream<Buffer, Buffer, i32, i32>(
+        write source, write packed, format, limits.max_output_bytes(encoded_size - 1), write progress)) {
+        Ok(_) => { return 30; },
+        Err(e) => {
+            match (e) {
+                .CodecError(cause) => { if (error_code(cause) != 4) { return 31; } },
+                _ => { return 32; },
+            }
+        },
+    }
+    if (progress >= encoded_size || progress != wrapping_cast<u64>(packed.length)) { return 33; }
+    return 0;
+}
+
+// Node.js node:zlib.brotliCompressSync, default settings, no custom dictionary.
+// Highly compressed input drains more than one 4128-byte output buffer.
+function external(): bool {
+    let encoded: [u8; 38] = [
+        27,31,28,248,157,9,54,78,168,119,135,189,22,162,146,203,83,32,116,
+        245,6,151,101,105,108,85,202,109,21,2,55,188,255,200,19,0,228,1
+    ];
+    let phrase: [u8; 18] = [84,121,112,101,78,97,116,105,118,101,32,66,114,111,116,108,105,32];
+    let limits = archive.Limits.default();
+    let raw = try archive.decompress(encoded[..], archive.Compression.Brotli,
+        limits.max_output_bytes(7200)) else { return false; };
+    if (raw.len() != 7200) { return false; }
+    for i of 0..7200 {
+        if (raw.slice()[i] != phrase[i % 18]) { return false; }
+    }
+    match (archive.decompress(encoded[..], archive.Compression.Brotli, limits.max_output_bytes(7199))) {
+        Ok(_) => { return false; },
+        Err(e) => { match (e) { .OutputLimit => {}, _ => { return false; }, } },
+    }
+    match (archive.decompress(encoded[..], archive.Compression.Brotli, limits.max_working_bytes(1024))) {
+        Ok(_) => { return false; },
+        Err(e) => { match (e) { .MemoryLimit => {}, _ => { return false; }, } },
+    }
+    match (archive.compress_with_limits(phrase[..], archive.Compression.Brotli, limits.max_working_bytes(16384))) {
+        Ok(_) => { return false; },
+        Err(e) => { match (e) { .MemoryLimit => { return true; }, _ => { return false; }, } },
+    }
+}
+
+function main(): i32 {
+    let format = archive.Compression.Brotli;
+    let write wire: [u8; 64] = [0; 64];
+    let abc: [u8; 7] = [11, 1, 128, 97, 98, 99, 3];
+    for i of 0..7 {
+        wire[i] = abc[i] | 0;
+        wire[i + 7] = abc[i] | 0;
+    }
+    if (!check_frame(format, wire, 7, 0)) { return 34; }
+    if (!check_frame(format, wire, 0, 2)) { return 35; }
+    if (!check_frame(format, wire, 6, 2)) { return 36; }
+    if (!check_frame(format, wire, 8, 1)) { return 37; }
+    if (!check_frame(format, wire, 14, 1)) { return 38; }
+    wire[0] = 255;
+    if (!check_frame(format, wire, 1, 1)) { return 39; }
+    if (!external()) { return 40; }
+    let empty = round_trip(format, 0, 1);
+    if (empty != 0) { return empty; }
+    let small = round_trip(format, 257, 1);
+    if (small != 0) { return small; }
+    let large = round_trip(format, 12289, 4096);
+    if (large != 0) { return large; }
+    print("ok");
+    return 0;
+}

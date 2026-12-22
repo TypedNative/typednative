@@ -1,0 +1,228 @@
+import core.mem;
+import alloc.array as a;
+import alloc.collections as c;
+import alloc.string as s;
+import bridge.Address as Postal;
+import bridge as api;
+import std.json as j;
+import std.toml as t;
+
+@derive(Json, Toml)
+struct Extras { @serde(flatten) data: c.Map<s.String, s.String>? }
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Record {
+    @serde(flatten) extra: Extras?,
+    @serde(alias="legacy") id: i32,
+    @serde(flatten) address: Postal<i32>?,
+}
+
+@derive(FromToml, ToJson)
+struct Transfer {
+    @serde(flatten) payload: api.Incoming<i32>,
+    @serde(flatten) other: c.Map<s.String, i32>?,
+}
+
+@derive(ToJson, ToToml)
+struct Nested<T> { child: T? }
+
+@derive(ToJson, ToToml)
+enum Batch { Rows(a.Array<[Record; 1]>), Empty }
+
+@derive(ToJson, ToToml)
+struct Index { @serde(flatten) entries: c.Map<s.String, Record> }
+
+function omit(read value: Record): bool { return true; }
+
+@derive(ToJson, ToToml)
+struct Hidden { @serde(skip_serializing_if=omit) child: Record, id:i32 }
+
+function collision(): Record {
+    let data = c.Map<s.String, s.String>.new();
+    let key: s.String = "zip";
+    let value: s.String = "reserved by absent address";
+    data.insert(move key, move value);
+    let present: c.Map<s.String, s.String>? = move data;
+    let group: Extras? = Extras(move present);
+    return Record(move group, 1, none);
+}
+
+@derive(ToJson, ToToml)
+struct List { items: a.Array<Record?> }
+
+function list(move item: Record): List {
+    let items = a.Array<Record?>.new();
+    items.push(none);
+    let value: Record? = move item;
+    items.push(move value);
+    return List(move items);
+}
+
+function nested(): i32 {
+    let invalid = list(collision());
+    match (j.encode<List>(invalid)) { Err(.DuplicateKey) => {}, _ => { return 30; } }
+    match (t.encode<List>(invalid)) { Err(.DuplicateKey) => {}, _ => { return 31; } }
+    let valid = list(Record(none, 5, none));
+    let ok_json = try j.encode<List>(valid) else { return 32; };
+    let ok_toml = try t.encode<List>(valid) else { return 33; };
+    let child: Record? = collision();
+    let nested = Nested<Record>(move child);
+    match (j.encode<Nested<Record>>(nested)) { Err(.DuplicateKey) => {}, _ => { return 21; } }
+    match (t.encode<Nested<Record>>(nested)) { Err(.DuplicateKey) => {}, _ => { return 22; } }
+    let rows = a.Array<[Record; 1]>.new();
+    rows.push([collision()]);
+    let batch = Batch.Rows(move rows);
+    match (j.encode<Batch>(batch)) { Err(.DuplicateKey) => {}, _ => { return 23; } }
+    match (t.encode<Batch>(batch)) { Err(.DuplicateKey) => {}, _ => { return 24; } }
+    let entries = c.Map<s.String, Record>.new();
+    let key: s.String = "first";
+    entries.insert(move key, collision());
+    let index = Index(move entries);
+    match (j.encode<Index>(index)) { Err(.DuplicateKey) => {}, _ => { return 25; } }
+    match (t.encode<Index>(index)) { Err(.DuplicateKey) => {}, _ => { return 26; } }
+    let hidden = Hidden(collision(), 1);
+    let text = try j.encode<Hidden>(hidden) else { return 27; };
+    if (!text.as_slice().equals(s.string_view("{\"id\":1}"))) { return 28; }
+    let wire = try t.encode<Hidden>(hidden) else { return 29; };
+    return 0;
+}
+
+// Decode through two optional groups and a regular map. The result owns
+// its entries even after the parsed tree has been released.
+@derive(Json, Toml)
+struct Part { required: i32, @serde(flatten) extras: c.Map<s.String, s.String>? }
+@derive(Json, Toml)
+struct Middle { @serde(flatten) part: Part? }
+@derive(Json, Toml)
+struct Outer { @serde(flatten) child: Middle?, @serde(alias="old") id: i32 }
+@derive(Json, Toml)
+struct Wrap { table: c.Map<s.String, Outer> }
+
+function deep_groups(): i32 {
+    let absent = try j.decode<Outer>("{\"old\":1}") else { return 41; };
+    match (absent.child) { none => {}, some(_) => { return 42; } }
+    match (t.decode<Outer>("old=2\nx='foo'")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("required"))) { return 43; } },
+        _ => { return 44; },
+    }
+    let ok = try t.decode<Wrap>("[table.first]\nold=2\nrequired=3\nx='foo'\n[table.second]\nid=4") else { return 45; };
+    let enc = try j.encode<Wrap>(ok) else { return 46; };
+    let back = try j.decode_slice<Wrap>(enc.as_slice()) else { return 47; };
+    let doc = try t.encode<Wrap>(back) else { return 48; };
+    let data = c.Map<s.String, s.String>.new();
+    let key: s.String = "old";
+    let val: s.String = "x";
+    data.insert(move key, move val);
+    let present: c.Map<s.String, s.String>? = move data;
+    let group: Part? = Part(0, move present);
+    let child: Middle? = Middle(move group);
+    let table = c.Map<s.String, Outer>.new();
+    let tag: s.String = "row";
+    table.insert(move tag, Outer(move child, 1));
+    let invalid = Wrap(move table);
+    match (t.encode<Wrap>(invalid)) { Err(.DuplicateKey) => {}, _ => { return 49; } }
+    match (j.encode<Wrap>(invalid)) { Err(.DuplicateKey) => {}, _ => { return 50; } }
+    return 0;
+}
+
+@derive(FromJson, FromToml)
+struct Only { @serde(flatten) address: Postal<i32>? }
+
+@derive(FromJson, FromToml)
+@serde(deny_unknown_fields)
+struct StrictOnly { @serde(flatten) extras: Extras? }
+
+@derive(FromJson, FromToml)
+struct Envelope<T> { child: T }
+
+function check_shape(): i32 {
+    match (j.decode<Only>("[]")) {
+        Err(.Conversion(e)) => { match (e.cause) { .ExpectedObject => {}, _ => { return 51; } } },
+        _ => { return 52; },
+    }
+    match (j.decode<StrictOnly>("42")) {
+        Err(.Conversion(e)) => { match (e.cause) { .ExpectedObject => {}, _ => { return 53; } } },
+        _ => { return 54; },
+    }
+    match (j.decode<Envelope<Only>>("{\"child\":false}")) {
+        Err(.Conversion(e)) => {
+            if (!e.path.as_slice().equals(s.string_view("child"))) { return 55; }
+            match (e.cause) { .ExpectedObject => {}, _ => { return 56; } }
+        },
+        _ => { return 57; },
+    }
+    match (t.decode<Envelope<Only>>("child=42")) {
+        Err(.Conversion(e)) => {
+            if (!e.path.as_slice().equals(s.string_view("child"))) { return 58; }
+            match (e.cause) { .ExpectedTable => {}, _ => { return 59; } }
+        },
+        _ => { return 60; },
+    }
+    match (t.decode<Envelope<StrictOnly>>("child=[]")) {
+        Err(.Conversion(e)) => {
+            if (!e.path.as_slice().equals(s.string_view("child"))) { return 61; }
+            match (e.cause) { .ExpectedTable => {}, _ => { return 62; } }
+        },
+        _ => { return 63; },
+    }
+    let a = try j.decode<Only>("{}") else { return 64; };
+    let b = try t.decode<Envelope<StrictOnly>>("[child]") else { return 65; };
+    let c1 = try j.decode<StrictOnly>("{\"label\":\"ok\"}") else { return 66; };
+    match (a.address) { some(_) => { return 67; }, none => {} }
+    match (b.child.extras) { some(_) => { return 68; }, none => {} }
+    match (c1.extras) { none => { return 69; }, some(_) => {} }
+    return 0;
+}
+
+function exercise(): i32 {
+    let shape = check_shape();
+    if (shape != 0) { return shape; }
+    let groups = deep_groups();
+    if (groups != 0) { return groups; }
+    let rc = nested();
+    if (rc != 0) { return rc; }
+    let data: c.Map<s.String, s.String>? = c.Map<s.String, s.String>.new();
+    let empty = Extras(move data);
+    let raw = try j.encode<Extras>(empty) else { return 34; };
+    if (!raw.as_slice().equals(s.string_view("{}"))) { return 35; }
+    let none_left = try j.decode_slice<Extras>(raw.as_slice()) else { return 36; };
+    match (none_left.data) { none => {}, some(_) => { return 37; } }
+    let absent = try j.decode<Record>("{\"legacy\":1}") else { return 1; };
+    match (absent.extra) { none => {}, some(_) => { return 2; } }
+    let missing = try t.decode<Transfer>("old=1") else { return 3; };
+    match (missing.other) { none => {}, some(_) => { return 4; } }
+    let small = try j.encode<Transfer>(missing) else { return 5; };
+    if (!small.as_slice().equals(s.string_view("{\"count\":1}"))) { return 6; }
+    let full = try t.decode<Record>("id=3\nzip=7\ncity='abc'\nother='x'") else { return 7; };
+    let text = try j.encode<Record>(full) else { return 8; };
+    let back = try j.decode_slice<Record>(text.as_slice()) else { return 9; };
+    match (back.extra) {
+        some(group) => { match (group.data) {
+            some(data) => { if (data.len() != 1) { return 10; } },
+            none => { return 11; },
+        } },
+        none => { return 12; },
+    }
+    let wire = try t.encode<Record>(back) else { return 13; };
+    let again = try t.decode_slice<Record>(wire.as_slice()) else { return 14; };
+    if (again.id != 3) { return 15; }
+    match (j.decode<Record>("{\"id\":2,\"x\":\"owned\",\"x\":\"again\"}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("x"))) { return 16; } },
+        _ => { return 17; },
+    }
+    match (t.decode<Record>("id=1\nx='first'\ny=3")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("y"))) { return 18; } },
+        _ => { return 19; },
+    }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

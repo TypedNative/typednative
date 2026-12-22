@@ -1,0 +1,29 @@
+//@ compile-fail
+// BLK-3 slice 3 (Phase 41 rev 15): two accessors on the SAME path still conflict - the second
+// binding is a second write on `row.vel` while the first place is live.
+struct Vel {
+    x: i32,
+}
+
+struct Row {
+    vel: Ptr<Vel>,
+}
+
+extension Row {
+    trusted function first(write self.vel): write Vel {
+        return place(self.vel);
+    }
+
+    trusted function second(write self.vel): write Vel {
+        return place(self.vel);
+    }
+}
+
+trusted function main(): void {
+    let write v = Vel(1);
+    let write row = Row(Ptr<Vel>.from_address(address_of(v)));
+    let write a = row.first(); //~ ERROR E1102
+    let write b = row.second(); //~ ERROR E1101
+    a.x = 2;
+    b.x = 3;
+}

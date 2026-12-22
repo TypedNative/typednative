@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4209
+build input schema = file("protocol.json");
+
+function main(): void {}

@@ -1,0 +1,24 @@
+//@ compile-fail
+// Phase 28 (E2510): a `read` parameter does not own its value. Moving it out, here into a
+// `let`, would leave two owners of one value with a destruction obligation. The fix is a
+// copy of the value (for a `string` field, `clone`) or a binding that owns it.
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function take(read h: Handle): void {
+    let owned = h; //~ ERROR E2510
+    print(owned.id);
+}
+
+function main(): void {
+    take(Handle(1));
+}

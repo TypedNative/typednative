@@ -1,0 +1,13 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E1101
+import core.task;
+struct Value { n: i32 }
+struct Box { task: task.Task<i32> }
+async function work(write v: Value): i32 { return v.n; }
+function main(): void {
+    let v = Value { n: 1 };
+    let box = Box(work(write v));
+    println(v.n);
+    println(await box.task);
+}

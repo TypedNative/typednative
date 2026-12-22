@@ -1,0 +1,41 @@
+//@ run-pass
+
+import std.math;
+
+@repr(row_major) struct Uniforms { m: mat<f32, 2, 3>, }
+
+function source(): mat2 {
+    print("M");
+    return mat2(1.0);
+}
+
+function main(): void {
+    println(math.approx_equal(source(), mat2(1.0)));
+    let write near = mat4(1.0);
+    near[3][3] = 1.0 + math.F32_EPSILON;
+    println(math.approx_equal(mat4(1.0), near));
+    println(!math.approx_equal(near, mat4(1.0), math.tolerance()));
+    let a = mat<f32, 2, 3>(0.0, 2.0, 3.0, 4.0, 5.0, 100.0);
+    let b = Uniforms(mat<f32, 2, 3>(0.125, 2.0, 3.0, 4.0, 5.0, 99.0));
+    let abs_only = math.tolerance().absolute(0.125);
+    let rel_only = math.tolerance().relative(0.01);
+    let both = abs_only.relative(0.01);
+    println(!math.approx_equal(a, b.m, abs_only) && !math.approx_equal(a, b.m, rel_only));
+    println(math.approx_equal(a, b.m, both) && math.approx_equal(b.m, a, both));
+    println(math.approx_equal(transpose(a), transpose(b.m), both));
+    println(!math.approx_equal(a, b.m, both.relative(0.009)));
+    println(!math.approx_equal(a, b.m, both.absolute(0.124)));
+    let inf = math.F64_MAX * 2.0;
+    let x = mat<f64, 3, 2>(0.0, -inf, 1.0, 2.0, 3.0, inf);
+    let write y = mat<f64, 3, 2>(-0.0, -inf, 1.0, 2.0, 3.0, inf);
+    println(math.approx_equal(x, y));
+    y[1][2] = -inf;
+    println(!math.approx_equal(x, y, both));
+    y[1][2] = inf - inf;
+    println(!math.approx_equal(y, y) && !math.approx_equal(y, y, both));
+    println(!math.approx_equal(x, x, both.relative(-1.0)));
+    println(!math.approx_equal(x, x, both.absolute(inf)));
+    let p = mat<f64, 2, 2>(1.0, 2.0, 3.0, 4.0);
+    let q = mat<f64, 2, 2>(1.0000000001, 2.0, 3.0, 4.0);
+    println(!math.approx_equal(p, q) && math.approx_equal(p, q, both));
+}

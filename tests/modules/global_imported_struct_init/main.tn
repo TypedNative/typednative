@@ -1,0 +1,20 @@
+//@ run-pass
+// An imported struct is a type like any other in program storage: its fields
+// are collected in the *defining* module's item order, so a global here must
+// ask for them on demand instead of folding an aggregate with no elements.
+import shapes.Pair;
+import shapes.Outer;
+import shapes.SCALE;
+
+let nested: Outer = Outer(Pair(1.0, 2.0), Pair(3.0, 4.0), SCALE);
+let flat: Pair = Pair(7.0, 8.0);
+
+function main(): void {
+    print(nested.first.x);
+    print(" ");
+    print(nested.second.y);
+    print(" ");
+    print(nested.scale);
+    print(" ");
+    print(flat.x);
+}

@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 55 \u00a72.2: a predicate over a written declaration is decided before the
+// blocks contribute anything. A struct with a destructor is not `Copyable` and
+// needs a drop, so the second arm is the one that holds.
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+when (Handle.Copyable) {
+    function kind(): i32 {
+        return 1;
+    }
+} else when (Handle.NeedsDrop) {
+    function kind(): i32 {
+        return 2;
+    }
+} else {
+    function kind(): i32 {
+        return 3;
+    }
+}
+
+function main(): void {
+    println(kind());
+}

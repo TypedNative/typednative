@@ -1,0 +1,28 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// A15-02: a small escaping `Heap + Owned` aggregate with a pointer field is a
+// descriptor-less GC block; the collector scans its string pointer
+// conservatively, so it survives the churn.
+struct Named {
+    s: string,
+}
+
+function mk(i: i32): string {
+    return `m${i}`;
+}
+
+function make(): Named {
+    let n = Named("");
+    n.s = mk(1);
+    let i = 0;
+    while (i < 400) {
+        let junk = `z${i}`;
+        i = i + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    let q = make();
+    print(q.s);
+}

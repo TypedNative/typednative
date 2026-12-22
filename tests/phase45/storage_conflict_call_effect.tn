@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4506
+// Phase 45 increment 10 (G12): a callee whose derived summary carries
+// `Write(StorageId)` conflicts with the caller's active `read` access over
+// the same storage (design §18's `increment` example; frozen decision 7 —
+// summaries are derived from bodies, never declared).
+
+let counter: i32 = 0;
+
+function bump(): void {
+    counter += 1;
+}
+
+function main(): void {
+    let read h = counter;
+    bump();
+    print(h);
+}

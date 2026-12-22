@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.4: `@opaque` is valid only on a `@repr(C)` fieldless record.
+
+@opaque
+struct MissingRepr { }
+
+function main(): void {}

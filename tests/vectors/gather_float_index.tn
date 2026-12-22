@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3003
+// Phase 34: `gather` indices are integer lanes. A float index vector used to be
+// accepted and then break codegen (E0803).
+
+function main(): void {
+    let xs = [10, 20, 30, 40];
+    let g = gather(xs, simd(1.5, 2.5));
+    print(g[0]);
+}

@@ -1,0 +1,14 @@
+export function build(b: build.Context): void {
+    // One package, one library module (`src/ecs.tn`) and one executable per
+    // benchmark, so the harness times a process that does exactly that work.
+    b.executable("churn", b.source("src/bench_churn.tn"));
+    b.executable("insert_entities", b.source("src/bench_insert.tn"));
+    b.executable("query_position", b.source("src/bench_query_position.tn"));
+    b.executable("query_position_velocity", b.source("src/bench_query_pv.tn"));
+    b.executable("query_position_velocity_player", b.source("src/bench_query_pvp.tn"));
+    b.executable("build_plan", b.source("src/bench_plan.tn"));
+    b.executable("query_mut_place", b.source("src/bench_mutate_place.tn"));
+    b.executable("query_mut_copy", b.source("src/bench_mutate_copy.tn"));
+    b.executable("transform_place", b.source("src/bench_transform_place.tn"));
+    b.executable("transform_copy", b.source("src/bench_transform_copy.tn"));
+}

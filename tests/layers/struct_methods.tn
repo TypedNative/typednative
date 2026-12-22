@@ -1,0 +1,57 @@
+//@ run-pass
+// S21 (Phase 24 §5.5): a `struct` body declares fields **and** `function`
+// members, exactly like a `class` body. The members are the type's own methods,
+// registered as an anonymous `extension StructName` would be: a `self` receiver
+// makes an instance method, no receiver makes an associated function
+// (`Name.make(args)`).
+struct Point {
+    x: i32,
+    y: i32,
+
+    function sum(read self): i32 {
+        return self.x + self.y;
+    }
+
+    function origin(): Point {
+        return Point { x: 0, y: 0 };
+    }
+}
+
+struct Counter {
+    n: i32,
+
+    function bump(write self): void {
+        self.n = self.n + 1;
+    }
+
+    // A method may call a sibling method.
+    function bump_twice(write self): void {
+        self.bump();
+        self.bump();
+    }
+
+    function value(read self): i32 {
+        return self.n;
+    }
+}
+
+// A generic struct's body methods see the struct's parameters (`Self` = `Box<T>`).
+struct Box<T> {
+    v: T,
+
+    function get(read self): T {
+        return self.v;
+    }
+}
+
+function main(): void {
+    let p = Point { x: 1, y: 2 };
+    println(p.sum());
+    let o = Point.origin();
+    println(o.sum());
+    let c = Counter { n: 0 };
+    c.bump_twice();
+    println(c.value());
+    let b: Box<i32> = Box { v: 4 };
+    println(b.get());
+}

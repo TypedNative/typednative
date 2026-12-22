@@ -1,0 +1,18 @@
+//@ run-pass
+// A struct with an owned `string` field: the field buffer is owned by the
+// struct and is recursively dropped (Phase 16).
+
+struct User {
+    name: string,
+}
+
+function make(n: i32): User {
+    return User(`u=${n}`);
+}
+
+function main(): void {
+    let u = make(7);
+    print(u.name);
+    let v = User(`v=${1}`);
+    print(v.name);
+}

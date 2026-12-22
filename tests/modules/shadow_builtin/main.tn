@@ -1,0 +1,10 @@
+//@ run-pass
+//~ WARN W4302
+// A43-05 / phase-43 rev 10: an import binding named after a built-in type is
+// legal but ambiguous - the module wins in expression position - so it warns
+// and stays bound.
+import helper as i32;
+
+function main(): void {
+    print(i32.value());
+}

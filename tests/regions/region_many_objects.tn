@@ -1,0 +1,15 @@
+//@ run-pass
+// A21-06: many arena allocations are freed as a unit when the region exits.
+
+function main(): void {
+    let total = 0;
+    region {
+        let i = 0;
+        while (i < 1000) {
+            let s = `x${i}`;
+            total = total + s.len();
+            i = i + 1;
+        }
+    }
+    print(total);
+}

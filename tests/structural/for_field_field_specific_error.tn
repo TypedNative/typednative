@@ -1,0 +1,14 @@
+//@ compile-fail
+// C7 (phase 55 §2.1 item 7): a diagnostic produced while checking one iteration
+// identifies that iteration's field. Only the `name` field fails, so the error is
+// reported once, with the note `in field `name``.
+struct Row { n: i32, name: string }
+
+function main(): void {
+    let r = Row(1, "a");
+    let total: i64 = 0;
+    for field f of Row.Fields {
+        total = total + r.(f); //~ ERROR E0301
+    }
+    println(total);
+}

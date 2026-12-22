@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0313
+// Phase 3 rev 5 / Phases 7+8 rev 4 (G01): concrete composites with
+// stringable components now interpolate; a component without a textual
+// form (here: an enum) still makes the whole value non-stringable.
+enum Color {
+    Red,
+    Green,
+}
+
+struct Pen {
+    color: Color,
+    n: i32,
+}
+
+function main(): void {
+    let p = Pen(Color.Red, 1);
+    print(`p = ${p}`);
+    print(` bare = ${Color.Green}`);
+}

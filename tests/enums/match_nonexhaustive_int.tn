@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0311
+// A46-01: an integer scrutinee has no enumerable coverage, so a `match` must
+// carry a `_`/binding fallback (or an `else` arm).
+
+function classify(read x: i32): i32 {
+    match (x) {
+        0 => { return 100; },
+        1 => { return 200; },
+    }
+    return 0;
+}
+
+function main(): void {
+    print(classify(0));
+}

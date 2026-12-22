@@ -1,0 +1,438 @@
+// SPEC-GAP: regional formatter defaults are documented in manual 9.
+export enum Style { Long, Short, Narrow }
+export enum RelativeUnit { Year, Quarter, Month, Week, Day, Hour, Minute, Second }
+export enum RelativeNumeric { Always, Auto }
+
+// Each row is immutable, valid UTF-8. Only ASCII delimiters split the row.
+// Whole literal spans are copied, including non-breaking and narrow spaces.
+function append_pattern(write out: text.String, read row: string, index: usize, read digits: text.StringSlice): bool {
+    let data = text.string_view(row);
+    let bytes = data.as_bytes();
+    let start: usize = 0;
+    let cell: usize = 0;
+    while (cell < index && start < bytes.len()) {
+        if (bytes[start] == 124) { cell = cell + 1; }
+        start = start + 1;
+    }
+    let i = start;
+    let first = start;
+    while (i < bytes.len() && bytes[i] != 124) {
+        if (bytes[i] == 35) {
+            append_literal(write out, data, start, i);
+            out.push_str(digits);
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    append_literal(write out, data, start, i);
+    return i != first;
+}
+
+function append_literal(write out: text.String, read data: text.StringSlice, start: usize, end: usize): void {
+    if (start == end) { return; }
+    let span = try data.slice(start, end) else { allocator.abort_fatal(); return; };
+    out.push_str(span);
+}
+
+function relative_index(unit: RelativeUnit): usize {
+    match (unit) {
+        .Year => { return 0; },
+        .Quarter => { return 1; },
+        .Month => { return 2; },
+        .Week => { return 3; },
+        .Day => { return 4; },
+        .Hour => { return 5; },
+        .Minute => { return 6; },
+        .Second => { return 7; },
+    }
+}
+
+// The seven presets need only the integer's final six digits, whether it
+// exceeds six digits, and whether the displayed fraction is nonzero.
+function cardinal(region: Format, integer: u64, fraction: bool): PluralCategory {
+    match (region) {
+        .PtBR => { if (integer < 2) { return .One; } },
+        .FrFR => { if (integer < 2) { return .One; } },
+        _ => { if (integer == 1 && !fraction) { return .One; } },
+    }
+    if (!fraction && integer > 0 && integer % 1000000 == 0) {
+        match (region) {
+            .PtBR => { return .Many; },
+            .PtPT => { return .Many; },
+            .EsES => { return .Many; },
+            .FrFR => { return .Many; },
+            _ => {},
+        }
+    }
+    return .Other;
+}
+
+function ordinal(region: Format, integer: u64, fraction: bool): PluralCategory {
+    if (fraction) { return .Other; }
+    match (region) {
+        .FrFR => {
+            if (integer == 1) { return .One; }
+            return .Other;
+        },
+        .EnUS => {},
+        .EnGB => {},
+        _ => { return .Other; },
+    }
+    let last_two = integer % 100;
+    if (last_two >= 11 && last_two <= 13) { return .Other; }
+    let last = integer % 10;
+    if (last == 1) { return .One; }
+    if (last == 2) { return .Two; }
+    if (last == 3) { return .Few; }
+    return .Other;
+}
+
+function category(region: Format, mode: PluralType, integer: u64, fraction: bool): PluralCategory {
+    match (mode) {
+        .Cardinal => { return cardinal(region, integer, fraction); },
+        .Ordinal => { return ordinal(region, integer, fraction); },
+    }
+}
+
+// Derive agreement from the actual displayed magnitude, including rounding.
+// Grouping bytes, signs and non-ASCII space separators contribute no digits.
+function displayed_category(read region: Locale, mode: PluralType, read shown: text.StringSlice): PluralCategory {
+    let bytes = shown.as_bytes();
+    let radix = dt.text_byte(symbols(region).radix, 0);
+    let integer: u64 = 0;
+    let fraction = false;
+    for i of 0..bytes.len() {
+        let b = bytes[i];
+        if (b == radix) {
+            fraction = true;
+            break;
+        }
+        if (b >= 48 && b <= 57) {
+            integer = integer * 10 + wrapping_cast<u64>(b - 48);
+            if (integer >= 1000000) { integer = 1000000 + integer % 1000000; }
+        }
+    }
+    return category(region.style, mode, integer, fraction);
+}
+
+function singular(read region: Locale, read shown: text.StringSlice): bool {
+    match (displayed_category(region, .Cardinal, shown)) {
+        .One => { return true; },
+        _ => { return false; },
+    }
+}
+
+@trusted_access
+export struct RelativeTimeFormat {
+    region: Locale,
+    width: Style,
+    mode: RelativeNumeric,
+
+    function style(read self, width: Style): RelativeTimeFormat {
+        return RelativeTimeFormat(self.region, width, self.mode);
+    }
+
+    function numeric(read self, mode: RelativeNumeric): RelativeTimeFormat {
+        return RelativeTimeFormat(self.region, self.width, mode);
+    }
+
+    function format(read self, value: f64, unit: RelativeUnit): Result<text.String, FormatError> {
+        if (value - value != 0.0) { return Err(FormatError.NonFinite); }
+        let row = relative_data(self.region.style, self.width);
+        let offset = relative_index(unit) * 9;
+        let out = text.String.with_capacity(32);
+        match (self.mode) {
+            .Auto => {
+                let special: usize = 5;
+                if (value == -2.0) { special = 0; }
+                if (value == -1.0) { special = 1; }
+                if (value == 0.0) { special = 2; }
+                if (value == 1.0) { special = 3; }
+                if (value == 2.0) { special = 4; }
+                if (special < 5 && append_pattern(write out, row, offset + special, text.string_view(""))) {
+                    return Ok(out);
+                }
+            },
+            .Always => {},
+        }
+        let past = value < 0.0 || (value == 0.0 && 1.0 / value < 0.0);
+        let magnitude = value;
+        if (past) { magnitude = value * -1.0; }
+        let n = try self.region.number(magnitude) else (let e) { return Err(e); };
+        let index = offset + 5;
+        if (!past) { index = index + 2; }
+        if (!singular(self.region, n.as_slice())) { index = index + 1; }
+        append_pattern(write out, row, index, n.as_slice());
+        return Ok(out);
+    }
+}
+
+export enum DurationStyle { Long, Short, Narrow, Digital }
+export enum CalendarUnit { Year, Month, Week }
+
+// A fixed elapsed time has no calendar origin. Keep calendar units explicit
+// and never infer a month or year from an arbitrary number of days.
+@trusted_access
+export struct DurationParts {
+    components: [u64; 10],
+    minus: bool,
+
+    function with_unit(move self, unit: CalendarUnit, count: u64): DurationParts {
+        match (unit) {
+            .Year => { self.components[0] = count; },
+            .Month => { self.components[1] = count; },
+            .Week => { self.components[2] = count; },
+        }
+        return self;
+    }
+
+    function negative(move self): DurationParts {
+        self.minus = true;
+        return self;
+    }
+}
+
+export function duration_parts(read value: time.Duration): DurationParts {
+    let n = value.as_nanos();
+    let parts: [u64; 10] = [0; 10];
+    parts[3] = n / 86400000000000;
+    parts[4] = n / 3600000000000 % 24;
+    parts[5] = n / 60000000000 % 60;
+    parts[6] = n / 1000000000 % 60;
+    parts[7] = n / 1000000 % 1000;
+    parts[8] = n / 1000 % 1000;
+    parts[9] = n % 1000;
+    return DurationParts(parts, false);
+}
+
+function append_separator(write out: text.String, read row: string, index: usize, count: usize): void {
+    if (index == 0) { return; }
+    let cell: usize = 2;
+    if (count == 2) { cell = 0; }
+    else if (index == 1) { cell = 1; }
+    else if (index + 1 == count) { cell = 3; }
+    append_pattern(write out, row, cell, text.string_view(""));
+}
+
+function digital_clock(write out: text.String, read region: Locale, read parts: DurationParts): void {
+    let values = parts.components;
+    dt.push_number(write out, wrapping_cast<i64>(values[4]), 1);
+    dt.push_text(write out, ":");
+    dt.push_number(write out, wrapping_cast<i64>(values[5]), 2);
+    dt.push_text(write out, ":");
+    dt.push_number(write out, wrapping_cast<i64>(values[6]), 2);
+    let fraction = values[7] * 1000000 + values[8] * 1000 + values[9];
+    if (fraction == 0) { return; }
+    let places: i64 = 9;
+    while (fraction % 10 == 0) {
+        places = places - 1;
+        fraction = fraction / 10;
+    }
+    dt.push_text(write out, symbols(region).radix);
+    dt.push_number(write out, wrapping_cast<i64>(fraction), places);
+}
+
+@trusted_access
+export struct DurationFormat {
+    region: Locale,
+    display: DurationStyle,
+
+    function style(read self, display: DurationStyle): DurationFormat {
+        return DurationFormat(self.region, display);
+    }
+
+    function format(read self, read value: time.Duration): text.String {
+        return self.format_parts(duration_parts(value));
+    }
+
+    function format_parts(read self, read value: DurationParts): text.String {
+        let width: Style = .Short;
+        let limit: usize = 10;
+        let count: usize = 0;
+        match (self.display) {
+            .Long => { width = .Long; },
+            .Short => {},
+            .Narrow => { width = .Narrow; },
+            .Digital => { limit = 4; count = 1; },
+        }
+        for i of 0..limit {
+            if (value.components[i] != 0) { count = count + 1; }
+        }
+        let patterns = duration_data(self.region.style, width);
+        let separators = unit_data(self.region.style, width);
+        let out = text.String.with_capacity(48);
+        if (value.minus) { dt.push_text(write out, "-"); }
+        let index: usize = 0;
+        for i of 0..limit {
+            let n = value.components[i];
+            if (n == 0 && (count != 0 || i != 6)) { continue; }
+            append_separator(write out, separators, index, count);
+            let digits = self.region.unsigned(n);
+            let cell = 2 * i;
+            if (!singular(self.region, digits.as_slice())) { cell = cell + 1; }
+            append_pattern(write out, patterns, cell, digits.as_slice());
+            index = index + 1;
+        }
+        if (limit == 4) {
+            append_separator(write out, separators, index, count);
+            digital_clock(write out, self.region, value);
+        }
+        return out;
+    }
+}
+
+export enum ListType { Conjunction, Disjunction, Unit }
+
+function list_separators(read region: Locale, width: Style, kind: ListType): string {
+    match (kind) {
+        .Conjunction => { return and_data(region.style, width); },
+        .Disjunction => { return or_data(region.style, width); },
+        .Unit => { return unit_data(region.style, width); },
+    }
+}
+
+// Spanish y/e and o/u depend on the sound at the start of the last item.
+// Match only the familiar written prefixes, including silent h and numbers.
+function spanish_join(kind: ListType, width: Style, count: usize, read last: text.StringSlice): string {
+    match (kind) {
+        .Unit => {
+            match (width) {
+                .Narrow => { return ""; },
+                .Short => { if (count > 2) { return ""; } },
+                .Long => {},
+            }
+            return spanish_join(.Conjunction, width, count, last);
+        },
+        _ => {},
+    }
+    let b = last.as_bytes();
+    if (b.len() == 0) { return ""; }
+    let at: usize = 0;
+    if ((b[0] | 32) == 104) { at = 1; }
+    if (at >= b.len()) { return ""; }
+    let first = b[at] | 32;
+    match (kind) {
+        .Conjunction => {
+            if (first == 105) {
+                if (at == 1 && at + 1 < b.len()) {
+                    let next = b[at + 1] | 32;
+                    if (next == 97 || next == 101) { return ""; }
+                }
+                return " e ";
+            }
+        },
+        .Disjunction => {
+            if (first == 111 || b[0] == 56) { return " u "; }
+            if (b.len() >= 2 && b[0] == 49 && b[1] == 49 && (b.len() == 2 || b[2] == 32)) {
+                return " u ";
+            }
+        },
+        .Unit => {},
+    }
+    return "";
+}
+
+function append_item(read fmt: ListFormat, write out: text.String, read row: string, read item: text.StringSlice, i: usize, count: usize): void {
+    let join = "";
+    if (i > 0 && i + 1 == count) {
+        match (fmt.region.style) {
+            .EsES => { join = spanish_join(fmt.mode, fmt.width, count, item); },
+            _ => {},
+        }
+    }
+    if (join == "") { append_separator(write out, row, i, count); }
+    else { dt.push_text(write out, join); }
+    out.push_str(item);
+}
+
+@trusted_access
+export struct ListFormat {
+    region: Locale,
+    width: Style,
+    mode: ListType,
+
+    function style(read self, width: Style): ListFormat {
+        return ListFormat(self.region, width, self.mode);
+    }
+
+    function kind(read self, mode: ListType): ListFormat {
+        return ListFormat(self.region, self.width, mode);
+    }
+
+    function format(read self, read items: [string]): text.String {
+        let row = list_separators(self.region, self.width, self.mode);
+        let out = text.String.new();
+        for i of 0..items.len() {
+            append_item(self, write out, row, text.string_view(items[i]), i, items.len());
+        }
+        return out;
+    }
+
+    function format_array(read self, read values: arrays.Array<string>): text.String {
+        let items = values.slice();
+        let row = list_separators(self.region, self.width, self.mode);
+        let out = text.String.new();
+        for i of 0..items.len() {
+            append_item(self, write out, row, text.string_view(items[i]), i, items.len());
+        }
+        return out;
+    }
+
+    function format_strings(read self, read values: arrays.Array<text.String>): text.String {
+        let items = values.slice();
+        let row = list_separators(self.region, self.width, self.mode);
+        let out = text.String.new();
+        for i of 0..items.len() {
+            append_item(self, write out, row, items[i].as_slice(), i, items.len());
+        }
+        return out;
+    }
+}
+
+export enum PluralType { Cardinal, Ordinal }
+export enum PluralCategory { Zero, One, Two, Few, Many, Other }
+
+@trusted_access
+export struct PluralRules {
+    region: Locale,
+    mode: PluralType,
+
+    function kind(read self, mode: PluralType): PluralRules {
+        return PluralRules(self.region, mode);
+    }
+
+    function select(read self, value: f64): PluralCategory {
+        if (value - value != 0.0) { return .Other; }
+        let shown = try self.region.number(value) else {
+            // Finite f64, precision 3: the fixed conversion buffer always fits.
+            allocator.abort_fatal();
+            return .Other;
+        };
+        return displayed_category(self.region, self.mode, shown.as_slice());
+    }
+
+    function select_unsigned(read self, value: u64): PluralCategory {
+        return category(self.region.style, self.mode, value, false);
+    }
+
+    function select_integer(read self, value: i64): PluralCategory {
+        if (value < 0) { return self.select_unsigned(wrapping_cast<u64>(0 - (value + 1)) + 1); }
+        return self.select_unsigned(wrapping_cast<u64>(value));
+    }
+
+    function select_range(read self, start: f64, end: f64): PluralCategory {
+        if (start - start != 0.0 || end - end != 0.0) { return .Other; }
+        match (self.select(end)) { .One => {}, _ => { return .Other; } }
+        let first = self.select(start);
+        match (self.region.style) {
+            .DeDE => {
+                match (first) { .Other => { return .One; }, _ => { return .Other; } }
+            },
+            .FrFR => {},
+            .PtBR => {},
+            .PtPT => {},
+            _ => { return .Other; },
+        }
+        match (first) { .One => { return .One; }, _ => { return .Other; } }
+    }
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (rev 9): a value above the 64 KiB frame bound is promoted
+// to Heap + Owned. The local is the owner: its drop point releases the value and
+// the block itself, so the allocation is deterministic and legal. The level-1
+// emitted-code assertion pins the `tn_alloc`/`tn_dealloc` pair.
+struct Big {
+    data: [u64; 10000],
+}
+
+function main(): void {
+    let b = Big([0; 10000]);
+    print(b.data.len());
+}

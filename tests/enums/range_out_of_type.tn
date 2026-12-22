@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0314
+// Phase 46 rev 19: a range bound is range-checked against the integer scrutinee
+// type, as a literal pattern is (`300` does not fit `i8`).
+
+function probe(read x: i8): void {
+    match (x) {
+        0..300 => { print(1); },
+        _ => { print(0); },
+    }
+}
+
+function main(): void {
+    probe(1);
+}

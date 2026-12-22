@@ -1,0 +1,177 @@
+// Options are copied into each buffered request. Raw builders keep wire semantics.
+export struct RequestOptions {
+    redirects: usize,
+    retries: usize,
+    backoff: time.Duration,
+    decode: bool,
+}
+
+@trusted_access
+internal struct FollowState {
+    initial: arrays.Array<Url>,
+    chain: RedirectChain,
+    left: usize,
+    delay: u64,
+    pause: u64,
+}
+
+internal function start_follow(write request: RequestBuilder, cross: bool): FollowState {
+    let options = request.options;
+    if (options.decode && !contains_header(request.fields, "Accept-Encoding") && !contains_header(request.fields, "Range")) {
+        request.fields.push(Header("Accept-Encoding", "gzip, deflate"));
+    }
+    let chain = RedirectChain(arrays.Array<Url>.new(), RedirectPolicy(options.redirects, cross), true);
+    return FollowState(arrays.Array<Url>.new(), move chain, options.retries, options.backoff.as_nanos(), 0);
+}
+
+function contains_header(read fields: arrays.Array<Header>, name: string): bool {
+    for field of fields.slice() {
+        if (header_name_equals(strings.string_view(field.name).as_bytes(), strings.string_view(name).as_bytes())) { return true; }
+    }
+    return false;
+}
+
+internal function schedule_retry(write state: FollowState, read request: RequestBuilder): bool {
+    if (state.left == 0) { return false; }
+    let method = strings.string_view(request.method);
+    if (!method.equals(strings.string_view("GET")) && !method.equals(strings.string_view("PUT"))
+        && !method.equals(strings.string_view("DELETE")) && !method.equals(strings.string_view("HEAD"))
+        && !method.equals(strings.string_view("OPTIONS"))) { return false; }
+    state.left = state.left - 1;
+    state.pause = state.delay;
+    if (state.delay <= 15000000000) { state.delay = state.delay * 2; }
+    else { state.delay = 30000000000; }
+    return true;
+}
+
+internal function transient_network(read error: net.NetError): bool {
+    match (error) {
+        .ConnectionReset => { return true; },
+        .ConnectionAborted => { return true; },
+        .ConnectionRefused => { return true; },
+        .NotConnected => { return true; },
+        _ => { return false; },
+    }
+}
+
+internal function retry_failure<E>(write state: FollowState, read request: RequestBuilder, read error: SendError<E>): bool {
+    match (error) {
+        .Network(err) => { if (!transient_network(err)) { return false; } },
+        .Http(.Transport(err)) => { if (!transient_network(err)) { return false; } },
+        _ => { return false; },
+    }
+    return schedule_retry(write state, request);
+}
+
+internal function follow_response<E>(write state: FollowState, write request: RequestBuilder, status: i64,
+        read fields: HeaderFields, upgrade: bool): Result<bool, SendError<E>> {
+    state.pause = 0;
+    if (status == 407) { return Ok(retry_proxy(write request, fields)); }
+    if (status == 408 || status == 502 || status == 503 || status == 504) {
+        // Do not retry earlier than a server-specified Retry-After.
+        if (let some(index) = fields.find_from("Retry-After", 0)) { return Ok(false); }
+        return Ok(schedule_retry(write state, request));
+    }
+    if (!redirect_status(status) || request.options.redirects == 0) { return Ok(false); }
+    if (state.initial.len() == 0) {
+        let url = try Url.parse_view(request.target.as_slice()) else { return Err(SendError.InvalidRequest); };
+        state.initial.push(move url);
+    }
+    let read initial = state.initial.slice()[0];
+    let followed = try advance_location<u8>(write state.chain, initial, fields, upgrade)
+        else (let err) { return Err(SendError.Redirect(err)); };
+    if (!followed) { return Ok(false); }
+    let read next = redirect_url(state.chain, initial);
+    let method = strings.string_view(request.method);
+    let rewrite = (status == 303 && !method.equals(strings.string_view("HEAD")))
+        || ((status == 301 || status == 302) && method.equals(strings.string_view("POST")));
+    if (!state.chain.use_original_headers) {
+        request.fields.clear();
+    } else if (rewrite) {
+        let keep = arrays.Array<Header>.new();
+        for field of request.fields.slice() {
+            let name = strings.string_view(field.name).as_bytes();
+            if (!header_name_equals(name, strings.string_view("Content-Type").as_bytes())
+                && !header_name_equals(name, strings.string_view("Content-Encoding").as_bytes())
+                && !header_name_equals(name, strings.string_view("Content-Language").as_bytes())
+                && !header_name_equals(name, strings.string_view("Content-Location").as_bytes())) {
+                keep.push(Header(field.name, field.value));
+            }
+        }
+        request.fields.clear();
+        for field of keep.slice() { request.fields.push(Header(field.name, field.value)); }
+    }
+    if (rewrite) {
+        request.method = "GET";
+        request.has_body = false;
+        request.json_body = false;
+        request.payload.clear();
+        request.upload = empty_upload();
+    }
+    // Finish borrowing the redirect chain before replacing the request URL.
+    let target = url_scheme_text(next.scheme()).to_string();
+    target.push_str(strings.string_view("://"));
+    target.push_str(next.authority());
+    target.push_str(next.target());
+    request.target = move target;
+    return Ok(true);
+}
+
+@effect_ceiling("none")
+extern(native) function tn_http_decode(handle: usize, coding: i64): i64;
+
+internal function response_coding(read fields: HeaderFields): i64 {
+    let index = try fields.find_from("Content-Encoding", 0) else { return 0; };
+    if (let some(extra) = fields.find_from("Content-Encoding", index + 1)) { return 0; }
+    let value = try fields.value_at(index) else { return 0; };
+    if (header_name_equals(value, strings.string_view("gzip").as_bytes())) { return 1; }
+    if (header_name_equals(value, strings.string_view("deflate").as_bytes())) { return 2; }
+    return 0;
+}
+
+internal trusted function decode_response(handle: usize, read fields: HeaderFields): bool {
+    let coding = response_coding(fields);
+    return coding == 0 || tn_http_decode(handle, coding) != 0;
+}
+
+internal trusted function wait_retry<E>(pause: u64, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, SendError<E>> {
+    if (token.is_cancelled()) { return Err(SendError.Cancelled); }
+    if (deadline.expired()) { return Err(SendError.TimedOut); }
+    if (pause == 0) { return Ok(()); }
+    let until = time.Deadline.after(time.Duration(pause));
+    if (until.nanos > deadline.nanos) { until = deadline; }
+    // A private ticket can only wake for cancellation or its timer.
+    let queue = PoolWaitQueue(tn_pool_wait_queue_new(1));
+    if (queue.handle == 0) { return Err(SendError.ResourceLimit); }
+    let ticket: usize = 0;
+    if (tn_pool_wait_join(queue.handle, Ptr<usize>.from_address(address_of(ticket))) != 1) { return Err(SendError.ResourceLimit); }
+    let guard = PoolWaitRegistration(ticket, 0);
+    let ready = tn_pool_wait_sync(ticket, until.nanos, token.handle);
+    if (ready == 0 - 10 || token.is_cancelled()) { return Err(SendError.Cancelled); }
+    if (deadline.expired()) { return Err(SendError.TimedOut); }
+    if (ready != 0 - 9) { return Err(SendError.ResourceLimit); }
+    return Ok(());
+}
+
+internal trusted async function wait_retry_async<E>(pause: u64, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, SendError<E>> {
+    if (token.is_cancelled()) { return Err(SendError.Cancelled); }
+    if (deadline.expired()) { return Err(SendError.TimedOut); }
+    if (pause == 0) { return Ok(()); }
+    let until = time.Deadline.after(time.Duration(pause));
+    if (until.nanos > deadline.nanos) { until = deadline; }
+    // A private ticket can only wake for cancellation or its timer.
+    let queue = PoolWaitQueue(tn_pool_wait_queue_new(1));
+    if (queue.handle == 0) { return Err(SendError.ResourceLimit); }
+    let ticket: usize = 0;
+    if (tn_pool_wait_join(queue.handle, Ptr<usize>.from_address(address_of(ticket))) != 1) { return Err(SendError.ResourceLimit); }
+    let guard = PoolWaitRegistration(ticket, 0);
+    let handle = tn_pool_wait_task(ticket, until.nanos, token.handle);
+    if (handle == 0) { return Err(SendError.ResourceLimit); }
+    let pending = pool_task.Task<PoolWaitOutcome>(Ptr<u8>.from_address(handle));
+    let result = await pending;
+    let ready = result.value;
+    if (ready == 0 - 10 || token.is_cancelled()) { return Err(SendError.Cancelled); }
+    if (deadline.expired()) { return Err(SendError.TimedOut); }
+    if (ready != 0 - 9) { return Err(SendError.ResourceLimit); }
+    return Ok(());
+}

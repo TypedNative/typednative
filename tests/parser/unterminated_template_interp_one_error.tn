@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0003
+// A01-10 (P01.7.0): an unterminated template with an open interpolation is one E0003, not a chain of E0002.
+function main(): void {
+  let s = `abc ${1 + 2;
+  print(1);
+}

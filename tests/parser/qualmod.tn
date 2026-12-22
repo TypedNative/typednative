@@ -1,0 +1,12 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Module loaded through the fully-qualified path references in
+// `qualified_generic_receiver.tn` (Phase 01 rev 5).
+export struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+export function limit(): i32 {
+    return 3;
+}

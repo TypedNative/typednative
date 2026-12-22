@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5303
+// Phase 53 §2.14 item 6: a numeric id is not a family.
+
+@abi(7, major = 1)
+extern(public) function f(): i32 { return 1; }
+
+function main(): void { }

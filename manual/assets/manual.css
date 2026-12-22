@@ -1,0 +1,44 @@
+:root {
+  --md-text-font: "Segoe UI", "Aptos", system-ui, sans-serif;
+  --md-code-font: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  --md-primary-fg-color: #075b59;
+  --md-primary-fg-color--light: #187471;
+  --md-primary-fg-color--dark: #063f3e;
+  --md-accent-fg-color: #006b65;
+}
+[data-md-color-scheme="default"] {
+  --md-default-fg-color: #1d2c35;
+  --md-default-bg-color: #ffffff;
+  --md-code-bg-color: #f2f6f7;
+}
+[data-md-color-scheme="slate"] {
+  --md-default-bg-color: #152126;
+  --md-code-bg-color: #101a1e;
+  --md-accent-fg-color: #64d3bb;
+  --md-typeset-a-color: #64d3bb;
+}
+.md-grid { max-width: 76rem; }
+.md-header { box-shadow: none; }
+.md-header__topic { font-weight: 650; letter-spacing: -.02em; }
+.md-typeset { font-size: .82rem; line-height: 1.75; }
+.md-typeset h1 { color: var(--md-default-fg-color); font-weight: 720; letter-spacing: -.04em; line-height: 1.17; }
+.md-typeset h2 { font-weight: 650; letter-spacing: -.02em; margin-top: 2.3em; }
+.md-typeset h3 { font-weight: 650; }
+.md-typeset pre > code { font-size: .74rem; line-height: 1.7; }
+.md-typeset code { border-radius: .15rem; }
+.md-typeset .md-button { border-radius: .2rem; font-weight: 650; padding: .6em 1.1em; margin: .25em .45em .25em 0; }
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) { color: #64d3bb; border-color: #64d3bb; }
+[data-md-color-scheme="slate"] .md-typeset .md-button:is(:hover, :focus) { color: #152126; background-color: #64d3bb; border-color: #64d3bb; }
+.md-nav__title { font-weight: 700; }
+.md-nav__link { line-height: 1.4; }
+.md-typeset table:not([class]) { font-size: .7rem; }
+.md-typeset table:not([class]) th { background: var(--md-code-bg-color); }
+.tn-source-note { border-top: 1px solid var(--md-default-fg-color--lightest); color: var(--md-default-fg-color--light); font-size: .67rem; line-height: 1.65; margin-top: 3rem; padding-top: 1rem; }
+.tn-source-note strong { display: block; color: var(--md-default-fg-color); }
+.md-typeset .tn-lead { color: var(--md-default-fg-color--light); font-size: 1.05rem; line-height: 1.65; max-width: 36rem; }
+.md-typeset a:focus-visible, .md-nav a:focus-visible { outline: 3px solid var(--md-accent-fg-color); outline-offset: 3px; }
+@media (max-width: 45em) {
+  .md-typeset { font-size: .8rem; }
+  .md-typeset h1 { font-size: 1.8rem; }
+  .md-typeset .tn-lead { font-size: .92rem; }
+}

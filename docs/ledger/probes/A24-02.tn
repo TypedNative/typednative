@@ -1,0 +1,26 @@
+// `for write` over a custom `next` iterator is accepted with the mutation
+// silently discarded: v1 defines no mutable element protocol (only
+// `IterProtocol = { next }`, returning `Optional<E>` by value), so this is
+// **E2402** (fase 24 rev 16, A24-02).
+//
+// The slice-over-`read` case (the old probe body) stays as the E1301/E1001
+// evidence in `tests/access/for_write_read_collection_e1301.tn`.
+class Countdown {
+    n: i32,
+
+    function next(write self): i32? {
+        if (self.n <= 0) {
+            return none;
+        }
+        self.n = self.n - 1;
+        return self.n;
+    }
+}
+
+function main(): i32 {
+    let c = Countdown(3);
+    for write x of c {
+        x = x + 1;
+    }
+    return 0;
+}

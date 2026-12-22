@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4003
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function f(x: Fixed): void {
+    let p = pin(x);
+}
+
+function main(): void {}

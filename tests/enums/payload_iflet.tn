@@ -1,0 +1,26 @@
+//@ run-pass
+// Payload enum: `Token.Word`/`Token.Number` construction, payload read via
+// `if let` and `match`. The largest payload (`string`) sizes the shared
+// payload area on both backends.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(t: Token): void {
+    if (let .Word(s) = t) {
+        print(s);
+    } else {
+        print(0);
+    }
+    match (t) {
+        .Number(n) => { print(n); },
+        _ => { print(-1); },
+    }
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+    show(Token.Number(42));
+}

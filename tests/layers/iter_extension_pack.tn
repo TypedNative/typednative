@@ -1,0 +1,36 @@
+//@ run-pass
+// Phase 50 §3.4: an extension declared on a parameterized interface receiver
+// pattern (`for Iterator<T>`) applies to a concrete implementer, and the
+// monomorphized body now carries the pattern's type arguments through calls on
+// the receiver, so a body that drives `next()` lowers for the instance.
+import core.iter;
+
+struct Countdown {
+    from: i32,
+}
+
+Countdown implements iter.Iterator<i32> {
+    function next(write self): i32? {
+        if (self.from <= 0) {
+            return none;
+        }
+        let v = self.from;
+        self.from = self.from - 1;
+        return v;
+    }
+}
+
+extension<T> CountMethods for iter.Iterator<T> {
+    function count(write self): i32 {
+        let write n = 0;
+        while (let v = self.next()) {
+            n = n + 1;
+        }
+        return n;
+    }
+}
+
+function main(): void {
+    let write it = Countdown(3);
+    print(it.count());
+}

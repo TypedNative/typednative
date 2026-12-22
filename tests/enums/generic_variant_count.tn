@@ -1,0 +1,15 @@
+//@ run-pass
+// Enum introspection is independent of a generic enum's substitution: the
+// variant set is fixed by the declaration, not the instantiation.
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+function main(): void {
+    print(Box<i32>.variant_count());
+    print(Box<string>.variant_count());
+    print(Box<i32>.variant_index_of("Empty"));
+    print(Box<i32>.variant_index_of("Full"));
+}

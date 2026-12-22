@@ -1,0 +1,17 @@
+//@ run-pass
+// A17-07 / P17.11.4 (frozen decision 4): captures are whole-local in v1, so a
+// closure that reads `s.a` captures `s`. A by-value capture is a snapshot, so a
+// later write to another field (`s.b`) is accepted and the closure still sees
+// the captured `s.a`; capture-by-field stays the Phase 28 open decision.
+
+struct S {
+    a: i32,
+    b: i32,
+}
+
+function main(): void {
+    let s = S(1, 2);
+    let f: function() -> i32 = () => s.a;
+    s.b = 5;
+    print(f());
+}

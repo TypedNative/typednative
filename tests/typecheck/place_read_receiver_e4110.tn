@@ -1,0 +1,19 @@
+//@ compile-fail
+// A50-owning-storage-16 (Phase 41 rev 14): a place-returning accessor takes `write` access to
+// what it borrows from. A `read self` receiver would let a caller holding only a read binding
+// write through the result.
+struct Vel {
+    x: i32,
+}
+
+struct Row {
+    v: Ptr<Vel>,
+}
+
+extension Row {
+    trusted function velocity(read self): write Vel { //~ ERROR E4110
+        return place(self.v);
+    }
+}
+
+function main(): void {}

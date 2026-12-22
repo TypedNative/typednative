@@ -1,0 +1,11 @@
+//@ run-pass
+// A42-09 (supersedes the E4502 pin of A08-08): a fixed-array program-storage initializer is a folded
+// value when the literal has exactly `N` elements that fit the element type. The backend writes it
+// inline as `[N x T]`. A length mismatch is still rejected by the front end (E4502), and the backend
+// reports E9003 if the two ever disagree instead of zero-filling.
+let g: [i32; 3] = [1, 2, 3];
+
+function main(): void {
+    print(g[0]);
+    print(g[2]);
+}

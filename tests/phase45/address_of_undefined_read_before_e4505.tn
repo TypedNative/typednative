@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 rev 22: the address establishes the local only from that point on; a read before
+// it still observes an undefined value.
+
+trusted function early(): i64 {
+    let out: i64 = undefined;
+    let before = out;
+    let p = Ptr<i64>.from_address(address_of(out));
+    p.raw_write(1);
+    return before;
+}
+
+function main(): void {
+    print(early());
+}

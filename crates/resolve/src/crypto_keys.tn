@@ -1,0 +1,180 @@
+
+extern(native) function tn_crypto_keys_generate(alg: i32, dest: usize): i32;
+extern(native) function tn_crypto_keys_public(handle: usize, alg: i32, dest: usize): i32;
+extern(native) function tn_crypto_keys_release(handle: usize): void;
+extern(native) function tn_crypto_keys_import(alg: i32, priv: i32, pem: i32, input: usize, size: usize, dest: usize): i32;
+extern(native) function tn_crypto_keys_export(handle: usize, alg: i32, priv: i32, pem: i32, authorized: i32, output: usize, size: usize): i32;
+extern(native) function tn_crypto_keys_ed25519(handle: usize, signing: i32, message: usize, n: usize, signature: usize, size: usize): i32;
+extern(native) function tn_crypto_keys_x25519(handle: usize, peer: usize, output: usize, size: usize): i32;
+
+// Strict RFC 8410 PKCS#8 (unencrypted, no attributes) and SPKI.
+// PEM accepts one object with LF or CRLF and a final newline.
+// The caller owns and must protect exported private bytes and shared secrets.
+export enum KeyEncoding { Der, Pem }
+export enum PrivateKeyExport { Deny, Allow }
+
+function key_pem(read encoding: KeyEncoding): i32 {
+    match (encoding) {
+        .Der => { return 0; },
+        .Pem => { return 1; },
+    }
+}
+
+function key_buffer(n: usize): Result<array.Array<u8>, CryptoError> {
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(n, 0)) {
+        Err(_) => { return Err(CryptoError.ResourceLimit); },
+        Ok(_) => {},
+    }
+    return Ok(bytes);
+}
+
+trusted function key_encode(handle: usize, alg: i32, priv: i32, read encoding: KeyEncoding,
+    read permission: PrivateKeyExport): Result<array.Array<u8>, CryptoError> {
+    let authorized: i32 = 0;
+    match (permission) {
+        .Allow => { authorized = 1; },
+        .Deny => { if (priv == 1) { return Err(CryptoError.InvalidInput); } },
+    }
+    let pem = key_pem(encoding);
+    let n: usize = 44;
+    if (priv == 1) { n = 48; }
+    if (pem == 1) {
+        n = 113;
+        if (priv == 1) { n = 119; }
+    }
+    let bytes = try key_buffer(n) else (let e) { return Err(e); };
+    let rc = tn_crypto_keys_export(handle, alg, priv, pem, authorized, address(bytes.slice_mut()), n);
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(bytes);
+}
+
+@trusted_access
+export struct Ed25519PrivateKey {
+    handle: usize,
+
+    trusted function generate(): Result<Ed25519PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_generate(1, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Ed25519PrivateKey(handle));
+    }
+
+    trusted function public_key(read self): Result<Ed25519PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_public(self.handle, 1, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Ed25519PublicKey(handle));
+    }
+
+    trusted function import_pkcs8(read bytes: Slice<u8>, read encoding: KeyEncoding): Result<Ed25519PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_import(1, 1, key_pem(encoding), address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Ed25519PrivateKey(handle));
+    }
+
+    function export_pkcs8(read self, read encoding: KeyEncoding, read permission: PrivateKeyExport): Result<array.Array<u8>, CryptoError> {
+        return key_encode(self.handle, 1, 1, encoding, permission);
+    }
+
+    trusted function sign(read self, read message: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        let bytes = try key_buffer(64) else (let e) { return Err(e); };
+        let rc = tn_crypto_keys_ed25519(self.handle, 1, address(message), message.len(), address(bytes.slice_mut()), 64);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(bytes);
+    }
+}
+
+Ed25519PrivateKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct Ed25519PublicKey {
+    handle: usize,
+
+    trusted function import_spki(read bytes: Slice<u8>, read encoding: KeyEncoding): Result<Ed25519PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_import(1, 0, key_pem(encoding), address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(Ed25519PublicKey(handle));
+    }
+
+    function export_spki(read self, read encoding: KeyEncoding): Result<array.Array<u8>, CryptoError> {
+        return key_encode(self.handle, 1, 0, encoding, PrivateKeyExport.Deny);
+    }
+
+    trusted function verify(read self, read message: Slice<u8>, read signature: Slice<u8>): Result<bool, CryptoError> {
+        let rc = tn_crypto_keys_ed25519(self.handle, 0, address(message), message.len(), address(signature), signature.len());
+        if (rc == 5) { return Ok(false); }
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(true);
+    }
+}
+
+Ed25519PublicKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct X25519PrivateKey {
+    handle: usize,
+
+    trusted function generate(): Result<X25519PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_generate(2, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519PrivateKey(handle));
+    }
+
+    trusted function public_key(read self): Result<X25519PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_public(self.handle, 2, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519PublicKey(handle));
+    }
+
+    trusted function import_pkcs8(read bytes: Slice<u8>, read encoding: KeyEncoding): Result<X25519PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_import(2, 1, key_pem(encoding), address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519PrivateKey(handle));
+    }
+
+    function export_pkcs8(read self, read encoding: KeyEncoding, read permission: PrivateKeyExport): Result<array.Array<u8>, CryptoError> {
+        return key_encode(self.handle, 2, 1, encoding, permission);
+    }
+
+    // Raw 32-byte agreement result. Apply a protocol-specific KDF before use.
+    trusted function agree(read self, read peer: X25519PublicKey): Result<array.Array<u8>, CryptoError> {
+        let bytes = try key_buffer(32) else (let e) { return Err(e); };
+        let rc = tn_crypto_keys_x25519(self.handle, peer.handle, address(bytes.slice_mut()), 32);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(bytes);
+    }
+}
+
+X25519PrivateKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct X25519PublicKey {
+    handle: usize,
+
+    trusted function import_spki(read bytes: Slice<u8>, read encoding: KeyEncoding): Result<X25519PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_keys_import(2, 0, key_pem(encoding), address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519PublicKey(handle));
+    }
+
+    function export_spki(read self, read encoding: KeyEncoding): Result<array.Array<u8>, CryptoError> {
+        return key_encode(self.handle, 2, 0, encoding, PrivateKeyExport.Deny);
+    }
+}
+
+X25519PublicKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}

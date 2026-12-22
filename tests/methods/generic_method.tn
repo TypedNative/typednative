@@ -1,0 +1,23 @@
+//@ run-pass
+// Runtime output is asserted by the `generic_extend_method` differential in
+// `crates/driver/tests/codegen.rs`; the directive harness only checks
+// compilation, so no `expect-stdout` here.
+
+struct Box {
+    value: i32,
+}
+
+extension Box {
+    // Receiver-first: the receiver is concrete; `A`/`B` are inferred from args.
+    function pair<A, B>(read self, read a: A, read b: B): A {
+        return a;
+    }
+}
+
+function main(): void {
+    let b = Box(21);
+    let a = b.pair(21, "hi");
+    print(a);
+    print(":");
+    print("hi");
+}

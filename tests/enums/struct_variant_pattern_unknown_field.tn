@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0206
+// Phase 46 P46.2.u14: a structured-variant pattern names only the variant's fields.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function show(read s: Shape): i32 {
+    match (s) {
+        .Circle(r) => { return r; },
+        .Move { x: let a, z: let b } => { return a; },
+    }
+}
+
+function main(): void {
+    print(show(Shape.Circle(1)));
+}

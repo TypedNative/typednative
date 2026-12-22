@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 rev 12: all resolved targets must prove non-retention.
+struct Holder { data: Slice<u8> }
+interface Source { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function copy(read self, write holder: Holder): void; }
+struct Borrowed { data: Slice<u8> }
+Borrowed implements Source { function copy(read self, write holder: Holder): void { holder.data = self.data; } }
+function forward(read input: Slice<u8>, write holder: Holder): void { let write source: Source = Borrowed(input); source.copy(write holder); }
+function main(): void { let input: [u8] = [7]; let initial: [u8] = [0]; let write holder = Holder(initial); forward(input, write holder); } //~ ERROR E2005

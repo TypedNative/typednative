@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E5006
+struct UniquePtr { p: Ptr<i32> }
+UniquePtr implements Ptr<i32> {}
+
+function main(): void {}

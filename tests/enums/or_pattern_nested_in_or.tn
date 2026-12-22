@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 46 rev 12: a nested or-pattern inside a top-level or-pattern. All the
+// alternatives that bind `n` (the two inner `.Foo` alternatives and the outer
+// `.Bar`) share one `DefId`, so the resolver threads the or-binding scope
+// through the nested or and no spurious E4611 is reported.
+
+enum Inner {
+    A(i32),
+    B(i32),
+}
+
+enum Outer {
+    Foo(Inner),
+    Bar(i32),
+}
+
+function f(read o: Outer): i32 {
+    match (o) {
+        .Foo(.A(n) | .B(n)) | .Bar(n) => { return n; },
+    }
+}
+
+function main(): void {
+    print(f(Outer.Foo(Inner.A(1))));
+    print(f(Outer.Foo(Inner.B(2))));
+    print(f(Outer.Bar(3)));
+}

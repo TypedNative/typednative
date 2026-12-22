@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: an assignment consumes its value, so a live
+// `@fixed_address` place cannot be stored into another place.
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+struct Holder {
+    f: Fixed,
+}
+
+function main(): void {
+    let n = Fixed(1);
+    let h = Holder { f: Fixed(2) };
+    h.f = n;
+    print(h.f.v);
+}

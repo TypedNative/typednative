@@ -1,0 +1,7 @@
+//@ run-pass
+import alloc.rc;
+import core.task.yield_now;
+function main():void {
+ let r = alloc.rc.Rc<i32>.new(41);
+ concurrent { spawn { await yield_now(); println(r.strong_count()); }; }
+}

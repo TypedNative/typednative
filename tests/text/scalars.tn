@@ -1,0 +1,35 @@
+//@ run-pass
+// Phase 59 section 2.1: char <-> scalar conversion, surrogates and the 0x10FFFF ceiling, UTF-8 lengths.
+import std.text as text;
+
+function show(read n: u32): void {
+    match (text.from_scalar(n)) {
+        some(c) => { println(`some ${text.scalar(c)}`); },
+        none => { println("none"); },
+    }
+}
+
+function round_trip(read c: char): void {
+    match (text.from_scalar(text.scalar(c))) {
+        some(back) => { println(`${text.scalar(c)} ${text.utf8_len(c)} ${back == c}`); },
+        none => { println("lost"); },
+    }
+}
+
+function main(): void {
+    println(text.scalar('A'));
+    println(text.scalar('é'));
+    println(text.scalar('😀'));
+    show(0xD7FF);
+    show(0xD800);
+    show(0xDFFF);
+    show(0xE000);
+    show(0x10FFFF);
+    show(0x110000);
+    println(text.is_scalar(0xDC00));
+    println(text.is_scalar(0x41));
+    round_trip('A');
+    round_trip('é');
+    round_trip('€');
+    round_trip('😀');
+}

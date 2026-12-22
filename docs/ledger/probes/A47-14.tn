@@ -1,0 +1,12 @@
+// A47-14: a `return` inside a `parallel for` body is accepted. `return;` acts as `continue` of the
+// iteration (so the code after the loop still runs, which a function `return` would skip) and
+// `return value;` fails in codegen with E9003. The body is outlined as a unit function and nothing
+// in the checker gives `return` a meaning there (design: docs/design/phase47-h-failure-cancellation.md, H0).
+function main(): void {
+    parallel for i in 0..4 {
+        if (i == 2) {
+            return;
+        }
+    }
+    println(99);
+}

@@ -1,0 +1,451 @@
+{
+  "name": "typednative",
+  "displayName": "TypedNative",
+  "description": "TypedNative language support: diagnostics, hover, definitions, references, rename, completion, formatting, symbols, semantic tokens, inlay hints, call hierarchy, folding, go to type definition, code lenses, tasks and the Test Explorer.",
+  "version": "0.1.0",
+  "publisher": "typednative",
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "vscode": "^1.88.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:typednative",
+    "workspaceContains:**/*.tn",
+    "onDebugResolve:typednative"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "breakpoints": [
+      {
+        "language": "typednative"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "typednative",
+        "label": "TypedNative (launch)",
+        "languages": [
+          "typednative"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The .tn source to build and launch.",
+                "default": "${file}"
+              },
+              "executable": {
+                "type": "string",
+                "description": "An explicit executable path; overrides the path derived from `program`."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Arguments for the launched program."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The program's working directory. Defaults to the package root, else the source's directory."
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "default": {},
+                "description": "Extra environment variables for the launched program."
+              },
+              "noBuild": {
+                "type": "boolean",
+                "default": false,
+                "description": "Skip `tn build` and launch the existing executable."
+              },
+              "release": {
+                "type": "boolean",
+                "default": false,
+                "description": "Build with `-O2` and use `target/release/` for a package program. A release build keeps its debug information (`-g`), but the optimizer makes breakpoints and variables approximate."
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "default": false,
+                "description": "Stop at the program's entry point (needs a debugger engine)."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "typednative",
+            "request": "launch",
+            "name": "TypedNative: Launch",
+            "program": "${file}",
+            "noBuild": false,
+            "release": false
+          }
+        ]
+      }
+    ],
+    "languages": [
+      {
+        "id": "typednative",
+        "aliases": [
+          "TypedNative",
+          "tn"
+        ],
+        "extensions": [
+          ".tn"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "typednative",
+        "scopeName": "source.typednative",
+        "path": "./syntaxes/typednative.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "typednative",
+        "path": "./snippets/typednative.json"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "typednative",
+        "scopes": {
+          "namespace": [
+            "entity.name.namespace.typednative"
+          ],
+          "type": [
+            "entity.name.type.typednative",
+            "support.type.typednative"
+          ],
+          "class": [
+            "entity.name.type.typednative"
+          ],
+          "enum": [
+            "entity.name.type.typednative"
+          ],
+          "interface": [
+            "entity.name.type.typednative"
+          ],
+          "struct": [
+            "entity.name.type.typednative"
+          ],
+          "typeParameter": [
+            "entity.name.type.typednative"
+          ],
+          "parameter": [
+            "variable.other.typednative"
+          ],
+          "variable": [
+            "variable.other.typednative"
+          ],
+          "property": [
+            "variable.other.typednative"
+          ],
+          "function": [
+            "entity.name.function.typednative"
+          ],
+          "method": [
+            "entity.name.function.typednative"
+          ],
+          "enumMember": [
+            "constant.language.typednative"
+          ],
+          "keyword": [
+            "keyword.control.typednative"
+          ],
+          "comment": [
+            "comment.block.typednative",
+            "comment.line.double-slash.typednative"
+          ],
+          "string": [
+            "string.quoted.double.typednative",
+            "string.template.typednative"
+          ],
+          "number": [
+            "constant.numeric.typednative"
+          ],
+          "operator": [
+            "keyword.operator.typednative"
+          ],
+          "decorator": [
+            "meta.attribute.typednative"
+          ]
+        }
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "package.tn.json",
+        "url": "./schemas/package.tn.json"
+      }
+    ],
+    "configuration": {
+      "title": "TypedNative",
+      "properties": {
+        "typednative.server.path": {
+          "type": "string",
+          "default": "typednative-lsp",
+          "description": "Path to the typednative-lsp binary. A relative path is resolved by the server process; set an absolute path or put the binary on PATH."
+        },
+        "typednative.server.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra arguments passed to the language server."
+        },
+        "typednative.debugger.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the debugger engine (`lldb-dap`) the `typednative` debug type drives. Empty searches PATH and the usual LLVM install directories; without an engine the program runs without stopping at breakpoints."
+        },
+        "typednative.tn.daemon": {
+          "type": "boolean",
+          "default": true,
+          "description": "Reuse a local compiler worker for build and run tasks."
+        },
+        "typednative.tn.path": {
+          "type": "string",
+          "default": "tn",
+          "description": "Path to the `tn` compiler used by the TypedNative tasks and the Run / Run test code lenses."
+        },
+        "typednative.rename.outsideRootPackage": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow rename to edit a dependency package's real source files. Synthetic/generated sources (the standard library) are still refused."
+        },
+        "typednative.rename.splitSharedImplementers": {
+          "type": "boolean",
+          "default": false,
+          "description": "When renaming an interface contract, split a method that also implements an unrelated same-name interface by duplicating it, instead of renaming both interfaces together."
+        },
+        "typednative.analysis.noGc": {
+          "type": "boolean",
+          "default": false,
+          "description": "Analyze under the no-GC semantics (`--no-gc`): class values and collector-backed temporaries are errors."
+        },
+        "typednative.analysis.strictMemory": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report the implicit managed fallback as E2001 (`--strict-memory`)."
+        },
+        "typednative.analysis.partialMoves": {
+          "type": "boolean",
+          "default": false,
+          "description": "Accept projected moves in the analyzed sources (`--partial-moves`)."
+        },
+        "typednative.analysis.denyUnknownAttrs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Report an unknown attribute as an error (`--deny-unknown-attrs`)."
+        },
+        "typednative.analysis.denyTrusted": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reject `trusted` declarations (`--deny-trusted`)."
+        },
+        "typednative.analysis.trustedBudget": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Maximum trusted declarations (`--trusted-budget`). Null clears the budget."
+        },
+        "typednative.analysis.targetTriple": {
+          "type": "string",
+          "default": "",
+          "description": "The target triple the analysis assumes (empty uses the host)."
+        },
+        "typednative.analysis.targetCpu": {
+          "type": "string",
+          "default": "",
+          "description": "The target CPU (`--target-cpu`)."
+        },
+        "typednative.analysis.targetFeatures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Target features; a leading `-` disables one."
+        },
+        "typednative.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace the LSP traffic between VS Code and typednative-lsp."
+        }
+      }
+    },
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "typednative.runTest",
+          "when": "false"
+        },
+        {
+          "command": "typednative.runMain",
+          "when": "false"
+        }
+      ]
+    },
+    "problemMatchers": [
+      {
+        "name": "typednative-error",
+        "owner": "typednative",
+        "source": "tn",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.*?):(\\d+):(\\d+): error\\[([A-Z]\\d{4})\\]: (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "code": 4,
+          "severity": "error",
+          "message": 5
+        }
+      },
+      {
+        "name": "typednative-warning",
+        "owner": "typednative",
+        "source": "tn",
+        "fileLocation": [
+          "relative",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.*?):(\\d+):(\\d+): warning\\[([A-Z]\\d{4})\\]: (.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "code": 4,
+          "severity": "warning",
+          "message": 5
+        }
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "typednative",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "check",
+              "build",
+              "run",
+              "fmt",
+              "test",
+              "lint",
+              "explain"
+            ],
+            "description": "The `tn` subcommand to run."
+          },
+          "file": {
+            "type": "string",
+            "description": "The file passed to `tn`. Defaults to the active editor's file."
+          },
+          "filter": {
+            "type": "string",
+            "description": "`test` only: run the tests whose name contains this text."
+          },
+          "lint": {
+            "type": "string",
+            "description": "`lint` only: the lint to run (default `trusted`)."
+          },
+          "explain": {
+            "type": "string",
+            "enum": [
+              "memory",
+              "parallel"
+            ],
+            "description": "`explain` only: the `tn check` report to explain."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra arguments appended after the file."
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "typednative.restartServer",
+        "title": "TypedNative: Restart Language Server"
+      },
+      {
+        "command": "typednative.runTest",
+        "title": "TypedNative: Run Test"
+      },
+      {
+        "command": "typednative.runMain",
+        "title": "TypedNative: Run Program"
+      },
+      {
+        "command": "typednative.showOutput",
+        "title": "TypedNative: Show Language Server Output"
+      },
+      {
+        "command": "typednative.reanalyze",
+        "title": "TypedNative: Reanalyze Workspace"
+      },
+      {
+        "command": "typednative.debug",
+        "title": "TypedNative: Debug Program"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test out/test",
+    "test:host": "npm run compile && node scripts/test-host.mjs",
+    "package": "npm run compile && node scripts/package-server.mjs && node scripts/package-vsix.mjs && node scripts/verify-package.mjs"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "overrides": {
+    "@vscode/vsce": {
+      "minimatch": "11.0.21"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "1.88.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^5.9.0"
+  }
+}

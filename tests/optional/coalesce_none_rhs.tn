@@ -1,0 +1,7 @@
+//@ run-pass
+// Phase 03 §5.4n: `T? ?? T -> T`. A `none` left operand yields the right
+// operand.
+function main(): void {
+    let n: i32? = none;
+    print(n ?? 10);
+}

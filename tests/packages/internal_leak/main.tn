@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E4417
+// A public (`export`) API may not expose a package-internal declaration.
+internal struct Hidden {
+    v: i32,
+}
+
+export function make(): Hidden {
+    return Hidden(1);
+}

@@ -1,0 +1,34 @@
+//@ run-pass
+// BLK-3 slice 1b (Phase 41 rev 13): a generic helper bounded by `P: Slot` is instantiated with an
+// interface **value** (`Slot`), so its bound call dispatches through the itable
+// (`InterfaceCall`) and the place result is still a `Ptr<T>` (5 -> 15).
+interface Slot {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function target(write self): write i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): i32;
+}
+
+struct Cell {
+    value: i32,
+}
+
+Cell implements Slot {
+    trusted function target(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+
+    function get(read self): i32 {
+        return self.value;
+    }
+}
+
+function bump<P: Slot>(write p: P): void {
+    let write v = p.target();
+    v = v + 10;
+}
+
+function main(): void {
+    let write c = Cell(5);
+    let write d: Slot = c;
+    bump(write d);
+    print(d.get());
+}

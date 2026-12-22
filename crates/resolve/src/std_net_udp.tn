@@ -1,0 +1,374 @@
+// Phase 51 rev 40/41. This source is concatenated into std.net, preserving one module identity.
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_listen_options(a: usize, family: i64, port: i64, scope: i64, backlog: i64, flags: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_bind(a: usize, family: i64, port: i64, scope: i64, flags: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_send(h: i64, data: usize, length: i64, a: usize, family: i64, port: i64, scope: i64, ms: i64, token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_recv(h: i64, data: usize, length: i64, from: usize, ms: i64, token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_set_option(h: i64, option: i64, value: i64): i64;
+
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_get_option(h: i64, option: i64): i64;
+
+trusted function set_socket_option(handle: Ptr<u8>, option: i64, value: i64): Result<void, NetError> {
+    let r = tn_net_set_option(net_value(handle), option, value);
+    if (r < 0) { return Err(net_error(r)); }
+    return Ok(());
+}
+
+trusted function get_socket_option(handle: Ptr<u8>, option: i64): Result<i32, NetError> {
+    let r = tn_net_get_option(net_value(handle), option);
+    if (r < 0) { return Err(net_error(r)); }
+    let value = try try_cast<i32>(r) else { return Err(NetError.InvalidState); };
+    return Ok(value);
+}
+
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_multicast(h: i64, family: i64, operation: i64, group: usize, iface: usize, value: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_multicast_source(h: i64, family: i64, operation: i64, group: usize, source: usize, iface: usize, index: i64): i64;
+
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_multicast_get(handle: i64, family: i64, field: i64): i64;
+
+export enum MulticastInterface { V4(u8, u8, u8, u8), V6(u32) }
+export enum MulticastInterfaceSelection { Default, V4Address(u8, u8, u8, u8), InterfaceIndex(u32) }
+
+trusted function multicast_call(handle: Ptr<u8>, family: i64, operation: i64, group: usize, iface: usize, value: i64): Result<void, NetError> {
+    let result = tn_net_udp_multicast(net_value(handle), family, operation, group, iface, value);
+    if (result < 0) { return Err(net_error(result)); }
+    return Ok(());
+}
+
+function ip_socket_option(family: IpFamily, ipv4: i64, ipv6: i64): i64 {
+    if (family_code(family) == 4) { return ipv4; }
+    return ipv6;
+}
+
+trusted function multicast_membership(handle: Ptr<u8>, family: i64, operation: i64, group: usize, iface: usize, index: i64, source: SocketAddr?): Result<void, NetError> {
+    match (source) {
+        some(sender) => {
+            if (sender.scope != 0 && sender.scope != index) { return Err(NetError.InvalidInput); }
+            let bytes = sender.address_bytes();
+            let view = bytes.slice();
+            let result = tn_net_udp_multicast_source(net_value(handle), family, operation, group, address_of(view[0]), iface, index);
+            if (result < 0) { return Err(net_error(result)); }
+            return Ok(());
+        },
+        none => { return multicast_call(handle, family, operation, group, iface, index); },
+    }
+}
+
+export struct SocketBindOptions {
+    v6_only: bool,
+    function new(): SocketBindOptions { return SocketBindOptions(false); }
+}
+export struct UdpReceive { len: usize, from: SocketAddr }
+function bind_flags(options: SocketBindOptions, reuse_port: bool): i64 {
+    let flags: i64 = 0;
+    if (options.v6_only) { flags = 1; }
+    if (reuse_port) { flags = flags + 2; }
+    return flags;
+}
+trusted function address_record(): array.Array<u8> {
+    let record = array.Array<u8>.new(); let i: usize = 0;
+    while (i < 24) { record.push(0); i = i + 1; } return record;
+}
+export extension NetAuthorityDatagramMethods for NetAuthority {
+    trusted function listen_with_options(read self, addr: SocketAddr, backlog: i32, options: SocketBindOptions): Result<TcpListener, NetError> {
+        return self.listen_configured(addr, backlog, options, bind_flags(options, false));
+    }
+    trusted function listen_reuse_port(read self, addr: SocketAddr, backlog: i32, options: SocketBindOptions): Result<TcpListener, NetError> {
+        return self.listen_configured(addr, backlog, options, bind_flags(options, true));
+    }
+    @trusted_access
+    trusted function listen_configured(read self, addr: SocketAddr, backlog: i32, options: SocketBindOptions, flags: i64): Result<TcpListener, NetError> {
+        let allowed = try check_endpoint(self.policy, 2, addr, !options.v6_only) else (let e) { return Err(e); };
+        let bytes = addr.address_bytes(); let view = bytes.slice();
+        let r = tn_net_listen_options(address_of(view[0]), family_code(addr.family), addr.port, addr.scope, backlog, flags);
+        if (r < 0) { return Err(net_error(r)); } return Ok(TcpListener(net_pointer(r)));
+    }
+    trusted function udp_bind(read self, addr: SocketAddr): Result<UdpSocket, NetError> {
+        return self.udp_bind_with_options(addr, SocketBindOptions.new());
+    }
+    trusted function udp_bind_with_options(read self, addr: SocketAddr, options: SocketBindOptions): Result<UdpSocket, NetError> {
+        return self.udp_bind_configured(addr, options, false);
+    }
+    trusted function udp_bind_reuse_port(read self, addr: SocketAddr, options: SocketBindOptions): Result<UdpSocket, NetError> {
+        return self.udp_bind_configured(addr, options, true);
+    }
+    @trusted_access
+    trusted function udp_bind_configured(read self, addr: SocketAddr, options: SocketBindOptions, reuse_port: bool): Result<UdpSocket, NetError> {
+        let allowed = try check_endpoint(self.policy, 3, addr, !options.v6_only) else (let e) { return Err(e); };
+        let retained = tn_net_policy_clone(self.policy);
+        if (retained < 0) { return Err(net_error(retained)); }
+        let policy = NetPolicyGuard(retained);
+        let bytes = addr.address_bytes(); let view = bytes.slice();
+        let r = tn_net_udp_bind(address_of(view[0]), family_code(addr.family), addr.port, addr.scope, bind_flags(options, reuse_port));
+        if (r < 0) { return Err(net_error(r)); }
+        let snapshot = policy.handle; policy.handle = 0;
+        return Ok(UdpSocket(net_pointer(r), snapshot));
+    }
+}
+export extension TcpStreamSocketOptions for TcpStream {
+    trusted function set_unicast_hops(write self, family: IpFamily, hops: u8): Result<void, NetError> {
+        return set_socket_option(self.handle, ip_socket_option(family, 5, 6), hops);
+    }
+    trusted function unicast_hops(read self, family: IpFamily): Result<i32, NetError> {
+        return get_socket_option(self.handle, ip_socket_option(family, 5, 6));
+    }
+    trusted function set_traffic_class(write self, family: IpFamily, value: u8): Result<void, NetError> {
+        return set_socket_option(self.handle, ip_socket_option(family, 7, 8), value);
+    }
+    trusted function traffic_class(read self, family: IpFamily): Result<i32, NetError> {
+        return get_socket_option(self.handle, ip_socket_option(family, 7, 8));
+    }
+    trusted function set_keepalive_idle_seconds(write self, seconds: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 9, seconds);
+    }
+    trusted function keepalive_idle_seconds(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 9);
+    }
+    trusted function set_keepalive_interval_seconds(write self, seconds: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 10, seconds);
+    }
+    trusted function keepalive_interval_seconds(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 10);
+    }
+    trusted function set_keepalive_probe_count(write self, probes: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 11, probes);
+    }
+    trusted function keepalive_probe_count(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 11);
+    }
+    trusted function set_send_buffer_size(write self, bytes: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 2, bytes);
+    }
+    trusted function set_receive_buffer_size(write self, bytes: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 3, bytes);
+    }
+    trusted function send_buffer_size(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 2);
+    }
+    trusted function receive_buffer_size(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 3);
+    }
+    trusted function set_user_timeout_millis(write self, millis: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 12, millis);
+    }
+    trusted function user_timeout_millis(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 12);
+    }
+    trusted function set_cork(write self, enabled: bool): Result<void, NetError> {
+        let value: i64 = 0;
+        if (enabled) { value = 1; }
+        return set_socket_option(self.handle, 13, value);
+    }
+    trusted function cork(read self): Result<bool, NetError> {
+        let value = try get_socket_option(self.handle, 13) else (let error) { return Err(error); };
+        return Ok(value != 0);
+    }
+    trusted function set_quick_ack(write self, enabled: bool): Result<void, NetError> {
+        let value: i64 = 0;
+        if (enabled) { value = 1; }
+        return set_socket_option(self.handle, 14, value);
+    }
+    trusted function quick_ack(read self): Result<bool, NetError> {
+        let value = try get_socket_option(self.handle, 14) else (let error) { return Err(error); };
+        return Ok(value != 0);
+    }
+    trusted function set_nodelay(write self, enabled: bool): Result<void, NetError> {
+        let value: i64 = 0; if (enabled) { value = 1; }
+        let r = tn_net_set_option(net_value(self.handle), 0, value);
+        if (r < 0) { return Err(net_error(r)); } return Ok(());
+    }
+    trusted function nodelay(read self): Result<bool, NetError> {
+        let value = try get_socket_option(self.handle, 0) else (let e) { return Err(e); };
+        return Ok(value != 0);
+    }
+    trusted function set_keepalive(write self, enabled: bool): Result<void, NetError> {
+        let value: i64 = 0; if (enabled) { value = 1; }
+        let r = tn_net_set_option(net_value(self.handle), 1, value);
+        if (r < 0) { return Err(net_error(r)); } return Ok(());
+    }
+    trusted function keepalive(read self): Result<bool, NetError> {
+        let value = try get_socket_option(self.handle, 1) else (let e) { return Err(e); };
+        return Ok(value != 0);
+    }
+}
+@trusted_access
+export struct UdpSocket {
+    handle: Ptr<u8>,
+    policy: i64,
+    trusted function set_unicast_hops(write self, family: IpFamily, hops: u8): Result<void, NetError> {
+        return set_socket_option(self.handle, ip_socket_option(family, 5, 6), hops);
+    }
+    trusted function unicast_hops(read self, family: IpFamily): Result<i32, NetError> {
+        return get_socket_option(self.handle, ip_socket_option(family, 5, 6));
+    }
+    trusted function set_traffic_class(write self, family: IpFamily, value: u8): Result<void, NetError> {
+        return set_socket_option(self.handle, ip_socket_option(family, 7, 8), value);
+    }
+    trusted function traffic_class(read self, family: IpFamily): Result<i32, NetError> {
+        return get_socket_option(self.handle, ip_socket_option(family, 7, 8));
+    }
+    trusted function set_send_buffer_size(write self, bytes: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 2, bytes);
+    }
+    trusted function set_receive_buffer_size(write self, bytes: i32): Result<void, NetError> {
+        return set_socket_option(self.handle, 3, bytes);
+    }
+    trusted function send_buffer_size(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 2);
+    }
+    trusted function receive_buffer_size(read self): Result<i32, NetError> {
+        return get_socket_option(self.handle, 3);
+    }
+    trusted function join_multicast(write self, group: SocketAddr, iface: MulticastInterface): Result<void, NetError> {
+        return self.change_multicast(group, iface, 0, none);
+    }
+    trusted function leave_multicast(write self, group: SocketAddr, iface: MulticastInterface): Result<void, NetError> {
+        return self.change_multicast(group, iface, 1, none);
+    }
+    trusted function join_multicast_source(write self, group: SocketAddr, source: SocketAddr, iface: MulticastInterface): Result<void, NetError> {
+        let sender: SocketAddr? = source;
+        return self.change_multicast(group, iface, 0, sender);
+    }
+    trusted function leave_multicast_source(write self, group: SocketAddr, source: SocketAddr, iface: MulticastInterface): Result<void, NetError> {
+        let sender: SocketAddr? = source;
+        return self.change_multicast(group, iface, 1, sender);
+    }
+    @trusted_access
+    trusted function change_multicast(write self, group: SocketAddr, iface: MulticastInterface, operation: i64, source: SocketAddr?): Result<void, NetError> {
+        let local = try self.local_addr() else (let e) { return Err(e); };
+        let family = family_code(group.family);
+        if (family_code(local.family) != family || local.port != group.port || !canonical_address(group) || !is_multicast_address(group)) {
+            return Err(NetError.InvalidInput);
+        }
+        match (source) {
+            some(sender) => {
+                if (!canonical_address(sender) || sender.port != 0 || family_code(sender.family) != family ||
+                    family_code(policy_address(sender).family) != family ||
+                    (sender.high == 0 && sender.low == 0) || is_multicast_address(sender) ||
+                    (family == 4 && (sender.high >> 32) == 4294967295)) {
+                    return Err(NetError.InvalidInput);
+                }
+            },
+            none => {},
+        }
+        match (iface) {
+            .V4(a, b, c, d) => {
+                if (family != 4) { return Err(NetError.InvalidInput); }
+                if (operation == 0) { let allowed = try check_endpoint(self.policy, 6, group, false) else (let e) { return Err(e); }; }
+                let group_bytes = group.address_bytes(); let g = group_bytes.slice();
+                let iface_bytes = SocketAddr.v4(a, b, c, d, 0).address_bytes(); let i = iface_bytes.slice();
+                return multicast_membership(self.handle, 4, operation, address_of(g[0]), address_of(i[0]), 0, source);
+            },
+            .V6(index) => {
+                if (family != 6 || (group.scope != 0 && group.scope != index)) { return Err(NetError.InvalidInput); }
+                let scoped = SocketAddr(group.family, group.high, group.low, group.port, index);
+                if (operation == 0) { let allowed = try check_endpoint(self.policy, 6, scoped, false) else (let e) { return Err(e); }; }
+                let group_bytes = group.address_bytes(); let g = group_bytes.slice();
+                return multicast_membership(self.handle, 6, operation, address_of(g[0]), 0, index, source);
+            },
+        }
+    }
+    trusted function set_multicast_interface(write self, iface: MulticastInterface): Result<void, NetError> {
+        let local = try self.local_addr() else (let e) { return Err(e); };
+        match (iface) {
+            .V4(a, b, c, d) => {
+                if (family_code(local.family) != 4) { return Err(NetError.InvalidInput); }
+                let bytes = SocketAddr.v4(a, b, c, d, 0).address_bytes(); let view = bytes.slice();
+                return multicast_call(self.handle, 4, 2, 0, address_of(view[0]), 0);
+            },
+            .V6(index) => {
+                if (family_code(local.family) != 6) { return Err(NetError.InvalidInput); }
+                return multicast_call(self.handle, 6, 2, 0, 0, index);
+            },
+        }
+    }
+    trusted function set_multicast_loop(write self, enabled: bool): Result<void, NetError> {
+        let local = try self.local_addr() else (let e) { return Err(e); };
+        let value: i64 = 0; if (enabled) { value = 1; }
+        return multicast_call(self.handle, family_code(local.family), 3, 0, 0, value);
+    }
+    trusted function set_multicast_hops(write self, hops: u8): Result<void, NetError> {
+        let local = try self.local_addr() else (let e) { return Err(e); };
+        return multicast_call(self.handle, family_code(local.family), 4, 0, 0, hops);
+    }
+    trusted function multicast_interface(read self): Result<MulticastInterfaceSelection, NetError> {
+        let value = try self.multicast_option(2) else (let e) { return Err(e); };
+        if (value == 0) { return Ok(MulticastInterfaceSelection.Default); }
+        let encoded = try try_cast<u64>(value) else { return Err(NetError.InvalidState); };
+        if ((encoded >> 32) == 1) {
+            return Ok(MulticastInterfaceSelection.V4Address(byte_at(encoded, 4), byte_at(encoded, 5), byte_at(encoded, 6), byte_at(encoded, 7)));
+        }
+        let index = try try_cast<u32>(encoded) else { return Err(NetError.InvalidState); };
+        return Ok(MulticastInterfaceSelection.InterfaceIndex(index));
+    }
+    trusted function multicast_loop(read self): Result<bool, NetError> {
+        let value = try self.multicast_option(3) else (let e) { return Err(e); };
+        return Ok(value != 0);
+    }
+    trusted function multicast_hops(read self): Result<u8, NetError> {
+        let value = try self.multicast_option(4) else (let e) { return Err(e); };
+        let hops = try try_cast<u8>(value) else { return Err(NetError.InvalidState); };
+        return Ok(hops);
+    }
+    @trusted_access
+    trusted function multicast_option(read self, field: i64): Result<i64, NetError> {
+        let local = try self.local_addr() else (let e) { return Err(e); };
+        let value = tn_net_udp_multicast_get(net_value(self.handle), family_code(local.family), field);
+        if (value < 0) { return Err(net_error(value)); }
+        return Ok(value);
+    }
+    trusted function set_broadcast(write self, enabled: bool): Result<void, NetError> {
+        let value: i64 = 0;
+        if (enabled) { value = 1; }
+        return set_socket_option(self.handle, 4, value);
+    }
+    trusted function broadcast(read self): Result<bool, NetError> {
+        let value = try get_socket_option(self.handle, 4) else (let e) { return Err(e); };
+        return Ok(value != 0);
+    }
+    trusted function local_addr(read self): Result<SocketAddr, NetError> { return address_of_handle(self.handle, 0); }
+    trusted function close(move self): Result<void, NetError> {
+        let h = self.handle; self.handle = net_pointer(0);
+        if (h.address() != 0) { let r = tn_net_close(net_value(h)); if (r < 0) { return Err(net_error(r)); } } return Ok(());
+    }
+    trusted function send_to(write self, read data: Slice<u8>, addr: SocketAddr): Result<usize, NetError> { return self.send_with(data, addr, 0 - 1, 0); }
+    trusted function send_to_until(write self, read data: Slice<u8>, addr: SocketAddr, deadline: time.Deadline): Result<usize, NetError> { return self.send_with(data, addr, deadline_millis(deadline), 0); }
+    trusted function send_to_cancellable(write self, read data: Slice<u8>, addr: SocketAddr, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> { return self.send_with(data, addr, deadline_millis(deadline), token.handle); }
+    @trusted_access
+    trusted function send_with(write self, read data: Slice<u8>, addr: SocketAddr, ms: i64, token: i64): Result<usize, NetError> {
+        let allowed = try check_endpoint(self.policy, 4, addr, false) else (let e) { return Err(e); };
+        let length = try try_cast<i64>(data.len()) else { return Err(NetError.InvalidInput); };
+        let ptr: usize = 0; if (data.len() > 0) { ptr = address_of(data[0]); }
+        let bytes = addr.address_bytes(); let view = bytes.slice();
+        let r = tn_net_udp_send(net_value(self.handle), ptr, length, address_of(view[0]), family_code(addr.family), addr.port, addr.scope, ms, token);
+        if (r < 0) { return Err(net_error(r)); }
+        let count = try try_cast<usize>(r) else { return Err(NetError.InvalidState); }; return Ok(count);
+    }
+    trusted function recv_from(write self, write data: Slice<u8>): Result<UdpReceive, NetError> { return self.recv_with(write data, 0 - 1, 0); }
+    trusted function recv_from_until(write self, write data: Slice<u8>, deadline: time.Deadline): Result<UdpReceive, NetError> { return self.recv_with(write data, deadline_millis(deadline), 0); }
+    trusted function recv_from_cancellable(write self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<UdpReceive, NetError> { return self.recv_with(write data, deadline_millis(deadline), token.handle); }
+    @trusted_access
+    trusted function recv_with(write self, write data: Slice<u8>, ms: i64, token: i64): Result<UdpReceive, NetError> {
+        let capacity = try try_cast<i64>(data.len()) else { return Err(NetError.InvalidInput); };
+        let ptr: usize = 0; if (data.len() > 0) { ptr = address_of(data[0]); }
+        let record = address_record(); let view = record.slice();
+        let r = tn_net_udp_recv(net_value(self.handle), ptr, capacity, address_of(view[0]), ms, token);
+        if (r < 0) { return Err(net_error(r)); }
+        let count = try try_cast<usize>(r) else { return Err(NetError.InvalidState); };
+        let family: i64 = record.slice()[18]; return Ok(UdpReceive(count, decode_addr(family, record)));
+    }
+}
+UdpSocket implements ops.Drop {
+    trusted function drop(read self): void {
+        if (self.handle.address() != 0) { tn_net_close(net_value(self.handle)); }
+        let ignored = tn_net_policy_release(self.policy);
+    }
+}

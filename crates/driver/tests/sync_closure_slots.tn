@@ -1,0 +1,39 @@
+import core.mem;
+import core.ops;
+import alloc.string as strings;
+import std.sync;
+
+struct Item { id: i32, data: strings.String }
+
+Item implements ops.Drop {
+    function drop(read self): void { print("D"); print(self.id); }
+}
+
+function run(): void {
+    let lock = sync.Shared<i32, sync.Mutex>.new(0);
+    let start = mem.alloc_count();
+    let bump = 3;
+    let local: function(i32) -> i32 = (n: i32) => n + bump;
+    for i of 0..1024 {
+        let n = local(1);
+        lock.write((write v) => { v += n; });
+        lock.read((v) => { if (v < n) { print("bad"); } });
+    }
+    lock.read((v) => { print(v); });
+    if (mem.alloc_count() != start) { print("allocated"); }
+
+    let text = strings.String.new();
+    text.push_str(strings.string_view("abc"));
+    let owned = Item(7, text);
+    let mark = mem.alloc_count();
+    lock.read((v) => { print(owned.id); print(owned.data.len()); });
+    if (mem.alloc_count() != mark) { print("owned allocation"); }
+    print("end");
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    run();
+    print("|"); print(mem.alloc_count() - a); print("/"); print(mem.free_count() - f);
+}

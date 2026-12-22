@@ -1,0 +1,20 @@
+//@ run-pass
+// A projected fixed array must retain the caller's storage across indexing.
+struct Inline {
+    prefix: u64,
+    words: [u32; 3],
+}
+
+trusted function observe(read value: Inline, index: usize): void {
+    let base = address_of(value.words);
+    let first = address_of(value.words[0]);
+    let selected = address_of(value.words[index]);
+    print(first == base);
+    print(selected == base + index * size_of<u32>());
+    println(address_of(value.words[1]) - first);
+}
+
+function main(): void {
+    let value = Inline(7, [11, 22, 33]);
+    observe(value, 2);
+}

@@ -1,0 +1,15 @@
+// G38-2: `T.typeinfo()` on a generic parameter is not checked against an `@opaque` (incomplete) type:
+// the instance `describe<Opaque>()` is accepted, but E3801 is required (rev 7, checked per instance).
+@opaque
+@repr(C)
+struct Opaque { }
+
+function describe<T>(): i32 {
+    let info = T.typeinfo();
+    return 0;
+}
+
+function main(): i32 {
+    print(describe<Opaque>());
+    return 0;
+}

@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 32 rev 7 (A32-08 / P32.2.14): `@repr(C)` + `@repr(packed)` is the C ABI
+// field set with the inter-field padding removed (the GCC/Clang `packed`
+// meaning), not a contradiction. Both backends must agree on the size, the
+// alignment, the element stride and the field values.
+
+@repr(C)
+@repr(packed)
+struct P {
+    a: i8,
+    b: i64,
+}
+
+function main(): void {
+    print(P.Size);
+    print(P.Align);
+    let xs = [P(1, 11), P(2, 22)];
+    print(address_of(xs[1]) - address_of(xs[0]));
+    print(xs[1].b);
+}

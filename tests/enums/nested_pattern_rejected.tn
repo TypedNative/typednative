@@ -1,0 +1,24 @@
+//@ compile-fail
+//~ ERROR E0401
+// Phase 46 rev 12/15: a nested literal sub-pattern is now supported, but a
+// nested *struct* pattern in a variant payload still needs the full match
+// engine (struct patterns have no lowering); E0401 stays the frozen
+// unsupported-nested-pattern code.
+
+struct Point {
+    x: i32,
+    y: i32,
+}
+
+enum Shape {
+    Dot,
+    At(Point),
+}
+
+function main(): void {
+    let s = Shape.Dot;
+    match (s) {
+        .At(Point { x: _, y: _ }) => { print(1); },
+        .Dot() => { print(0); },
+    }
+}

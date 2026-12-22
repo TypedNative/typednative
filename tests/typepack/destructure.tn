@@ -1,0 +1,17 @@
+//@ run-pass
+// Tuple destructuring in `let`, including nested tuples.
+
+function main(): void {
+    let t = (1, 2.5);
+    let (a, b) = t;
+    print(a);
+    print(b);
+
+    let ((c, d), e) = ((7, 8), 9);
+    print(c);
+    print(d);
+    print(e);
+
+    let (_, f) = (10, 11);
+    print(f);
+}

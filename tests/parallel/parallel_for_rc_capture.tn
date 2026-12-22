@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 47 §6.4/§7 + Phase 50 §5.3/§5.4 (A50-owning-storage-02): `Rc<T>`/`Weak<T>`
+// are confined — never `ThreadTransferable`/`ThreadShareable` (§5.4) — so a pooled
+// `parallel for` body may not capture one by reference. E4703.
+import alloc.rc;
+
+function main(): void {
+    let read r = alloc.rc.Rc<i32>.new(1); //~ ERROR E4703
+    parallel for i in 0..4 {
+        print(r.strong_count());
+    }
+    print(r.strong_count());
+}

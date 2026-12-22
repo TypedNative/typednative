@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 42 Layer A: const comparisons over compiler-known values in predicates.
+
+type predicate Small<T> = T.Size <= 8;
+
+struct Tiny {
+    a: i32,
+}
+
+struct Big {
+    a: i64,
+    b: i64,
+}
+
+function keep<T>(value: T) where Small<T> {
+    let v = value;
+    print(T.type_name());
+}
+
+function classify<T>(value: T) {
+    let v = value;
+    when (T.Align >= 8) {
+        print(100);
+    } else {
+        print(200);
+    }
+}
+
+function main(): void {
+    keep(Tiny(1));
+    classify(Big(1, 2));
+    classify(Tiny(3));
+}

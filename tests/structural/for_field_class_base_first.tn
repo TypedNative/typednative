@@ -1,0 +1,14 @@
+//@ run-pass
+// C11 (phase 55 §2.1 item 2): a class lists the fields of its base classes first,
+// outermost base first, which is `class_layout`'s order.
+class A { n: i32 }
+class B extends A { m: i32 }
+
+function main(): void {
+    let b = B(1, 2);
+    for field f of B.Fields {
+        if (f.index == 0) { print(b.(f)); }
+        if (f.index == 1) { print(b.(f)); }
+    }
+    println("");
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 50 I1 §9.4 layering: a `core`-only program uses allocation-free
+// foundations without pulling in `alloc` or `std`. A clean check is the
+// positive half of the `core` does not link the allocator rule; the `core`
+// layer may not reach upward (E5001).
+import core.cmp;
+import core.atomic;
+import core.numeric;
+
+function main(): void {
+    let order = core.cmp.Ordering.Less;
+    let amount = core.numeric.numeric_add_u64(1, 2);
+    print(amount);
+}

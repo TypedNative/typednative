@@ -1,0 +1,79 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+import alloc.string as strings;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function depth_limit(): bool {
+    let rx = try re.compile("^(?<x>a(?&x)?b)$") else { return false; };
+    let write deep = strings.String.new();
+    let i = 0;
+    while (i < 258) {
+        deep.push_str(strings.string_view("a"));
+        i = i + 1;
+    }
+    i = 0;
+    while (i < 258) {
+        deep.push_str(strings.string_view("b"));
+        i = i + 1;
+    }
+    match (rx.find_slice(deep.as_slice())) {
+        Err(e) => { match (e) { .MatchLimit => { return true; }, _ => { return false; } } },
+        _ => { return false; },
+    }
+}
+
+function main(): i32 {
+    if (!detects("^(a|b)(?1)$", "ab", true) ||
+        !detects("^(?+1)(a|b)$", "ba", true) ||
+        !detects("^(?<g>a|b)(?-1)(?P>g)\\g<g>\\g'1'$", "ababa", true) ||
+        !detects("^(?&unit)(?<unit>a|b)$", "ba", true) ||
+        !detects("^(?|(a)|(b))(?1)$", "ba", true) ||
+        !detects("^(?|(a)|(b))(?1)$", "ab", false)) { return 1; }
+    if (!detects("^(?(DEFINE)(?<x>a|ab))(?&x)c$", "abc", true) ||
+        !detects("^(?(DEFINE)(?<x>a|ab))(?>(?&x))c$", "abc", false) ||
+        !detects("^(?(DEFINE)(?<x>a|ab))(?&x)++c$", "abc", false) ||
+        !detects("^(?(DEFINE)(?<x>a|ab))(?=(?&x)c)(?&x)c$", "abc", true)) { return 2; }
+    if (!detects("^(?<paren>\\((?&paren)*\\))$", "(()())", true) ||
+        !detects("^(?<paren>\\((?&paren)*\\))$", "(()", false) ||
+        !detects("(?<=^|a)a(?0)?b(?=b|$)", "aaabbb", true) ||
+        !detects("^a(?:(?&even)|b)$(?(DEFINE)(?<even>é(?&odd))(?<odd>💡(?:(?&even)|b)))", "aé💡é💡b", true)) { return 3; }
+    if (!detects("^(?(DEFINE)(?<x>(?(R&x)a|b)))(?&x)$", "a", true) ||
+        !detects("^(?<x>(?(R1)b|a))(?1)$", "ab", true) ||
+        !detects("^(?<x>(?(R)b|a))(?1)$", "ab", true) ||
+        !detects("^(?<R>a)?(?(R)b|c)$", "ab", true) ||
+        !detects("a(?(R0)x|)(?0)?b", "aaxbb", true)) { return 4; }
+    if (!detects("^(?(DEFINE)(?<x>a))(?&x)(?(x)b|c)$", "ac", true) ||
+        !detects("^(?<x>a|b)(?&x)\\k<x>$", "aba", true) ||
+        !detects("^(?<x>a|b)(?&x)\\k<x>$", "abb", false) ||
+        !detects("^(?<x>a|b)(?>(?&x))\\k<x>$", "aba", true) ||
+        !detects("^(?<x>(?&x)|a)$", "a", true)) { return 5; }
+
+    let calls = try re.compile("(?(DEFINE)(?<unit>é|💡))(?&unit)") else { return 6; };
+    let hits = try calls.find_all("aé💡") else { return 7; };
+    if (hits.len() != 2 || hits.slice()[1].span.start != 3 || hits.slice()[1].span.end != 7) { return 8; }
+    let rewritten = try calls.replace_all("aé💡", "<$0:$unit>") else { return 9; };
+    if (!rewritten.as_slice().equals(strings.string_view("a<é:><💡:>"))) { return 10; }
+    match (re.compile("é\n(?&missing)")) {
+        Err(e) => {
+            if (e.offset != 3 || e.line != 2 || e.column != 1) { return 11; }
+            match (e.kind) { .InvalidBackreference => {}, _ => { return 12; } }
+        },
+        _ => { return 13; },
+    }
+    let recursive = try re.compile("^a(?1)(b)$") else { return 14; };
+    let result = try recursive.find("abb") else { return 15; };
+    match (result) { some(_) => {}, none => { return 16; } }
+    let whole = try re.compile("a(?0)?b") else { return 17; };
+    let span_result = try whole.find("aaabbb") else { return 18; };
+    let span_match = try span_result else { return 19; };
+    if (span_match.span.start != 0 || span_match.span.end != 6) { return 20; }
+    if (!depth_limit()) { return 21; }
+    print(1);
+    return 0;
+}

@@ -1,0 +1,14 @@
+import core.ops;
+
+struct Owner { value: i32 }
+Owner implements core.ops.Drop {
+    function drop(read self): void {}
+}
+function release<T: core.ops.Drop>(read owner: T): void {
+    owner.drop();
+}
+function main(): void {
+    let owner = Owner(1);
+    owner.drop();
+    release<Owner>(owner);
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 22 class monomorphization C4: a method added by `extension<T>` over a
+// generic class is instantiated per instance.
+
+class Box<T> { value: T }
+
+extension<T> Box<T> {
+    function get(read self): T { return self.value; }
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(b.get());
+}

@@ -1,0 +1,14 @@
+//@ run-pass
+// A22-02: `Result<T,E>` is `{ i1 is_ok, ok, err }` — both payloads inline, the
+// backends' actual representation. `size_align` returned the `(8, 8)` fallback
+// regardless of the payloads, so `Result<i64, i64>` was 8 bytes instead of 24.
+
+function main(): void {
+    print(size_of<Result<i32, i32>>());
+    print(" ");
+    print(size_of<Result<i64, i64>>());
+    print(" ");
+    print(size_of<Result<f64, i32>>());
+    print(" ");
+    print(align_of<Result<i64, i64>>());
+}

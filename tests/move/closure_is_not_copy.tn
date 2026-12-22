@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0801
+// Phase 09 §5.3 / CR-ty-07: a closure (`FunctionAbi::Internal`) owns its
+// captured environment, so it is moved, not copied (Phase 09 §5.3 `Func ->
+// false`); a copy leaves the source moved and the read is E0801. `tables::is_copy`
+// delegates to `meta::type_copyable_of`, whose closure arm is now the v1 answer.
+function apply(f: function(i32) -> i32, v: i32): i32 {
+    return f(v);
+}
+
+function main(): void {
+    let c = (x: i32) => x + 1;
+    let d = c;
+    print(apply(c, 1));
+    print(apply(d, 1));
+}

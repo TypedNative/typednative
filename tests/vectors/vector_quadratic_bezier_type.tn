@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    let result = math.quadratic_bezier(vec3(1.0), vec2(2.0), vec3(0.0), 0.5);
+}

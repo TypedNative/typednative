@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E1103
+import std.net;
+
+import core.cancellation;
+
+async function bad(read auth: std.net.NetAuthority): void {
+    {
+        let token = core.cancellation.CancelToken.signaled();
+        let pending = auth.resolve_dns_async_cancellable("example.test", 1, token, std.time.Deadline.never());
+        let moved = token;
+        let result = await pending;
+    }
+}
+
+import std.time;
+
+function main(): void {}

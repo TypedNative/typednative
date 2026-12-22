@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (b): a view of an if-block local stored into an outer local outlives its owner: E5410.
+//~ ERROR E5410
+function main(): void {
+    let write w: Slice<u8> = [0, 0];
+    let c = true;
+    if (c) {
+        let write x: Slice<u8> = [1, 2];
+        let read v = x[0..2];
+        w = v;
+    }
+    print(w[0]);
+}

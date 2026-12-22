@@ -1,0 +1,27 @@
+//@ run-pass
+// A04-07 (phase-04 §5.3/§5.4, §6.3): the `if let` / `while let` scrutinee is
+// evaluated **exactly once** per test, and the payload lives until the end of the
+// branch. Both properties are observable through a side-effecting probe: the call
+// counter is 1 after one `if let`, 2 after the `while let` test, and never
+// advances while the branch body runs.
+
+let calls: i32 = 0;
+
+function probe(): i32? {
+    calls = calls + 1;
+    return 7;
+}
+
+function main(): void {
+    if (let x = probe()) {
+        print(x);
+        print(calls);
+    }
+
+    while (let y = probe()) {
+        print(y);
+        print(calls);
+        break;
+    }
+    print(calls);
+}

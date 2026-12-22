@@ -1,0 +1,9 @@
+// A20-02 (impl-defect, media): `managed` accepts any type (`let managed n = 1`)
+// with no diagnostic and no codegen effect. Defect outcome: `accepts` (the
+// N2003 note was absent). After phase-20 rev 3 the same probe observes
+// `note:N2003`; the probes.tsv row keeps the defect-time value `accepts`.
+function main(): i32 {
+    let managed n = 1;
+    print(n);
+    return 0;
+}

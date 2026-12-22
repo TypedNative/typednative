@@ -1,0 +1,65 @@
+//@ run-pass
+// `is` means "compatible with T", not "same type as T": an upcast target is
+// true, a sibling is false, a subclass target is decided at runtime, and the
+// answer is the same through a generic parameter, a negation and an interface.
+
+interface Named {
+    function id(read self): i32;
+}
+
+interface Other {
+    function other(read self): i32;
+}
+
+class Animal {
+    n: i32,
+}
+
+class Dog extends Animal implements Named {
+    function id(read self): i32 {
+        return 1;
+    }
+}
+
+class Cat extends Animal implements Named, Other {
+    function id(read self): i32 {
+        return 2;
+    }
+
+    function other(read self): i32 {
+        return 3;
+    }
+}
+
+function flag(read b: bool): void {
+    if (b) { print(1); } else { print(0); }
+}
+
+function is_dog<T>(read v: T): bool {
+    return v is Dog;
+}
+
+function main(): void {
+    let d = Dog(1);
+    let c = Cat(2);
+    let a: Animal = Cat(3);
+
+    flag(d is Dog);
+    flag(d is Animal);
+    flag(d is Cat);
+    flag(a is Cat);
+    flag(a is Dog);
+    flag(!(a is Dog));
+    flag(a is Named);
+    flag(a is Other);
+    flag(d is Named);
+    flag(d is Other);
+
+    let n: Named = Cat(4);
+    flag(n is Cat);
+    flag(n is Dog);
+    flag(n is Other);
+
+    flag(is_dog(d));
+    flag(is_dog(c));
+}

@@ -1,0 +1,54 @@
+//@ run-pass
+// Phase 37 / G21: an enum's relocation properties combine its per-variant
+// payload types, so an enum whose payload holds a `@fixed_address` /
+// `@fixed_after_pin` value matches the equivalent struct. A movable
+// non-trivially-relocatable enum physically relocates through generated
+// tag-dispatching move glue.
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+
+struct SHolderFixed {
+    f: Fixed,
+}
+struct SHolderPinned {
+    p: PinnedValue,
+}
+
+enum HolderFixed {
+    F(Fixed),
+    EmptyF,
+}
+enum HolderPinned {
+    P(PinnedValue),
+    EmptyP,
+}
+
+function main(): void {
+    // A `@fixed_address` payload: neither the struct nor the enum may move or
+    // relocate trivially.
+    print(SHolderFixed.Movable);
+    print(SHolderFixed.TriviallyRelocatable);
+    print(HolderFixed.Movable);
+    print(HolderFixed.TriviallyRelocatable);
+
+    // A `@fixed_after_pin` payload: movable but not trivially relocatable.
+    print(SHolderPinned.Movable);
+    print(SHolderPinned.TriviallyRelocatable);
+    print(HolderPinned.Movable);
+    print(HolderPinned.TriviallyRelocatable);
+
+    // A movable non-trivial enum relocates through the generated move glue.
+    let h = HolderPinned.P(PinnedValue(7));
+    let g = relocate(h);
+    match (g) {
+        .P(p) => { print(p.v); },
+        .EmptyP => { print(0); },
+    }
+}

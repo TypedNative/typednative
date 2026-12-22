@@ -1,0 +1,39 @@
+//@ run-pass
+// G07 rev 11: drop obligations compose through nesting. A struct containing a
+// droppable enum, and an enum containing a struct with a heap `string`, both
+// drop the nested active payload on scope exit (exactly once, both backends).
+
+enum Holder {
+    S(string),
+    N,
+}
+
+struct Wrap {
+    h: Holder,
+}
+
+struct Inner {
+    name: string,
+}
+
+enum Outer {
+    Body(Inner),
+    Empty,
+}
+
+function make(n: i32): string {
+    return `v=${n}`;
+}
+
+function main(): void {
+    let w = Wrap(Holder.S(make(1)));
+    let o = Outer.Body(Inner(make(2)));
+    match (w.h) {
+        .S(s) => { print(s); },
+        .N => { print(-1); },
+    }
+    match (o) {
+        .Body(inner) => { print(inner.name); },
+        .Empty() => { print(-2); },
+    }
+}

@@ -1,0 +1,45 @@
+//@ run-pass
+// Phase 01 (the `StructLit` expression) and Phase 03 ("all fields provided exactly once;
+// unify each") implemented: `Name { field: value, … }` is the named-field form of
+// `Name(values…)`. Fields may be written in any order — the literal is ordered by
+// declaration position — every declared field must appear exactly once, and a generic
+// type's arguments are inferred from the values, because the literal carries none of its
+// own (Phase 01's `path: Symbol`). The *anonymous* record form the Phase 47 design's
+// executor sketch uses (`{ workers: 8 }`) is a different surface no phase specifies and
+// stays unlanded.
+struct Opts {
+    workers: i32,
+    require: bool,
+}
+
+struct Pair<T> {
+    left: T,
+    right: T,
+}
+
+class Cell {
+    v: i32,
+}
+
+function use(o: Opts): i32 {
+    return o.workers;
+}
+
+function main(): void {
+    // Declaration order.
+    let a: Opts = Opts { workers: 8, require: true };
+    print(a.workers);
+    print(a.require);
+    // Reverse order: the literal is ordered by declaration position.
+    let b: Opts = Opts { require: false, workers: 3 };
+    print(b.workers);
+    // A field value is an arbitrary expression, and the literal is a call argument.
+    print(use(Opts { workers: 2 + 3, require: false }));
+    // A generic literal infers its arguments from the values.
+    let c: Pair<i32> = Pair { right: 2, left: 1 };
+    print(c.left);
+    print(c.right);
+    // The same construction for a class.
+    let d: Cell = Cell { v: 4 };
+    print(d.v);
+}

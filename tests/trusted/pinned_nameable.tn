@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 40 rev 10 (P40.4.18, A40-04): `Pinned<T>` is a distinct, **nameable**
+// compiler type — not only the inferred result of `pin(...)`. It may appear in
+// a type position (`Pinned<Node>`), and `Pinned::get` borrows the pinned `T`.
+// Before rev 10 the resolver did not know the name, so this signature was
+// E0202 ("cannot find type `Pinned`").
+
+struct Node { v: i32 }
+
+function take(read p: Pinned<Node>): i32 {
+    return p.get().v;
+}
+
+function main(): void {
+    let n = pin(Node(3));
+    print(take(n));
+}

@@ -1,0 +1,186 @@
+function camera_finite_f32(v: vec<f32, 3>): bool {
+    return is_finite(v.x) && is_finite(v.y) && is_finite(v.z);
+}
+
+// Store the camera axes in the rows of a column-vector view matrix.
+export function look_at_f32(read c: Camera, eye: vec<f32, 3>, target: vec<f32, 3>,
+                            up: vec<f32, 3>): mat<f32, 4, 4>? {
+    if (!camera_finite_f32(eye) || !camera_finite_f32(target)) { return none; }
+    let z = direction_to(eye, target);
+    if (!camera_left(c)) { z = -z; }
+    let side = cross(normalize_or_zero(up), z);
+    if (length(side) <= 8.0 * F32_EPSILON) { return none; }
+    let x = normalize_or_zero(side);
+    let y = cross(z, x);
+    let offset = vec<f32, 3>(-dot(x, eye), -dot(y, eye), -dot(z, eye));
+    if (!camera_finite_f32(offset)) { return none; }
+    return mat<f32, 4, 4>(
+        vec<f32, 4>(x.x, y.x, z.x, 0.0),
+        vec<f32, 4>(x.y, y.y, z.y, 0.0),
+        vec<f32, 4>(x.z, y.z, z.z, 0.0),
+        vec<f32, 4>(offset, 1.0));
+}
+
+// z endpoints in normalized device coordinates, ordered near then far.
+function camera_depth_f32(read c: Camera): vec<f32, 2> {
+    let low: f32 = if (camera_zero_to_one(c)) { 0.0 } else { -1.0 };
+    if (camera_reversed(c)) { return vec<f32, 2>(1.0, low); }
+    return vec<f32, 2>(low, 1.0);
+}
+
+export struct Perspective {
+    fov_y: f32,
+    aspect: f32,
+    near: f32,
+    far: f32?,
+
+    function vertical(radians: f32, aspect: f32): Perspective {
+        return Perspective(radians, aspect, 0.1, none);
+    }
+
+    function planes(read self, near: f32, far: f32): Perspective {
+        let end: f32? = far;
+        return Perspective(self.fov_y, self.aspect, near, end);
+    }
+
+    function infinite(read self, near: f32): Perspective {
+        return Perspective(self.fov_y, self.aspect, near, none);
+    }
+}
+
+export function perspective_f32(read c: Camera, read p: Perspective): mat<f32, 4, 4>? {
+    let n = p.near;
+    if (!is_finite(n) || n <= 0.0 || !is_finite(p.aspect) || p.aspect <= 0.0
+        || !is_finite(p.fov_y) || p.fov_y <= 0.0 || p.fov_y >= PI_F32) { return none; }
+    let half = p.fov_y * 0.5;
+    if (half == 0.0) { return none; }
+    let y = cos(half) / sin(half);
+    let x = y / p.aspect;
+    if (camera_flip_projection(c)) { y = -y; }
+    // For positive camera distance d, z_ndc = a + b/d. The infinite
+    // limit uses ratio zero. This form avoids the product near * far.
+    let ratio: f32 = 0.0;
+    match (p.far) {
+        some(f) => {
+            if (!is_finite(f) || f <= n) { return none; }
+            ratio = n / (f - n);
+        },
+        none => {},
+    }
+    let endpoints = camera_depth_f32(c);
+    let span = endpoints.y - endpoints.x;
+    let a = endpoints.y + span * ratio;
+    let b = -span * (n + n * ratio);
+    if (!is_finite(x) || !is_finite(y) || !is_finite(a) || !is_finite(b)
+        || x == 0.0 || y == 0.0 || b == 0.0) { return none; }
+    let sign: f32 = if (camera_left(c)) { 1.0 } else { -1.0 };
+    return mat<f32, 4, 4>(
+        vec<f32, 4>(x, 0.0, 0.0, 0.0),
+        vec<f32, 4>(0.0, y, 0.0, 0.0),
+        vec<f32, 4>(0.0, 0.0, sign * a, sign),
+        vec<f32, 4>(0.0, 0.0, b, 0.0));
+}
+
+export struct Orthographic {
+    minimum: vec<f32, 2>,
+    maximum: vec<f32, 2>,
+    near: f32,
+    far: f32,
+
+    function bounds(minimum: vec<f32, 2>, maximum: vec<f32, 2>): Orthographic {
+        return Orthographic(minimum, maximum, 0.0, 1.0);
+    }
+
+    function planes(read self, near: f32, far: f32): Orthographic {
+        return Orthographic(self.minimum, self.maximum, near, far);
+    }
+}
+
+// Map an interval to its NDC endpoints. Halve before subtraction if
+// opposite finite extremes would overflow the intermediate span.
+function camera_interval_f32(low: f32, high: f32, endpoints: vec<f32, 2>): vec<f32, 2>? {
+    if (!is_finite(low) || !is_finite(high) || high <= low) { return none; }
+    let range = high - low;
+    let span = endpoints.y - endpoints.x;
+    let scale = if (is_finite(range)) { span / range }
+                else { (span * 0.5) / (high * 0.5 - low * 0.5) };
+    let offset = endpoints.x - low * scale;
+    if (!is_finite(scale) || !is_finite(offset) || scale == 0.0) { return none; }
+    return vec<f32, 2>(scale, offset);
+}
+
+export function orthographic_f32(read c: Camera, read p: Orthographic): mat<f32, 4, 4>? {
+    let xy = vec<f32, 2>(-1.0, 1.0);
+    let x = try camera_interval_f32(p.minimum.x, p.maximum.x, xy) else { return none; };
+    let y = try camera_interval_f32(p.minimum.y, p.maximum.y, xy) else { return none; };
+    let z = try camera_interval_f32(p.near, p.far, camera_depth_f32(c)) else { return none; };
+    if (camera_flip_projection(c)) { y = -y; }
+    if (!camera_left(c)) { z.x = -z.x; }
+    return mat<f32, 4, 4>(
+        vec<f32, 4>(x.x, 0.0, 0.0, 0.0),
+        vec<f32, 4>(0.0, y.x, 0.0, 0.0),
+        vec<f32, 4>(0.0, 0.0, z.x, 0.0),
+        vec<f32, 4>(x.y, y.y, z.y, 1.0));
+}
+
+export struct Viewport {
+    origin: vec<f32, 2>,
+    extent: vec<f32, 2>,
+    min_depth: f32,
+    max_depth: f32,
+
+    function size(width: f32, height: f32): Viewport {
+        return Viewport(vec<f32, 2>(0.0, 0.0), vec<f32, 2>(width, height), 0.0, 1.0);
+    }
+
+    function at(read self, x: f32, y: f32): Viewport {
+        return Viewport(vec<f32, 2>(x, y), self.extent, self.min_depth, self.max_depth);
+    }
+
+    function depth(read self, minimum: f32, maximum: f32): Viewport {
+        return Viewport(self.origin, self.extent, minimum, maximum);
+    }
+}
+
+function camera_valid_viewport_f32(read v: Viewport): bool {
+    return is_finite(v.origin.x) && is_finite(v.origin.y)
+        && is_finite(v.extent.x) && is_finite(v.extent.y)
+        && v.extent.x > 0.0 && v.extent.y > 0.0
+        && v.min_depth >= 0.0 && v.max_depth <= 1.0 && v.min_depth < v.max_depth;
+}
+
+function camera_divide_f32(h: vec<f32, 4>): vec<f32, 3>? {
+    if (!is_finite(h.w) || h.w <= 0.0) { return none; }
+    let p = h.xyz / h.w;
+    if (!camera_finite_f32(p)) { return none; }
+    return p;
+}
+
+export function project_f32(read c: Camera, read transform: mat<f32, 4, 4>,
+                            point: vec<f32, 3>, read viewport: Viewport): vec<f32, 3>? {
+    if (!camera_valid_viewport_f32(viewport) || !camera_finite_f32(point)) { return none; }
+    let clip = transform * vec<f32, 4>(point, 1.0);
+    let p = try camera_divide_f32(clip) else { return none; };
+    if (camera_flip_viewport(c)) { p.y = -p.y; }
+    if (!camera_zero_to_one(c)) { p.z = p.z * 0.5 + 0.5; }
+    let xy = viewport.origin + (p.xy * 0.5 + vec<f32, 2>(0.5, 0.5)) * viewport.extent;
+    let z = viewport.min_depth + p.z * (viewport.max_depth - viewport.min_depth);
+    let screen = vec<f32, 3>(xy, z);
+    if (!camera_finite_f32(screen)) { return none; }
+    return screen;
+}
+
+// Use the same forward transform as project. Reverse-Z is already in the
+// projection matrix, so only undo the viewport and NDC conventions here.
+export function unproject_f32(read c: Camera, read transform: mat<f32, 4, 4>,
+                              screen: vec<f32, 3>, read viewport: Viewport): vec<f32, 3>? {
+    if (!camera_valid_viewport_f32(viewport) || !camera_finite_f32(screen)) { return none; }
+    let xy = (screen.xy - viewport.origin) / viewport.extent;
+    xy = xy * 2.0 - vec<f32, 2>(1.0, 1.0);
+    if (camera_flip_viewport(c)) { xy.y = -xy.y; }
+    let z = (screen.z - viewport.min_depth) / (viewport.max_depth - viewport.min_depth);
+    if (!camera_zero_to_one(c)) { z = z * 2.0 - 1.0; }
+    let inverse = try try_inverse(transform) else { return none; };
+    let point = inverse * vec<f32, 4>(xy, z, 1.0);
+    return camera_divide_f32(point);
+}

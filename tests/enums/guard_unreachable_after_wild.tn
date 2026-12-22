@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4602
+// G07 rev 7: a guarded arm after an irrefutable `_` is unreachable regardless
+// of its guard (nothing can reach it).
+
+enum Color {
+    Red,
+    Green,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        _ => { return 0; },
+        .Red() if true => { return 1; },
+    }
+}

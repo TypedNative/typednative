@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4010
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function main(): void {
+    let f = Fixed(1);
+    let g = move(f);
+    print(g.v);
+}

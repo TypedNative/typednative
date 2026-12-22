@@ -1,0 +1,61 @@
+//@ run-pass
+// Phase 24 rev 5 (G08): receiver-access combinations that must remain valid.
+// `read` -> `read self`; `write` -> `read`/`write self`; an owned binding (no
+// recorded access) satisfies read/write/move.
+
+class Data {
+    v: i32,
+    function read_v(read self): i32 {
+        return self.v;
+    }
+    function bump(write self): void {
+        self.v = self.v + 1;
+    }
+}
+
+struct Token {
+    id: i32,
+}
+
+extension Token {
+    function read_id(read self): i32 {
+        return self.id;
+    }
+    function consume(move self): i32 {
+        return self.id;
+    }
+}
+
+function read_read(read d: Data): i32 {
+    return d.read_v();
+}
+
+function write_read(write d: Data): i32 {
+    return d.read_v();
+}
+
+function write_write(write d: Data): void {
+    d.bump();
+}
+
+function owned_read_write(d: Data): i32 {
+    d.bump();
+    return d.read_v();
+}
+
+function read_token(read t: Token): i32 {
+    return t.read_id();
+}
+
+function owned_token_move(t: Token): i32 {
+    return t.consume();
+}
+
+function main(): void {
+    print(read_read(Data(1)));
+    print(write_read(Data(2)));
+    write_write(Data(3));
+    print(owned_read_write(Data(4)));
+    print(read_token(Token(5)));
+    print(owned_token_move(Token(6)));
+}

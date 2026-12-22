@@ -1,0 +1,24 @@
+//@ compile-fail
+//~ ERROR E0801
+// A46-08 (phase-46 §6.6/§2, P46.6.6a): `move` on the whole scrutinee
+// (`match (move p)`) consumes it before the selection, so a later use of `p` is the
+// ordinary "use of moved value" - E0801. (`P` is non-`Copy` because of its
+// destructor; a struct that only holds a `string` is `Copyable` now, so `move` on
+// it would be a copy and the use legal.)
+import core.ops;
+
+struct P {
+    name: string,
+}
+
+P implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    let p = P(`x`);
+    match (move p) {
+        _ => { print(1); },
+    }
+    print(p.name);
+}

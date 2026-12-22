@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 47 increment H0: what stays legal in a `parallel for` body - `continue` (it ends the
+// iteration; A47-15) and a `break` of a loop nested in the body.
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    parallel for i in 0..6 {
+        if (i == 2) {
+            continue;
+        }
+        for j in 0..5 {
+            if (j == 3) {
+                break;
+            }
+            total += 1;
+        }
+    }
+    print(total);
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a): the owner is written while the array of views (which carries it) is still read: E1101.
+function main(): void {
+    let write inner: Slice<u8> = [1, 2];
+    let write grid: Slice<Slice<u8>> = [inner[0..2]];
+    grid[0][0] = 9;
+    inner[0] = 7;
+    print(grid[0][0]);
+}

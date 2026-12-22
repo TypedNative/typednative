@@ -1,0 +1,34 @@
+//@ compile-fail
+// BLK-3 slice 1 (Phase 41 rev 13): returning the place as an owned value would create a second
+// owner of the target (E2510).
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Slot {
+    h: H,
+}
+
+extension Slot {
+    trusted function target(write self): write H {
+        return place(Ptr<H>.from_address(address_of(self.h)));
+    }
+}
+
+function leak(write s: Slot): H {
+    let write v = s.target();
+    return v; //~ ERROR E2510
+}
+
+function main(): void {
+    let write s = Slot(H(1));
+    print(leak(write s).id);
+}

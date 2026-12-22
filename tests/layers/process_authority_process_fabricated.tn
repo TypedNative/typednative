@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 51 P51.2.1.u8 (A51-02): `ProcessAuthority` is `@trusted_access`; user code
+// cannot fabricate the process-spawn authority.
+import std.process.ProcessAuthority;
+
+function main(): i32 {
+    let p = ProcessAuthority(); //~ ERROR E4009
+    return 0;
+}

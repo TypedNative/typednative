@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4803
+// A48-04 (phase-48 §5.4, phase-54 §2.4): the const-parameter predicate of an
+// extension is evaluated after substitution, and an unsatisfied one blocks the
+// candidate with E4803 naming the constraint. `Buf<0>` fails `where N > 0`.
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+extension<const N: usize> Buf<N> where N > 0 {
+    function first(self): i32 { return self.data[0]; }
+}
+
+function f(b: Buf<0>): i32 {
+    return b.first();
+}
+
+function main(): void { }

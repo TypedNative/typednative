@@ -1,0 +1,18 @@
+//@ compile-fail
+//@ compile-flags: --strict-memory
+//~ ERROR E2001
+// A19-01: a class object constructed inline for a borrowed (`read`) parameter
+// has no owner binding; the allocation site itself requires managed storage, so
+// strict memory reports it.
+
+class Counter {
+    n: i32,
+}
+
+function use(read c: Counter): void {
+    print(c.n);
+}
+
+function main(): void {
+    use(Counter(1));
+}

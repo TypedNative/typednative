@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 54 §2.8 item 2 (P54.2.8.2, **E0301**): a constant index outside a
+// concrete fixed length fails at compile time *after substitution* — an integer
+// literal **or** a named `const` the checker already folded. A named const index
+// used to fall through to the runtime bounds check (A54-04).
+const K: usize = 5;
+
+function main(): void {
+    let xs: [i32; 3] = [1, 2, 3];
+    print(xs[K]); //~ ERROR E0301
+    print(xs[9]); //~ ERROR E0301
+}

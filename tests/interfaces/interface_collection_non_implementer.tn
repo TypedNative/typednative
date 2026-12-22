@@ -1,0 +1,28 @@
+//@ compile-fail
+//~ ERROR E0301
+// A non-implementer element in an interface-element slice literal is a
+// type mismatch (Phase 27 rev 3: per-element coercion uses the existing
+// E0301 shape; no new diagnostic codes).
+
+interface Shape {
+    function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+struct Label {
+    text: string,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+function main(): void {
+    let shapes: [Shape] = [Rect(2, 3), Label("hi")];
+}

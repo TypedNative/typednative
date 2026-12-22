@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0314
+
+const MAX: i64 = 9223372036854775807;
+const BAD: i64 = MAX + 1;
+
+function main(): void {
+    print(BAD);
+}

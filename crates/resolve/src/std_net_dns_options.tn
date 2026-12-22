@@ -1,0 +1,118 @@
+export enum DnsTransport { UdpWithTcpFallback, Tcp }
+
+export struct DnsOptions {
+    server: SocketAddr?,
+    search_domains: array.Array<string>,
+    ndots: u8,
+    transport: DnsTransport,
+
+    function new(): DnsOptions {
+        return DnsOptions(none, array.Array<string>.new(), 1, DnsTransport.UdpWithTcpFallback);
+    }
+}
+
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_resolve_dns_options(name: usize, length: i64, port: i64, timeout: i64, token: i64, options: usize, size: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_async_resolve_dns_options_task(name: usize, length: i64, port: i64, deadline: i64, token: i64, options: usize, size: i64): usize;
+
+trusted function pack_dns_options(policy: i64, read options: DnsOptions): Result<array.Array<u8>, NetError> {
+    let count = try try_cast<u8>(options.search_domains.len()) else { return Err(NetError.InvalidInput); };
+    if (count > 6 || options.ndots > 15) { return Err(NetError.InvalidInput); }
+    let packed = array.Array<u8>.new();
+    let transport: u8 = match (options.transport) { .UdpWithTcpFallback => 0, .Tcp => 1, };
+    packed.push(transport); packed.push(options.ndots); packed.push(count);
+    match (options.server) {
+        some(server) => {
+            if (server.port == 0 || server.scope != 0 || !canonical_address(server) || is_multicast_address(server) ||
+                (server.high == 0 && server.low == 0)) { return Err(NetError.InvalidInput); }
+            let connect_allowed = try check_endpoint(policy, 1, server, false) else (let e) { return Err(e); };
+            if (transport == 0) {
+                let send_allowed = try check_endpoint(policy, 4, server, false) else (let e) { return Err(e); };
+            }
+            let family: u8 = 4;
+            if (family_code(server.family) == 6) { family = 6; }
+            packed.push(family);
+            let bytes = server.address_bytes();
+            for value of bytes.slice() { packed.push(value); }
+            let port: u64 = server.port;
+            packed.push(byte_at(port, 7)); packed.push(byte_at(port, 6));
+        },
+        none => {
+            let index: usize = 0;
+            while (index < 19) { packed.push(0); index = index + 1; }
+        },
+    }
+    for suffix of options.search_domains.slice() {
+        let words = Ptr<usize>.from_address(address_of(suffix));
+        let length = words.raw_offset(1).raw_read();
+        if (length == 0 || length > 253) { return Err(NetError.InvalidInput); }
+        let bytes = from_raw_parts(Ptr<u8>.from_address(words.raw_read()), length);
+        let size = try try_cast<u8>(length) else { return Err(NetError.InvalidInput); };
+        packed.push(size);
+        for value of bytes { packed.push(value); }
+    }
+    return Ok(packed);
+}
+
+export extension NetAuthorityDnsOptions for NetAuthority {
+    trusted function authorize_dns_server(read self, read server: SocketAddr): Result<void, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        if (server.port == 0 || server.scope != 0 || !canonical_address(server) || is_multicast_address(server) ||
+            (server.high == 0 && server.low == 0)) { return Err(NetError.InvalidInput); }
+        return check_endpoint(self.policy, 1, server, false);
+    }
+
+    function resolve_dns_with_options(read self, name: string, port: u16, read options: DnsOptions): Result<array.Array<SocketAddr>, NetError> {
+        return self.resolve_dns_with_options_until(name, port, options, time.Deadline.never());
+    }
+    trusted function resolve_dns_with_options_until(read self, name: string, port: u16, read options: DnsOptions, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return self.resolve_dns_configured(name, port, options, deadline, 0);
+    }
+    trusted function resolve_dns_with_options_cancellable(read self, name: string, port: u16, read options: DnsOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return self.resolve_dns_configured(name, port, options, deadline, token.handle);
+    }
+    @trusted_access
+    trusted function resolve_dns_configured(read self, name: string, port: u16, read options: DnsOptions, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+        let words = Ptr<usize>.from_address(address_of(name));
+        let len = try try_cast<i64>(words.raw_offset(1).raw_read()) else { return Err(NetError.InvalidInput); };
+        return self.resolve_dns_configured_bytes(words.raw_read(), len, port, options, deadline, token);
+    }
+    @trusted_access
+    trusted function resolve_dns_configured_bytes(read self, name: usize, len: i64, port: u16, read options: DnsOptions, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        let packed = try pack_dns_options(self.policy, options) else (let e) { return Err(e); };
+        let view = packed.slice();
+        let size = try try_cast<i64>(view.len()) else { return Err(NetError.InvalidInput); };
+        let handle = tn_net_resolve_dns_options(name, len, port, deadline_millis(deadline), token, address_of(view[0]), size);
+        if (handle < 0) { return Err(net_error(handle)); }
+        return dns_explicit_result(handle);
+    }
+
+    async function resolve_dns_async_with_options(read self, name: string, port: u16, read options: DnsOptions): Result<array.Array<SocketAddr>, NetError> {
+        return await self.resolve_dns_async_with_options_until(name, port, options, time.Deadline.never());
+    }
+    trusted async function resolve_dns_async_with_options_until(read self, name: string, port: u16, read options: DnsOptions, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return await self.resolve_dns_configured_async(name, port, options, deadline, 0);
+    }
+    trusted async function resolve_dns_async_with_options_cancellable(read self, name: string, port: u16, read options: DnsOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        return await self.resolve_dns_configured_async(name, port, options, deadline, token.handle);
+    }
+    @trusted_access
+    trusted async function resolve_dns_configured_async(read self, name: string, port: u16, read options: DnsOptions, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+        let words = Ptr<usize>.from_address(address_of(name));
+        let len = try try_cast<i64>(words.raw_offset(1).raw_read()) else { return Err(NetError.InvalidInput); };
+        let handle = try self.prepare_dns_configured_task(words.raw_read(), len, port, options, deadline, token) else (let e) { return Err(e); };
+        let outcome = await native_async_result(handle);
+        if (outcome.value < 0) { return Err(async_error(outcome.value, outcome.code)); }
+        return dns_explicit_result(outcome.value);
+    }
+    @trusted_access
+    trusted function prepare_dns_configured_task(read self, name: usize, len: i64, port: u16, read options: DnsOptions, deadline: time.Deadline, token: i64): Result<usize, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        let packed = try pack_dns_options(self.policy, options) else (let e) { return Err(e); };
+        let view = packed.slice();
+        let size = try try_cast<i64>(view.len()) else { return Err(NetError.InvalidInput); };
+        return Ok(tn_net_async_resolve_dns_options_task(name, len, port, deadline.nanos, token, address_of(view[0]), size));
+    }
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3506
+// Phase 50 P50-I3-R1 (§4.2): `cast` takes exactly one type argument.
+
+trusted function f(addr: i64): void {
+    let p = Ptr<i32>.from_address(addr);
+    let q = p.cast<i32, u8>();
+}
+
+function main(): void {}

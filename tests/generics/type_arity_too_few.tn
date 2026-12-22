@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E3506
+// Phase 22 rev 13: a generic type application supplies exactly the declared
+// arity. `Pair` declares two type parameters, so `Pair<i32>` is too few.
+
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+function take(p: Pair<i32>): void {
+}
+
+function main(): void {
+}

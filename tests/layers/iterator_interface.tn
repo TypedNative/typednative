@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 50 I2 §3.4/§9.1, P50-06-R5: the library `Iterator<T>` protocol
+// (`core.iter`, prelude-active) is the source spelling of the language
+// iteration protocol. A type that nominally `implements Iterator<i32>` with the
+// `next(write self) -> i32?` signature composes with both `while (let …)` and
+// `for … of`. This verifies the P50-06-R5 link between the library interface and
+// frozen Phase 24's structural `IterProtocol`.
+
+struct Counter {
+    n: i32,
+}
+
+Counter implements Iterator<i32> {
+    function next(write self): i32? {
+        if (self.n <= 0) {
+            return none;
+        }
+        self.n = self.n - 1;
+        return self.n;
+    }
+}
+
+function main(): void {
+    let c = Counter(3);
+    while (let v = c.next()) {
+        print(v);
+    }
+    let d = Counter(2);
+    for v of d {
+        print(v);
+    }
+}

@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4305
+// A declaration import must name an exported declaration (design §29).
+import hidden.helper;
+
+function main(): void {
+    print(helper());
+}

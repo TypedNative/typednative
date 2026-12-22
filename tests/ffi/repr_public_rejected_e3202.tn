@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E3202
+// A53-05 (phase-53 §3): `@repr` accepts only the documented representations
+// (`C`, `packed`, `column_major`, `row_major`, `public`, `i8`..`i64`/`u8`..`u64`).
+// `public` became a representation in Phase 53 rev 13, so an unknown spelling is
+// **E3202** listing the accepted set — the attribute is never silently ignored.
+
+@repr(bogus)
+struct S {
+    v: i32,
+}
+
+function main(): void { }

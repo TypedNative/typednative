@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 30 §2.14: `%` is not defined for a `vec`, including a float-element one
+// (it used to be accepted; C `%` on a float is a compile error).
+
+function main(): void {
+    let a = vec<f32, 2>(1.0, 2.0);
+    let b = vec<f32, 2>(3.0, 4.0);
+    let c = a % b;
+    print(c[0]);
+}

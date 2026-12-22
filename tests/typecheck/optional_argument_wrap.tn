@@ -1,0 +1,34 @@
+//@ run-pass
+// A value passed to an optional parameter is wrapped at the call (`T` into `T?`), the
+// same rule `let`, assignment, `return` and field stores already use. Before this, a
+// call `show(7)` printed `0` on the LLVM backend (a silent miscompile), and a struct
+// argument segfaulted. Covered: a primitive, a struct, a value that is already
+// optional (wrapped once, not twice), and `none`.
+
+struct User {
+    name: string,
+}
+
+function show(v: i32?): void {
+    if (let x = v) {
+        print(x);
+    }
+}
+
+function by_name(u: User?): void {
+    if (let f = u) {
+        print(f.name);
+    }
+}
+
+function main(): void {
+    show(7);
+    print("|");
+    by_name(User("Bob"));
+    print("|");
+    let already: i32? = 7;
+    show(already);
+    print("|");
+    show(none);
+    print("|");
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 32 §5.5: `@global_allocator` is valid on a top-level `let` only.
+@global_allocator //~ ERROR E3207
+struct S {
+    n: i32,
+}
+
+@global_allocator //~ ERROR E3207
+function f(): void {
+}
+
+function main(): void {
+    print(1);
+}

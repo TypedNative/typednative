@@ -1,0 +1,39 @@
+//@ run-pass
+// A50-values-protocols-05 (Phase 50 rev 91): float `compare` is a total order. A NaN is
+// ordered after every number (infinity included) and equal to another NaN, so sorting and
+// ordered containers over floats with NaN are deterministic and `compare` stays transitive.
+// `equals` stays IEEE (`NaN != NaN`), so the `compare == Equal => equals` law holds for
+// non-NaN values only. Prints 3 1 2 3 1 (f64: NaN>1, 1<NaN, NaN==NaN, NaN>inf, inf<NaN),
+// 3 1 2 (f32) and `false` (IEEE `NaN == NaN`).
+import core.cmp;
+
+function show(value: cmp.Ordering): void {
+    match (value) {
+        .Less => {
+            print(1);
+        },
+        .Equal => {
+            print(2);
+        },
+        .Greater => {
+            print(3);
+        },
+    }
+}
+
+function main(): void {
+    let nan: f64 = 0.0 / 0.0;
+    let one: f64 = 1.0;
+    let inf: f64 = 1.0 / 0.0;
+    show(nan.compare(one));
+    show(one.compare(nan));
+    show(nan.compare(nan));
+    show(nan.compare(inf));
+    show(inf.compare(nan));
+    let nan32: f32 = 0.0 / 0.0;
+    let one32: f32 = 1.0;
+    show(nan32.compare(one32));
+    show(one32.compare(nan32));
+    show(nan32.compare(nan32));
+    print(nan == nan);
+}

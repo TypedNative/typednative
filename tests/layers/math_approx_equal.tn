@@ -1,0 +1,30 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.approx_equal(0.1 + 0.2, 0.3) && !math.approx_equal(1.0, 1.0000001));
+    println(math.approx_equal(0.0, -0.0) && math.approx_equal(0.0, math.F64_EPSILON));
+    let one: f32 = 1.0;
+    let next: f32 = one + math.F32_EPSILON;
+    println(math.approx_equal(one, next) && !math.approx_equal(one, next, math.tolerance()));
+    let near_zero = math.tolerance().absolute(0.125);
+    println(math.approx_equal(0.0, -0.125, near_zero) && !math.approx_equal(0.0, 0.126, near_zero));
+    let relative = math.tolerance().relative(0.01);
+    println(math.approx_equal(99.0, 100.0, relative) && math.approx_equal(100.0, 99.0, relative));
+    println(!math.approx_equal(98.0, 100.0, relative) && !math.approx_equal(0.0, 0.001, relative));
+    let combined = near_zero.relative(0.01);
+    println(math.approx_equal(100.0, 99.0, combined) && math.approx_equal(0.0, 0.125, combined));
+    println(!math.approx_equal(100.0, 99.0, near_zero));
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.approx_equal(inf, inf) && !math.approx_equal(-inf, inf) && !math.approx_equal(inf, math.F64_MAX));
+    println(!math.approx_equal(nan, nan) && !math.approx_equal(nan, 0.0));
+    println(!math.approx_equal(0.0, 0.0, math.tolerance().absolute(-1.0)));
+    println(!math.approx_equal(1.0, 1.0, math.tolerance().relative(nan)));
+    println(!math.approx_equal(1.0, 2.0, math.tolerance().absolute(inf)));
+    let big = math.F64_MAX;
+    println(!math.approx_equal(big, -big, math.tolerance().relative(1.5)));
+    println(math.approx_equal(big, -big, math.tolerance().relative(2.0)));
+    let tiny = math.F64_MIN_POSITIVE / 4503599627370496.0;
+    println(!math.approx_equal(tiny, 0.0, math.tolerance().relative(0.75)));
+}

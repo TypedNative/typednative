@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 54 §2.6/§2.9: a nested fixed array (`[[T; N]; M]`) is a first-class value
+// and its literal builds an aggregate all the way down. The differential asserts
+// byte-identical stdout on both backends.
+
+function main(): void {
+    let m: [[i32; 2]; 3] = [[1, 2], [3, 4], [5, 6]];
+    print(m[1][1]);
+}

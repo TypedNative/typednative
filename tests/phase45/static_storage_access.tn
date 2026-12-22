@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 45 increment 10 (G12): local `static let` storage joins the same
+// access model — a `read` region over the static, then (after the region's
+// last use) a store: no conflict, and the persistent storage keeps its
+// value across calls.
+
+function touch(): i32 {
+    static let slot: i32 = 1;
+    let read h = slot;
+    print(h);
+    slot = slot + 1;
+    return slot;
+}
+
+function main(): void {
+    print(touch());
+    print(touch());
+}

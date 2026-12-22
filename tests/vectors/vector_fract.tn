@@ -1,0 +1,21 @@
+//@ run-pass
+
+import std.math;
+
+function source(): vec3 {
+    print("V");
+    return vec3(-2.75, 0.25, 4.0);
+}
+
+function main(): void {
+    println(math.fract(source()) == vec3(-0.75, 0.25, 0.0));
+    let zero = math.fract(vec2(-0.0, -3.0));
+    println(math.signbit(zero.x) && math.signbit(zero.y));
+    let inf = math.F32_MAX * 2.0;
+    let v = math.fract(vec4(1.5, -inf, inf - inf, -2.5));
+    println(v.x == 0.5 && math.is_nan(v.y) && math.is_nan(v.z) && v.w == -0.5);
+    let tiny = math.F64_MIN_POSITIVE / 2.0;
+    let wide = math.fract(vec<f64, 4>(tiny, -tiny, -3.125, 16777216.5));
+    println(wide == vec<f64, 4>(tiny, -tiny, -0.125, 0.5));
+    println(math.fract(-2.25) == -0.25);
+}

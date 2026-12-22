@@ -1,0 +1,27 @@
+//@ run-pass
+// G07 rev 11: an enum payload holding a class handle (a directly managed
+// pointer) constructs read and matches on both backends. This also locks the
+// LLVM opaque-pointer ctor/payload fix (`bitcast ptr … to ptr*` was invalid
+// for pointer-typed payload fields).
+
+class Box {
+    n: i32,
+}
+
+enum Slot {
+    Filled(Box),
+    Empty,
+}
+
+function main(): void {
+    let a = Slot.Filled(Box(11));
+    let b = Slot.Empty;
+    match (a) {
+        .Filled(x) => { print(x.n); },
+        .Empty => { print(-1); },
+    }
+    match (b) {
+        .Filled(x) => { print(x.n); },
+        .Empty => { print(0); },
+    }
+}

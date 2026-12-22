@@ -1,0 +1,83 @@
+import std.sync;
+import core.ops;
+import core.mem;
+import std.text;
+import alloc.string as strs;
+
+struct Item { id: i32, data: strs.String }
+
+Item implements ops.Drop {
+    trusted function drop(read self): void {
+        print("D");
+        print(self.id);
+        print(self.data.len());
+        if (!self.data.as_slice().equals(strs.string_view("ok"))) { print("corrupt"); }
+    }
+}
+
+function item(read id: i32): Item {
+    let data = strs.String.with_capacity(8);
+    text.push_char(write data, 'o');
+    text.push_char(write data, 'k');
+    return Item(id, data);
+}
+
+function exercise(): void {
+    let ch = std.sync.Channel<Item>.bounded(2);
+    let first = item(1);
+    ch.send(move first);
+    print("S");
+    ch.send(item(2));
+    match (ch.try_receive()) {
+        some(v) => { print(v.id); print(v.data.len()); },
+        none => { print("missing"); },
+    }
+    ch.send(item(3));
+    ch.close();
+    print("C");
+    match (ch.receive_or_closed()) {
+        some(v) => { print(v.id); print(v.data.len()); },
+        none => { print("missing"); },
+    }
+    print("R");
+    // The wrapped third element is still owned by the closed channel.
+}
+
+function drain(): void {
+    let ch = std.sync.Channel<Item>.bounded(1);
+    ch.send(item(4));
+    let fourth = ch.receive();
+    print(fourth.id);
+    match (ch.try_receive()) {
+        some(_) => { print("unexpected"); },
+        none => { print("E"); },
+    }
+    ch.close();
+    match (ch.receive_or_closed()) {
+        some(_) => { print("unexpected"); },
+        none => { print("E"); },
+    }
+}
+
+function pending(): void {
+    let ch = std.sync.Channel<Item>.bounded(2);
+    ch.send(item(5));
+    ch.send(item(6));
+    let move transferred = ch;
+    if (transferred.is_closed()) { print("unexpected"); }
+    print("P");
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    drain();
+    pending();
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    print("|");
+    print(allocated);
+    print("/");
+    print(freed);
+}

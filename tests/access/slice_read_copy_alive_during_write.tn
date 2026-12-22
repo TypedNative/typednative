@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (matrix): a `read` copy alive while the `write` original is stored through is E1101 (read/write conflict on one root).
+function f(write buffer: Slice<u8>): void {
+    let read c = buffer; //~ ERROR E1101
+    buffer[0] = 1;
+    print(c[0]);
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    f(x);
+}

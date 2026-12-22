@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4503
+// Phase 45 increment 1: `ConstEligible<T> = !FixedAddress && !NeedsDrop`, so a
+// type with a destructor cannot be a `const`. (S17: a `const` of `string` is
+// legal now - `const_ineligible.tn` - because a `string` owns nothing to drop;
+// this fixture pins the rule with the type that still does.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+const MESSAGE: Name = Name("hello");
+
+function main(): void {
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4806
+// Phase 48 rev 15 (S20), the re-export advice: a consumer that imports only the
+// **re-exporting module** does not reach the defining module, so the type's own
+// pack is not active. The pack is named by the diagnostic (it belongs to the
+// type's defining module); the remedy is `import re_export_mid.Shared;` - see
+// `re_export_pack_name.tn` - or an import of the pack's module.
+import re_export_mid;
+
+function main(): void {
+    let s = re_export_mid.Shared(41);
+    print(s.doubled());
+}

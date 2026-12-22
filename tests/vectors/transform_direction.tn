@@ -1,0 +1,31 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let l = mat2(vec2(2.0, 1.0), vec2(3.0, -4.0));
+    let d = vec2(2.0, 1.0);
+    let t = mat3(vec3(l[0], 0.0), vec3(l[1], 0.0), vec3(-7.0, 8.0, 1.0));
+    println(math.transform_direction(l, d) == vec2(7.0, -2.0));
+    println(math.transform_direction(t, d) == l * d);
+    println(math.transform_direction(t, vec2(0.0)) == vec2(0.0));
+    let p = vec2(-1.0, 2.0);
+    println(math.transform_direction(t, d) == math.transform_point(t, p + d) - math.transform_point(t, p));
+    let m = mat4(vec4(2.0,0.0,0.0,0.0), vec4(1.0,4.0,0.0,0.0),
+                 vec4(0.0,2.0,-2.0,0.0), vec4(15.0,-7.0,100.0,1.0));
+    let v = vec3(1.0, 2.0, -1.0);
+    let transformed = math.transform_direction(m, v);
+    println(transformed == vec3(4.0, 6.0, 2.0));
+    println(transformed == (m * vec4(v, 0.0)).xyz);
+    let n = vec3(2.0, 1.0, 4.0);
+    let normal = math.transform_normal(m, n) ?? n;
+    println(dot(normal, transformed) == 0.0 && dot(math.transform_direction(m, n), transformed) != 0.0);
+    println(math.transform_direction(t, v) == t * v);
+    let shifted = m;
+    shifted[3].x = math.F32_MAX * 2.0;
+    println(math.transform_direction(shifted, v) == transformed);
+    println((math.transform_normal(shifted, n) ?? n) == normal);
+    let d64 = vec<f64, 2>(1.0, -2.0);
+    let r64 = mat<f64, 3, 3>(0.0,1.0e100,0.0, -1.0,0.0,0.0, 1.0,2.0,1.0);
+    println(math.transform_direction(r64, d64) == vec<f64, 2>(2.0, 1.0e100));
+}

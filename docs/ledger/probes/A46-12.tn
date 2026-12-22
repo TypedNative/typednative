@@ -1,0 +1,15 @@
+enum Slot {
+    Full { h: i32, tag: i32 },
+    Empty,
+}
+
+function f(read s: Slot): i32 {
+    match (s) {
+        .Full { h: let h, nope: let n } => { return h + 1; },
+        .Empty => { return 0; },
+    }
+}
+
+function main(): void {
+    print(f(Slot.Full { h: 3, tag: 1 }));
+}

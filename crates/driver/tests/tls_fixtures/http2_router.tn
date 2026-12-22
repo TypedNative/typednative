@@ -1,0 +1,138 @@
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.env as env;
+import core.task as task;
+import std.net.http.tls.Http2Streaming;
+
+function guard(read ctx: http.RouteContext): http.RouteReply? {
+    if (let some(index) = ctx.fields.find_from("X-Block", 0)) { return http.RouteReply.text(403, "blocked"); }
+    return none;
+}
+
+function answer(read ctx: http.RouteContext): http.RouteReply {
+    let id = try ctx.param("id") else { return http.RouteReply.text(500, "missing"); };
+    if (id.equals(alloc.string.string_view("cancel"))) { ctx.token.cancel(); }
+    if (id.equals(alloc.string.string_view("big"))) {
+        let reply = http.RouteReply.text(200, "");
+        reply.body.resize(100000, 65);
+        return move reply;
+    }
+    if (id.equals(alloc.string.string_view("42"))) { return http.RouteReply.text(201, "ok"); }
+    return http.RouteReply.text(400, "bad");
+}
+
+async function answer_async(read ctx: http.RouteContext): http.RouteReply {
+    await task.yield_now();
+    return answer(ctx);
+}
+
+function echo(read ctx: http.RouteContext): http.RouteReply {
+    let head = http.RouteReply.head(200);
+    head.headers.push(http.Header("Content-Type", "text/plain"));
+    let started = try ctx.begin_response(head) else { return http.RouteReply.text(500, "head"); };
+    let buffer = alloc.array.Array<u8>.new();
+    buffer.resize(8192, 0);
+    while (true) {
+        let n = try ctx.read_body(write buffer.slice_mut()) else { return http.RouteReply.text(500, "read"); };
+        if (n == 0) { break; }
+        let sent = try ctx.write_body(buffer.slice()[0..n]) else { return http.RouteReply.text(500, "write"); };
+    }
+    return http.RouteReply.streamed();
+}
+
+async function echo_async(read ctx: http.RouteContext): http.RouteReply {
+    let head = http.RouteReply.head(200);
+    head.headers.push(http.Header("Content-Type", "text/plain"));
+    let started = try ctx.begin_response(head) else { return http.RouteReply.text(500, "head"); };
+    let buffer = alloc.array.Array<u8>.new();
+    buffer.resize(8192, 0);
+    while (true) {
+        let n = try await ctx.read_body_async(write buffer.slice_mut()) else { return http.RouteReply.text(500, "read"); };
+        if (n == 0) { break; }
+        let sent = try await ctx.write_body_async(buffer.slice()[0..n]) else { return http.RouteReply.text(500, "write"); };
+    }
+    return http.RouteReply.streamed();
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let role = try env.var_as<u16>(ctx.environment, "ROLE") else { return 1; };
+    let chain = engine_ip_pem();
+    let key = engine_key_pem();
+    let identity = try tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes()) else { return 2; };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return 3; };
+    let alpn: [Slice<u8>] = [alloc.string.string_view("h2").as_bytes()];
+    let config = try tls.TlsServerConfig.new(move identity, at, alpn) else { return 4; };
+    let blocking = (role % 2 == 0 && role != 14) || role == 15;
+    let router = http.Router.new();
+    router.middleware((ctx) => guard(ctx));
+    if (blocking) {
+        if (!router.route("POST", "/users/:id", (ctx) => answer(ctx))) { return 5; }
+    } else {
+        if (!router.route_async("POST", "/users/:id", (ctx) => answer_async(ctx))) { return 6; }
+    }
+    if (blocking) {
+        if (!router.route_stream("POST", "/echo", (ctx) => echo(ctx))) { return 21; }
+    } else {
+        if (!router.route_stream_async("POST", "/echo", (ctx) => echo_async(ctx))) { return 22; }
+    }
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 4) else { return 7; };
+    let address = try listener.local_addr() else { return 8; };
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return 9; };
+    let token = core.cancellation.CancelToken.new();
+    // The stream-replacement stress case checks 2048 responses and GOAWAY.
+    // Give emulated runners a separate budget without changing timeout cases.
+    let budget: u64 = 8000000000;
+    if (role == 20) { budget = 60000000000; }
+    let deadline = std.time.Deadline.after(std.time.Duration(budget));
+    let copy = try config.clone() else { return 16; };
+    let invalid = https.Http2Server.new(move copy, http.Router.new()).max_connections(0);
+    match (invalid.serve(write listener)) {
+        Err(.InvalidOptions) => {}, _ => { return 17; },
+    }
+    let base = https.Http2Server.new(move config, move router);
+    if (role == 2 || role == 15) {
+        match (base.serve(write listener)) {
+            Err(.Cancelled) => { return 0; }, _ => { return 18; },
+        }
+    }
+    if (role == 3 || role == 14) {
+        match (await base.serve_async(write listener)) {
+            Err(.Cancelled) => { return 0; }, _ => { return 18; },
+        }
+    }
+    let maximum: usize = 3;
+    if (role == 16 || role == 17) { maximum = 10; }
+    if (role == 18 || role == 19) { maximum = 144; }
+    if (role == 20) { maximum = 2048; }
+    let server = base
+        .header_limit(8192)
+        .max_requests_per_connection(maximum)
+        .cancellation(token)
+        .deadline(deadline);
+    if (role == 6 || role == 7) {
+        let batch = server.max_connections(2);
+        if (role == 6) {
+            let done = try batch.serve(write listener) else { return 14; };
+        } else {
+            let done = try await batch.serve_async(write listener) else { return 15; };
+        }
+        return 0;
+    }
+    // Regression: the conditional move must leave the same slot usable on both paths.
+    if (role == 4 || role == 5 || role == 12 || role == 13) { server = server.timeout(std.time.Duration(800000000)); }
+    if (blocking) {
+        match (server.serve_once(write listener)) {
+            Ok(n) => { if ((role == 0 || role == 8 || role == 10 || role == 16 || role == 18 || role == 20) && n == maximum) { return 0; } },
+            Err(.TimedOut) => { if (role == 4 || role == 12) { return 0; } },
+            _ => { return 11; },
+        }
+    } else {
+        match (await server.serve_once_async(write listener)) {
+            Ok(n) => { if ((role == 1 || role == 9 || role == 11 || role == 17 || role == 19) && n == maximum) { return 0; } },
+            Err(.TimedOut) => { if (role == 5 || role == 13) { return 0; } },
+            _ => { return 12; },
+        }
+    }
+    return 13;
+}

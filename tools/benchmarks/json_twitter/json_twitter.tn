@@ -1,0 +1,177 @@
+import alloc.allocator;
+import alloc.array;
+import alloc.scratch as scratch;
+import alloc.string as strings;
+import core.io;
+import core.mem;
+import std.context;
+import std.env;
+import std.fs;
+import std.json as json;
+import std.path;
+import std.time as time;
+import twitter_reader;
+
+const ITERATIONS: u64 = 100;
+const BASELINE: f64 = 0.840;
+
+function median(write samples: [u64; 7]): u64 {
+    let i: usize = 1;
+    while (i < 7) {
+        let value = samples[i];
+        let j = i;
+        while (j > 0 && samples[j - 1] > value) {
+            samples[j] = samples[j - 1];
+            j = j - 1;
+        }
+        samples[j] = value;
+        i = i + 1;
+    }
+    return samples[3];
+}
+
+function warmup(read source: strings.StringSlice, write arena: scratch.ArenaAllocator): i32 {
+    {
+        let sample = try twitter_reader.parse(source, write arena) else (let e) {
+            println("Full warmup parse failed at byte");
+            println(e.offset);
+            return 1;
+        };
+        if (twitter_reader.checksum(sample) != 15902275231383732802) {
+            println("Twitter fixture checksum mismatch");
+            return 2;
+        }
+    }
+    let alloc = allocator.DefaultAllocator();
+    let projected = try twitter_reader.parse_count(source, write alloc) else (let e) {
+        println("Partial warmup parse failed at byte");
+        println(e.offset);
+        return 1;
+    };
+    let count = try projected else { println("Missing search_metadata.count"); return 2; };
+    if (count != 100) { println("Unexpected search_metadata.count"); return 2; }
+
+    match (json.parse_slice(source)) {
+        Ok(.Object(_)) => {},
+        Ok(_) => { println("Expected a JSON object in the fixture"); return 2; },
+        Err(e) => { println("JsonValue warmup parse failed at byte"); println(e.offset); return 1; },
+    }
+    return 0;
+}
+
+function measure_full(read source: strings.StringSlice, write arena: scratch.ArenaAllocator, retained: usize): u64? {
+    let start = time.Instant.now();
+    let iteration: u64 = 0;
+    while (iteration < ITERATIONS) {
+        {
+            let value = try twitter_reader.parse(source, write arena) else { return none; };
+            let observed = core.mem.black_box(value);
+        }
+        if (!arena.reset(retained)) { return none; }
+        iteration = iteration + 1;
+    }
+    return start.elapsed().as_nanos();
+}
+
+function measure_partial(read source: strings.StringSlice): u64? {
+    let alloc = allocator.DefaultAllocator();
+    let start = time.Instant.now();
+    let iteration: u64 = 0;
+    while (iteration < ITERATIONS) {
+        let value = try twitter_reader.parse_count(source, write alloc) else { return none; };
+        let observed = core.mem.black_box(value);
+        iteration = iteration + 1;
+    }
+    return start.elapsed().as_nanos();
+}
+
+function measure_dom(read source: strings.StringSlice): u64? {
+    let start = time.Instant.now();
+    let iteration: u64 = 0;
+    while (iteration < ITERATIONS) {
+        let value = try json.parse_slice(source) else { return none; };
+        let observed = core.mem.black_box(value);
+        iteration = iteration + 1;
+    }
+    return start.elapsed().as_nanos();
+}
+
+function throughput(input_bytes: usize, elapsed: u64): f64? {
+    if (elapsed == 0) { return none; }
+    let bytes = try try_cast<f64>(input_bytes) else { return none; };
+    let iterations = try try_cast<f64>(ITERATIONS) else { return none; };
+    let nanos = try try_cast<f64>(elapsed) else { return none; };
+    return bytes * iterations / nanos;
+}
+
+function benchmark(read source: strings.StringSlice): i32 {
+    let arena = scratch.ArenaAllocator.new(1048576);
+    let checked = warmup(source, write arena);
+    if (checked != 0) { return checked; }
+    let retained = arena.reserved();
+    if (!arena.reset(retained)) { return 3; }
+
+    let full: [u64; 7] = [0; 7];
+    let partial: [u64; 7] = [0; 7];
+    let dom: [u64; 7] = [0; 7];
+    for sample of 0..7 {
+        for position of 0..3 {
+            match ((sample + position) % 3) {
+                0 => {
+                    full[sample] = try measure_full(source, write arena, retained) else {
+                        println("Full sample failed");
+                        return 4;
+                    };
+                },
+                1 => {
+                    partial[sample] = try measure_partial(source) else {
+                        println("Partial sample failed");
+                        return 4;
+                    };
+                },
+                _ => {
+                    dom[sample] = try measure_dom(source) else {
+                        println("JsonValue sample failed");
+                        return 4;
+                    };
+                },
+            }
+        }
+    }
+
+    let full_rate = try throughput(source.len(), median(write full)) else { return 6; };
+    let partial_rate = try throughput(source.len(), median(write partial)) else { return 6; };
+    let dom_rate = try throughput(source.len(), median(write dom)) else { return 6; };
+    print("Input bytes: "); println(source.len());
+    println("Median GB/s (7 samples of 100 iterations per mode)");
+    print("Full: "); println(full_rate);
+    print("Partial: "); println(partial_rate);
+    print("JsonValue: "); println(dom_rate);
+    print("Full change vs 0.840 GB/s (%): "); println((full_rate / BASELINE - 1.0) * 100.0);
+    return 0;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args_os();
+    let path = try args.get(1) else {
+        println("Usage: json_twitter <fixture path relative to the current directory>");
+        return 7;
+    };
+    let cwd = try ctx.environment.current_dir_os() else {
+        println("Could not determine the current directory");
+        return 8;
+    };
+    let root = try ctx.filesystem.open_root(cwd.as_slice()) else {
+        println("Could not open the current directory");
+        return 8;
+    };
+    let bytes = try root.read_file(path.as_slice(), io.ByteLimit.Unlimited) else {
+        println("Could not read the Twitter fixture");
+        return 9;
+    };
+    let view = try strings.StringSlice.from_utf8(bytes.slice()) else {
+        println("Twitter fixture must be UTF-8");
+        return 10;
+    };
+    return benchmark(view);
+}

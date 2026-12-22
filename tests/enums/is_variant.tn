@@ -1,0 +1,62 @@
+//@ run-pass
+// A03-20 / Phase 03 section 5.7 `refine`: `value is Enum.Variant` is the tag test,
+// true exactly when that variant is the active one, with or without a payload. A
+// different enum's variant is never it. The scrutinee is evaluated once.
+
+enum Shape {
+    Circle(i32),
+    Square(i32),
+    Dot,
+}
+
+enum Other {
+    A,
+    B,
+}
+
+enum Pick<T> {
+    Left(T),
+    Right(T),
+}
+
+let calls = 0;
+
+function make(read k: i32): Shape {
+    calls = calls + 1;
+    if (k == 0) { return Shape.Circle(5); }
+    if (k == 1) { return Shape.Square(6); }
+    return Shape.Dot;
+}
+
+function describe(read s: Shape): void {
+    if (s is Shape.Circle) {
+        print(1);
+    } else if (s is Shape.Square) {
+        print(2);
+    } else {
+        print(3);
+    }
+}
+
+function flag(read b: bool): void {
+    if (b) { print(1); } else { print(0); }
+}
+
+function main(): void {
+    describe(Shape.Circle(5));
+    describe(Shape.Square(5));
+    describe(Shape.Dot);
+
+    let s = Shape.Dot;
+    flag(s is Shape.Dot);
+    flag(s is Shape.Circle);
+    flag(!(s is Shape.Square));
+    flag(s is Other.A);
+
+    flag(make(0) is Shape.Circle);
+    print(calls);
+
+    let left: Pick<i32> = Pick.Left(1);
+    flag(left is Pick.Left);
+    flag(left is Pick.Right);
+}

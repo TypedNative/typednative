@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 55 §2.2 item 2: the replacement is lexical. A nested `for type` that
+// binds the same name shadows the outer one, so the inner `T` stays `u8` and
+// `size_of<T>()` is 1 (the outer `A` would be 16).
+struct A {
+    r: i64,
+    s: i64,
+}
+
+for type T of [A] {
+    function inner_is_u8(): i32 {
+        let answer: i32 = 0;
+        for type T of [u8] {
+            if (size_of<T>() == 1) {
+                answer = 1;
+            }
+        }
+        return answer;
+    }
+}
+
+function main(): void {
+    println(inner_is_u8());
+}

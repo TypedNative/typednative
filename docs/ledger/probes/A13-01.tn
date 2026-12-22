@@ -1,0 +1,8 @@
+// `for write` over a Range has no place to write and is accepted without a diagnostic.
+function main(): i32 {
+    for write i in 0..3 {
+        i = i + 1;
+    }
+    print(1);
+    return 0;
+}

@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 48 §5.3–§5.4: an extension-level predicate gates the whole block. The
+// bound `<T: Drawable>` is satisfied by `Shape`, so the extension is
+// applicable. Runtime output is locked by the C/LLVM differential in
+// `crates/driver/tests/codegen.rs`.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Shape {
+    v: i32,
+}
+
+Shape implements Drawable {
+    function draw(read self): i32 { return self.v; }
+}
+
+struct Wrap<T> {
+    value: T,
+}
+
+extension<T: Drawable> Wrap<T> {
+    function render(read self): i32 {
+        return self.value.draw();
+    }
+}
+
+function main(): void {
+    let w = Wrap(Shape(7));
+    print(w.render());
+}

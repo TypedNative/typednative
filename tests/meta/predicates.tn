@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 42 Layer A: `type predicate` declarations and `where` constraints.
+
+type predicate PlainData<T> = T.Copyable && T.TriviallyRelocatable && !T.NeedsDrop;
+type predicate DenseCompatible<T> = PlainData<T> && !T.FixedAddress;
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Velocity {
+    dx: i32,
+}
+
+function store<T>(value: T) where DenseCompatible<T> {
+    let keep = value;
+    print(T.type_name());
+}
+
+function main(): void {
+    store(Position(1, 2));
+    store(5);
+    store(Velocity(3));
+}

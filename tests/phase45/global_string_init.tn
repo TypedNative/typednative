@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 45 increment 8 (G12): a `string` global — content extension for
+// globals (design §4.2/§12). The read observes the folded literal; the
+// later `move` transfers the destruction obligation out of program storage,
+// which is also the discharge path for the program-exit obligation (the
+// `NeedsDrop` rule of design §20, E4508).
+
+let greeting: string = "hello";
+
+function main(): void {
+    print(greeting);
+    let owned: string = move greeting;
+    print(owned);
+}

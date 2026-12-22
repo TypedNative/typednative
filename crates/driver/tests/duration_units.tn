@@ -1,0 +1,24 @@
+import std.time as time;
+
+function main(): i32 {
+    if (time.Duration.from_secs(0).as_nanos() != 0 || time.Duration.from_millis(0).as_nanos() != 0) { return 1; }
+    if (time.Duration.from_millis(5000).as_nanos() != time.Duration.from_secs(5).as_nanos()) { return 2; }
+    if (time.Duration.from_secs(5).as_nanos() != time.Duration(5000000000).as_nanos()) { return 3; }
+    let a = try time.Duration.try_from_secs(18446744073) else { return 4; };
+    let b = try time.Duration.try_from_millis(18446744073709) else { return 5; };
+    if (a.as_nanos() != 18446744073000000000 || b.as_nanos() != 18446744073709000000) { return 6; }
+    match (time.Duration.try_from_secs(18446744074)) {
+        some(_) => { return 7; },
+        none => {},
+    }
+    match (time.Duration.try_from_millis(18446744073710)) {
+        some(_) => { return 8; },
+        none => {},
+    }
+    let max: u64 = 18446744073709551615;
+    if (time.Duration.from_secs(max).as_nanos() != max || time.Duration.from_millis(max).as_nanos() != max) { return 9; }
+    if (!time.Deadline.after(time.Duration.from_millis(0)).expired()) { return 10; }
+    if (time.Deadline.after(time.Duration.from_secs(max)).expired()) { return 11; }
+    print("ok");
+    return 0;
+}

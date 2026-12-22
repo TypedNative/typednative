@@ -1,0 +1,138 @@
+import std.csv as csv;
+import alloc.array as arrays;
+import alloc.string as s;
+import core.mem;
+
+// Compare every split and single-byte delivery with the original parser.
+function check_parts(input: string): bool {
+    let reference = try csv.parse(input) else { return false; };
+    let canonical = csv.stringify(reference);
+    let bytes = s.string_view(input).as_bytes();
+    let split: usize = 0;
+    while (split <= bytes.len()) {
+        let write r = csv.reader();
+        let left = try r.feed(bytes[0..split]) else { return false; };
+        let empty = try r.feed(bytes[split..split]) else { return false; };
+        if (empty.rows.len() != 0) { return false; }
+        let right = try r.feed(bytes[split..bytes.len()]) else { return false; };
+        let end = try r.finish() else { return false; };
+        let actual = csv.stringify(left);
+        let b = csv.stringify(right);
+        let c = csv.stringify(end);
+        actual.push_str(b.as_slice());
+        actual.push_str(c.as_slice());
+        if (!actual.equals(canonical)) { return false; }
+        split = split + 1;
+    }
+    let write r = csv.reader();
+    let out = s.String.new();
+    let temp = s.String.new();
+    for i of 0..bytes.len() {
+        let batch = try r.feed(bytes[i..i + 1]) else { return false; };
+        csv.stringify_into(write temp, batch);
+        out.push_str(temp.as_slice());
+    }
+    let end = try r.finish() else { return false; };
+    csv.stringify_into(write temp, end);
+    out.push_str(temp.as_slice());
+    return out.equals(canonical);
+}
+
+function batches(): bool {
+    let write r = csv.reader();
+    let input = arrays.Array<u8>.new();
+    for b of s.string_view("a,b\nc,\"d").as_bytes() { input.push(b); }
+    let first = try r.feed(input.slice()) else { return false; };
+    input.clear();
+    for b of s.string_view("\"\"e\"\r").as_bytes() { input.push(b); }
+    let second = try r.feed(input.slice()) else { return false; };
+    if (second.rows.len() != 0) { return false; }
+    let third = try r.feed(s.string_view("\nx,y\n1,").as_bytes()) else { return false; };
+    let end = try r.finish() else { return false; };
+    if (first.rows.len() != 1 || third.rows.len() != 2 || end.rows.len() != 1) { return false; }
+    if (!first.rows.slice()[0].fields.slice()[1].as_slice().equals(s.string_view("b"))) { return false; }
+    if (!third.rows.slice()[0].fields.slice()[1].as_slice().equals(s.string_view("d\"e"))) { return false; }
+    if (end.rows.slice()[0].fields.slice()[1].len() != 0) { return false; }
+    match (r.finish()) { Err(e) => { match (e.kind) { .Closed => {}, _ => { return false; } } }, _ => { return false; } }
+    match (r.feed(input.slice())) { Err(_) => {}, _ => { return false; } }
+    return true;
+}
+
+function kind(k: csv.CsvErrorKind): i32 {
+    match (k) {
+        .InvalidUtf8 => { return 1; },
+        .UnexpectedQuote => { return 2; },
+        .UnterminatedField => { return 3; },
+        .ExpectedSeparator => { return 4; },
+        .ExpectedLineFeed => { return 5; },
+    }
+}
+
+function same_error(e: csv.ReadError, expected: csv.CsvError): bool {
+    if (e.offset != expected.offset || e.line != expected.line || e.column != expected.column) { return false; }
+    match (e.kind) {
+        .Syntax(reason) => { return kind(reason) == kind(expected.kind); },
+        _ => { return false; },
+    }
+}
+
+function bad_split(read bytes: Slice<u8>, split: usize, expected: csv.CsvError): bool {
+    let write r = csv.reader();
+    let first = try r.feed(bytes[0..split]) else (let e) {
+        match (r.finish()) {
+            Err(closed) => { match (closed.kind) { .Closed => { return same_error(e, expected); }, _ => {} } },
+            _ => {},
+        }
+        return false;
+    };
+    let second = try r.feed(bytes[split..bytes.len()]) else (let e) { return same_error(e, expected); };
+    let end = try r.finish() else (let e) { return same_error(e, expected); };
+    return false;
+}
+
+function bad_parts(input: string): bool {
+    let bytes = s.string_view(input).as_bytes();
+    match (csv.parse(input)) {
+        Err(e) => {
+            let split: usize = 0;
+            while (split <= bytes.len()) {
+                if (!bad_split(bytes, split, e)) { return false; }
+                split = split + 1;
+            }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+function invalid_utf8(): bool {
+    let input = arrays.Array<u8>.new();
+    for b of s.string_view("é\nz,").as_bytes() { input.push(b); }
+    input.push(240);
+    input.push(159);
+    match (csv.parse_bytes(input)) {
+        Err(e) => { return kind(e.kind) == 1 && bad_split(input.slice(), 6, e); },
+        _ => { return false; },
+    }
+}
+
+function exercise(): i32 {
+    if (!check_parts("") || !check_parts("\n\r\n,,\n") || !check_parts("\"\"") || !check_parts("a,")) { return 1; }
+    if (!check_parts("name,detail,\r\n\"hé😀\",\"a,\"\"b\"\"\r\nlast\",ok\nx,y,z")) { return 2; }
+    if (!check_parts("0123456789abcdef0123456789abcdef,\"0123456789abcdef,0123456789abcdef\r\n\"\"a\"\"\"")) { return 3; }
+    if (!batches()) { return 4; }
+    if (!bad_parts("a\r") || !bad_parts("a\r😀") || !bad_parts("é\"")) { return 5; }
+    if (!bad_parts("a,b\n\"x\ny\"é") || !bad_parts("\"a\nb\"\r\n\"x\r\ny")) { return 6; }
+    if (!invalid_utf8()) { return 7; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let result = exercise();
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return result;
+}

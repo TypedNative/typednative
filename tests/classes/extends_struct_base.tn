@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E2602
+// A25-01: the base of a `class` must itself be a `class` (Phase 25 §7 /
+// P25.5.2.3). A `struct` base was recorded as a class base in silence; now it
+// is E2602 at the declaration.
+struct S {
+    x: i32,
+}
+
+class C extends S {
+    y: i32,
+}
+
+function main(): void {
+    let c = C(2);
+    print(c.y);
+}

@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: a `return` operand consumes the local place.
+// (`return Fixed(...)` constructs at the destination and is accepted; see
+// `fixed_address_direct_construction.tn`.)
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function make(): Fixed {
+    let n = Fixed(1);
+    return n;
+}
+
+function main(): void {
+    print(make().v);
+}

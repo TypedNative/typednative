@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    let m = math.compose_trs(vec3(0.0), math.Quat64.identity(), vec3(1.0));
+}

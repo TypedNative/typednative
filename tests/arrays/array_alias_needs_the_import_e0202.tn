@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0202
+// A54-02: `Array` is not in the prelude, so `Array<T, N>` without importing
+// `alloc.array.Array` is an unknown type, exactly as before.
+function main(): void {
+    let a: Array<i32, 3> = [1, 2, 3];
+    print(a[0]);
+}

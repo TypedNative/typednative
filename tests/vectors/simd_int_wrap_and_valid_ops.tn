@@ -1,0 +1,33 @@
+//@ run-pass
+// A30-11 (Phase 30 rev 8): integer `+ - *` on a `simd` wrap around (unlike the scalar forms, which
+// trap), while `/`, `%` and shifts with valid operands compute lane by lane. The
+// trapping cases are the `simd_int_*_traps.tn` runtime-fail fixtures.
+function main(): void {
+    let max: simd<i32, 4> = simd(2147483647, 2147483647, 0, 0);
+    let one: simd<i32, 4> = simd(1, 2, 3, 4);
+    let sum = max + one;
+    print(sum[0]);
+    print(" ");
+    print(sum[1]);
+    print(" ");
+    let n: simd<i32, 4> = simd(8, 9, 10, 11);
+    let d: simd<i32, 4> = simd(2, 3, 5, 11);
+    let q = n / d;
+    let r = n % d;
+    print(q[0]);
+    print(q[1]);
+    print(q[2]);
+    print(q[3]);
+    print(" ");
+    print(r[0]);
+    print(r[1]);
+    print(r[2]);
+    print(r[3]);
+    print(" ");
+    let c: simd<i32, 4> = simd(1, 1, 2, 0);
+    let sh = one << c;
+    print(sh[0]);
+    print(sh[1]);
+    print(sh[2]);
+    print(sh[3]);
+}

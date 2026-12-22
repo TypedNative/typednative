@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0314
+
+struct Inner { value: u8, }
+struct Outer { inner: Inner, }
+
+let BAD: Outer = Outer(Inner(255 + 1));
+
+function main(): void {
+    print(BAD.inner.value);
+}

@@ -1,0 +1,17 @@
+// A50-owning-storage-11: `Set<T>` requires `T: Hashable` (Phase 50 §5.8), but an
+// element type that does not implement it is not reported as a violated bound at
+// the use. It surfaces as two internal `E9002` "unresolved bound method call"
+// errors inside the library source (`rejects:E9002`). The expected diagnostic is
+// a bound error at `Set<Plain>.new()`.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+
+struct Plain {
+    id: i32,
+}
+
+function main(): void {
+    let write s = alloc.collections.Set<Plain>.new();
+    print(s.insert(Plain(1)));
+}

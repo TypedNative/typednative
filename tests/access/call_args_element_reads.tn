@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 12 §5.7 with §5.5: two `read` arguments that are elements of one array are
+// compatible (read/read). Output: `4` (1 + 3).
+function rr(read a: i32, read b: i32): i32 {
+    return a + b;
+}
+
+function main(): void {
+    let write a: [i32; 3] = [1, 2, 3];
+    let i: i32 = 0;
+    let j: i32 = 2;
+    print(rr(a[i], a[j]));
+}

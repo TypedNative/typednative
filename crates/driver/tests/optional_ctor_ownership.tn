@@ -1,0 +1,40 @@
+import alloc.array;
+import alloc.string as s;
+import core.mem;
+
+struct Name { title: s.String? }
+enum Message { Text(s.String?) }
+
+function guest(): s.String { return s.string_view("guest").to_string(); }
+
+function exercise(): void {
+    let users = array.Array<Name>.new();
+    users.push(Name(guest()));
+    let text = guest();
+    users.push(Name(text));
+    let present: s.String? = guest();
+    users.push(Name(move present));
+    users.push(Name(none));
+    for user of users.slice() {
+        match (user.title) {
+            some(name) => { print(name.len()); },
+            none => { print("-"); },
+        }
+    }
+    let message = Message.Text(guest());
+    match (message) {
+        .Text(payload) => {
+            match (payload) {
+                some(name) => { print(name.len()); },
+                none => { print("unexpected"); },
+            }
+        },
+    }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|"); print(mem.alloc_count() - a); print("/"); print(mem.free_count() - f);
+}

@@ -1,0 +1,20 @@
+//@ run-pass
+// Payload variants are exhaustive without a wildcard too; each payload is
+// bound and read.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(read t: Token): void {
+    match (t) {
+        .Word(s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+    show(Token.Number(42));
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a `move Slice<T>` parameter cannot take a view of a
+// named owned `[T]`. The owner is not moved, so E0801 does not apply; the
+// defect is the view outliving the owner, which still drops the block.
+
+function take(move s: Slice<i32>): void {
+    print(s.len());
+}
+
+function main(): void {
+    let xs = [1, 2, 3];
+    take(xs);
+}

@@ -1,0 +1,68 @@
+//@ run-pass
+// BLK-3 slice 3 (Phase 41 rev 15 + Phase 24 rev 27): the query item as a plain library item.
+// `Query` is a mutable iterator whose `next` yields each `Row` as a place; a `Row` hands out
+// two components through accessors with disjoint receiver paths. The system function has no
+// `trusted` and no store-back: `for write row of q`, a read of `position` and a write place on
+// `velocity` bound together.
+struct Pos {
+    x: i32,
+}
+
+struct Vel {
+    x: i32,
+}
+
+struct Row {
+    pos: Ptr<Pos>,
+    vel: Ptr<Vel>,
+}
+
+extension Row {
+    trusted function position(read self.pos): read Pos {
+        return self.pos.raw_read();
+    }
+
+    trusted function velocity(write self.vel): write Vel {
+        return place(self.vel);
+    }
+}
+
+struct Query {
+    rows: Ptr<Row>,
+    index: usize,
+    len: usize,
+}
+
+extension Query {
+    function has_next(read self): bool {
+        return self.index < self.len;
+    }
+
+    trusted function next(write self): write Row {
+        let p = Ptr<Row>.from_address(self.rows.address() + self.index * size_of<Row>());
+        self.index = self.index + 1;
+        return place(p);
+    }
+}
+
+function system(write q: Query): void {
+    for write row of q {
+        let read p = row.position();
+        let write v = row.velocity();
+        v.x = v.x + p.x;
+    }
+}
+
+trusted function main(): void {
+    let write ps = [Pos(1), Pos(2)];
+    let write vs = [Vel(10), Vel(20)];
+    let write rows = [
+        Row(Ptr<Pos>.from_address(address_of(ps[0])), Ptr<Vel>.from_address(address_of(vs[0]))),
+        Row(Ptr<Pos>.from_address(address_of(ps[1])), Ptr<Vel>.from_address(address_of(vs[1]))),
+    ];
+    let write q = Query(Ptr<Row>.from_address(address_of(rows[0])), 0, 2);
+    system(write q);
+    print(vs[0].x);
+    print(" ");
+    print(vs[1].x);
+}

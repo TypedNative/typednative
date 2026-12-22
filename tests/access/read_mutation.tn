@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E1001
+// A `read` access cannot mutate its state.
+
+struct User {
+    name: string,
+}
+
+function f(u: User): void {
+    let read a = u;
+    a.name = "nope";
+}

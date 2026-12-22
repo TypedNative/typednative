@@ -1,0 +1,50 @@
+//@ run-pass
+// Phase 46 P46.2.u2 / P46.2.u14: structured variants. The declaration names its
+// fields; the qualified construction `Enum.V { f: e }` takes them in any order
+// (values run in declaration order, like a struct literal); patterns list every
+// field, bind with `let`, or use the `let x` shorthand; a generic enum takes
+// the same form. Both backends must print the same bytes.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+enum Opt<T> {
+    Some { value: T },
+    Nothing,
+}
+
+function describe(read s: Shape): i32 {
+    match (s) {
+        .Circle(r) => { return r; },
+        .Move { x: 0, y: 0 } => { return 100; },
+        .Move { x: let a, y: let b } => { return a * 10 + b; },
+    }
+}
+
+function sum(read s: Shape): i32 {
+    if (let .Move { let x, y: let y } = s) {
+        return x + y;
+    }
+    return 0;
+}
+
+function unwrap_or(read o: Opt<i32>, d: i32): i32 {
+    match (o) {
+        .Some { value: let v } => { return v; },
+        .Nothing => { return d; },
+    }
+}
+
+function main(): void {
+    let s: Shape = Shape.Move { x: 3, y: 4 };
+    let t = Shape.Move { y: 0, x: 0 };
+    print(describe(s));
+    print(describe(t));
+    print(describe(Shape.Circle(7)));
+    print(sum(Shape.Move { y: 5, x: 6 }));
+    print(sum(Shape.Circle(3)));
+    print(unwrap_or(Opt.Some { value: 42 }, 0));
+    print(unwrap_or(Opt.Nothing, 9));
+}

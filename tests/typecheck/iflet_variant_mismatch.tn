@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 02 §7 (**E0208**): a variant pattern must name a variant of the
+// scrutinee's type. `Some(v)` against an `i32` used to be accepted silently (the
+// pattern became `.Some(v)` and the variant lookup found nothing for a non-enum).
+function main(): void {
+    if (let .Some(v) = 5) { //~ ERROR E0208
+        print(v);
+    }
+}

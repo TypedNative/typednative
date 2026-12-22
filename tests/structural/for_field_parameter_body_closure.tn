@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 55 (rev 8): a closure anywhere in a `for field` body over a type
+// parameter compiles. Before the fix, the second expansion's use of the body's
+// locals came after the first expansion's scope end and the compiler reported
+// E9000 (an internal error).
+struct Pair { left: i32, right: i32 }
+
+function visit<T>(read p: T): void {
+    for field f of T.Fields {
+        let bump: function(i32) -> i32 = (v: i32) => v + 1;
+        print(f.name);
+        print("=");
+        println(bump(1));
+    }
+}
+
+function main(): void {
+    visit(Pair(1, 2));
+}

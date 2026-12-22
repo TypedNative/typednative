@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 55 §2.3 item 5: a function member may be called (a generic one infers
+// its arguments), and two sequential loops keep their own per-member types.
+build input parts = items_with_attribute(@part);
+
+@part
+function idf<T>(read v: T): T { return v; }
+
+@part
+struct Alpha { a: i32, b: i32 }
+
+function main(): void {
+    for item c of parts {
+        when (c.IsFunction) {
+            println(c(7));
+        } else {
+            println(c.Type.Size);
+        }
+    }
+    for item c of parts {
+        when (c.IsFunction) {
+            println(c("ok"));
+        } else {
+            println(c.name);
+        }
+    }
+}

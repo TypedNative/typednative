@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 47 §6.4/§7 + Phase 50 §5.2 (A50-owning-storage-02, P50.5.2.4): a `spawn`
+// body owns the work it runs, so every enclosing place it names crosses a worker
+// boundary by value and must be `ThreadTransferable`. `UniquePtr<T>` follows `T`
+// (the `@thread_follows` attribute), so a `UniquePtr<@thread_bound>` is not: E4702.
+import alloc.unique;
+
+@thread_bound
+struct UiContext {
+    id: i64,
+}
+
+function main(): void {
+    let read u = alloc.unique.UniquePtr<UiContext>.new(UiContext(2)); //~ ERROR E4702
+    parallel {
+        spawn {
+            print(u.deref().id);
+        };
+    }
+}

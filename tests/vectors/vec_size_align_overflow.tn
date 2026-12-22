@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0314
+// RC-11 / A32-05: the *aligned* size (`round_up(elem_size · lanes, align)`)
+// must fit the 32-bit layout limit too, not just `elem_size · lanes`.
+// `vec<i8, 4294967281>` fits the product but rounds up to 2^32, which used to
+// panic in `ty/layout.rs::align_up` instead of being rejected.
+
+function main(): void {
+    print(size_of<vec<i8, 4294967281>>());
+}

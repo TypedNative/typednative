@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4506
+// Phase 45 increment 10 (G12): a `move` out of program storage while any
+// access over that storage is active is a conflict — the storage spelling
+// of the E1103 MoveAccess rule.
+
+let registry: i32 = 7;
+
+function main(): void {
+    let read h = registry;
+    let taken: i32 = move registry;
+    print(h);
+    print(taken);
+}

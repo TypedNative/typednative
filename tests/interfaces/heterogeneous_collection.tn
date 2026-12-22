@@ -1,0 +1,81 @@
+//@ run-pass
+// Heterogeneous collections of interface values (Phase 27 rev 3): struct
+// and class implementers share one `[Shape]` slice. Indexing, `for...of`
+// /`for...in`, slice parameters, reassignment, literal call arguments, and
+// literal returns all dispatch through each element's itable.
+//
+// NOTE: dynamic dispatch lexically inside a `for` body over the same
+// collection reports E1101 under Phase 23 rev 2's conservative
+// unknown-effect rule for dynamic calls, so loop bodies dispatch through
+// a static helper with known effects (recorded follow-up). For the same
+// reason the `for` loops come last: their collection access regions would
+// otherwise cover a later direct dispatch in the same body. `make`
+// returns class implementers only: returning a struct-element slice is
+// E0301 (struct `data` would dangle), so class-only returns are the sound
+// escaping form.
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+class Circle {
+    r: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+function area_of(s: Shape): i32 {
+    return s.area();
+}
+
+function total(read shapes: [Shape]): i32 {
+    let sum = 0;
+    for s of shapes {
+        sum = sum + area_of(s);
+    }
+    return sum;
+}
+
+function make(): [Shape] {
+    return [Circle(1), Circle(2)];
+}
+
+function indexed(read shapes: [Shape]): void {
+    let j = 0;
+    while (j < 2) {
+        print(shapes[j].area());
+        j = j + 1;
+    }
+}
+
+function main(): void {
+    let shapes: [Shape] = [Rect(2, 3), Circle(2)];
+    print(shapes[0].area());
+    print(shapes[1].area());
+    print(total(shapes));
+    print(total([Rect(1, 2), Circle(1)]));
+    print(total(make()));
+    shapes = [Circle(3), Rect(1, 1)];
+    indexed(shapes);
+    for s of shapes {
+        print(area_of(s));
+    }
+    for i in shapes {
+        print(area_of(shapes[i]));
+    }
+}

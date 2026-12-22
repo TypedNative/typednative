@@ -1,0 +1,72 @@
+// Drop makes the payload non-Copy. The exact marker and one release must survive TLS.
+struct ErrorPayload { code: i64, bytes: alloc.array.Array<u8> }
+function payload(): ErrorPayload {
+    let bytes = alloc.array.Array<u8>.new(); bytes.push(99);
+    return ErrorPayload(739, bytes);
+}
+ErrorPayload implements core.ops.Drop {
+    function drop(read self): void { println("payload-released"); }
+}
+enum WireError { TimedOut, Cancelled, Marker(ErrorPayload), Cleanup }
+struct Memory { kind: i64 }
+Memory implements core.ops.Drop {
+    function drop(read self): void { println("released"); }
+}
+function wire_error(kind: i64): WireError {
+    if (kind == 0) { return WireError.TimedOut; }
+    if (kind == 1) { return WireError.Cancelled; }
+    return WireError.Marker(payload());
+}
+Memory implements std.net.Transport<WireError>, core.io.Reader<WireError>, core.io.Writer<WireError>, core.io.Flush<WireError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, WireError> { println("io"); return Err(wire_error(self.kind)); }
+    function write_bytes(write self, read buffer: Slice<u8>): Result<usize, WireError> { println("io"); return Err(wire_error(self.kind)); }
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, WireError> { return Err(wire_error(self.kind)); }
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, WireError> { return Err(wire_error(self.kind)); }
+    function flush(write self): Result<void, WireError> { return Err(wire_error(self.kind)); }
+    function read_cancellable(write self, write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, WireError> { return self.read_bytes(write buffer); }
+    function write_cancellable(write self, read buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, WireError> { return self.write_bytes(buffer); }
+    function flush_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, WireError> { return Err(wire_error(self.kind)); }
+    function shutdown_write_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, WireError> { return Err(wire_error(self.kind)); }
+    function close(move self): Result<void, WireError> { return Err(WireError.Cleanup); }
+}
+function inspect_payload(read value: ErrorPayload): bool {
+    let correct = value.code == 739 && value.bytes.len() == 1 && value.bytes.slice()[0] == 99;
+    println("payload-used");
+    return correct;
+}
+function check_failure(move result: Result<tls.TlsStream<Memory, WireError>, tls.TlsError<WireError>>, kind: i64): void {
+    println(match (move result) {
+        Err(.Cancelled) => kind == 3,
+        Err(.TimedOut) => kind == 4,
+        Err(.Transport(.TimedOut)) => kind == 0,
+        Err(.Transport(.Cancelled)) => kind == 1,
+        Err(.Transport(.Marker(value))) => kind == 2 && inspect_payload(value),
+        else => false,
+    });
+}
+function main(): void {
+    let alpn = protocols();
+    let client = try client_config("localhost", 1735689600, false, alpn.slice()) else { return; };
+    let server = try server_config(alpn.slice()) else { return; };
+    let kind: i64 = 2;
+    while (kind < 3) {
+        let token = core.cancellation.CancelToken.new();
+        if (kind == 3) { token.cancel(); }
+        let deadline = std.time.Deadline.never();
+        if (kind >= 3) { deadline = std.time.Deadline.after(std.time.Duration(0)); }
+        if (kind == 0) {
+            check_failure(tls.handshake_client<Memory, WireError>(Memory(kind), client), kind);
+            check_failure(tls.handshake_server<Memory, WireError>(Memory(kind), server), kind);
+        } else {
+            if (kind == 1) {
+                check_failure(tls.handshake_client_until<Memory, WireError>(Memory(kind), client, deadline), kind);
+                check_failure(tls.handshake_server_until<Memory, WireError>(Memory(kind), server, deadline), kind);
+            } else {
+                check_failure(tls.handshake_client_cancellable<Memory, WireError>(Memory(kind), client, token, deadline), kind);
+                check_failure(tls.handshake_server_cancellable<Memory, WireError>(Memory(kind), server, token, deadline), kind);
+            }
+        }
+        kind = kind + 1;
+    }
+    println("owning-memory-done");
+}

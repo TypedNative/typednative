@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 50 §3.2 (rev 82): a user struct defines no bitwise operator either.
+
+struct P {
+    x: i32,
+}
+
+function main(): void {
+    let a = P(1);
+    let b = P(2);
+    let c = a & b;
+    print(c.x);
+}

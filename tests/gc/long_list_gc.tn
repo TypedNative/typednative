@@ -1,0 +1,31 @@
+//@ run-pass
+//@ compile-flags: -O2
+// A18-05: a 200000-node linked list is built with the default (paced) GC
+// threshold, so collections run while the list is live. The mark phase must
+// use an explicit worklist (no recursion per link) and keep every node alive.
+// Before the fix the recursive mark overflowed the stack at this depth.
+// The output is count + tail value (0): 200000 when every node survives and
+// the tail is the first node built (v == 0).
+
+class Node {
+    v: i32,
+    next: Node?,
+}
+
+function main(): void {
+    let head: Node? = none;
+    let i = 0;
+    while (i < 200000) {
+        head = Node(i, head);
+        i = i + 1;
+    }
+    let count = 0;
+    let last = -1;
+    let cur = head;
+    while (let n = cur) {
+        count = count + 1;
+        last = n.v;
+        cur = n.next;
+    }
+    print(count + last);
+}

@@ -1,0 +1,13 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 I2: a non-exported named extension, usable qualified only inside
+// its declaring module.
+export struct Widget {
+    value: i32
+}
+
+extension HiddenMath for Widget {
+    function hidden(read self): i32 {
+        return self.value + 2;
+    }
+}

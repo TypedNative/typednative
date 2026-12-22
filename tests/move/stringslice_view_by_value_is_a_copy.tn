@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 28/54 (D6/CR-ty-07): a `Slice` view is `Copyable`, so a by-value use of a
+// view binding is a copy, not a move. The `E2510` refusal this fixture used to
+// record was the acknowledged *wrong* behaviour — a view owns no storage — and
+// the unified predicate (`type_copyable_of`, the single owner) now answers by
+// element, so `[u8]` copies. The owned-`[T]` half of the same unification (an
+// owned literal of `Copy` elements is copyable too, harmless while `tn_dealloc`
+// is a nop) is tracked as the open 54-B1 gap.
+import alloc.string;
+
+function take(view: alloc.string.StringSlice): void {
+    print(7);
+}
+
+function main(): void {
+    let hello: [u8] = [0x68, 0x69];
+    match (alloc.string.StringSlice.from_utf8(hello)) {
+        Ok(v) => { take(v); },
+        Err(e) => { print(9); },
+    }
+}

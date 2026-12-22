@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 53 section 2.18 item 5 (A53-08): a public function cannot return a borrowed interface;
+// the value would outlive the owner the caller no longer reaches. Only an owned return crosses.
+interface Counter {
+    function peek(read self): i32;
+}
+
+class Ctr implements Counter {
+    n: i32,
+    function peek(read self): i32 { return self.n; }
+}
+
+@abi("demo.borrow", major = 1)
+extern(public) function lend(read start: i32): read Counter { return Ctr(start); } //~ ERROR E5310
+
+function main(): void {
+    print(1);
+}

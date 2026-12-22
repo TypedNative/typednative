@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 50 I2 §9.1/§9.4: the fixed prelude members `Result`, `Ordering`, and
+// `Iterator` are prelude-active (Phase 50 §2.5) — nameable in a module with no
+// `import`. `Equatable`/`Comparable` are always-importable but **not**
+// prelude-active; `prelude_import_required.tn` is the negative half.
+
+function consume(read it: Iterator<i32>): void {
+}
+
+function is_less(read o: Ordering): bool {
+    match (o) {
+        .Less => { return true; },
+        .Equal => { return false; },
+        .Greater => { return false; },
+    }
+}
+
+function main(): void {
+    let order = Ordering.Less;
+    let value: Result<i32, i32> = Ok(1);
+    if (is_less(order)) {
+        print(0);
+    }
+}

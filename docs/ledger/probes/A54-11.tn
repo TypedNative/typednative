@@ -1,0 +1,12 @@
+// A54-11: the owned `[i32]` literal is `Copyable` today because the owned array and
+// the view are one `TyKind::Slice`. `a` and `b` are two owners of the same storage,
+// and both are used. This is harmless while `tn_dealloc` is a no-op; 54-B1 must
+// split the owned array from the `Copyable` view and reject this copy.
+// Deferred (2026-10-20): 54-B1/B2 wait on phase 50 S2.1/S2.2 (return-by-reference),
+// S2 "Not started"; the probe is kept for 54-B1 but is out of `reverify_gaps.py`.
+function main(): void {
+    let a: [i32] = [1, 2];
+    let b = a;
+    print(a[0]);
+    print(b[1]);
+}

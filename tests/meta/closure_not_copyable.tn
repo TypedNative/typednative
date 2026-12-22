@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4201
+// Phase 09 §5.3 / CR-ty-07: a closure is not `Copyable` (it owns its captured
+// environment), so a `where T.Copyable` bound rejects it. Before the
+// unification `meta::type_copyable_of` answered `true` for every function type
+// while `tables::is_copy` answered `false`.
+function store<T>(value: T) where T.Copyable {
+    let keep = value;
+}
+
+function main(): void {
+    let c = (x: i32) => x + 1;
+    store(c);
+}

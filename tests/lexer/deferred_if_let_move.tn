@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0011
+function f(maybe: User?) {
+    if (let move user = maybe) {
+        consume(user);
+    }
+}

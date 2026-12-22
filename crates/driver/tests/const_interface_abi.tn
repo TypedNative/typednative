@@ -1,0 +1,32 @@
+interface Width { @effect_ceiling("none") function width(read self): usize; }
+
+struct Block<T, const N: usize> { data: [T; N] }
+Block<T, N> implements Width {
+    function width(read self): usize { return self.data.len(); }
+}
+
+enum Size { Empty, Count(usize) }
+Size implements Width {
+    function width(read self): usize {
+        match (self) { .Empty => { return 0; }, .Count(n) => { return n; } }
+    }
+}
+
+enum Packet<T, const N: usize> { Idle, Data([T; N]) }
+
+function width_of(read x: Width): usize { return x.width(); }
+function echo2(p: Packet<i32, 2>): Packet<i32, 2> { return p; }
+function echo5(p: Packet<i32, 5>): Packet<i32, 5> { return p; }
+
+function main(): i32 {
+    let count = Size.Count(9);
+    if (count.width() != 9) { return 6; }
+    let a = Block<i32, 2>([1, 2]);
+    let b = Block<i32, 5>([3, 4, 5, 6, 7]);
+    if (width_of(a) != 2 || width_of(b) != 5) { return 1; }
+    let x = echo2(Packet<i32, 2>.Data(a.data));
+    let y = echo5(Packet<i32, 5>.Data(b.data));
+    match (x) { .Data(xs) => { if (xs[1] != 2) { return 2; } }, _ => { return 3; } }
+    match (y) { .Data(ys) => { if (ys[4] != 7) { return 4; } }, _ => { return 5; } }
+    return 0;
+}

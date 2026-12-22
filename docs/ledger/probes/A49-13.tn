@@ -1,0 +1,5 @@
+// P49.3.4.9 leaves `extern(native)` function-pointer types in ordinary positions open:
+// `bool` is outside the narrow native set (P49.5.4.3) but no diagnostic is reported.
+function main(): void {
+    let f: extern(native) function(bool) -> i32 = undefined;
+}

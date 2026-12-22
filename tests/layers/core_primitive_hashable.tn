@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 50 §3.5: the shipped scalar `Hashable` implementer set (and the
+// `Equatable` half it flattens). `digest` calls `value.hash(hasher)` through a
+// `T: Hashable` static bound, which passes the concrete `DefaultHasher` into the
+// `write hasher: Hasher` parameter, so this also covers the interface-argument
+// coercion inside a generic body. Signed zero is canonicalized (`-0.0 == 0.0`
+// implies equal hashes); `char` conforms through ordered-comparison ranges and
+// is exercised separately by `hash_char.tn`. `core.cmp` is imported directly
+// because a stdlib `implements` method is only visible from a module that
+// imports its defining module (`equals` is declared in `core.cmp`, `hash` in
+// `core.hash`).
+import core.hash;
+import core.cmp;
+
+function digest<T: hash.Hashable>(read value: T): u64 {
+    let write h = hash.DefaultHasher(0);
+    value.hash(h);
+    return h.finish();
+}
+
+function main(): void {
+    print(digest(-7));
+    print(digest(7));
+    let z: f64 = 0.0;
+    let nz: f64 = -0.0;
+    print(z.equals(nz));
+    print(digest(z) == digest(nz));
+    let a: i32 = 3;
+    let b: i32 = 3;
+    print(a.equals(b));
+    print(digest(a) == digest(b));
+    let u: usize = 5;
+    let v: usize = 5;
+    print(u.equals(v));
+    print(digest(u) == digest(v));
+    let t: bool = true;
+    print(digest(t) == digest(t));
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 55 §2.2 item 2 / L9 (rev 17): `.GenericArguments` at item position
+// contributes the body once per type argument of the named instantiation.
+interface Described {
+    function describe(read self): i32;
+}
+
+struct Box<T> {
+    value: T,
+}
+
+for type A of Box<i32>.GenericArguments {
+    A implements Described {
+        function describe(read self): i32 {
+            return 2;
+        }
+    }
+}
+
+function main(): void {
+    println(Box<i32>(5).value.describe());
+}

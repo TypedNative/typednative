@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E3206
+// Phase 32 rev 5 (P32.2.14 / D6 A32-03): `@align` is honored only on a struct
+// declaration, a function item, and a bare local binding. On a field, a class
+// declaration, a global, or a local `static let` (program storage with lexical
+// scope, Phase 45 — a global with lexical scope) it is E3206 instead of being
+// accepted and silently discarded. Struct/function/bare-local placement is
+// unchanged (see align.tn).
+
+struct S {
+    @align(16) v: i32,
+}
+
+@align(16)
+class C {
+    x: i32,
+}
+
+@align(16)
+let g: i32 = 3;
+
+function main(): i32 {
+    @align(16)
+    static let s: i32 = 1;
+    let s2 = S(3);
+    return s2.v + g + s;
+}

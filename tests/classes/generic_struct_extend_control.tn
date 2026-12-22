@@ -1,0 +1,18 @@
+//@ run-pass
+// Control (phase 22): structs stay monomorphized, so a
+// generic struct with a generic extension still builds and runs.
+
+struct Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    function get(read self): T {
+        return self.value;
+    }
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(b.get());
+}

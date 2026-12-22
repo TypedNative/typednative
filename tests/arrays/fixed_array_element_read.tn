@@ -1,0 +1,20 @@
+//@ run-pass
+// The 2a acceptance check: a non-`Copyable` element *read* through an index
+// (`a[0].id`) must not create a second owner — each element drops exactly once
+// (in reverse index order), so no double drop is observable.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a: [Handle; 2] = [Handle(1), Handle(2)];
+    print(a[0].id);
+    print(a[1].id);
+}

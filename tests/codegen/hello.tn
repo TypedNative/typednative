@@ -1,0 +1,7 @@
+//@ run-pass
+//@ compile-flags: --emit-c
+// The C backend lowers this without diagnostics.
+
+function main(): void {
+    print("hello");
+}

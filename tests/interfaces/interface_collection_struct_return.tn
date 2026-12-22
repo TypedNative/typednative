@@ -1,0 +1,57 @@
+//@ compile-fail
+//~ ERROR E2511
+// Struct-element interface slices cannot escape the frame through a return
+// (Phase 27 rev 3 fix; rev 8 moved the code to E2511): struct element `data` is
+// the address of a frame temporary, so the slice would dangle for the caller.
+// The direct literal, a local holding one (including through an unannotated
+// transfer or tuple destructuring), are all rejected; returned slices must use
+// class implementers (heap-stable `data`).
+
+interface Shape {
+    function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+class Circle {
+    r: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+function direct(): [Shape] {
+    return [Rect(1, 1)];
+}
+
+function through_local(): [Shape] {
+    let xs: [Shape] = [Rect(1, 1), Circle(1)];
+    return xs;
+}
+
+function unannotated_chain(): [Shape] {
+    let xs: [Shape] = [Rect(1, 1)];
+    let ys = xs;
+    return ys;
+}
+
+function tuple_destructure(): [Shape] {
+    let xs: [Shape] = [Rect(1, 1)];
+    let (a, b) = (xs, 1);
+    return a;
+}
+
+function main(): void {
+}

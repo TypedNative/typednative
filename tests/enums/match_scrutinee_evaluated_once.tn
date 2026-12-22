@@ -1,0 +1,26 @@
+//@ run-pass
+// A46-08 (phase-46 §6.3, P46.6.3): the `match` scrutinee is evaluated **exactly
+// once**. `pick()` advances a global counter and returns `E.A(7)`; the program
+// prints 7 then the counter, which must be 1. An implementation that re-evaluated
+// the scrutinee per test (or per arm) would print a larger count, and one that
+// evaluated it in each arm would run the side effect twice.
+
+enum E {
+    A(i32),
+    B,
+}
+
+let calls: i32 = 0;
+
+function pick(): E {
+    calls = calls + 1;
+    return E.A(7);
+}
+
+function main(): void {
+    match (pick()) {
+        .A(v) => { print(v); },
+        .B => { print(0); },
+    }
+    print(calls);
+}

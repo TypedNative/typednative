@@ -1,0 +1,55 @@
+// if, match, try/else, closures, is.
+function fetch(ok: bool): i32? {
+    if (ok) { return 7; }
+    return none;
+}
+
+function plus_one(ok: bool): i32? {
+    let v = try fetch(ok) else return;        // propagate none
+    return v + 1;
+}
+
+function parse(ok: bool): Result<i32, i32> {
+    if (ok) { return Ok(7); }
+    return Err(9);
+}
+
+enum Shape { Circle, Square, }
+
+class Animal { name: string, }
+class Dog extends Animal { breed: string, }
+
+function main(): void {
+    print(plus_one(true) ?? -1);              // 8
+    print(" ");
+    print(plus_one(false) ?? -1);             // -1
+    print(" ");
+    let r = try parse(false) else (let e) { e * 2 };
+    print(r);                                 // 18
+    print("\n");
+
+    let o: i32? = 5;
+    if (let v = o) { print(v); }              // unwrap by pattern: 5
+    match (o) {
+        some(w) => { print(" some"); },
+        none => { print(" none"); },
+    }
+    print("\n");
+
+    let double: function(i32) -> i32 = (v: i32) => v * 2;
+    print(double(21));                        // 42
+    print(" ");
+
+    let y = { 2 + 3 };                        // a block yields its trailing expression
+    let fixed: [i32; 3] = [1, 2, 3];
+    for v of fixed { print(v); }              // a fixed array iterates: 123
+    print(y);
+    print(" ");
+
+    let s = Shape.Circle;
+    print(s is Shape.Circle);                 // true
+    print(s is Shape.Square);                 // false
+    let a: Animal = Dog("rex", "lab");
+    print(a is Dog);                          // true
+    print("\n");
+}

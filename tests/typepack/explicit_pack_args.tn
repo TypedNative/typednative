@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 35 rev 9: explicit type arguments bind the leading non-pack parameters and the rest
+// form the trailing pack.
+struct Query<...Ts> {}
+
+function names<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+    }
+}
+
+function first<T, ...Ts>(q: Query<Ts>): void {
+    print(T.type_name());
+}
+
+function main(): i32 {
+    let q = Query<i32, f64>();
+    names<i32, f64>(q);
+    let r = Query<f64>();
+    first<i32, f64>(r);
+    return 0;
+}

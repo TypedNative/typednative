@@ -1,0 +1,32 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 28 I7: the moved payload is a fresh drop obligation dropped by the
+// existing flag machinery, and the neutralized source stays an obligation whose
+// tag-directed drop is a no-op. Scope exit must free exactly once (asserted
+// structurally by the `analyses` unit test and the C/LLVM differential); this
+// fixture locks that neither backend double-frees nor crashes with an owned
+// nested payload.
+
+struct Inner { name: string }
+
+enum Holder {
+    S(Inner),
+    N,
+}
+
+function make(n: i32): string {
+    return `v=${n}`;
+}
+
+function main(): void {
+    let a = Holder.S(Inner(make(1)));
+    match (a) {
+        .S(move inner) => { print(inner.name); },
+        .N => { print(-1); },
+    }
+    let b = Holder.N;
+    match (b) {
+        .S(move inner) => { print(inner.name); },
+        .N => { print(0); },
+    }
+}

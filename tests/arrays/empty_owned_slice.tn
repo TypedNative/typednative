@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): an empty owned `[T]` has `ptr = null`, `len = 0`,
+// no block and no element drops; the loop runs zero times.
+
+function main(): void {
+    let xs: [i32] = [];
+    println(xs.len());
+    for x of xs {
+        println(x);
+    }
+}

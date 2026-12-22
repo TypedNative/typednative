@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E0202
+function f(x: Nope): void {
+}

@@ -1,0 +1,32 @@
+//@ run-pass
+// Nested optionals (A03-21): the three states of an `i32??` through `match`
+// patterns, a nested `if (let ...)`, and `try ... else`.
+function classify(read x: i32??): i32 {
+    match (x) {
+        some(some(v)) => { return v; },
+        some(none) => { return -5; },
+        none => { return -9; },
+    }
+}
+
+function unwrap_or_99(read x: i32??): i32? {
+    let v = try x else { return 99; };
+    return v;
+}
+
+function main(): void {
+    let a: i32? = 4;
+    let b: i32? = none;
+    let x1: i32?? = a;
+    let x2: i32?? = b;
+    let x3: i32?? = none;
+    print(classify(x1));
+    print(classify(x2));
+    print(classify(x3));
+    print(8);
+    if (let o = x1) { if (let v = o) { print(v); } else { print(-5); } } else { print(-9); }
+    print(8);
+    match (unwrap_or_99(x1)) { some(q) => { print(q); }, none => { print(-5); }, }
+    match (unwrap_or_99(x2)) { some(q) => { print(q); }, none => { print(-5); }, }
+    match (unwrap_or_99(x3)) { some(q) => { print(q); }, none => { print(-5); }, }
+}

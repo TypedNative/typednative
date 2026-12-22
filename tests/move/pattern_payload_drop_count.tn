@@ -1,0 +1,38 @@
+//@ run-pass
+// A pattern binding of a payload is a borrow of the scrutinee (Phase 28, Phase 46): it does
+// not own the payload, so the scrutinee stays usable and drops the payload exactly once.
+// The destructor prints the id, so the output counts the drops: `7` for each read, and one
+// `7` from the scrutinee's own drop at the end. A second drop would add a `7`.
+// Output: `7707`.
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+enum Slot {
+    Full(Handle),
+    Empty,
+}
+
+function main(): void {
+    let s = Slot.Full(Handle(7));
+    if (let .Full(h) = s) {
+        print(h.id);
+    }
+    match (s) {
+        .Full(h) => {
+            print(h.id);
+        },
+        .Empty => {
+            print(0);
+        },
+    }
+    print(0);
+}

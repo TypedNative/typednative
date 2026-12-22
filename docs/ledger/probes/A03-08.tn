@@ -1,0 +1,6 @@
+// A03-08 (impl-defect, media): a `Range` with non-numeric bounds (`"a".."b"`) is
+// accepted. Defect outcome: `accepts`.
+function main(): i32 {
+    let r = "a".."b";
+    return 0;
+}

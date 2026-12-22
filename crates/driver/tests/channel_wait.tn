@@ -1,0 +1,70 @@
+import std.sync;
+import std.time;
+import core.cancellation as cancel;
+import core.mem;
+import alloc.string as strs;
+
+function report(kind: sync.ChannelError): void {
+    match (kind) {
+        .TimedOut => { print("T"); },
+        .Cancelled => { print("C"); },
+        .Closed => { print("E"); },
+        .Full => { print("unexpected"); },
+        .WaitUnavailable => { print("unexpected"); },
+    }
+}
+
+function soon(): time.Deadline {
+    return time.Deadline.after(time.Duration(2000000));
+}
+
+function exercise(): void {
+    let q = sync.Channel<strs.String>.bounded(1);
+    let live = cancel.CancelToken.new();
+    let stopped = cancel.CancelToken.signaled();
+    stopped.cancel();
+    let never = time.Deadline.never();
+    match (q.receive_cancellable(live, soon())) {
+        Ok(_) => { print("unexpected"); },
+        Err(reason) => { report(reason); },
+    }
+    match (q.send_cancellable(strs.string_view("a").to_string(), live, never)) {
+        Ok(_) => { print("S"); },
+        Err(_) => { print("unexpected"); },
+    }
+    match (q.send_cancellable(strs.string_view("bb").to_string(), live, soon())) {
+        Ok(_) => { print("unexpected"); },
+        Err(e) => { report(e.kind); print(e.value.len()); },
+    }
+    match (q.receive_cancellable(stopped, never)) {
+        Ok(_) => { print("unexpected"); },
+        Err(reason) => { report(reason); },
+    }
+    match (q.receive_cancellable(live, time.Deadline.after(time.Duration.zero()))) {
+        Ok(_) => { print("unexpected"); },
+        Err(reason) => { report(reason); },
+    }
+    match (q.receive_cancellable(live, never)) {
+        Ok(s) => { print(s.len()); },
+        Err(_) => { print("unexpected"); },
+    }
+    match (q.send_cancellable(strs.string_view("ccc").to_string(), stopped, never)) {
+        Ok(_) => { print("unexpected"); },
+        Err(e) => { report(e.kind); print(e.value.len()); },
+    }
+    q.close();
+    match (q.receive_cancellable(live, never)) {
+        Ok(_) => { print("unexpected"); },
+        Err(reason) => { report(reason); },
+    }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

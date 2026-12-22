@@ -1,0 +1,8 @@
+//@ run-pass
+// Phase 55 §2.2: an item-level `for type` in another module contributes an
+// exported declaration, which this module imports normally.
+import bits.word_bits;
+
+function main(): void {
+    println(word_bits());
+}

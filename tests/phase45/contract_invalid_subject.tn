@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4511
+//~ ERROR E0201
+// Phase 45 increment 5: a `requires`/`ensures` subject must name program
+// storage. A parameter is a known name but not storage (E4511); an unknown
+// name is E0201.
+
+function f(x: i32): void requires x is live requires ghost is live {
+}
+
+function main(): void {
+}

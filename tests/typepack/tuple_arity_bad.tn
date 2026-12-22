@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3901
+function main(): void {
+    let (a, b) = (1, 2, 3);
+    print(a);
+    print(b);
+}

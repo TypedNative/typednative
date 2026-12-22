@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 17 rev 4 (A47-07): an escaping closure (returned) still captures by value.
+// `n` is assigned after the closure literal, but the returned closure holds the
+// value it had at creation, so the caller prints 1.
+
+function make(): function() -> void {
+    let write n: i32 = 1;
+    let g = () => {
+        print(n);
+    };
+    n = 5;
+    return g;
+}
+
+function main(): void {
+    let g = make();
+    g();
+}

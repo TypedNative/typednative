@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 20 §5.2/§7 (A20-03): the non-canonical `read managed` order is still
+// accepted and normalized, but it emits the transition **N2002** note. The
+// canonical `managed read` form emits no note.
+function main(): i32 {
+    let read managed x = 1;
+    let managed read y = x;
+    print(x + y);
+    return 0;
+}

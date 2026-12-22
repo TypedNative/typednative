@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 59 section 2.5: the ASCII family never reaches the property tables.
+import std.text as text;
+
+function row(read c: char): void {
+    let digit = match (text.ascii_digit_value(c)) {
+        some(d) => d,
+        none => 99,
+    };
+    println(`${text.is_ascii(c)} ${text.is_ascii_alphabetic(c)} ${text.is_ascii_digit(c)} ${text.is_ascii_alphanumeric(c)} ${text.is_ascii_whitespace(c)} ${text.is_ascii_uppercase(c)} ${text.is_ascii_lowercase(c)} ${text.ascii_to_upper(c)} ${text.ascii_to_lower(c)} ${digit}`);
+}
+
+function main(): void {
+    row('q');
+    row('Q');
+    row('7');
+    row(' ');
+    row('\t');
+    row('É');
+    row('~');
+}

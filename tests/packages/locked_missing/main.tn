@@ -1,0 +1,5 @@
+//@ compile-fail
+//@ compile-flags: --locked
+//~ ERROR E4408
+function main(): void {
+}

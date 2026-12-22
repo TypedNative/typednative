@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+
+function main(): void {
+    let n = max(simd<i32, 2>(1, 2), simd<i32, 4>(1, 2, 3, 4));
+}

@@ -1,0 +1,41 @@
+//@ run-pass
+// Type packs: a trailing `...Ts` parameter, pack arguments at a struct
+// constructor, pack inference into a generic function, and `for type` over
+// the pack's concrete elements.
+
+struct Query<...Ts> {}
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Big {
+    a: i64,
+    b: i64,
+    c: i64,
+}
+
+function names<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+    }
+}
+
+function total<...Ts>(q: Query<Ts>): i64 {
+    let n = 0;
+    for type T of Ts {
+        n = n + T.Size;
+    }
+    return n;
+}
+
+function main(): void {
+    let q = Query<Position, Big, i32>();
+    names(q);
+    print(total(q));
+
+    let empty = Query<>();
+    names(empty);
+    print(total(empty));
+}

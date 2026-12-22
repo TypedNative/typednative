@@ -1,0 +1,8 @@
+//@ run-pass
+// Phase 03 §5.4n (rev 21): `??` on a whole local is a whole-local move and
+// needs no `--partial-moves` gate (whole-local moves are not partial moves).
+function main(): void {
+    let x: string? = "hi";
+    let a = x ?? "a";
+    print(a);
+}

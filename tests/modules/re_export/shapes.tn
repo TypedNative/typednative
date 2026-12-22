@@ -1,0 +1,23 @@
+//@ run-pass
+//@ check-only: helper module of `re_export`; it declares the names that
+// `geometry` re-exports. `Hidden` stays private to this module.
+export struct Point {
+    x: i32,
+    y: i32,
+}
+
+export function make(read x: i32): Point {
+    return Point { x: x, y: 0 };
+}
+
+// A named exported extension, so the re-export is not limited to types and
+// functions.
+export extension Extra for Point {
+    function twice(read self): i32 {
+        return self.x * 2;
+    }
+}
+
+struct Hidden {
+    v: i32,
+}

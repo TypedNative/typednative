@@ -1,0 +1,11 @@
+//@ run-pass
+// C10 (phase 55 §2.1 item 9): a domain with no fields gives zero iterations, and
+// the body is still parsed and checked.
+struct Empty { }
+
+function main(): void {
+    for field f of Empty.Fields {
+        println(f.name);
+    }
+    println("done");
+}

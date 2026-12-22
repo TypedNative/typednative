@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E4612
+// G07 rev 8: an `else` fallback arm cannot carry a guard (`else if cond =>`).
+// A guarded fallback would cover nothing, so the form is rejected rather than
+// admitted.
+
+enum C {
+    A,
+    B,
+}
+
+function f(read c: C): i32 {
+    match (c) {
+        .A() => { return 1; },
+        else if true => { return 0; },
+    }
+}
+
+function main(): void {
+    print(f(C.A));
+}

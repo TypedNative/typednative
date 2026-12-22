@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0316
+// `else (let error)` is only valid for `Result<T,E>`; `T?` has no residual
+// payload to bind.
+function f(x: i32?): i32 {
+    let v = try x else (let error) {
+        return -1;
+    };
+    return v;
+}

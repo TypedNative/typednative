@@ -1,0 +1,19 @@
+//@ run-pass
+// A39-05 decision (docs/design/README.md #10): only an operation that demands
+// the address of a zero-sized *value* is rejected (E3903, `address_of` and
+// `Pinned<T>::address()`). A `Ptr<T>`/`NonNull<T>` carries an address value, and
+// a `read`/`write` view does not demand one, so ZSTs stay usable there.
+
+struct Empty {}
+
+function identity(p: Ptr<Empty>): Ptr<Empty> {
+    return p;
+}
+
+function take(read e: Empty): void { }
+
+function main(): void {
+    let e = Empty();
+    take(e);
+    print(size_of(e));
+}

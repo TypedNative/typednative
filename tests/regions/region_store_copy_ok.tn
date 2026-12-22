@@ -1,0 +1,14 @@
+//@ run-pass
+// A `Copy` scalar read from a region local owns nothing the arena frees, so
+// storing it outside the region stays allowed (Phase 21 §5.5 only rejects a
+// pointer into the region).
+
+function main(): i32 {
+    let outer = 0;
+    region {
+        let s = 5;
+        outer = s;
+    }
+    print(outer);
+    return 0;
+}

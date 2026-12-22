@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 rev 9 condition 6 (concurrency): a `parallel for` body that only reads a captured view, while a `read` copy of
+// it is live, is not a conflict: two reads. Output: `12`.
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer;
+    let __owner_out: [u8] = [0, 0]; let write out: Slice<u8> = __owner_out;
+    let hi: i64 = 2;
+    parallel for i in 0..hi {
+        out[i] = buffer[i];
+    }
+    print(c[0]);
+    print(out[1]);
+}

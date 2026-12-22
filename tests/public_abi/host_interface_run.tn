@@ -1,0 +1,46 @@
+//@ run-pass
+// Phase 53 section 2.19 item 5 (I3d): an interface implemented by the host is a
+// borrowed `read` parameter. Its vtable is the host's own, so the body reaches it
+// through a stack proxy and the foreign itable: arguments are projected to the
+// wire form, the host's slot `j + 1` is called, and the result is validated like any
+// inbound value (a `Result` tag of 5 terminates). The callee neither pins nor drops.
+// The C host in crates/driver/tests/public_abi.rs provides the object.
+
+interface Store {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self, read k: i32): i32?;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function check(read self, read k: i32): Result<i32, u8>;
+}
+
+class Mem implements Store {
+    n: i32,
+    function get(read self, read k: i32): i32? {
+        if (k == self.n) { return self.n; }
+        return none;
+    }
+    function check(read self, read k: i32): Result<i32, u8> {
+        if (k > 0) { return Ok(self.n + k); }
+        return Err(7);
+    }
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function lookup(read s: Store, read k: i32): i32 {
+    match (s.get(k)) {
+        some(v) => { return v; },
+        none => { return -1; },
+    }
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function make(read n: i32): Store {
+    let s: Store = Mem(n);
+    return s;
+}
+
+function main(): void {
+    let s: Store = make(6);
+    print(lookup(s, 6));
+    print("\n");
+    print(lookup(s, 1));
+    print("\n");
+}

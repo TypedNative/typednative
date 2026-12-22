@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E1501
+// Phase 15 §5.3 (E1501): a class handle is `Heap + Traced` (Phase 27 rev 5),
+// so constructing one over a frame-bound slice and returning it is the same
+// boundary violation as the explicit-`managed` form.
+
+class C {
+    s: Slice<i32>,
+}
+
+function f(): C {
+    let a = [1, 2, 3];
+    let v = a[0..2];
+    let c = C(v);
+    return c;
+}
+
+function main(): void {
+    print(f().s[0]);
+}

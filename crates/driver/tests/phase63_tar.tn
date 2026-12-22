@@ -1,0 +1,89 @@
+import alloc.array;
+import std.archive;
+import std.context;
+import std.fs;
+import core.io;
+
+function contents(read dir: fs.Dir, path: string, first: u8): bool {
+    let bytes = try dir.read_file(path, io.ByteLimit.Limited(3)) else { return false; };
+    return bytes.len() == 3 && bytes.slice()[0] == first &&
+        bytes.slice()[1] == first + 1 && bytes.slice()[2] == first + 2;
+}
+
+function exercise(read dir: fs.Dir): i32 {
+    let limits = archive.Limits.default();
+    let folder: [u8; 2] = [100,47]; // d/
+    let name: [u8; 5] = [100,47,111,110,101]; // d/one
+    let bytes: [u8; 3] = [97,98,99];
+    let entries: [archive.TarEntry; 2] = [
+        archive.TarEntry(name[..], bytes[..]),
+        archive.TarEntry(folder[..], bytes[0..0])
+    ];
+    let empty = try archive.create_tar(entries[0..0], limits.max_output_bytes(1024)) else { return 10; };
+    let zero = try archive.extract_tar(empty.slice(), dir, limits.max_entries(0)) else { return 11; };
+    if (empty.len() != 1024 || zero != 0) { return 12; }
+    let exact = limits.max_entries(2).max_entry_bytes(3);
+    match (archive.create_tar(entries[..], exact.max_output_bytes(2559))) {
+        Ok(_) => { return 13; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 14; } },
+    }
+    let archive_bytes = try archive.create_tar(entries[..], exact.max_output_bytes(2560)) else { return 15; };
+    if (archive_bytes.len() != 2560 || archive_bytes.slice()[257] != 117) { return 16; }
+    let data = archive_bytes.slice();
+    match (archive.extract_tar(data[0..2048], dir, limits)) {
+        Ok(_) => { return 17; },
+        Err(e) => { if (!(e.reason is .Truncated) || e.completed != 0) { return 18; } },
+    }
+    match (archive.extract_tar(data, dir, limits.max_output_bytes(2))) {
+        Ok(_) => { return 19; },
+        Err(e) => { if (!(e.reason is .OutputLimit) || e.completed != 0) { return 20; } },
+    }
+    match (archive.extract_tar(data, dir, limits.max_entry_bytes(2))) {
+        Ok(_) => { return 21; },
+        Err(e) => { if (!(e.reason is .EntrySizeLimit)) { return 22; } },
+    }
+    match (archive.extract_tar(data, dir, limits.max_entries(1))) {
+        Ok(_) => { return 23; },
+        Err(e) => { if (!(e.reason is .EntryLimit)) { return 24; } },
+    }
+    match (archive.extract_tar(data, dir, limits.max_working_bytes(4096))) {
+        Ok(_) => { return 25; },
+        Err(e) => { if (!(e.reason is .MemoryLimit)) { return 26; } },
+    }
+    let escape: [u8; 7] = [46,46,47,107,101,101,112]; // ../keep
+    let invalid: [archive.TarEntry; 1] = [archive.TarEntry(escape[..], bytes[..])];
+    match (archive.create_tar(invalid[..], limits)) {
+        Ok(_) => { return 27; },
+        Err(e) => { if (!(e is .InvalidPath)) { return 28; } },
+    }
+    let list = try dir.read_dir() else { return 29; };
+    if (list.len() != 0) { return 30; }
+    let done = try archive.extract_tar(data, dir, exact.max_output_bytes(3)) else { return 31; };
+    if (done != 2 || !contents(dir, "d/one", 97)) { return 32; }
+    match (archive.extract_tar(data, dir, limits)) {
+        Ok(_) => { return 33; },
+        Err(e) => { if (!(e.reason is .AlreadyExists) || e.completed != 0) { return 34; } },
+    }
+    if (!contents(dir, "d/one", 97)) { return 35; }
+    return 0;
+}
+
+function run(read root: fs.Dir): i32 {
+    let area = try root.open_dir("phase63-tar-test") else { return 3; };
+    let marker: [u8; 3] = [65,66,67];
+    let saved = try area.write_file("keep", marker[..]) else { return 4; };
+    let created = try area.create_dir("out") else { return 5; };
+    let dir = try area.open_dir("out") else { return 6; };
+    let result = exercise(dir);
+    if (!contents(area, "keep", 65)) { return 7; }
+    return result;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let root = try ctx.filesystem.open_root(".") else { return 1; };
+    let created = try root.create_dir("phase63-tar-test") else { return 2; };
+    let result = run(root);
+    let removed = try root.remove_all("phase63-tar-test") else { return 8; };
+    if (result == 0) { print("ok"); }
+    return result;
+}

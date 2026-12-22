@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: no main; helper module (use_sibling only)
+// A root module imports a sibling file and uses its exported declaration
+// through a qualified path (Phase 43 cross-module resolution).
+import sibling;
+
+function use_sibling(): i32 {
+    return sibling.helper();
+}

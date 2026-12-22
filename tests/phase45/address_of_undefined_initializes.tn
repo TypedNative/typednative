@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 45 rev 22: taking `address_of(local)` of a local declared `undefined` establishes it
+// as initialized - the pointer is how the callee fills it in (the out-parameter pattern).
+// The address itself is not a read of the (still undefined) value.
+
+trusted function fill(): i64 {
+    let out: i64 = undefined;
+    let p = Ptr<i64>.from_address(address_of(out));
+    p.raw_write(41);
+    return out + 1;
+}
+
+trusted function fill_array(): i64 {
+    let out: [i64; 4] = undefined;
+    let p = Ptr<i64>.from_address(address_of(out));
+    p.raw_write(7);
+    return out[0];
+}
+
+function main(): void {
+    print(fill());
+    print(fill_array());
+}

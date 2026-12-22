@@ -1,0 +1,5 @@
+//@ compile-fail
+//@ error: E4009
+import std.net;
+function forge(write authority: net.NetAuthority): void { let write alias = authority.policy; alias = 0; }
+function main(): void {}

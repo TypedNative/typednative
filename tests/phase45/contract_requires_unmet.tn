@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4507
+// Phase 45 increment 5: the caller must prove the callee's `requires`
+// predicate at the call site. `db` is still `Uninitialized` when `main`
+// calls `use_db`, so the call is rejected (E4507, span at the call, note
+// carrying the unmet predicate) — while the callee's own read of `db` stays
+// discharged by the contract the caller would have to prove (no E4505).
+
+let db: i32 = undefined;
+
+function use_db(): i32 requires db is live {
+    return db;
+}
+
+function main(): void {
+    print(use_db());
+}

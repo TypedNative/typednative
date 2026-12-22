@@ -1,0 +1,32 @@
+{
+  "TypedNative main": {
+    "prefix": ["main"],
+    "body": ["function main(): void {", "\t$0", "}"],
+    "description": "The program entry point."
+  },
+  "TypedNative function": {
+    "prefix": ["fn"],
+    "body": ["function ${1:name}(${2}): ${3:void} {", "\t$0", "}"],
+    "description": "A free function."
+  },
+  "TypedNative struct": {
+    "prefix": ["struct"],
+    "body": ["struct ${1:Name} {", "\t${2:field}: ${3:i32},", "}"],
+    "description": "A value type with fields."
+  },
+  "TypedNative interface": {
+    "prefix": ["interface"],
+    "body": ["interface ${1:Name} {", "\tfunction ${2:method}(read self): ${3:void};", "}"],
+    "description": "An interface contract."
+  },
+  "TypedNative extension": {
+    "prefix": ["extension"],
+    "body": ["extension ${1:Type} {", "\tfunction ${2:method}(read self): ${3:void} {", "\t\t$0", "\t}", "}"],
+    "description": "An extension block."
+  },
+  "TypedNative import": {
+    "prefix": ["import"],
+    "body": ["import ${1:module};"],
+    "description": "A module import."
+  }
+}

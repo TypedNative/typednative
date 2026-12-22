@@ -1,0 +1,65 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+import alloc.string as strings;
+
+function detects(read pattern: string, read subject: string, want: bool): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(subject) else { return false; };
+    match (found) { some(_) => { return want; }, none => { return !want; } }
+}
+
+function bad_quantifier(read pattern: string, offset: usize, line: usize, column: usize): bool {
+    match (re.compile(pattern)) {
+        Err(e) => {
+            match (e.kind) { .InvalidQuantifier => {}, _ => { return false; } }
+            return e.offset == offset && e.line == line && e.column == column;
+        },
+        _ => { return false; },
+    }
+}
+
+function captures(): bool {
+    let rx = try re.compile("(?>(?<v>é+)):\\k<v>") else { return false; };
+    if (rx.capture_count() != 1) { return false; }
+    let hits = try rx.find_all("💡éé:éé/é:é") else { return false; };
+    if (hits.len() != 2 || hits.slice()[0].span.start != 4) { return false; }
+    let cap = try hits.slice()[0].capture_named("v") else { return false; };
+    if (cap.start != 4 || cap.end != 8) { return false; }
+    let replaced = try rx.replace_all("éé:éé/é:é", "<$v>") else { return false; };
+    if (!replaced.as_slice().equals(strings.string_view("<éé>/<é>"))) { return false; }
+    let branch = try re.compile("(?>(?<dead>a))b|(?<kept>a)") else { return false; };
+    let found = try branch.find("a") else { return false; };
+    let hit = try found else { return false; };
+    match (hit.capture_named("dead")) { some(_) => { return false; }, none => {} }
+    let kept = try hit.capture_named("kept") else { return false; };
+    return kept.start == 0 && kept.end == 1;
+}
+
+function main(): i32 {
+    if (!detects("^(?>a|ab)c$", "abc", false) || !detects("^(?:a|ab)c$", "abc", true)) { return 1; }
+    if (!detects("^(?>ab|a)b$", "ab", false) || !detects("^(?>ab|a)b$", "abb", true)) { return 2; }
+    if (!detects("^(?>a+ab)c$", "aaabc", true)) { return 3; }
+    if (!detects("^a*+a$", "aaa", false) || !detects("^a++a$", "aaa", false)) { return 4; }
+    if (!detects("^a?+a$", "a", false) || !detects("^a?+b$", "b", true)) { return 5; }
+    if (!detects("^a{2,4}+a$", "aaaa", false) || !detects("^a{2,4}+a$", "aaaaa", true)) { return 6; }
+    if (!detects("^a{2,}+a$", "aaa", false) || !detects("^a{2}+a$", "aaa", true)) { return 7; }
+    if (!detects("^(?:a|ab){1}+c$", "abc", false)) { return 8; }
+    if (!detects("^(?:(?>a|ab)c|abc)$", "abc", true)) { return 9; }
+    if (!detects("^(?>(?>ab|a)b|ab)c$", "abc", true)) { return 10; }
+    if (!detects("^(?>a(?i:b))c$", "aBc", true) || !detects("^(?>a(?i:b))c$", "aBC", false)) { return 11; }
+    if (!detects("^(?=(?>a|ab)c)abc$", "abc", false) || !detects("^(?>(?=ab)a)b$", "ab", true)) { return 12; }
+    if (!detects("^(?>a?)*+b$", "aaab", true) || !detects("^(?>)*+a$", "a", true)) { return 13; }
+    if (!captures()) { return 14; }
+    if (!bad_quantifier("é\na*?+", 6, 2, 4) || !bad_quantifier("a*+?", 3, 1, 4)) { return 15; }
+    if (!bad_quantifier("a+++", 3, 1, 4) || !bad_quantifier("a{2}+*", 5, 1, 6)) { return 16; }
+    match (re.compile("é\n(?>a")) {
+        Err(e) => {
+            if (e.offset != 3 || e.line != 2 || e.column != 1) { return 17; }
+            match (e.kind) { .UnclosedGroup => {}, _ => { return 18; } }
+        },
+        _ => { return 19; },
+    }
+    print(1);
+    return 0;
+}

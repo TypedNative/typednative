@@ -1,0 +1,36 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b; A16-09 residue 3): a store through a nested field, `o.i.h = v`,
+// drops the replaced value exactly once, both through a `write` parameter and on a local.
+// `set` stores Handle 2 over Handle 1: "1" at the store. `main` prints "9". `local_store`
+// stores Handle 4 over Handle 3: "3" at the store, then "9", then Handle 4 at its scope end
+// ("4"). `main` ends with Handle 2, owned by its `o`: "2". Output "193942".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct W { h: Handle }
+struct O { i: W }
+
+function set(write o: O): void {
+    o.i.h = Handle(2);
+}
+
+function local_store(): void {
+    let write o = O(W(Handle(3)));
+    o.i.h = Handle(4);
+    print(9);
+}
+
+function main(): void {
+    let write o = O(W(Handle(1)));
+    set(o);
+    print(9);
+    local_store();
+}

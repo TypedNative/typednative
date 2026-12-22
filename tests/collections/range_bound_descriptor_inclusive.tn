@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E2401
+// Phase 50 I2 §3.3/§9.2: `..=end` is a `RangeToInclusive` bound descriptor, not
+// an iterable range; a `for` over one is E2401.
+
+function main(): void {
+    for i in ..=3 {
+        print(i);
+    }
+}

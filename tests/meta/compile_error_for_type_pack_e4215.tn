@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 42 rev 25: the body of a structural loop is instantiated per element, so a zero-sized
+// component of a pack is reported once, at the call.
+struct Unit {}
+
+struct Query<...Ts> {}
+
+function check<...Ts>(q: Query<Ts>): void {
+    for type E of Ts.Elements {
+        when (E.Size == 0) {
+            compile_error("a component must not be zero-sized"); //~ ERROR E4215
+        } else {
+            print(1);
+        }
+    }
+}
+
+function main(): void {
+    check(Query<i32, Unit>());
+}

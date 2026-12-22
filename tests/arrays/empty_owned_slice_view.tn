@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): a range projection of an empty owned `[T]` is an
+// empty view.
+
+function main(): void {
+    let xs: [i32] = [];
+    let v = xs[0..0];
+    println(v.len());
+}

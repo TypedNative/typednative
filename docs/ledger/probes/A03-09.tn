@@ -1,0 +1,8 @@
+// A03-09 (impl-defect, media): `x is T` with `x` neither unknown/enum/optional is
+// accepted. Defect outcome: `accepts`.
+function main(): i32 {
+    let x = 5;
+    let b = x is i32;
+    print(b);
+    return 0;
+}

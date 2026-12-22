@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4809
+// Phase 22 class monomorphization C5b: a method that declares its own generics stays
+// non-virtual on a generic class too (phase 48 §5.10; no generic virtual dispatch).
+
+class G<T> {
+    a: T,
+    virtual function pick<U>(read self, read x: U): U { return x; }
+}
+
+function main(): void {
+    let g = G<i32>(1);
+    print(g.pick(7));
+}

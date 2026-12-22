@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 47 §24 (increment G, the phase-boundary half): `join;` inside a `parallel`
+// region is the region's lexical DAG phase boundary — every pre-join node happens-before
+// every post-join node. On v1's single-slot serial schedule that order already holds, so
+// the boundary adds no runtime work; it is what the region's DAG reads, and the three
+// writes below are its nodes.
+function main(): void {
+    let __owner_out: [i32] = [0, 0, 0]; let write out: Slice<i32> = __owner_out;
+    parallel {
+        out[0] = 1;
+        out[1] = 2;
+        join;
+        out[2] = 3;
+    }
+    print(out[0]);
+    print(out[1]);
+    print(out[2]);
+}

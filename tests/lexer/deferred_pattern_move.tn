@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0011
+// Phase 28 I7: a consuming pattern (`move`) is gated behind `--partial-moves`.
+// Without the flag the match-arm form stays rejected.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function f(t: Token): void {
+    match (t) {
+        .Word(move s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+}

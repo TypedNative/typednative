@@ -1,0 +1,24 @@
+// A54-14 (closed 2026-10-20; RC-20, P54.2.1.5a condition 6): residue of A54-13.
+// A closure that captures a `read` view is stored in a struct field and called
+// through that place. A field load is not a `CallClosure` target of the closure
+// local, so the captured view's region was not extended and the owner write below
+// was accepted. The region now follows the closure value through the place and ends
+// at the aggregate's last use, so the write conflicts. The serial form
+// (`let read c = buffer; buffer[0] = 1; print(c[0]);`) is E1101.
+// Defect-time outcome (kept in probes.tsv): accepted. After the fix: reject E1101.
+struct Holder {
+    run: function() -> void,
+}
+
+function main(): void {
+    let write buffer: Slice<u8> = [1, 2];
+    let read c = buffer;
+    let holder = Holder(() => {
+        print(0);
+    });
+    holder.run = () => {
+        print(c[0]);
+    };
+    buffer[0] = 1;
+    holder.run();
+}

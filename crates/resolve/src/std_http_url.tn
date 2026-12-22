@@ -1,0 +1,485 @@
+@effect_ceiling("none")
+extern(native) function tn_http_url_parts(input: usize, length: usize, parts: usize, address: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_dns_numeric(input: usize, length: usize): i64;
+
+@effect_ceiling("none")
+extern(native) function tn_http_url_resource(input: usize, length: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_url_normalize_target(input: usize, length: usize, output: usize): usize;
+
+export enum UrlScheme { Http, Https, Ws, Wss }
+export enum UrlError { UnsupportedScheme, InvalidAuthority, InvalidTarget, InvalidFragment, Network(net.NetError) }
+
+@trusted_access
+export struct Origin {
+    protocol: UrlScheme,
+    host_name: strings.String,
+    header: strings.String,
+    endpoint: net.SocketAddr?,
+    service_port: u16,
+
+    function scheme(read self): UrlScheme { return self.protocol; }
+    function hostname(read self): strings.StringSlice { return self.host_name.as_slice(); }
+    function authority(read self): strings.StringSlice { return self.header.as_slice(); }
+    function port(read self): u16 { return self.service_port; }
+    function ip_endpoint(read self): net.SocketAddr? { return self.endpoint; }
+
+    function equals(read self, read other: Origin): bool {
+        if (url_scheme_id(self.protocol) != url_scheme_id(other.protocol) ||
+            self.service_port != other.service_port) { return false; }
+        match (self.endpoint) {
+            some(a) => {
+                let b = try other.endpoint else { return false; };
+                return a.high == b.high && a.low == b.low && ip_family_id(a.family) == ip_family_id(b.family);
+            },
+            none => {
+                match (other.endpoint) {
+                    some(_) => { return false; },
+                    none => { return self.hostname().equals(other.hostname()); },
+                }
+            },
+        }
+    }
+}
+
+@trusted_access
+export struct Url {
+    location: Origin,
+    request_target: strings.String,
+    fragment_text: strings.String?,
+    extra: arrays.Array<u8>,
+    proxy: Proxy,
+    proxy_limit: usize,
+
+    trusted function parse(text: string): Result<Url, UrlError> {
+        return Url.parse_view(strings.string_view(text));
+    }
+
+    trusted function parse_view(read text: strings.StringSlice): Result<Url, UrlError> {
+        if (text.len() == 0) { return Err(UrlError.UnsupportedScheme); }
+        // The native parser fills seven offsets and at most one IPv6 address.
+        let fields: [usize; 7] = [0; 7];
+        let address: [u8; 16] = [0; 16];
+        let code: i64 = 0;
+        {
+            let wire = text.as_bytes();
+            code = tn_http_url_parts(address_of(wire[0]), wire.len(), address_of(fields), address_of(address));
+        }
+        let wire = text.as_bytes();
+        let ip = from_raw_parts(Ptr<u8>.from_address(address_of(address)), 16);
+        if (code == -1) { return Err(UrlError.UnsupportedScheme); }
+        if (code == -2) { return Err(UrlError.InvalidAuthority); }
+        if (code == -3) { return Err(UrlError.InvalidTarget); }
+        if (code != 0) { return Err(UrlError.InvalidFragment); }
+        let scheme = UrlScheme.Http;
+        if (fields[0] == 2) { scheme = UrlScheme.Https; }
+        if (fields[0] == 3) { scheme = UrlScheme.Ws; }
+        if (fields[0] == 4) { scheme = UrlScheme.Wss; }
+        let start = fields[1];
+        let length = fields[2];
+        let port = try try_cast<u16>(fields[3]) else { return Err(UrlError.InvalidAuthority); };
+        let target_start = fields[4];
+        let fragment_at = fields[5];
+        let family = fields[6];
+        let origin = try url_origin(scheme, wire[start..start + length], ip, family, port)
+            else (let err) { return Err(err); };
+
+        return url_with_resource(move origin, wire[target_start..wire.len()], fragment_at - target_start);
+    }
+
+    function resolve(read self, reference: string): Result<Url, UrlError> {
+        return self.resolve_view(strings.string_view(reference));
+    }
+
+    function resolve_view(read self, read reference: strings.StringSlice): Result<Url, UrlError> {
+        let input = reference.as_bytes();
+        let path_end: usize = 0;
+        while (path_end < input.len() && input[path_end] != 63 && input[path_end] != 35) {
+            path_end = path_end + 1;
+        }
+        // A colon in the first segment denotes an absolute URI. The absolute
+        // parser rejects unsupported schemes and malformed authorities.
+        let first: usize = 0;
+        while (first < path_end && input[first] != 47) {
+            if (input[first] == 58) {
+                let absolute = try Url.parse_view(reference) else (let err) { return Err(err); };
+                return normalize_resolved_url(move absolute);
+            }
+            first = first + 1;
+        }
+
+        let joined = strings.String.new();
+        if (path_end >= 2 && input[0] == 47 && input[1] == 47) {
+            joined.push_str(url_scheme_text(self.scheme()));
+            joined.push_str(strings.string_view(":"));
+            joined.push_str(reference);
+            let network_url = try Url.parse_view(joined.as_slice()) else (let err) { return Err(err); };
+            return normalize_resolved_url(move network_url);
+        }
+        let original = self.target();
+        let bytes = original.as_bytes();
+        let cut: usize = 0;
+        let directory: usize = 0;
+        while (cut < bytes.len() && bytes[cut] != 63) {
+            if (bytes[cut] == 47) { directory = cut + 1; }
+            cut = cut + 1;
+        }
+        if (input.len() == 0 || input[0] == 35) {
+            joined.push_str(original);
+        } else if (input[0] == 63) {
+            let path = try original.slice(0, cut) else { return Err(UrlError.InvalidTarget); };
+            joined.push_str(path);
+        } else if (input[0] != 47) {
+            let path = try original.slice(0, directory) else { return Err(UrlError.InvalidTarget); };
+            joined.push_str(path);
+        }
+        joined.push_str(reference);
+        let url = try url_with_relative_resource(self, joined.as_slice()) else (let err) { return Err(err); };
+        if (path_end == 0) { return Ok(move url); }
+        return normalize_resolved_url(move url);
+    }
+
+    function origin(read self): read Origin { return self.location; }
+    function scheme(read self): UrlScheme { return self.location.scheme(); }
+    function hostname(read self): strings.StringSlice { return self.location.hostname(); }
+    function authority(read self): strings.StringSlice { return self.location.authority(); }
+    function port(read self): u16 { return self.location.port(); }
+    function ip_endpoint(read self): net.SocketAddr? { return self.location.ip_endpoint(); }
+    function target(read self): strings.StringSlice { return self.request_target.as_slice(); }
+    function fragment(read self): strings.StringSlice? {
+        match (self.fragment_text) {
+            some(text) => { return text.as_slice(); },
+            none => { return none; },
+        }
+    }
+    function same_origin(read self, read other: Url): bool {
+        return self.location.equals(other.location);
+    }
+}
+
+function url_with_resource(move origin: Origin, read wire: Slice<u8>,
+        fragment_at: usize): Result<Url, UrlError> {
+    let target = strings.String.with_capacity(fragment_at + 1);
+    if (fragment_at == 0 || wire[0] == 63) {
+        target.push_str(strings.string_view("/"));
+    }
+    if (fragment_at != 0) {
+        let view = try strings.StringSlice.from_utf8(wire[0..fragment_at])
+            else { return Err(UrlError.InvalidTarget); };
+        target.push_str(view);
+    }
+    let fragment: strings.String? = none;
+    if (fragment_at < wire.len()) {
+        let view = try strings.StringSlice.from_utf8(wire[fragment_at + 1..wire.len()])
+            else { return Err(UrlError.InvalidFragment); };
+        fragment = view.to_string();
+    }
+    return Ok(Url(move origin, move target, move fragment, arrays.Array<u8>.new(), Proxy.http(""), 0));
+}
+
+trusted function url_with_relative_resource(read base: Url, read resource: strings.StringSlice): Result<Url, UrlError> {
+    let result: i64 = 0;
+    {
+        let wire = resource.as_bytes();
+        result = tn_http_url_resource(address_of(wire[0]), wire.len());
+    }
+    if (result == -4) { return Err(UrlError.InvalidFragment); }
+    let fragment_at = try try_cast<usize>(result) else { return Err(UrlError.InvalidTarget); };
+    return url_with_resource(copy_url_origin(base), resource.as_bytes(), fragment_at);
+}
+
+function url_scheme_text(scheme: UrlScheme): strings.StringSlice {
+    match (scheme) {
+        .Http => { return strings.string_view("http"); },
+        .Https => { return strings.string_view("https"); },
+        .Ws => { return strings.string_view("ws"); },
+        .Wss => { return strings.string_view("wss"); },
+    }
+}
+
+trusted function normalize_resolved_url(move url: Url): Result<Url, UrlError> {
+    let target = url.target().as_bytes();
+    if (tn_http_url_normalize_target(address_of(target[0]), target.len(), 0) == 0) {
+        return Ok(move url);
+    }
+    let buffer = arrays.Array<u8>.new();
+    buffer.resize(target.len(), 0);
+    let count: usize = 0;
+    {
+        let output = buffer.slice_mut();
+        count = tn_http_url_normalize_target(address_of(target[0]), target.len(), address_of(output[0]));
+    }
+    let view = try strings.StringSlice.from_utf8(buffer.slice()[0..count]) else { return Err(UrlError.InvalidTarget); };
+    url.request_target = view.to_string();
+    return Ok(move url);
+}
+
+function copy_url_origin(read url: Url): Origin {
+    return Origin(url.scheme(), url.hostname().to_string(), url.authority().to_string(), url.ip_endpoint(), url.port());
+}
+
+function url_scheme_id(scheme: UrlScheme): i64 {
+    match (scheme) {
+        .Http => { return 1; },
+        .Https => { return 2; },
+        .Ws => { return 3; },
+        .Wss => { return 4; },
+    }
+}
+
+function ip_family_id(family: net.IpFamily): i64 {
+    match (family) { .V4 => { return 4; }, .V6 => { return 6; } }
+}
+
+function url_ip(read bytes: Slice<u8>, family: usize, port: u16): net.SocketAddr {
+    let high: u64 = 0;
+    let low: u64 = 0;
+    for value of bytes[0..8] { high = (high << 8) | wrapping_cast<u64>(value); }
+    for value of bytes[8..16] { low = (low << 8) | wrapping_cast<u64>(value); }
+    if (family == 4) { return net.SocketAddr(net.IpFamily.V4, high, 0, port, 0); }
+    return net.SocketAddr(net.IpFamily.V6, high, low, port, 0);
+}
+
+trusted function url_origin(scheme: UrlScheme, read host: Slice<u8>, read ip: Slice<u8>,
+                            family: usize, port: u16): Result<Origin, UrlError> {
+    let endpoint: net.SocketAddr? = none;
+    let name = strings.String.with_capacity(host.len());
+    if (family == 0) {
+        let view = try strings.StringSlice.from_utf8(host) else { return Err(UrlError.InvalidAuthority); };
+        let domain = try net.parse_domain_for_origin(view) else (let err) {
+            match (err) { .InvalidInput => { return Err(UrlError.InvalidAuthority); }, _ => { return Err(UrlError.Network(err)); } }
+        };
+        let canonical = domain.as_ascii();
+        if (tn_http_dns_numeric(canonical.bytes.address(), canonical.len()) != 0) {
+            return Err(UrlError.InvalidAuthority);
+        }
+        name.push_str(domain.as_ascii());
+    } else {
+        endpoint = url_ip(ip, family, port);
+        let lower = arrays.Array<u8>.with_capacity(host.len());
+        for byte of host { lower.push(header_fold(byte)); }
+        let view = try strings.StringSlice.from_utf8(lower.slice()) else { return Err(UrlError.InvalidAuthority); };
+        name.push_str(view);
+    }
+    let header = strings.String.with_capacity(name.len() + 8);
+    if (family == 6) { header.push_str(strings.string_view("[")); }
+    header.push_str(name.as_slice());
+    if (family == 6) { header.push_str(strings.string_view("]")); }
+    let default_port: u16 = 80;
+    if (url_scheme_id(scheme) == 2 || url_scheme_id(scheme) == 4) { default_port = 443; }
+    if (port != default_port) {
+        let suffix: [u8; 6] = [0; 6];
+        let number: usize = wrapping_cast<usize>(port);
+        let first: usize = 6;
+        {
+            while (number > 0) {
+                first = first - 1;
+                suffix[first] = wrapping_cast<u8>(number % 10) + 48;
+                number = number / 10;
+            }
+            suffix[first - 1] = 58;
+        }
+        let view = try strings.StringSlice.from_utf8(from_raw_parts(Ptr<u8>.from_address(address_of(suffix)), 6)[first - 1..6]) else { return Err(UrlError.InvalidAuthority); };
+        header.push_str(view);
+    }
+    return Ok(Origin(scheme, move name, move header, endpoint, port));
+}
+
+
+internal function connect_direct(read authority: net.NetAuthority, read url: Url,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<net.TcpStream, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    match (url.ip_endpoint()) {
+        some(addr) => {
+            let stream = try authority.connect_cancellable(addr, token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            return Ok(stream);
+        },
+        none => {
+            let candidates = try net.resolve_http_name(authority, url.hostname(), url.port(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            let stream = try authority.connect_happy_cancellable(candidates.slice(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            return Ok(stream);
+        },
+    }
+}
+
+function request_url_exchange(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (url_scheme_id(url.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let bytes = try url_request_bytes<net.NetError>(url, method, headers, body, header_limit, none)
+        else (let err) { return Err(err); };
+    let stream = try connect_url(authority, url, token, deadline) else (let err) { return Err(err); };
+    return start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), body, header_limit, token, deadline, false);
+}
+
+export function request_url_headers(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    return request_url_exchange(authority, url, method, headers, none, header_limit, token, deadline);
+}
+
+export function request_url(read authority: net.NetAuthority, read url: Url, method: Method,
+        header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let headers = arrays.Array<Header>.new();
+    return request_url_headers(authority, url, method, headers, header_limit, token, deadline);
+}
+
+internal async function connect_direct_async(read authority: net.NetAuthority, read url: Url,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<net.TcpStream, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    match (url.ip_endpoint()) {
+        some(addr) => {
+            let stream = try await authority.connect_async_cancellable(addr, token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            return Ok(stream);
+        },
+        none => {
+            let candidates = try await net.resolve_http_name_async(authority, url.hostname(), url.port(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            let stream = try await authority.connect_happy_async_cancellable(candidates.slice(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            return Ok(stream);
+        },
+    }
+}
+
+async function request_url_exchange_async(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (url_scheme_id(url.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let bytes = try url_request_bytes<net.NetError>(url, method, headers, body, header_limit, none)
+        else (let err) { return Err(err); };
+    let stream = try await connect_url_async(authority, url, token, deadline) else (let err) { return Err(err); };
+    return await async_start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), body, header_limit, token, deadline, false);
+}
+
+export async function request_url_headers_async(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    return await request_url_exchange_async(authority, url, method, headers, none, header_limit, token, deadline);
+}
+
+export async function request_url_async(read authority: net.NetAuthority, read url: Url, method: Method,
+        header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let headers = arrays.Array<Header>.new();
+    return await request_url_headers_async(authority, url, method, headers, header_limit, token, deadline);
+}
+
+
+export function request_url_upload(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let framing: BodyLength? = body;
+    return request_url_exchange(authority, url, method, headers, framing, header_limit, token, deadline);
+}
+
+export async function request_url_upload_async(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let framing: BodyLength? = body;
+    return await request_url_exchange_async(authority, url, method, headers, framing, header_limit, token, deadline);
+}
+
+export function request_url_with_method(read authority: net.NetAuthority, read url: Url, read method: MethodToken,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (url_scheme_id(url.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let response_method = response_method_for_token(method);
+    let name: Slice<u8>? = method.name().as_bytes();
+    let bytes = try url_request_bytes<net.NetError>(url, response_method, headers, body, header_limit, name)
+        else (let err) { return Err(err); };
+    let stream = try connect_url(authority, url, token, deadline) else (let err) { return Err(err); };
+    return start<net.TcpStream, net.NetError>(move stream, response_method, bytes.slice(), body, header_limit, token, deadline, false);
+}
+
+export async function request_url_with_method_async(read authority: net.NetAuthority, read url: Url, read method: MethodToken,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (url_scheme_id(url.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let response_method = response_method_for_token(method);
+    let name: Slice<u8>? = method.name().as_bytes();
+    let bytes = try url_request_bytes<net.NetError>(url, response_method, headers, body, header_limit, name)
+        else (let err) { return Err(err); };
+    let stream = try await connect_url_async(authority, url, token, deadline) else (let err) { return Err(err); };
+    return await async_start<net.TcpStream, net.NetError>(move stream, response_method, bytes.slice(), body, header_limit, token, deadline, false);
+}
+
+
+export function request_persistent_url(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    return request_persistent_url_token(authority, url, method, headers, body, header_limit, token, deadline, none);
+}
+
+function request_persistent_url_token(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline, read wire: Slice<u8>?): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (url_scheme_id(url.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let bytes = try persistent_url_bytes<net.NetError>(url, method, headers, body, header_limit, wire)
+        else (let err) { return Err(err); };
+    let stream = try connect_url(authority, url, token, deadline) else (let err) { return Err(err); };
+    let response = try start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), body, header_limit, token, deadline, false)
+        else (let err) { return Err(err); };
+    keep_response<net.TcpStream, net.NetError>(write response, url, header_limit);
+    return Ok(response);
+}
+
+
+export async function request_persistent_url_async(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    return await request_persistent_url_async_token(authority, url, method, headers, body, header_limit, token, deadline, none);
+}
+
+async function request_persistent_url_async_token(read authority: net.NetAuthority, read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline, read wire: Slice<u8>?): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (url_scheme_id(url.scheme()) != 1) { return Err(HttpError.InvalidRequest); }
+    let bytes = try persistent_url_bytes<net.NetError>(url, method, headers, body, header_limit, wire)
+        else (let err) { return Err(err); };
+    let stream = try await connect_url_async(authority, url, token, deadline) else (let err) { return Err(err); };
+    let response = try await async_start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), body, header_limit, token, deadline, false)
+        else (let err) { return Err(err); };
+    keep_async_response<net.TcpStream, net.NetError>(write response, url, header_limit);
+    return Ok(response);
+}
+
+// One-shot HTTP requests. Keep the same budget through the final body read.
+function get_url(read text: strings.StringSlice, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<Url, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let url = try Url.parse_view(text) else { return Err(HttpError.InvalidRequest); };
+    return Ok(move url);
+}
+
+export function get_view(read authority: net.NetAuthority, read text: strings.StringSlice,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let url = try get_url(text, token, deadline) else (let err) { return Err(err); };
+    return request_url(authority, url, Method.Get, 16384, token, deadline);
+}
+
+export function get(read authority: net.NetAuthority, text: string,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    return get_view(authority, strings.string_view(text), token, deadline);
+}
+
+export async function get_view_async(read authority: net.NetAuthority, read text: strings.StringSlice,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let url = try get_url(text, token, deadline) else (let err) { return Err(err); };
+    return await request_url_async(authority, url, Method.Get, 16384, token, deadline);
+}
+
+export async function get_async(read authority: net.NetAuthority, text: string,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    return await get_view_async(authority, strings.string_view(text), token, deadline);
+}

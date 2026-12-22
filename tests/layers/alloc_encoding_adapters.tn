@@ -1,0 +1,202 @@
+//@ run-pass
+// Phase 50 Â§6.3.1 (the owning codec adapters; Phase 51 51C's owning surface):
+// `alloc.encoding.Decoder<R, C>` owns the input window and the step loop, so
+// application code never coordinates `DecodeStep`/`NeedInput`/`NeedOutput`. A
+// reader that serves three bytes per call proves the refill path and a
+// one-byte-per-step codec proves the loop; `Encoder<W, C>` flushes each produced
+// chunk through an inner writer and reports its finalization.
+//
+// The adapter methods are a *named* extension pack (the E5004 activation rule):
+// importing the module alone activates nothing, so both packs are imported.
+import core.encoding;
+import core.io;
+import alloc.encoding.Decoder;
+
+// A partial reader: never more than `step` bytes per call.
+struct Chunks {
+    data: Slice<u8>,
+    at: usize,
+    step: usize,
+}
+
+Chunks implements io.Reader<io.IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, io.IoError> {
+        let write n = 0;
+        while (n < buffer.len() && n < self.step && self.at < self.data.len()) {
+            buffer[n] = self.data[self.at];
+            self.at = self.at + 1;
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// One input byte per step, plus one â€” the codec cannot finish without the loop.
+struct PlusOne {
+    pad: usize,
+}
+
+PlusOne implements encoding.DecodeCodec<io.IoError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, io.IoError> {
+        if (input.len() == 0) {
+            if (final) {
+                return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.Finished));
+            }
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedOutput));
+        }
+        output[0] = input[0] + 1;
+        return Ok(encoding.DecodeStep(1, 1, encoding.DecodeStatus.Continue));
+    }
+}
+
+// The sink is moved into the writer, so its observations go through globals
+// (the `alloc_io_buffered` idiom).
+let sink_total: usize = 0;
+let sink_last: u8 = 0;
+
+struct Sink {
+    pad: usize,
+}
+
+Sink implements io.Writer<io.IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, io.IoError> {
+        let write n = 0;
+        while (n < data.len()) {
+            sink_total = sink_total + 1;
+            sink_last = data[n];
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, io.IoError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.write_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// One input byte per step, copied out â€” the encoder must flush each chunk.
+struct CopyEnc {
+    pad: usize,
+}
+
+CopyEnc implements encoding.EncodeCodec<io.IoError, encoding.Bytes> {
+    function encode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.EncodeStep, io.IoError> {
+        if (input.len() == 0) {
+            if (final) {
+                return Ok(encoding.EncodeStep(0, 0, encoding.EncodeStatus.Finished));
+            }
+            return Ok(encoding.EncodeStep(0, 0, encoding.EncodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(encoding.EncodeStep(0, 0, encoding.EncodeStatus.NeedOutput));
+        }
+        output[0] = input[0];
+        return Ok(encoding.EncodeStep(1, 1, encoding.EncodeStatus.Continue));
+    }
+}
+
+function main(): void {
+    let __owner_data: [u8] = [10, 20, 30, 40, 50]; let data: Slice<u8> = __owner_data;
+    let reader = Chunks(data, 0, 3);
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+    match (alloc.encoding.Decoder<Chunks, PlusOne, io.IoError, encoding.Bytes>.new(reader, PlusOne(0), 4)) {
+        Ok(d) => {
+            let write dec = d;
+            match (dec.decode(out)) {
+                Ok(step) => {
+                    print(step.consumed);
+                    print(step.produced);
+                    print(out[0]);
+                    print(out[4]);
+                    match (step.status) {
+                        .Finished => {
+                            print(1);
+                        },
+                        .Continue => {
+                            print(2);
+                        },
+                        .NeedInput => {
+                            print(3);
+                        },
+                        .NeedOutput => {
+                            print(4);
+                        },
+                    }
+                },
+                Err(e) => {
+                    print(9);
+                },
+            }
+        },
+        Err(e) => {
+            print(99);
+        },
+    }
+
+    let __owner_payload: [u8] = [7, 8, 9]; let payload: Slice<u8> = __owner_payload;
+    match (alloc.encoding.Encoder<Sink, CopyEnc, io.IoError, encoding.Bytes>.new(Sink(0), CopyEnc(0), 2)) {
+        Ok(e2) => {
+            let write enc = e2;
+            match (enc.encode(payload, false)) {
+                Ok(step) => {
+                    print(step.consumed);
+                    print(step.produced);
+                },
+                Err(e) => {
+                    print(8);
+                },
+            }
+            match (enc.finish()) {
+                Ok(fin) => {
+                    print(fin.produced);
+                },
+                Err(e) => {
+                    print(7);
+                },
+            }
+        },
+        Err(e) => {
+            print(98);
+        },
+    }
+    print(sink_total);
+    print(sink_last);
+}

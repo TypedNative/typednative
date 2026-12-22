@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 48 I1-C: an interface may declare a generic method; a concrete
+// implementer provides it and the call on the implementer is statically
+// dispatched. Output is asserted by the `generic_interface_method_impl`
+// differential in `crates/driver/tests/codegen.rs`.
+
+interface Mapper {
+    function map<U>(read self, read x: U): U;
+}
+
+struct Id {
+    v: i32,
+}
+
+Id implements Mapper {
+    function map<U>(read self, read x: U): U {
+        return x;
+    }
+}
+
+function main(): void {
+    let id = Id(0);
+    print(id.map(9));
+    print(":");
+    print(id.map("hi"));
+}

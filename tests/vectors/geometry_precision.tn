@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+import std.math;
+function main(): void {
+    let s = math.Sphere64.new(vec3(0.0), 1.0);
+}

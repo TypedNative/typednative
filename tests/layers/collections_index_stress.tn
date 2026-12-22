@@ -1,0 +1,83 @@
+//@ run-pass
+// A50-owning-storage-07: `Map`/`Set` look entries up through an open-addressing index instead of
+// scanning. The index must survive what the entry block does: removal moves the last entry into the
+// gap (its table slot is repointed), removals leave tombstones that a rebuild clears, `clear` empties
+// the table, and keys of every sign still hash apart (strings are covered by core_string_hashable.tn).
+import alloc.collections;
+
+function main(): void {
+    let write m = alloc.collections.Map<i32, i32>.new();
+    let i: i32 = -500;
+    while (i < 500) {
+        m.insert(i, i * 3);
+        i = i + 1;
+    }
+    // Remove every third key, then check the rest by value and the removed ones as absent.
+    i = -500;
+    while (i < 500) {
+        if (i % 3 == 0) {
+            m.remove(i);
+        }
+        i = i + 1;
+    }
+    let wrong: i32 = 0;
+    let found: i32 = 0;
+    i = -500;
+    while (i < 500) {
+        match (m.get(i)) {
+            some(v) => {
+                found = found + 1;
+                if (v != i * 3 || i % 3 == 0) {
+                    wrong = wrong + 1;
+                }
+            },
+            none => {
+                if (i % 3 != 0) {
+                    wrong = wrong + 1;
+                }
+            },
+        }
+        i = i + 1;
+    }
+    print(m.len());
+    print(found);
+    print(wrong);
+    // Reinsert the removed keys (tombstones are reused or rebuilt away), then clear and refill.
+    i = -500;
+    while (i < 500) {
+        if (i % 3 == 0) {
+            m.insert(i, 7);
+        }
+        i = i + 1;
+    }
+    print(m.len());
+    m.clear();
+    print(m.len());
+    print(m.contains_key(0));
+    m.insert(1, 1);
+    print(m.contains_key(1));
+
+    let write s = alloc.collections.Set<u64>.new();
+    let k: u64 = 0;
+    while (k < 400) {
+        s.insert(k * 1024);
+        k = k + 1;
+    }
+    k = 0;
+    while (k < 400) {
+        if (k % 2 == 0) {
+            s.remove(k * 1024);
+        }
+        k = k + 1;
+    }
+    let present: i32 = 0;
+    k = 0;
+    while (k < 400) {
+        if (s.contains(k * 1024)) {
+            present = present + 1;
+        }
+        k = k + 1;
+    }
+    print(present);
+    print(s.len());
+}

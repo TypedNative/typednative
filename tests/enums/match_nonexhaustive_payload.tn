@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0311
+// Payload variants count for exhaustiveness exactly like fieldless ones:
+// matching only `Word` leaves `Number` uncovered.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(read t: Token): void {
+    match (t) {
+        .Word(s) => { print(s); },
+    }
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+}

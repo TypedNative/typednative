@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0307
+// Phase 47 §21.1 (increment E, rev 25): the modular combines are integer arithmetic.
+// A wrap is defined modulo the *width*, which a floating-point value has no notion of,
+// so the builtins take the scalar integer kinds — the accumulator set E4709 admits.
+// v1 records this boundary rather than inventing a float wrapping semantic.
+function main(): void {
+    let x: f64 = 1.5;
+    print(wrapping_add(x, 2.5));
+}

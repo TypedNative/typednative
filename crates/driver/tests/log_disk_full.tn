@@ -1,0 +1,88 @@
+// Linux QEMU only. The runner supplies a full, private tmpfs. Keep the
+// same writers and queue alive across the failure and the recovery.
+import std.log as log;
+import std.context;
+import std.path as paths;
+import std.fs as fs;
+import std.time;
+import alloc.array;
+import alloc.string as s;
+import core.io as io;
+import core.cancellation as cancel;
+
+// File itself has no userspace buffer. Delay one record until flush so
+// the error comes from a real file write in the Flush implementation.
+struct Buffered { file: fs.File, pending: array.Array<u8>, offset: usize }
+Buffered implements io.Writer<fs.OsError>, io.Flush<fs.OsError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, fs.OsError> {
+        for b of data { self.pending.push(b); }
+        return Ok(data.len());
+    }
+
+    function write_vectored(write self, read data: Slice<Slice<u8>>): Result<usize, fs.OsError> {
+        if (data.len() == 0) { return Ok(0); }
+        return self.write_bytes(data[0]);
+    }
+
+    function flush(write self): Result<void, fs.OsError> {
+        while (self.offset < self.pending.len()) {
+            let n = try self.file.write_bytes(self.pending.slice()[self.offset..self.pending.len()]) else return;
+            if (n == 0) { return Err(fs.OsError.Other(0)); }
+            self.offset += n;
+        }
+        self.pending.clear();
+        self.offset = 0;
+        return Ok(());
+    }
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    let root = paths.Path.from_text(args.slice()[1].as_slice());
+    let dir = try ctx.filesystem.open_root(root.as_slice()) else { return 1; };
+    let file = try log.file(dir, paths.Path.from_str("direct.log")) else { return 2; };
+    match (file.info("lost")) { Err(.Io(.NoSpace)) => {}, _ => { return 3; } }
+    // File is unbuffered. flush is not sync_data and cannot replay the write.
+    try file.flush() else { return 4; };
+
+    let raw = try dir.open(paths.Path.from_str("buffer.log"),
+        fs.Mode.Write { writes: .AtEnd, existing: .Fail, absent: .Create }) else { return 5; };
+    let buffered = log.writer(Buffered(move raw, array.Array<u8>.new(), 0));
+    try buffered.info("pending") else { return 7; };
+    match (buffered.flush()) { Err(.Io(.NoSpace)) => {}, _ => { return 8; } }
+
+    // Three bytes still fit in the last allocated page of partial.log.
+    let partial = try log.rotation("partial.log").open(dir) else { return 9; };
+    match (partial.info("partial")) { Err(.Io(.NoSpace)) => {}, _ => { return 10; } }
+    try partial.sink.rotate() else { return 11; };
+    match (partial.info("lost")) { Err(.Io(.NoSpace)) => {}, _ => { return 12; } }
+
+    let token = cancel.CancelToken.signaled();
+    let limit = time.Deadline.after(time.Duration.from_secs(10));
+    let q = try log.queue().batch_records(2).build() else { return 13; };
+    let dest = try log.rotation("queue.log").max_bytes(5).keep_files(1).open(dir) else { return 14; };
+    try q.offer(s.string_view("lost\n"), token, limit) else { return 15; };
+    try q.offer(s.string_view("gone\n"), token, limit) else { return 16; };
+    match (q.drain(write dest.sink, token, limit)) { Err(.SinkFailed(.Io(.NoSpace))) => {}, _ => { return 17; } }
+    match (q.flush(token, limit)) { Err(.SinkFailed(.Io(.NoSpace))) => {}, _ => { return 18; } }
+    let failed = q.stats();
+    if (failed.accepted != 2 || failed.failed != 2 || failed.delivered != 0 ||
+        failed.depth != 0 || failed.bytes != 0 || failed.batches != 1) { return 19; }
+
+    try dir.remove(paths.Path.from_str("filler"), .FileOnly) else { return 20; };
+    try file.info("ok") else { return 21; };
+    try file.flush() else { return 22; };
+    try buffered.flush() else { return 23; };
+    try buffered.flush() else { return 24; };
+    try partial.info("ok") else { return 25; };
+    try q.offer(s.string_view("one!\n"), token, limit) else { return 26; };
+    try q.offer(s.string_view("two!\n"), token, limit) else { return 27; };
+    try q.offer(s.string_view("last\n"), token, limit) else { return 28; };
+    // Barriers include the original failures, even after new deliveries.
+    match (q.drain(write dest.sink, token, limit)) { Err(.SinkFailed(.Io(.NoSpace))) => {}, _ => { return 29; } }
+    match (q.shutdown(token, limit)) { Err(.SinkFailed(.Io(.NoSpace))) => {}, _ => { return 30; } }
+    let done = q.stats();
+    if (done.accepted != 5 || done.failed != 2 || done.delivered != 3 || done.rejected != 0 ||
+        done.discarded != 0 || done.depth != 0 || done.bytes != 0 || done.batches != 3) { return 31; }
+    return 0;
+}

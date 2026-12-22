@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 03 section 5.11 item 6 / Phase 50 P50.5.6.5: the annotated `let s: String = <string>`
+// conversion is copy-first (one copy, exact capacity, no validation); a named source is a
+// drop-free handle and stays usable. `String.with_capacity` is the exact-capacity constructor.
+import alloc.string as strings;
+import alloc.string.String;
+import alloc.string.StringSlice;
+
+function first_byte(read s: String): u8 {
+    return s.as_slice().as_bytes()[0];
+}
+
+function main(): void {
+    let named: string = "héllo";
+    let s: String = named;
+    println(s.len());
+    println(first_byte(s));
+    println(named);
+    let t: String = "abc";
+    println(t.len());
+    println(t.capacity());
+    let u: String = `n=${s.len()}`;
+    println(u.len());
+    let e: String = "";
+    println(e.len());
+    let c = String.with_capacity(16);
+    println(c.capacity());
+    println(c.len());
+    let write d = String.with_capacity(2);
+    d.push_str(t.as_slice());
+    println(d.len());
+
+    let write repeated: String = "héllo";
+    repeated.push_str(strings.string_view(""));
+    let first = repeated.as_slice();
+    repeated.push_str(first);
+    let second = repeated.as_slice();
+    repeated.push_str(second);
+    println(repeated.as_slice().equals(strings.string_view("héllohéllohéllohéllo")));
+}

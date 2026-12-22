@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 03 §5.12 item 3: only the selected arm of a static `if` is lowered. An `extern(C)`
+// import used only in an unselected arm needs no definition at link (no E4904), and a
+// `const`, a literal comparison and `!`/`&&`/`||` over them all fold.
+extern(C) function tn_symbol_that_is_never_defined(x: i32): i32;
+
+const ON: bool = true;
+const OFF: bool = false;
+const LIMIT: i32 = 10;
+
+function main(): void {
+    if (OFF) {
+        println(tn_symbol_that_is_never_defined(1));
+    } else {
+        println(2);
+    }
+    if (1 == 2) {
+        println(tn_symbol_that_is_never_defined(2));
+    }
+    if (!OFF && ON || false) {
+        println(4);
+    }
+    if (LIMIT > 5 && LIMIT <= 10) {
+        println(5);
+    } else {
+        println(tn_symbol_that_is_never_defined(3));
+    }
+    if (-1 < 0) {
+        println(6);
+    }
+}

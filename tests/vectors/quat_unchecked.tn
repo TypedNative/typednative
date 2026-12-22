@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4009
+import std.math;
+function main(): void {
+    let q = math.Quat(vec4(0.0));
+}

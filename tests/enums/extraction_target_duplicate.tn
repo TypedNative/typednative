@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E4604
+// Phase 46 rev 13: an enum may declare at most one `@extraction_target`.
+
+enum Bad {
+    @extraction_target A(i32),
+    @extraction_target B(i32),
+}
+
+function main(): void {}

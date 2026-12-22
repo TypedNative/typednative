@@ -1,0 +1,37 @@
+//@ run-pass
+// Explicit overload groups resolve at compile time (static dispatch) by
+// arity/type; the selected member is a direct call.
+
+struct User {
+    name: string,
+}
+
+struct Vec3 {
+    x: i32,
+    y: i32,
+    z: i32,
+}
+
+function show_user(read value: User): void {
+    print(value.name);
+}
+
+function show_vec3(read value: Vec3): void {
+    print(value.x);
+}
+
+function show_string(read value: string): void {
+    print(value);
+}
+
+function show = overload {
+    show_user,
+    show_vec3,
+    show_string
+};
+
+function main(): void {
+    show(User("dan"));
+    show(Vec3(1, 2, 3));
+    show("hi");
+}

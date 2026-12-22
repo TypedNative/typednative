@@ -1,0 +1,22 @@
+//@ run-pass
+// Caveat A (54.16): const-differing instances of a struct whose field type
+// depends on `N` resolve to distinct field lists — by value and by element —
+// so the types-only keying of `struct_instance_fields` is not load-bearing.
+
+struct Buf<const N: usize> { data: [u8; N] }
+
+struct S<T, const N: usize> { data: [T; N] }
+
+function id(b: Buf<3>): Buf<3> {
+    return b;
+}
+
+function main(): void {
+    let b: Buf<3> = Buf<3>([1, 2, 3]);
+    let c = id(b);
+    print(c.data[2]);
+    print(c.data[0] + c.data[1]);
+    let a: S<i32, 2> = S<i32, 2>([1, 2]);
+    let d: S<i32, 3> = S<i32, 3>([3, 4, 5]);
+    print(a.data[1] + d.data[2]);
+}

@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0314
+
+function main(): void {
+    static let BAD: u64 = 0x1_0000_0000_0000_0000;
+    print(BAD);
+}

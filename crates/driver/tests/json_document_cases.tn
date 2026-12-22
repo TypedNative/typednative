@@ -1,0 +1,325 @@
+import alloc.allocator as allocator;
+import alloc.array as arrays;
+import core.mem;
+import alloc.string as strings;
+import std.json as json;
+
+function from_local(): Result<json.JsonDocument, json.JsonError> {
+    let input: strings.String = "{\"\\u0078\":-0,\"x\":[true,false,null,\"hé\\n\\uD83D\\uDE80\"],\"empty\":{}}";
+    return json.parse_document_slice(input.as_slice());
+}
+
+function inspect(read doc: json.JsonDocument): i32 {
+    let root = json.document_root(doc);
+    match (json.document_kind(doc, root)) {
+        .Object => {},
+        _ => { return 1; },
+    }
+    let a = try json.document_first(doc, root) else { return 2; };
+    let key = try json.document_key(doc, a) else { return 3; };
+    if (!json.document_text_equals(doc, key, strings.string_view("x"))) { return 4; }
+    let number = try json.document_text(doc, a) else { return 5; };
+    if (!json.document_text_equals(doc, number, strings.string_view("-0"))) { return 6; }
+
+    let b = try json.document_next(doc, a) else { return 7; };
+    let key = try json.document_key(doc, b) else { return 8; };
+    if (!json.document_text_equals(doc, key, strings.string_view("x"))) { return 9; }
+    match (json.document_kind(doc, b)) { .Array => {}, _ => { return 10; } }
+    let yes = try json.document_first(doc, b) else { return 11; };
+    let no = try json.document_next(doc, yes) else { return 12; };
+    let nil = try json.document_next(doc, no) else { return 13; };
+    let word = try json.document_next(doc, nil) else { return 14; };
+    let first = try json.document_bool(doc, yes) else { return 15; };
+    let second = try json.document_bool(doc, no) else { return 16; };
+    if (!first || second) { return 17; }
+    match (json.document_kind(doc, nil)) { .Null => {}, _ => { return 18; } }
+    let decoded = try json.document_text(doc, word) else { return 19; };
+    if (!json.document_text_equals(doc, decoded, strings.string_view("hé\n🚀"))) { return 20; }
+    match (json.document_next(doc, word)) { some(node) => { return 21; }, none => {} }
+    match (json.document_key(doc, word)) { some(text) => { return 22; }, none => {} }
+
+    let empty = try json.document_next(doc, b) else { return 23; };
+    match (json.document_first(doc, empty)) { some(node) => { return 24; }, none => {} }
+    match (json.document_next(doc, empty)) { some(node) => { return 25; }, none => {} }
+    if (json.document_len(doc, root) != 3 || json.document_len(doc, b) != 4) { return 26; }
+    return 0;
+}
+
+function bad(input: string): bool {
+    match (json.parse(input)) {
+        Err(expected) => {
+            match (json.parse_document(input)) {
+                Err(actual) => {
+                    return actual.offset == expected.offset && actual.line == expected.line
+                        && actual.column == expected.column;
+                },
+                _ => { return false; },
+            }
+        },
+        _ => { return false; },
+    }
+}
+
+function copy_root_text(): strings.String? {
+    let doc = try json.parse_document("\"zero\\u0000é\"") else { return none; };
+    let root = json.document_root(doc);
+    let text = try json.document_text(doc, root) else { return none; };
+    if (json.document_text_len(doc, text) != 7) { return none; }
+    let nul = try json.document_text_byte(doc, text, 4) else { return none; };
+    if (nul != 0) { return none; }
+    return json.document_text_copy(doc, text);
+}
+
+function depth_and_growth(): bool {
+    let input = strings.String.new();
+    input.push_str(strings.string_view("["));
+    for i of 0..512 {
+        input.push_str(strings.string_view("0,"));
+    }
+    input.push_str(strings.string_view("0]"));
+    let doc = try json.parse_document_slice(input.as_slice()) else { return false; };
+    if (json.document_len(doc, json.document_root(doc)) != 513) { return false; }
+
+    let deep = strings.String.new();
+    for i of 0..129 { deep.push_str(strings.string_view("[")); }
+    for i of 0..129 { deep.push_str(strings.string_view("]")); }
+    match (json.parse_document_slice(deep.as_slice())) {
+        Err(error) => {
+            match (error.kind) {
+                .DepthLimit => { return error.offset == 128; },
+                _ => { return false; },
+            }
+        },
+        _ => { return false; },
+    }
+}
+
+function reuse_document(): i32 {
+    let write system = allocator.SystemAllocator();
+    let input = strings.String.with_allocator(write system);
+    input.push_str(strings.string_view("{\"old\":[true,false,\"x\\n\"]}"));
+
+    let doc = try json.parse_document_owned(move input) else { return 43; };
+    let root = json.document_root(doc);
+    if (json.document_len(doc, root) != 1) { return 44; }
+
+    let start = core.mem.alloc_count();
+    for i of 0..12 {
+        try json.reparse_document(write doc, "[\"short\",\"b\\t\"]") else { return 45; };
+        let root = json.document_root(doc);
+        if (json.document_len(doc, root) != 2) { return 46; }
+        let first = try json.document_first(doc, root) else { return 47; };
+        let second = try json.document_next(doc, first) else { return 48; };
+        let a = try json.document_text(doc, first) else { return 49; };
+        let b = try json.document_text(doc, second) else { return 50; };
+        if (!json.document_text_equals(doc, a, strings.string_view("short"))
+            || !json.document_text_equals(doc, b, strings.string_view("b\t"))) { return 51; }
+    }
+    if (core.mem.alloc_count() != start) { return 52; }
+
+    let larger = strings.String.with_allocator(write system);
+    larger.push_str(strings.string_view("["));
+    for i of 0..320 {
+        larger.push_str(strings.string_view("0,"));
+    }
+    larger.push_str(strings.string_view("0]"));
+    try json.reparse_document_slice(write doc, larger.as_slice()) else { return 53; };
+    if (json.document_len(doc, json.document_root(doc)) != 321) { return 54; }
+
+    match (json.reparse_document(write doc, "{\"x\":")) {
+        Err(e) => { if (e.offset != 5 || e.line != 1 || e.column != 6) { return 55; } },
+        _ => { return 56; },
+    }
+    match (json.document_kind(doc, json.document_root(doc))) {
+        .Null => {},
+        _ => { return 59; },
+    }
+    try json.reparse_document(write doc, "true") else { return 60; };
+    let value = try json.document_bool(doc, json.document_root(doc)) else { return 61; };
+    if (!value) { return 62; }
+    let invalid: strings.String = "[1,]";
+    match (json.parse_document_owned(move invalid)) {
+        Err(e) => { if (e.offset != 3) { return 57; } },
+        _ => { return 58; },
+    }
+    return 0;
+}
+
+function document_allocation_budget(): i32 {
+    let alloc_start = core.mem.alloc_count();
+    let free_start = core.mem.free_count();
+    {
+        let doc = try json.parse_document("[1]") else { return 63; };
+        if (json.document_len(doc, json.document_root(doc)) != 1) { return 64; }
+    }
+    if (core.mem.alloc_count() - alloc_start != 2 || core.mem.free_count() - free_start != 2) {
+        return 65;
+    }
+
+    let write system = allocator.SystemAllocator();
+    let input = strings.String.with_allocator(write system);
+    input.push_str(strings.string_view("[1]"));
+    let alloc_start = core.mem.alloc_count();
+    let free_start = core.mem.free_count();
+    {
+        let doc = try json.parse_document_owned(move input) else { return 66; };
+        if (json.document_len(doc, json.document_root(doc)) != 1) { return 67; }
+    }
+    // The adopted input was allocated before counting and is freed with the document.
+    if (core.mem.alloc_count() - alloc_start != 2 || core.mem.free_count() - free_start != 3) {
+        return 68;
+    }
+    return 0;
+}
+
+trusted function compact_layout_and_whitespace(): bool {
+    if (json.JsonCompactEntry.size_of() != 12 || json.document_uses_wide_offsets(4294967295)) {
+        return false;
+    }
+    if (usize.size_of() > 4) {
+        let over: u64 = 4294967296;
+        if (!json.document_uses_wide_offsets(wrapping_cast<usize>(over))) { return false; }
+    }
+    let text = strings.String.new();
+    for n of 0..40 {
+        text.clear();
+        text.push_str(strings.string_view("["));
+        for i of 0..n { text.push_str(strings.string_view(" \t\r\n")); }
+        text.push_str(strings.string_view("true,"));
+        for i of 0..n { text.push_str(strings.string_view("\r\n\t ")); }
+        text.push_str(strings.string_view("false]"));
+        for i of 0..n { text.push_str(strings.string_view("\n\r \t")); }
+        let doc = try json.parse_document_slice(text.as_slice()) else { return false; };
+        if (json.document_len(doc, json.document_root(doc)) != 2) { return false; }
+        let dom = try json.parse_slice(text.as_slice()) else { return false; };
+        match (dom) { .Array(items) => { if (items.len() != 2) { return false; } }, _ => { return false; } }
+    }
+    return bad("[                        \u{B}true]") && bad("[                        \u{C}true]");
+}
+
+function bulk_text(): bool {
+    let doc = try json.parse_document("\"hé\\n\\u0000\"") else { return false; };
+    let value = try json.document_text(doc, json.document_root(doc)) else { return false; };
+    let hash = try json.document_text_hash(doc, value, 100) else { return false; };
+    let expected: u64 = 100;
+    let want = strings.string_view("hé\n\u{0}");
+    for b of want.as_bytes() { expected = wrapping_mul(expected ^ wrapping_cast<u64>(b), 1099511628211); }
+    if (hash != expected) { return false; }
+    let out: strings.String = "x";
+    return json.document_text_append(write out, doc, value)
+        && out.as_slice().equals(strings.string_view("xhé\n\u{0}"));
+}
+
+function writers(): bool {
+    let input = "{\"\\u0061\":\"hé\\t\",\"a\":-0,\"x\":[true,null,{}]}";
+    let doc = try json.parse_document(input) else { return false; };
+    let dom = try json.parse(input) else { return false; };
+    let expected = try json.stringify(dom) else { return false; };
+    let out = strings.String.with_capacity(512);
+    let initial = core.mem.alloc_count();
+    for i of 0..4 {
+        try json.stringify_into(write out, dom) else { return false; };
+        if (!out.equals(expected)) { return false; }
+        json.stringify_document_into(write out, doc);
+        if (!out.equals(expected)) { return false; }
+    }
+    if (core.mem.alloc_count() != initial) { return false; }
+    let written = json.stringify_document(doc);
+    return written.equals(expected);
+}
+
+function indexed_bytes(): bool {
+    let source = strings.string_view("{\"a\\\"b\":[\"[,{}]\",-1.2e+5,true,false,null,{}],\"x\":[]}");
+    let data = arrays.Array<u8>.new();
+    for i of 0..100 {
+        data.push(32);
+        data.push(9);
+    }
+    for byte of source.as_bytes() { data.push(byte); }
+    let doc = try json.parse_document_bytes(data) else { return false; };
+    if (!json.stringify_document(doc).as_slice().equals(source)) { return false; }
+    return true;
+}
+
+function bad_bytes(read suffix: arrays.Array<u8>): bool {
+    let bytes = arrays.Array<u8>.new();
+    bytes.push(34);
+    for i of 0..30 { bytes.push(97); }
+    for b of suffix.slice() { bytes.push(b); }
+    match (json.parse_document_bytes(bytes)) {
+        Err(e) => {
+            match (e.kind) { .InvalidUtf8 => { return e.offset == 31; }, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+}
+
+function utf8_prescan(): bool {
+    let overlong = arrays.Array<u8>.new(); overlong.push(0xc0); overlong.push(0xaf);
+    let surrogate = arrays.Array<u8>.new(); surrogate.push(0xed); surrogate.push(0xa0); surrogate.push(0x80);
+    let out_of_range = arrays.Array<u8>.new(); out_of_range.push(0xf4); out_of_range.push(0x90); out_of_range.push(0x80); out_of_range.push(0x80);
+    let truncated = arrays.Array<u8>.new(); truncated.push(0xf0); truncated.push(0x9f);
+    return bad_bytes(overlong) && bad_bytes(surrogate) && bad_bytes(out_of_range)
+        && bad_bytes(truncated);
+}
+
+
+function structural_boundaries(): bool {
+    let source = strings.String.with_capacity(512);
+    for offset of 53..139 {
+        source.clear();
+        source.push_str(strings.string_view("[\""));
+        for i of 0..offset { source.push_str(strings.string_view("x")); }
+        // Escaped quote, an even slash run, escaped control, and structural text.
+        source.push_str(strings.string_view("\\\"[]{}:\\\\é\\n\","));
+        for i of 0..17 { source.push_str(strings.string_view(" \r\n\t")); }
+        source.push_str(strings.string_view("1234567890123456789012345678901234567890123456789012345678901234567890,\t true]"));
+        let doc = try json.parse_document_slice(source.as_slice()) else { return false; };
+        let dom = try json.parse_slice(source.as_slice()) else { return false; };
+        let expected = try json.stringify(dom) else { return false; };
+        if (!json.stringify_document(doc).equals(expected)) { return false; }
+    }
+    return bad("[1,\r\n                                                                                 ]")
+        && bad("{\"a\":true      false}")
+        && bad("\"before\\\"[{},]                                                         ");
+}
+
+function structural_marks(): bool {
+    let marks = json.document_structural_test(" { \"x\": \"{\\\"[\", \"b\" : [ true, 12, null ] }   ");
+    return marks == 18;
+}
+
+function main(): i32 {
+    if (!structural_marks() || !structural_boundaries()) { return 74; }
+    if (!utf8_prescan()) { return 73; }
+    if (!indexed_bytes()) { return 72; }
+    if (!writers()) { return 71; }
+    if (!bulk_text()) { return 70; }
+    if (!compact_layout_and_whitespace()) { return 69; }
+    let budget = document_allocation_budget();
+    if (budget != 0) { return budget; }
+    let reused = reuse_document();
+    if (reused != 0) { return reused; }
+    let copied = try copy_root_text() else { return 40; };
+    if (!copied.as_slice().equals(strings.string_view("zero\u{0}é"))) { return 41; }
+    if (!depth_and_growth()) { return 42; }
+    for i of 0..4 {
+        let doc = try from_local() else { return 30; };
+        let result = inspect(doc);
+        if (result != 0) { return result; }
+    }
+    if (!bad("{\"x\":1,}") || !bad("[{},{\"x\":\"\\uDC00\"}]")
+        || !bad("1e-") || !bad("null true") || !bad("[1,]") || !bad("{\"x\" 1}")) { return 31; }
+    let bytes = arrays.Array<u8>.new();
+    bytes.push(34);
+    bytes.push(255);
+    bytes.push(34);
+    match (json.parse_document_bytes(bytes)) {
+        Err(error) => {
+            match (error.kind) { .InvalidUtf8 => {}, _ => { return 32; } }
+            if (error.offset != 1) { return 33; }
+        },
+        _ => { return 34; },
+    }
+    return 0;
+}

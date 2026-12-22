@@ -1,0 +1,16 @@
+//@ run-pass
+// C1 (phase 55 §2.1 items 6 and 9): the body is checked and lowered once per
+// field, in declaration order, so `v.(f)` is the named access for each field.
+struct P { x: i32, y: i32 }
+
+function sum(read v: P): i32 {
+    let total = 0;
+    for field f of P.Fields {
+        total = total + v.(f);
+    }
+    return total;
+}
+
+function main(): void {
+    println(sum(P(1, 2)));
+}

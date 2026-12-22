@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0302
+// The enum-introspection queries require an enum receiver; a struct and a
+// builtin type are rejected with the existing wrong-receiver-type error.
+
+struct Position {
+    x: i32,
+}
+
+function main(): void {
+    print(Position.variant_count());
+    print(i32.variant_index_of("x"));
+}

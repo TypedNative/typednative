@@ -1,0 +1,38 @@
+import alloc.string as strs;
+import std.text as text;
+
+function view(read s: strs.String): read strs.StringSlice { return s.as_slice(); }
+
+function measure(write n: usize, move v: strs.StringSlice): void {
+    n = v.len();
+}
+
+function main(): i32 {
+    let s: strs.String = "abcdefgh";
+    let first = view(s);
+    let second = s.as_slice();
+    if (!first.equals(second)) { return 1; }
+    s.push_str(s.as_slice());
+    if (!s.as_slice().equals(strs.string_view("abcdefghabcdefgh"))) { return 2; }
+    let part = try s.as_slice().slice(2, 8) else { return 3; };
+    s.push_str(part);
+    if (!s.as_slice().equals(strs.string_view("abcdefghabcdefghcdefgh"))) { return 4; }
+    let whole = s.as_slice();
+    let n = try s.try_push_str(whole) else (let err) { return 5; };
+    if (n != 44) { return 6; }
+    let saved = s.as_slice().to_string();
+    let length = s.as_slice().len();
+    let independent = text.trim(s.as_slice());
+    s.clear();
+    if (length != 44 || !saved.equals(independent)) { return 7; }
+    let current = s.as_slice();
+    current = saved.as_slice();
+    s.push_str(strs.string_view("ok"));
+    if (!current.equals(independent.as_slice())) { return 8; }
+    let bytes: usize = 0;
+    let input = s.as_slice();
+    measure(write bytes, move input);
+    s.clear();
+    print(bytes);
+    return 0;
+}

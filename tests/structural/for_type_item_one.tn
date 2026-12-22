@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 55 §2.2: a one-element domain contributes one copy, which is an
+// ordinary declaration of the module.
+for type T of [i32] {
+    function one(): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    println(one());
+}

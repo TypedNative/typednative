@@ -1,0 +1,8 @@
+// RC-11 (crate-review ty P2, CR-ty-04): `size_align` fabricated/truncated sizes
+// instead of rejecting them; an array whose total size does not fit the 32-bit
+// layout limit was laid out with a truncated (or saturated) size. Recorded
+// corrigido (E0314). While the gap was OPEN the program was accepted.
+function main(): void {
+    let x: [u8; 5000000000] = undefined;
+    print(size_of<[u8; 5000000000]>());
+}

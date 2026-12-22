@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 45 increment 3: a function-local `static let` is program storage with
+// lexical visibility — its value persists across calls (design §22.3).
+
+function next_id(): i32 {
+    static let counter: i32 = 0;
+    counter += 1;
+    return counter;
+}
+
+function main(): void {
+    print(next_id());
+    print(next_id());
+    print(next_id());
+}

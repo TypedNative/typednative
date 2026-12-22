@@ -1,0 +1,76 @@
+name: Phase 65 I4 qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/phase65]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase65-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    uses: ./.github/workflows/phase65-inventory.yml
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -B scripts/phase65/test_dependencies.py
+      - run: python3 -B scripts/phase65/dependencies.py
+  sdk:
+    needs: [inventory, advisories]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Qualify installed Windows SDK
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not (Get-Command nasm -ErrorAction SilentlyContinue)) {
+            choco install nasm -y --no-progress
+            $env:PATH += ";$env:ProgramFiles\NASM"
+          }
+          nasm -v
+          python -B scripts/phase65/sdk.py --out "$env:RUNNER_TEMP/sdk"
+      - name: Qualify installed glibc SDK
+        if: runner.os == 'Linux'
+        run: python -B scripts/phase65/sdk.py --out "$RUNNER_TEMP/sdk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ matrix.os }}
+          path: ${{ runner.temp }}/sdk/passed.json
+          if-no-files-found: error
+  platform:
+    needs: [inventory, advisories]
+    uses: ./.github/workflows/phase64-platform.yml
+  release:
+    needs: [inventory, advisories]
+    uses: ./.github/workflows/phase63-release.yml
+  result:
+    if: always()
+    needs: [inventory, advisories, sdk, platform, release]
+    runs-on: ubuntu-24.04
+    env:
+      RESULTS: ${{ join(needs.*.result, ',') }}
+    steps:
+      - run: |
+          echo "$GITHUB_SHA $RESULTS" >> "$GITHUB_STEP_SUMMARY"
+          test "$RESULTS" = success,success,success,success,success

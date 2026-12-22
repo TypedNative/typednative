@@ -1,0 +1,30 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let a = vec2(1.0, 2.0);
+    let b = vec2(4.0, 6.0);
+    println(math.distance_squared(a, b) == 25.0);
+    println(math.distance(a, b) == 5.0);
+    println(length(math.direction_to(a, b) - vec2(0.6, 0.8)) < 0.00001);
+    println(math.direction_to(a, a) == vec2(0.0));
+    println(math.move_toward(a, b, 10.0) == b);
+    println(math.move_toward(a, b, -1.0) == a);
+    println(length(math.move_toward(a, b, 2.5) - vec2(2.5, 4.0)) < 0.00001);
+    let velocity = vec3(3.0, 0.0, 4.0);
+    println(math.limit_length(velocity, 7.0) == velocity);
+    println(math.limit_length(velocity, -1.0) == vec3(0.0));
+    println(abs(length(math.limit_length(velocity, 2.5)) - 2.5) < 0.00001);
+    println(math.move_toward(velocity, velocity, 0.1) == velocity);
+    println(math.move_toward(vec4(0.0), vec4(1.0), 1.0) == vec4(0.5));
+    let huge = vec<f64, 2>(3.0e280, 4.0e280);
+    let origin = vec<f64, 2>(0.0, 0.0);
+    println(abs(math.distance(huge, origin) / 5.0e280 - 1.0) < 1.0e-14);
+    println(abs(math.limit_length(huge, 1.0).x - 0.6) < 1.0e-14);
+    let start = vec2(-3.0e38, 0.0);
+    let end = vec2(3.0e38, 0.0);
+    println(math.direction_to(start, end).x == 1.0);
+    println(abs(math.move_toward(start, end, 2.0e38).x / 1.0e38 + 1.0) < 0.00001);
+    println(math.move_toward(a, b, 0.0) == a);
+}

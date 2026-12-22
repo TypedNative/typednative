@@ -1,0 +1,7 @@
+// A value-typed `if` used to lower to a unit constant: x was 0 instead of 1.
+function main(): i32 {
+    let c = true;
+    let x: i32 = if (c) { 1 } else { 2 };
+    print(x);
+    return 0;
+}

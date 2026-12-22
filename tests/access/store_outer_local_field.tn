@@ -1,0 +1,14 @@
+//@ compile-fail
+// a view of a block-declared local is stored into a field of an outer local, which outlives it: E5410 (condition 7 (c)).
+struct Holder {
+    v: Slice<u8>,
+}
+
+function main(): void {
+    let write h = Holder([0, 0]);
+    {
+        let write x: Slice<u8> = [1, 2]; //~ ERROR E5410
+        h.v = x[0..2];
+    }
+    print(h.v[0]);
+}

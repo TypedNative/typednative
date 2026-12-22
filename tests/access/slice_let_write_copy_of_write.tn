@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (matrix): `let write c = buffer` while `buffer` is a `write` parameter is E1102 (conflicting write accesses through one root; the copy carries the alias root).
+function f(write buffer: Slice<u8>): void {
+    let write c = buffer; //~ ERROR E1102
+    buffer[0] = 1;
+    c[0] = 2;
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    f(x);
+}

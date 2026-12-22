@@ -1,0 +1,22 @@
+import std.archive;
+import std.crypto;
+import core.result;
+import alloc.array;
+
+function main(): i32 {
+    let data: [u8; 3] = [97, 98, 99];
+    let aad: [u8; 1] = [42];
+    let gzip = archive.Compression.Gzip;
+    let limits = archive.Limits.default().max_output_bytes(3);
+    let packed = try archive.compress(data[..], gzip) else { return 1; };
+    let key = try crypto.Key.generate() else { return 2; };
+    let message = try key.encrypt(packed.slice(), aad[..]) else { return 3; };
+    let opened = try key.decrypt(message, aad[..]) else { return 4; };
+    let plain = try archive.decompress(opened.slice(), gzip, limits) else { return 5; };
+    if (plain.len() != 3) { return 6; }
+    for i of 0..3 {
+        if (plain.slice()[i] != data[i]) { return 7; }
+    }
+    print("ok");
+    return 0;
+}

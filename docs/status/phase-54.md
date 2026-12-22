@@ -1,0 +1,201 @@
+# Phase 54 — Fixed Arrays + Const Generics — estado de implementação
+> Spec: [`phase-54-fixed-arrays-const-generics.md`](../plans/phase-54-fixed-arrays-const-generics.md) · Revision 18 · Auditoria: [`docs/audit/phase-54.md`](../audit/phase-54.md) (2026-10-11)
+
+## 1. Estado
+
+- I1/I2 (2026-11-25, rev 18): named-owner view calls permitted under no-GC when non-retaining; wrapped return loans preserved. Evidence: `crates/driver/tests/borrowed_aggregates.rs`; negative controls recorded in the delivery report.
+
+Classe (do banner): **Partial**.
+
+- A54-19 (2026-11-25): `[value; N]` inside a `const N: usize` generic function
+  rejects E5407 before specialization, even at a concrete call. Baseline and
+  Phase 15 rev 6 compilers agree; check-only probe `docs/ledger/probes/A54-19.tn`.
+  This existing limitation is not fixed by concrete fixed-array stack placement.
+
+- Rev 17 (2026-11-20, **implementado**): **54-B1** separa o array dinamico dono `[T]` (`TyKind::OwnedSlice`) da view `Slice<T>` (`TyKind::Slice`): mesma representacao `{ ptr, len }`, mas `[T]` e dono, nao-`Copyable` e `NeedsDrop`, e a view nao tem drop e continua **move-only** nesta fatia (G12-G14). O drop do `[T]` roda os elementos em ordem reversa e libera o bloco; vazio e ZST seguem §2.7 item 3a. `[T]` no limite publico e **E5308** e nao e `ConstEligible` (E4503/E4510 `HeapView`, Phase 45 rev 22). A conversao `[T] -> Slice<T>` (Phase 03 §5.9a) tem loan no dono nomeado e a regra do temporario literal (E5410; `move Slice<T>` de dono nomeado e E5410). O nivel 2 do modo no-GC passa a ser ownership por tipo (Phase 20 rev 11). **G11 (A54-11) fechado em 2026-11-20**: sonda `accepts` -> `rejects:E0801`, evidencia em `docs/ledger/closed.tsv`; corpus 2239, `tests/no_gc` verde. Limites registrados: glue do backend C congelado, temporario do `while` plano, e o loan conservador de um resultado de chamada.
+
+- Rev 16 (2026-11-14): **a repeticao `[value; N]` exige `Copyable` com diagnostico proprio (E5411)**. Antes, um elemento nao-`Copyable` saia como **E2510** (regra de receptor, span 1:1) e num corpo generico a exigencia **nao era verificada**: `function fill<T>(x: T): [T; 3] { return [x; 3]; }` aceitava `fill(H(1))` e construia tres elementos de um valor unico. A regra agora e decidida no checker: tipo concreto nomeado no operando; parametro nu so com `where T.Copyable` (corpo checado uma vez), e a instanciacao nao-`Copyable` falha na chamada com **E4201**. Fixtures `array_repeat_not_copyable_e5411.tn` e `array_repeat_copyable_bound.tn` (`14`); sondas A54-17/A54-18.
+- Rev 15 (2026-11-14): **P54.2.6.2 implementado - construcao parcial de agregado destroi o prefixo**. A premissa do rev 12 ("o v1 nao tem saida nao abortiva de dentro de uma lista de elementos") foi medida e e **falsa**: `try f() else return` e a forma de propagacao de residuo e compila como elemento numa funcao que retorna `Result<_, E>`, e um elemento que e bloco com `return`/`break`/`continue` tambem sai. Medido: `[H(1), H(2), try fail() else return]` imprimia `7` (o prefixo vazava). O conserto esta em `analyses/src/mir_drops.rs::consumed_value_locals`: operando de construtor de agregado e de lista de argumentos nao e transferencia incondicional, entao continua obrigacao com flag propria, e o `Move` no construtor limpa a flag no caminho que o alcanca (A16-14). Vale para array, tupla, struct, enum e argumento `move`. `abort` continua `noreturn` e nao destroi nada. Fixtures `tests/arrays/fixed_array_partial_construction.tn` (`217`) e `aggregate_partial_construction.tn` (`172737`), unit test e sonda `probes/A54-16.tn`. Corpus 2027.
+- Entregue: núcleo const (I1, E5402/E5403/E5406/E5407), arrays fixos (construção por lista, indexação, slice por range, drop reverso, GC), metadados, backends C/LLVM, `AlignedPtr<T,N>` (E5405), `when (N == ...)`, consumidor Phase 48 I3; E5408 para move de elemento.
+- Nao implementado/divergente: `[value; N]` **implementado** (A54-03, `a9827cd0`); o alias `Array<T, N>` e **aceito** (A54-02, rev 14; a grafia canonica continua `[T; N]`, rev 11 / S08); indice constante OOB so para literal com comprimento concreto (A54-04); const arg de tipo > `usize` aceito (A54-05).
+- Alta: `array_size_align` com `saturating_mul(n as u32)` trunca comprimentos ≥ 2^32 sem E0314 (A54-01).
+- Spec: §2.7.2 incoerente quanto a move por índice constante; flag `--partial-moves` fora da spec (A54-08); E5402–E5407 só têm unit tests Rust, sem `.tn` compile-fail (A54-06).
+- Decisão do usuário: SPEC VENCE; nenhuma regra normativa foi alterada na conversão para v2.
+
+**Contestação do banner (auditoria):** o banner afirma I2 (construção) landed, mas `[value; N]` (§2.6.3) não existe; "full regression (54.16) is green" não é verificável pela auditoria; a antiga coluna "State at rev 2" do §6 (I2–I5 "Not started") estava STALE; foi corrigida em 2026-10-19 para o estado corrente (rev 10), sem alterar a spec. A classe do banner (Partial) foi mantida.
+
+## 2. Achados da auditoria
+
+<!-- rc:begin (generated by scripts/audit_consolidate.py) -->
+
+**Causas-raiz** (de `docs/ledger/ROOT_CAUSES.md`; mapa em `docs/ledger/rc_map.tsv`):
+
+| RC | Causa | Gaps desta fase |
+|---|---|---|
+| RC-01 | Forma-fonte aceita sem diagnóstico e sem lowering | A54-18 |
+| RC-11 | Aritmética de layout | A54-01 |
+| RC-20 | Verificação de acesso incompleta | A54-12, A54-13, A54-14 |
+| — | sem causa-raiz atribuida | A54-04, A54-05, A54-19, A54-17, A54-02, A54-15, A54-06, A54-07, A54-10, A54-08, A54-09, A54-03, A54-16, A54-11 |
+
+<!-- rc:end -->
+
+- Veredictos: OK 19, PARTIAL 10, DEVIATES 3, MISSING 1, UNTESTED 3, DEFERRED 1, UNVERIFIED 2 (total 39 regras).
+- Banner (verificação, §3 da auditoria):
+
+| Afirmação | Veredicto | Evidência |
+|---|---|---|
+| I1 const core implementado | verdadeira | const_generic.rs; unit tests |
+| I2 construção/indexação/slicing/drop/GC landed | verdadeira exceto `[v; N]` | ver P54.2.6.3 |
+| I3 metadata 54.9, backends 54.11/54.12 | verdadeira | fixed_array_*.tn |
+| `AlignedPtr<T,N>` landed, fecha deferral Phase 40 | verdadeira | check.rs:2696 |
+| E5408 landed para `let`/`return`; demais contextos por E0012 | parcialmente verificada | callers check.rs:4877,5479,6880,6891,6931,6972,11293,11553 (mais contextos que let/return) |
+| const-index move atrás de `--partial-moves` | resolvido (A54-15, 2026-10-24): recusado com E5408 como §2.7 item 2 (rev 7) manda | unit check.rs a_constant_index_element_move_is_refused |
+| drop-order reversa corrigida em ambos backends | verdadeira | fixed_array_drop_order.tn |
+| symbolic-const-length camadas 1–4c "complete" | UNVERIFIED parcialmente | tests const_size_symbolic.tn, const_generic_extend.tn |
+| `T.Size`/`T.Align` concreto e simbólico | verdadeira | tests/arrays/const_size_*.tn |
+| `when (N == …)` landed | verdadeira | const_generic_when.tn |
+| Phase 48 I3 consumer (extension, receiver patterns, `where N > 0`) landed | verdadeira (extension/predicate) | const_generic_extend.tn, const_generic_predicate.tn |
+| "full regression (54.16) is green" | não verificável (não rodei suíte) |  |
+| 54.15 migração Phase 50/S2 pendente | verdadeira | `Array<T>` ainda lib separada |
+| §6 coluna "State at rev 2" (I2–I5 "Not started") | STALE | histórico, spec marca |
+| §7 "Increments I1–I4 landed" | verdadeira com ressalva `[v;N]` |  |
+
+- Spec (não alterada): o parágrafo "Carried caveats" (§6) e a frase final de §7 permaneceram na spec (mistura estado/regra); §2.7.2 mantém a restrição interina de índice constante e E5408 (rev 5).
+
+- Gaps (docs/ledger/GAPS.md; severidade alta primeiro):
+  - **A54-01** (alta, impl-defect) — G1 `array_size_align`: `saturating_mul(n as u32)` — comprimentos ≥2^32 viram tamanho 0 / saturam, sem E0314 — regras: P54.2.9.1, P54.2.2.4; dono: ty/layout.rs
+  - **A54-02** (média, planned) — G2 alias `Array<T, N>` não aceito; `[T; N]` é a grafia canônica (rev 11, S08, 2026-10-24). O alias entra com 54-B2 (P54-11), que define a regra de colisão com `alloc.array.Array<T>` — regras: P54.2.1.2; dono: resolve/ty, junto a 54-B2
+  - **A54-03** (média, impl-defect) — G3 `[value; N]` não implementado (parse error) — regras: P54.2.6.3; dono: parser/ty/hir
+  - **A54-04** (média, impl-defect) — G4 Índice constante OOB só para literal inteiro e comprimento concreto; nada após substituição — regras: P54.2.8.2; dono: ty/mir
+  - **A54-05** (média, impl-defect) — G5 Const arg com tipo declarado ≠ usize aceito (`const K: i32`) — regras: P54.2.2.2; dono: ty/check.rs const_expr_value
+  - **A54-06** (média, test-missing) — G6 Nenhum `.tn` compile-fail para E5402–E5407, E5404, E5405, E0301-const — regras: §4; dono: tests/arrays
+  - **A54-07** (baixa, impl-defect) — G7 Nota "normalization limit" ausente no mismatch — regras: P54.2.3.4; dono: ty/check.rs
+  - **A54-08** (baixa, spec-defect) — G8 Spec §2.7.2 incoerente e flag `--partial-moves` fora da spec — regras: P54.2.7.2; dono: spec
+  - **A54-09** (baixa, test-missing) — G9 Construção parcial reversa, bounds runtime, ThreadTransferable/FixedAfterPin sem teste — regras: P54.2.6.2, 2.8.1, 2.7.5; dono: tests/arrays
+  - **A54-10** (baixa, impl-defect) — G10 usize pelo alvo/HOST-TARGET sem verificação — regras: P54.2.2.3; dono: ty
+
+## 3. Regras
+
+| ID | Veredicto | Código | Teste |
+|---|---|---|---|
+| P54.2.1.1 | OK | const_generic.rs identidade | tests/arrays/fixed_array_two_instances.tn, fixed_array_const_instances.tn; unit check.rs:const_generic_instances_are_distinct_per_const_argument |
+| P54.2.1.2 | CONFORME (rev 11) | resolve/lower.rs:TypeRefKind::Array é a **única** grafia e é a canônica (`[T; N]`); `Array<T>` é struct de biblioteca (stdlib.rs:1627); `Array<i32,3>` é rejeitada (alias planejado com 54-B2) — ver A54-02 | — |
+| P54.2.1.3 | OK | TyKind::Slice vs struct lib | tests/layers/core_array*.tn |
+| P54.2.1.4 | UNVERIFIED | TyKind::Vector/Matrix separados em abi.rs — sem teste dedicado nesta fase | — |
+| P54.2.2.1 | OK | — | tests/arrays/const_generic_extend.tn, const_size_generic_fn.tn, fixed_array_generic_fn.tn |
+| P54.2.2.2 | PARTIAL | check.rs:2611,2649 emite E5402 só para literal/const **negativo**; `const_expr_value` aceita qualquer `ConstVal::Int` sem checar tipo declarado — `const K: i32 = 4; Buf<K>` aceito (silencioso); bool/char/enum não verificados; T: só unit check.rs:a_negative_const_argument_is_e5402 | — |
+| P54.2.2.3 | PARTIAL | `ConstValue::Usize(u64)` (const_generic.rs:34); `const_expr_value -> i64` — sem consulta ao alvo; HOST/TARGET separation UNVERIFIED | — |
+| P54.2.2.4 | PARTIAL | check.rs:2765 (E5403 literal); unit a_negative_array_length_is_e5403 — overflow de `N*stride` não é E0314 (ver P54.2.9.1) | — |
+| P54.2.2.5 | OK | layout.rs:array_size_align n<=0→(0,align); unit a_zero_length_array_is_element_free — `.tn` ausente | — |
+| P54.2.3.1 | OK | check.rs:lower_const_meta, const_ (const_generic.rs) | const_size_value.tn, const_size_symbolic.tn |
+| P54.2.3.2 | PARTIAL | check.rs:2622,2661,2677; unit a_non_constant_const_argument_is_e5407 — sem `.tn`; "target-dependent" não tratado | — |
+| P54.2.3.3 | OK | const_generic.rs:normalize; unit equal_normalized_constants_are_canonical | — |
+| P54.2.3.4 | PARTIAL | normalize (const_generic.rs:77-120); unit no_commutative_reordering_is_promised — **nota** "normalization limit" no diagnóstico de mismatch não existe (`rg normaliz` sem hit em mensagens); sem `.tn` | — |
+| P54.2.3.5 | OK | const_generic.rs instance key | fixed_array_const_instances.tn, const_generic_instances_are_distinct_*; call_name em mir/lower.rs usa `args.consts` |
+| P54.2.4.1 | OK | — — caso predicado falso (rejeição) sem `.tn` | tests/arrays/const_generic_predicate.tn; unit a_const_predicate_is_evaluated_after_substitution |
+| P54.2.5.1 | OK | check.rs:8395; unit an_omitted_const_argument_is_e5406, a_partial_explicit_list_reports_e3506_without_e5406 — sem `.tn` | — |
+| P54.2.6.1 | OK | check.rs:retarget_array_literal; unit an_array_literal_with_the_wrong_count_is_e5404 — sem `.tn` negativo | fixed_array_literal.tn (positivo) |
+| P54.2.6.2 | UNTESTED | — — só a drop order de array completo é testada (fixed_array_drop_order.tn); sem teste de construção parcial | — |
+| P54.2.6.3 | MISSING | parser/expr.rs:503-516 só `Array(elems)`; `[x; N]` → erro de sintaxe E-parse — forma-fonte rejeitada (não silenciosa) mas regra inteira sem implementação; banner não menciona | — |
+| P54.2.6.4 | UNTESTED | verificação ambiente de tipos — sem teste em arrays/ | — |
+| P54.2.7.1 | OK | — | fixed_array_access_ref.tn, fixed_array_element_read.tn |
+| P54.2.7.2 | OK (A54-15 fechado, 2026-10-24) | check.rs:reject_consuming_element_move recusa E5408 para qualquer índice, `let move s = a[K]` e `move(a[K])`; elemento `Copyable` sem storage continua legal | tests/arrays/element_move_rejected.tn, element_move_let_move_const_rejected.tn, element_move_call_const_rejected.tn, element_move_copyable_const.tn |
+| P54.2.7.3 | OK | unit array_drop_follows_the_element_and_length | fixed_array_drop.tn |
+| P54.2.7.4 | OK | — | tests/arrays/fixed_array_drop_order.tn (ambos backends) |
+| P54.2.7.5 | PARTIAL | unit array_copyable_follows_the_element, array_relocation_follows_the_element — ThreadTransferable/ThreadShareable/FixedAfterPin sem teste | — |
+| P54.2.7.6 | OK | — — aninhado/slice-elementos: UNVERIFIED | tests/arrays/fixed_array_gc.tn (`//@ run-env: TN_GC_THRESHOLD=1`) |
+| P54.2.8.1 | UNTESTED | lowering; sem `.tn` de falha runtime de array | — |
+| P54.2.8.2 | PARTIAL | check.rs:13575-13605 só índice **literal** inteiro e comprimento concreto; comprimento simbólico "deferred to monomorphization" mas nenhuma verificação pós-substituição encontrada (`rg "valid range"` = 1 hit) — const nomeada (`values[K]`), expressão (`2+2`) e instância N=0 caem em runtime bounds-check; unit a_constant_index_outside_the_fixed_length_is_e0301; sem `.tn` | — |
+| P54.2.8.3 | PARTIAL | check.rs:13567 (projeção) — ausência de coerção implícita sem teste negativo | fixed_array_slice.tn |
+| P54.2.8.4 | OK | tables.rs:367 | fixed_array_len.tn |
+| P54.2.9.1 | DEVIATES | layout.rs:array_size_align usa `saturating_mul(n as u32)` — `n as u32` trunca (`[u8; 4294967296]` → tamanho 0) e saturação u32 não é diagnóstico (G1) | — |
+| P54.2.9.2 | PARTIAL | ty/abi.rs:direct_compatible `Array` (Field) — sem `.tn` 49A; ver audit phase-49 | ffi-c translation.rs:fixed_array_field_and_nested_record |
+| P54.2.9.3 | OK | — — `.expected` presentes | fixed_array_abi.tn, fixed_array_nested.tn, fixed_array_field.tn, fixed_array_const_field.tn, fixed_array_of_structs.tn |
+| P54.2.10.1 | OK | — | tests/arrays/const_generic_when.tn |
+| P54.2.10.2 | PARTIAL | `const N = Type.Size`; `meta function` via `const` nomeado (banner) — spelling direto em posição de tipo é "refinamento de gramática" registrado | — |
+| P54.2.11.1 | OK | check.rs:2696; unit aligned_ptr_with_an_illegal_alignment_is_e5405, aligned_ptr_accepts_a_legal_alignment — sem `.tn`; spec §7 exige `AlignedPtr<T,1/2/8/16>` | — |
+| P54.2.12.1 | UNVERIFIED | — — não auditado aqui | — |
+| P54.3.1 | DEFERRED | literal continua produzindo `Slice` (check.rs:4770 "transitional behavior"); `Array<T>` é lib — forma aceita com diagnóstico? literal sem alvo vira slice silenciosamente (documentado) | — |
+| P54.4.1 | OK | `rg "E5401"` em crates = 0 | — |
+
+## 4. Diagnósticos
+
+| Código | Declarado (§) | Emitido em | Teste | Veredicto |
+|---|---|---|---|---|
+| E5401 | reservado | — | — | OK (não emitido) |
+| E5402 | §4 | check.rs:2611,2649 | unit check.rs:16405 | PARTIAL (só negativos) |
+| E5403 | §4 | check.rs:2765 | unit check.rs:16393 | OK |
+| E5404 | §4 | check.rs:4786 | unit check.rs:16160 | OK |
+| E5405 | §4 | check.rs:2696 | unit check.rs:16209 | OK |
+| E5406 | §4 | check.rs:8395 | unit check.rs:16339,16355 | OK |
+| E5407 | §4 | check.rs:2622,2661,2677 | unit check.rs:16376 | OK |
+| E5408 | §4 | check.rs:4840 | tests/arrays/element_move_rejected.tn, element_move_rejected_move.tn | OK |
+| E0301 (índice const) | §4 reuso | check.rs:13598 | unit check.rs:16170 | PARTIAL |
+| E3506/E4214/E0314/E4213 | §4 reuso | check.rs / resolve/lower.rs:1095 | tests/generics/explicit_type_args_arity.tn, meta/const_staging_bad.tn | OK |
+| E0012 (partial move genérico) | banner | parser/expr.rs:175, stmt.rs:367 | tests/arrays/element_move_rejected_move.tn | OK |
+| órfãos | — | nenhum E54xx fora de 5401–5408 | — | — |
+
+## 5. Mapa de implementação (informativo)
+
+- **Mover para `docs/status/phase-54.md`**: banner inteiro (linhas 3–4), §6 coluna "State at rev 2", parágrafo "Carried caveats" (§6), §7 primeiro parágrafo ("Increments I1–I4 are landed…"), §0 notas de rev 3/4.
+- **Mapa de código (não-OK)**: P54.2.6.3 → parser/expr.rs:503 (LBracket) + ast `ExprKind::Array` + check.rs:retarget_array_literal + hir/lower + mir; P54.2.9.1 → ty/layout.rs:array_size_align (assinatura `(u32,u32,i64)`; precisa Result/diagnóstico); P54.2.8.2 → check.rs:13575 + monomorphização (hir/mir) para N simbólico; P54.2.1.2 → resolve/lower.rs:TypeRefKind::Array + `Array` nominal de `alloc.array`; P54.2.2.2 → check.rs:const_expr_value (usar `ConstVal` tipada).
+- **Exemplo trabalhado sugerido**: `tests/arrays/const_generic_extend.tn` (parse→resolve→ty→mir→C/LLVM com `.expected`) ou `fixed_array_generic_fn.tn`.
+- **Incógnitas**: a representação de `Slice<T>` foi especificada na rev 17 (P54-09 fechado; a implementação segue pendente); como `Array<T,N>` e `Array<T>` coexistem sob um nome; semântica `usize` target-dependente em const eval.
+
+## 6. Incrementos
+
+| Inc | Conteúdo | Estado |
+|---|---|---|
+| I1 — núcleo const | §2.2–§2.5 | Landed (54.1–54.5); E5402 só para negativos (A54-05) |
+| I2 — valores de array fixo | §2.1, §2.6–§2.8 | Landed, exceto `[v; N]` (A54-03); alias `Array<T,N>` planejado com 54-B2 (A54-02) |
+| I3 — propriedades, layout, backends | §2.7 propriedades, §2.9 | Landed; overflow de layout sem E0314 (A54-01) |
+| I4 — `AlignedPtr`, `when`/meta, compat | §2.10–§2.12 | Landed; spelling direto de meta em tipo é refinamento de gramática |
+| I5 — consumidores | Phase 48 I3; migração Phase 50/S2 (54.15) | Phase 48 I3 landed; 54.15 bloqueada por P54-11 (P54-09 foi especificado na rev 17) |
+
+## 7. Movido da spec
+
+### Banner — Implementation status (cabeçalho original)
+
+~~~~text
+> **Implementation status:** Partial — I1 (the const core) is implemented per the rev-2 §6 ledger; the fixed-array value increments (I2: construction, indexing/slicing, drop, GC) and I3 (metadata 54.9; backend hardening 54.11/54.12 — arrays of structs, array fields, ABI params/returns, distinct const-instance symbols) have landed; `AlignedPtr<T, N>` (§2.11) has landed, closing the Phase 40 deferral. Recorded boundaries: the runtime-indexed element move is rejected (**E5408**, rev 5 — landed for the `let`/`return` consuming contexts, with the remaining consuming contexts covered by the general **E0012** partial-move rule and the borrow lowering for element reads (**C1**) to follow; the indexed access-ref path binds an element *place* on both backends (an LLVM fix), a *constant-index* element move now lands behind **`--partial-moves`** (the index sub-place: `Rvalue::MoveIndex` + `Projection::Index`, both backends), a runtime index stays **E5408**, and a `read`/`write` projection borrows — C1's value-read is confirmed a refinement (no second owner: each element drops exactly once), and the 2a acceptance probe exposed a **fixed-array drop-order deviation** (elements dropped forward instead of §2.7 item 3's **reverse** index order), now fixed on both backends). The same audit found and fixed a *cross-phase* deviation to Phase 16 (local values now drop in reverse declaration order) (`docs/GAP_CLOSURE_PLAN.md` §7); the symbolic-const-length model is **complete** (layers 1–4c — `ConstTerm`-carrying array lengths; resolver/checker acceptance; and const substitution through the call signature, instance registry, field access, and the HIR/MIR per-node instance keys, so a generic body over `N` lowers end-to-end). §2.10's `when` half has landed (`when (N == …)` selects at monomorphization); of its meta producers, a **concrete `T.Size`/`T.Align`** in a length or const-argument position (1a) and a **symbolic `T.Size`** — in an array length (a struct field or a generic function's parameter/return type), materialized at instantiation, and as a const argument on a user generic, plus the `const N = Type.Size;` value and the backend guard — has landed, completing 1b, while a `meta function` result reaches a const position through a named `const` (the direct type-level spelling is a recorded grammar refinement). I5's Phase 48 I3 consumer (const-generic `extension` blocks, receiver patterns, and const predicates `where N > 0`) has landed; the full regression (54.16) is green, with Caveat A's types-only keying and the `ty::is_copy` / structural-`Copyable` `Slice<T>` discrepancy recorded; the Phase 50/S2 migration (54.15) remains (owner Phase 50/S2; it unblocks when the library contract and the dual-spelling §5 hook are recorded).
+~~~~
+
+### §6 — tabela de incrementos (atualizada para a rev 10; a coluna "State at rev 10" reflete o estado corrente)
+
+~~~~text
+| Increment | Content | Entry condition | State at rev 10 |
+|---|---|---|---|
+| **I1 — the const core** | §2.2–§2.5 (§2.3 identity first): `const N: usize` parameters, canonical values, substitution identity, inference | none — specified here | **Landed (draft 54.1–54.5):** canonical const-value model; `const N: usize` surface; const-substitution identity key; `GenericArgs` in `TyKind` (rev-1 step-1 review); resolver `const_params`; type/call argument split; registry + call tables keyed on const args; function-call const path; §27 acceptance at unit level; codegen differential; Phase 22 rev 9 record; E5402/E5403/E5406/E5407; rev-2 E5406-suppression guard |
+| **I2 — fixed-array values** | §2.1 taxonomy (minus blocked), §2.6 construction, §2.7 ownership/drop, §2.8 indexing/slicing/length | I1 | Landed, exceto `[v; N]` (A54-03); alias `Array<T,N>` planejado com 54-B2 (A54-02) |
+| **I3 — properties, layout, backends** | §2.7 property derivation and metadata, §2.9 layout/ABI/FFI, both-backend lowering with differentials | I2 | Landed; overflow de layout sem E0314 (A54-01) |
+| **I4 — `AlignedPtr`, control/meta, compat** | §2.10 `when`/meta, §2.11 `AlignedPtr`, §2.12 vec/mat regression | I3 | Landed; spelling direto de meta em tipo é refinamento de gramática |
+| **I5 — consumer unblocking** | Phase 48 I3 const-generic methods/extensions; Phase 50/S2 migration of the array boundary | I4 plus the 54-B1/B2 gates for the migration half | Phase 48 I3 landed; 54.15 bloqueada (P54-09/P54-11) |
+~~~~
+
+### §6 — nota sobre a coluna "State at rev 10"
+
+~~~~text
+The `State at rev 10` column above reflects the current status at revision 10; the banner at the top of the spec carries the implementation-status source of truth.
+~~~~
+
+### §7 — Evidence (primeira frase, estado)
+
+~~~~text
+Increments I1–I4 are landed, and I5's Phase 48 I3 consumer (54.14) is landed; 54.15 remains blocked (the banner at the top carries the current status). Required coverage on landing (draft §§23/67, gates A–J): const-identity distinctness/dedup (`Foo<i32,4>` vs `Foo<i32,8>`); `[i32; 0/1/4]`, nested, struct/tuple/generic/traced/drop arrays; exact/too-few/too-many literal counts; expected-type inference; non-copy moves; evaluation order; constant/runtime indices; const-OOB rejection; runtime bounds failure; full/sub/nested slices; `Size`/`Align`/`Copyable`/`Movable`/`TriviallyRelocatable`/`FixedAddress`/`FixedAfterPin`/`NeedsDrop` over representative elements; C + LLVM + differentials for every run-pass case; compile-fail per §4 row; `AlignedPtr<T,1/2/8/16>` plus invalid; `const N` / meta-result / const-parameter convergence; associativity-neutral `N+0`/`0+N`/`N*1` normalization with `N+1` vs `1+N` conservatism; inference success/failure; repetition once-evaluation incl. `N == 0`; reverse-order destruction incl. partial construction; `TN_GC_THRESHOLD=1` tracing; Phase 48 I3 end-to-end (parse→run); Phase 50 boundary explicitness.
+~~~~
+
+### Texto de status da branch `claude/programming-language-tech-debt-04c661` (merge de 2026-10-12)
+
+Texto `Implementation status` que a branch alterou no banner da spec (preservado verbatim; o estado vigente segue sendo o da linha de status da spec).
+
+~~~~text
+> **Implementation status:** Partial — I1 (the const core) is implemented per the rev-2 §6 ledger; the fixed-array value increments (I2: construction, indexing/slicing, drop, GC) and I3 (metadata 54.9; backend hardening 54.11/54.12 — arrays of structs, array fields, ABI params/returns, distinct const-instance symbols) have landed; `AlignedPtr<T, N>` (§2.11) has landed, closing the Phase 40 deferral. Recorded boundaries: the runtime-indexed element move is rejected (**E5408**, rev 5 — landed for the `let`/`return` consuming contexts, with the remaining consuming contexts covered by the general **E0012** partial-move rule and the borrow lowering for element reads (**C1**) to follow; the indexed access-ref path binds an element *place* on both backends (an LLVM fix), a *constant-index* element move now lands behind **`--partial-moves`** (the index sub-place: `Rvalue::MoveIndex` + `Projection::Index`, both backends), a runtime index stays **E5408**, and a `read`/`write` projection borrows — C1's value-read is confirmed a refinement (no second owner: each element drops exactly once), and the 2a acceptance probe exposed a **fixed-array drop-order deviation** (elements dropped forward instead of §2.7 item 3's **reverse** index order), now fixed on both backends). The same audit found and fixed a *cross-phase* deviation to Phase 16 (local values now drop in reverse declaration order) (`docs/GAP_CLOSURE_PLAN.md` §7); the symbolic-const-length model is **complete** (layers 1–4c — `ConstTerm`-carrying array lengths; resolver/checker acceptance; and const substitution through the call signature, instance registry, field access, and the HIR/MIR per-node instance keys, so a generic body over `N` lowers end-to-end). §2.10's `when` half has landed (`when (N == …)` selects at monomorphization); of its meta producers, a **concrete `T.Size`/`T.Align`** in a length or const-argument position (1a) and a **symbolic `T.Size`** — in an array length (a struct field or a generic function's parameter/return type), materialized at instantiation, and as a const argument on a user generic, plus the `const N = Type.Size;` value and the backend guard — has landed, completing 1b, while a `meta function` result reaches a const position through a named `const` (the direct type-level spelling is a recorded grammar refinement). I5's Phase 48 I3 consumer (const-generic `extension` blocks, receiver patterns, and const predicates `where N > 0`) has landed; the full regression (54.16) is green, with Caveat A's types-only keying and the `ty::is_copy` / structural-`Copyable` `Slice<T>` discrepancy recorded; the Phase 50/S2 migration (54.15) remains (owner Phase 50/S2; it unblocks when the library contract and the dual-spelling §5 hook are recorded).
+~~~~
+
+## 8. Histórico de revisões
+
+### Banner — Revision (cabeçalho original)
+
+~~~~text
+> **Revision:** 5 (frozen — rev 5 assigns **E5408** to the rejected runtime-indexed element move and records the interim constant-index restriction of §2.7 item 2 (the index sub-place returns a constant-index move to legal); rev 4 withdraws the rev-3 stack/heap distinction: `[T; N]` is **sugar for `Array<T, N>`**, the same `FixedArray(T, N)` identity with no surface storage split. Rev 3 had made the spellings select storage (stack vs heap). Rev 2 resolves the E5401/E3506/E5406 count boundary as reserved-not-emitted plus the one-diagnostic coherence rule, and records the sixteen-increment ledger with 54.1–54.5 landed; 54-B1/B2 stay blocked with Phase 50/S2 owners; no frozen phase is revised by this document)
+~~~~

@@ -1,0 +1,5 @@
+{
+  "name": "workspace-dup",
+  "version": "0.1.0",
+  "workspaces": ["member", "member"]
+}

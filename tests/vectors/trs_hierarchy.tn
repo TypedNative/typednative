@@ -1,0 +1,30 @@
+//@ run-pass
+
+import std.math;
+
+@repr(row_major) struct World { m: mat4, }
+
+function main(): void {
+    let q = math.Quat.from_axis_angle(vec3(0.0, 0.0, 1.0), math.PI_F32 / 4.0) ?? math.Quat.identity();
+    let parent = math.compose_trs(vec3(1.0, 2.0, 3.0), q, vec3(2.0));
+    let child = math.compose_trs(vec3(5.0, 4.0, 1.0), q, vec3(1.0, -3.0, 2.0));
+    let world = World(parent * child);
+    let parts = math.decompose_trs(world.m) ?? math.Trs.identity();
+    let p = vec3(-2.0, 3.0, 1.0);
+    let expected = math.transform_point(parent, math.transform_point(child, p));
+    let tol = math.tolerance().absolute(0.00001);
+    println(math.approx_equal(math.transform_point(parts.to_mat4(), p), expected, tol));
+    println(math.approx_equal(parts.scale, vec3(-2.0, 6.0, 4.0), tol));
+    // Nonuniform scale followed by a rotated child can introduce shear.
+    let stretch = math.compose_trs(vec3(0.0), math.Quat.identity(), vec3(2.0, 3.0, 1.0));
+    match (math.decompose_trs(stretch * child)) {
+        some(_) => { println(false); },
+        none => { println(true); },
+    }
+    let tiny = math.F32_MIN_POSITIVE * math.F32_EPSILON;
+    let m = mat4(vec4(tiny, tiny, 0.0, 0.0), vec4(-1.0, 1.0, 0.0, 0.0),
+                 vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+    let subnormal = math.decompose_trs(m) ?? math.Trs.identity();
+    println(subnormal.to_mat4()[0] == m[0]);
+    println(math.approx_equal(subnormal.to_mat4()[1], m[1], tol));
+}

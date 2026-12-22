@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    print(math.determinant(mat<i32, 2, 2>(1, 0, 0, 1)));
+}

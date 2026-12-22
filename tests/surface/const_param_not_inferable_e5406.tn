@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E5406
+// A const parameter no argument type names still has to be given explicitly.
+function make<const N: usize>(): i32 { return 0; }
+function main(): void { print(make()); }

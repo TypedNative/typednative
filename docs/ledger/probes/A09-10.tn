@@ -1,0 +1,11 @@
+// A09-10: assigning to a variant constant is not an assignable place. It used to pass the
+// checker and be refused by MIR as the internal E9002 with no source span
+// (`rejects:E9002` is the defect; E0305 at the target is the fix).
+enum E {
+    A,
+    B,
+}
+
+function main(): void {
+    E.A = E.B;
+}

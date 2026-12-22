@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E3506
+// Phase 22 rev N: an explicit-type-argument call must supply exactly as many
+// type arguments as the function declares generics.
+
+function ident<T>(x: T): T {
+    return x;
+}
+
+function main(): void {
+    print(ident<i32, u8>(5));
+}

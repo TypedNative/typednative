@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 §2.15: a slice of enums has no projection yet.
+
+@repr(public, i32)
+enum E { A, B }
+
+@abi("demo.enums", major = 1)
+extern(public) function f(read e: Slice<E>): i32 { return 0; }
+
+function main(): void { }

@@ -1,0 +1,1219 @@
+{
+  "spec_ref": "Phase47 rev83 and Phase50 rev118, frozen; implementation status Partial; approved design revision2",
+  "files_changed": [
+    {
+      "path": "AGENTS.md",
+      "why": "Record every ledger execution and the per-run Windows repository-local temporary-directory workflow."
+    },
+    {
+      "path": "crates/analyses/src/alias.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/cfg.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/effect_contracts.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/fresh_result.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/init.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/lib.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_access.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_bounds.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_drops.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_effects.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_effects/tests.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_init.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_liveness.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_loops.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_ownership.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_parallel.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_storage/array_copy.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_storage/construction/receipt.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/mir_storage/owner_return.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/queries.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/report.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analyses/src/view_roots.rs",
+      "why": "Infer concrete execution effects and preserve ownership, loan roots and cleanup across suspension."
+    },
+    {
+      "path": "crates/analysis/src/semantic.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ast/src/node.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/codegen-c/src/body.rs",
+      "why": "Keep frozen backend compiling and refuse unsupported async lowering explicitly."
+    },
+    {
+      "path": "crates/codegen-c/src/runtime.rs",
+      "why": "Keep frozen backend compiling and refuse unsupported async lowering explicitly."
+    },
+    {
+      "path": "crates/codegen-llvm/src/async_codegen.rs",
+      "why": "Emit coroutine constructor/resume/destroy callbacks using canonical MIR frame/drop facts."
+    },
+    {
+      "path": "crates/codegen-llvm/src/body.rs",
+      "why": "Emit coroutine constructor/resume/destroy callbacks using canonical MIR frame/drop facts."
+    },
+    {
+      "path": "crates/codegen-llvm/src/items.rs",
+      "why": "Emit coroutine constructor/resume/destroy callbacks using canonical MIR frame/drop facts."
+    },
+    {
+      "path": "crates/codegen-llvm/src/lib.rs",
+      "why": "Emit coroutine constructor/resume/destroy callbacks using canonical MIR frame/drop facts."
+    },
+    {
+      "path": "crates/codegen-llvm/src/runtime.rs",
+      "why": "Emit coroutine constructor/resume/destroy callbacks using canonical MIR frame/drop facts."
+    },
+    {
+      "path": "crates/codegen-llvm/src/types.rs",
+      "why": "Emit coroutine constructor/resume/destroy callbacks using canonical MIR frame/drop facts."
+    },
+    {
+      "path": "crates/diag/src/explain.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/diag/tests/diagnostic_catalogue.rs",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/driver/tests/async_await.rs",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/driver/tests/codegen.rs",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/driver/tests/local_allocators.rs",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/driver/tests/public_abi_host/lib.tn",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/driver/tests/public_abi_loader.rs",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/hir/src/data.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/hir/src/escape.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/hir/src/lib.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/hir/src/lower.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/hir/src/report.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/hir/src/thread_capture.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/async_lower.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/data.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/dump.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/ident.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/lib.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/lower.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/test_support.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/verify.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/mir/src/walk.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/parser/src/item.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/parser/src/lib.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/parser/src/stmt.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/pretty/src/lib.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/pretty/src/stmt.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/resolve/src/loader.rs",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/lower.rs",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/std_net.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/std_net_authority.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/std_net_dns.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/std_net_split.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/std_net_tls.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/std_net_udp.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/stdlib.rs",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/stdlib_scratch.tn",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/resolve/src/table.rs",
+      "why": "Load canonical Task module and annotate native/library callable contracts."
+    },
+    {
+      "path": "crates/runtime-c/src/async_runtime.c",
+      "why": "Implement owned cooperative frames, scopes, roots and destruction without helper threads."
+    },
+    {
+      "path": "crates/runtime-c/src/async_runtime.h",
+      "why": "Implement owned cooperative frames, scopes, roots and destruction without helper threads."
+    },
+    {
+      "path": "crates/runtime-c/src/lib.rs",
+      "why": "Implement owned cooperative frames, scopes, roots and destruction without helper threads."
+    },
+    {
+      "path": "crates/runtime-c/tests/async_runtime.c",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/runtime-c/tests/async_runtime.rs",
+      "why": "Verify runtime/compiler behavior and migrate legacy inline fixtures to approved ceilings without weakening outputs."
+    },
+    {
+      "path": "crates/ty/src/abi.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/attrs.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/collect.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/expr.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/extension.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/ffi.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/finish.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/incremental.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/mod.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/predicate.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/stmt.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/tests.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/check/type_lower.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/cx.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/kind.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/layout.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/lib.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/meta.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "crates/ty/src/tables.rs",
+      "why": "Preserve canonical async/output metadata through parsing, types, HIR/MIR and diagnostics."
+    },
+    {
+      "path": "docs/IMPLEMENTATION_PLAN.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/design/README.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/design/async-output-access-and-allocator-effects.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/design/async-suspension-design.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/ledger/closed.tsv",
+      "why": "Register cold-call red/green probe; migrate CPU-transfer guard to parallel under same-thread async semantics."
+    },
+    {
+      "path": "docs/ledger/probes.tsv",
+      "why": "Register cold-call red/green probe; migrate CPU-transfer guard to parallel under same-thread async semantics."
+    },
+    {
+      "path": "docs/ledger/probes/A50-owning-storage-02.tn",
+      "why": "Register cold-call red/green probe; migrate CPU-transfer guard to parallel under same-thread async semantics."
+    },
+    {
+      "path": "docs/ledger/probes/ASYNC-COLD-CALL.tn",
+      "why": "Register cold-call red/green probe; migrate CPU-transfer guard to parallel under same-thread async semantics."
+    },
+    {
+      "path": "docs/plans/CHANGELOG.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/plans/README.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/plans/phase-47-async-parallel.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/plans/phase-47-async-suspension-plan.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/plans/phase-50-core-standard-library.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/status/async-suspension-delivery.yaml",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "docs/status/async-suspension.md",
+      "why": "Adopt approved specifications and reconcile implementation/acceptance evidence."
+    },
+    {
+      "path": "manual/03-declarations.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/04-expressions-control.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/06-generics-meta.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/08-public-abi.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/examples/declarations.tn",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/examples/generics.tn",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/examples/structural.tn",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/tutorial/05-objects.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/tutorial/07-generics.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/tutorial/11-concurrency.md",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/tutorial/examples/concurrency.tn",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/tutorial/examples/generics.tn",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "manual/tutorial/examples/objects.tn",
+      "why": "Document cold tasks and adopted callable ceilings; keep compiled example output oracles."
+    },
+    {
+      "path": "tests/classes/generic_iface_i1_value.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_iface_i2_generic_iface.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_iface_i4_derived_virtual.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_iface_i5_default.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_iface_i6_gc_stress.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_iface_i7_inline.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_iface_i8_is_instances.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_virtual_v1_dispatch.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_virtual_v2_generic_derived.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_virtual_v3_substituted_signature.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_virtual_v4_chain.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/generic_virtual_v6_gc_stress.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/classes/virtual_override.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/default_method_calls_default.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/default_write_self_class.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/forbody_dynamic_dispatch.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/heterogeneous.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/heterogeneous_collection.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/interface_value.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/interface_value_read_projection.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/interface_value_single.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/interface_value_write_local.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/itable_dedup.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/interfaces/sub_interface_conformance.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/alloc_reallocate_default.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/alloc_unique_ptr.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/cast_interface_source.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/cast_interface_struct.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/extension_receiver_interface_value.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/interface_inherited_generic_method.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/interface_value_bound.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/interface_value_by_ref.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/interface_value_generic_arg.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/place_dynamic_bound_iface.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/place_dynamic_slot.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/layers/place_virtual.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/methods/interface_receiver_extension.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/no_gc/dynamic_receiver_retaining_e2005.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/no_gc/dynamic_view_call.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/no_gc/dynamic_view_retaining_e2005.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/overload/interface_slice_literal_ranking.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/async_allocation_balance.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_allocation_balance.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_allocator_io_e4722.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_allocator_suspend_e4722.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_borrowed_output_drop.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_borrowed_output_drop.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_borrowed_task_await_e2510.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_borrowed_task_view.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_borrowed_task_view.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_capture_drop.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_capture_drop.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_cold_call.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_cold_call.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_double_await.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_effect_cold.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_effect_cold.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_effect_helper.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_effect_ready.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_effect_ready.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_erased_codec.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_erased_codec.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_gc_frame.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_gc_frame.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_codec.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_codec.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_extract_narrow_read.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_extract_narrow_read.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_extract_place.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_extract_place.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_extract_read.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_extract_read.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_spawn.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_spawn.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_spawn_drop.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_generic_spawn_drop.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_after.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_after.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_factory_read.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_factory_read.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_factory_slice_conflict.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_mixed.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_mixed.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_read_conflict.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loan_wrapped_write_conflict.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_local_view_escape.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loop.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_loop.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_method.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_method.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_nested_spawn_drop.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_nested_spawn_drop.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_nested_yield.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_nested_yield.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_owned_buffer.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_owned_buffer.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_owned_result.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_owned_result.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_partial_move.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_partial_move.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_place.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_place.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_place_explicit.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_place_explicit.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_place_wrapped.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_place_wrapped.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_slice.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_return_slice.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_scope_early.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_scope_early.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_spawn.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_spawn.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_spawn_blocks.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_spawn_blocks.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_spawn_write_loan_conflict.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_thread_bound.expected",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_thread_bound.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_write_loan_conflict.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/async_write_value_return_e0301.tn",
+      "why": "Exercise public suspension, ownership, output access, effects and cleanup contracts."
+    },
+    {
+      "path": "tests/parallel/dynamic_call_regions.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/explain_parallel.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/explain_parallel_move.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/explain_parallel_places.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/parallel_for.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/parallel_local.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/parallel_region_failure.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/spawn_rc_capture.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/spawn_scopes.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/parallel/spawn_unique_ptr_thread_bound_capture.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/public_abi/host_interface_run.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/public_abi/interface_cells_run.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/public_abi/interface_move_run.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/public_abi/interface_param_run.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/public_abi/interface_run.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/storage/interface_value_traced.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/surface/keywords_as_names.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/time/instant_in_parallel.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "tests/typecheck/optional_argument_dispatch.tn",
+      "why": "Migrate declared effect ceilings or CPU concurrency spelling; preserve established outputs/diagnostics."
+    },
+    {
+      "path": "crates/driver/tests/debug_symbols.rs",
+      "why": "Declare the pure interface slot ceiling and show build stderr; preserve all debugger source-line/variable assertions."
+    },
+    {
+      "path": "docs/status/async-full-gate.md",
+      "why": "Record the complete unfiltered gate, process-local temporary directories, red/green fixture and exact frozen inputs."
+    }
+  ],
+  "invariants_preserved": [
+    "Async calls create cold owned thread-bound tasks; await/spawn drive them.",
+    "Structured joins precede parent capture/local destruction.",
+    "Borrowed read/write output categories survive generic substitution; no returned view of destroyed frame storage.",
+    "GC roots remain registered through user Drop; taken outputs acquire no duplicate Drop.",
+    "CPU work and allocator contracts reject suspension/application I/O transitively.",
+    "LLVM-only feature; frozen C builds and explicitly refuses async lowering.",
+    "TLS application timestamps/deadlines and existing output/diagnostic oracles remain unchanged.",
+    "Unrelated close/watcher WIP and Phase51 rev54 stay outside the commit payload."
+  ],
+  "spec_gaps_found": [],
+  "tests_added": [
+    "Dedicated async driver harness41 tests, O0/O2 GC/no-GC ordinary fixtures and rejection controls.",
+    "Native async runtime72 lifecycle/trap modes across both optimization and GC modes.",
+    "Concrete output access, pointer/tracing properties, retained loans, disjoint fields and bounded recursive summaries.",
+    "Cold-call deterministic ledger probe with baseline1421/current0421.",
+    "Existing range/interface debugger fixture migrated to NONE ceiling; all original debugger assertions and source lines retained."
+  ],
+  "commands_run": [
+    {
+      "cmd": "cargo build -p driver -p codegen-c",
+      "result": "pass",
+      "note": "build-final-3.log/.exit; frozen compiler ab6b53a0"
+    },
+    {
+      "cmd": "cargo check --workspace --all-targets",
+      "result": "pass",
+      "note": "check-final-3.log/.exit"
+    },
+    {
+      "cmd": "cargo clippy --workspace --all-targets --all-features -- -D warnings",
+      "result": "pass",
+      "note": "clippy-final-3.log/.exit"
+    },
+    {
+      "cmd": "cargo fmt --all -- --check",
+      "result": "pass",
+      "note": "fmt-final-3.log/.exit"
+    },
+    {
+      "cmd": "cargo test --workspace --doc",
+      "result": "pass",
+      "note": "doctests-final-3.log/.exit"
+    },
+    {
+      "cmd": "cargo test -p analyses -p diag --lib --tests",
+      "result": "pass",
+      "note": "384+21+6 tests; analysis-diag-final-3.log/.exit"
+    },
+    {
+      "cmd": "Windows driver async/allocator/manual/net/OS/ABI compatibility matrix",
+      "result": "pass",
+      "note": "compat-final-3.log/.exit;41 async tests plus32 compatibility controls"
+    },
+    {
+      "cmd": "Linux cross-build and async driver matrix",
+      "result": "pass",
+      "note": "linux-final-build-3.jsonl; linux-final-matrix-3.log/.exit;41/41"
+    },
+    {
+      "cmd": "Frozen compiler test tests",
+      "result": "pass",
+      "note": "corpus-final-3.log/.exit;2453 passed,0 failed"
+    },
+    {
+      "cmd": "python scripts/reverify_gaps.py --tn tn-final-3.exe; python scripts/audit_consolidate.py",
+      "result": "pass",
+      "note": "OPEN6/DRIFT0/REGRESSION0/ok245, audit0; recorded in AGENTS"
+    },
+    {
+      "cmd": "python scripts/check_status.py --self-test; python scripts/check_status.py",
+      "result": "pass",
+      "note": "Initial isolated status-final-3 checks and reconciled root status-root-self-final/status-root-final pass. Primary banners/index/roadmap remain Partial; revisions manually checked83/118."
+    },
+    {
+      "cmd": "cargo test -p driver --test codegen -- --nocapture",
+      "result": "fail",
+      "note": "534/535; region string sidecar failure also reproduced by baseline in30 runs per O0/O2 GC build; no-GC E2005 unchanged"
+    },
+    {
+      "cmd": "cargo nextest run --workspace --no-fail-fast",
+      "result": "fail",
+      "note": "Historical pre-folder-update enumeration failures. Enumeration blocked by disappearing debug_symbols executable, Windows errors32/5; Kaspersky report pending, protections unchanged"
+    },
+    {
+      "cmd": "cargo nextest run --workspace --no-fail-fast -E 'not binary(debug_symbols)'",
+      "result": "pass",
+      "note": "2854/2854 passed,1 existing skipped,900.602s; only binary(debug_symbols) explicitly excluded. Public TLS21/native provider/engine/config/metrics and native async all pass; no complete-gate claim."
+    },
+    {
+      "cmd": "Stock ECS20 builds and benchmark-reachable LLVM comparison",
+      "result": "pass",
+      "note": "Final compiler ab6b53a0, baseline3730c1c5;20/20 reachable modules identical; full-module differences retained"
+    },
+    {
+      "cmd": "Stock ECS randomized paired timing, two warmups/five paired samples",
+      "result": "pass",
+      "note": "First idle two-warmup/five-pair matrix ratios0.853-1.166; fresh three-warmup/fifteen-pair all20 replay ratios0.951-1.051, exact outputs and20/20 reachable LLVM identical; larger differences do not persist. Both raw sample matrices retained."
+    },
+    {
+      "cmd": "Independent whole-change reviewer",
+      "result": "skipped",
+      "note": "Tool failed before review with possible-content flag; no clearance obtained. Main directly reviewed coroutine/root/drop/effect boundaries and added regressions."
+    },
+    {
+      "cmd": "Annotation-only trailing-whitespace cleanup; scoped formatter/manual/ABI replay",
+      "result": "pass",
+      "note": "Final diff hygiene removed49 trailing annotation spaces in12 fixture/manual files; seven manifest inputs differ only in trailing annotation whitespace (fixture-whitespace-cleanup.json, verify_cleanup_delta.py), with no product compiler/runtime/library changes. Post-cleanup7071-input manifest SHA256 `1a640714ca1be86b6b4a15886b420fe4cadecd90d1edbecd838f24279f1bad8e`; original acceptance manifest500b03af retained. Refreshed formatter and18 manual/ABI tests pass (fmt-post-cleanup, fixture-post-cleanup). No full gate/ledger rerun is implied by this formatting-only cleanup."
+    },
+    {
+      "cmd": "Verify every frozen build/probe input and curated Git-index blob; git diff --cached --check",
+      "result": "pass",
+      "note": "Final Git-index verification covers7071 build/probe inputs and264 curated paths (263 changed files plus one unchanged baseline fixture):7090 unique blobs,zero content mismatches after Git text line-ending normalization (4139 blobs). Extra final blank lines were removed from two new native/TN fixtures; this is also whitespace-only. Final staged input manifest SHA256 `f9c1d6ce1e33c5315c3db32f00ad4740f524ecd48c16561f8e70f7acb04eeb66`. Original full-run manifest500b03af and annotation-cleanup manifest1a640714 remain retained; no compiler/runtime/library implementation bytes changed in either hygiene step."
+    },
+    {
+      "cmd": "Debugger fixture red/green after folder update",
+      "result": "pass",
+      "note": "First10/11 exposes E4721; missing pure slot ceiling added inline without shifting breakpoint lines. Focused11/11; stderr diagnostic retained."
+    },
+    {
+      "cmd": "Complete cargo nextest run --workspace --no-fail-fast, no filter",
+      "result": "pass",
+      "note": "2865/2865,one existing ignored benchmark,1031.093s; debugger11/public TLS21/native async/TLS/provider all pass. post-kaspersky/nextest-full.log/.exit"
+    },
+    {
+      "cmd": "Post-gate workspace build/check/clippy/fmt/doctests",
+      "result": "pass",
+      "note": "post-kaspersky logs; original TLS time/deadline rules and LLVM-only development policy unchanged."
+    },
+    {
+      "cmd": "Post-folder-update ledger/audit",
+      "result": "pass",
+      "note": "OPEN6/DRIFT0/REGRESSION0/ok245,audit0; compiler20087b10,source manifest63542e67. Record in AGENTS."
+    }
+  ],
+  "metrics_exceeded": [
+    {
+      "rule_id": "ENG-3.6",
+      "value": "view_roots.rs1255->1881 lines; new mir_effects.rs959 lines",
+      "justification": "Canonical root propagation and concrete effect fixed points remain cohesive; new native/runtime and LLVM callback code are separate modules."
+    },
+    {
+      "rule_id": "ENG-3.4",
+      "value": "Root/effect transfer and callback emission functions exceed80 lines",
+      "justification": "Keep one canonical state/cleanup transition rather than duplicate or split it solely for line counts; guard clauses and regression controls cover boundaries."
+    }
+  ],
+  "open_risks": [
+    "Existing region_store_string_copy_ok lifetime corruption reproduced on baseline and current; oracle intact, no fix claimed.",
+    "No complete Linux Rust-workspace gate claimed; Linux dedicated async/native evidence is explicitly scoped.",
+    "Single-thread cooperative executor has no OS I/O reactor or detached work; std.net async/events is subsequent work.",
+    "A41-15 and five other ledger gaps remain open.",
+    "Independent reviewer tool failed before review; no independent clearance is claimed. The complete Windows gate is now green."
+  ]
+}

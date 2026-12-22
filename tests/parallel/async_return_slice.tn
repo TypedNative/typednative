@@ -1,0 +1,4 @@
+//@ run-pass
+import core.task.yield_now;
+async function borrow(read v: Slice<i32>): Slice<i32> { await yield_now(); return v; }
+function main(): void { let owner: [i32] = [41, 42]; let t = borrow(owner); let s = await t; println(s[1]); }

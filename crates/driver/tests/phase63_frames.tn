@@ -1,0 +1,256 @@
+import alloc.array;
+import std.archive;
+import core.io;
+import core.result;
+
+// Independently cap reads and writes so both loops must resume partial I/O.
+function storage(): array.Array<u8> {
+    let bytes = array.Array<u8>.new();
+    bytes.resize(16384, 0);
+    return bytes;
+}
+
+struct Buffer {
+    bytes: array.Array<u8>,
+    length: usize,
+    pos: usize,
+    chunk: usize,
+}
+
+Buffer implements io.Reader<i32>, io.Writer<i32> {
+    function read_bytes(write self, write dst: Slice<u8>): Result<usize, i32> {
+        let n = self.length - self.pos;
+        if (n > self.chunk) { n = self.chunk; }
+        if (n > dst.len()) { n = dst.len(); }
+        for i of 0..n { dst[i] = self.bytes.slice()[self.pos + i]; }
+        self.pos = self.pos + n;
+        return Ok(n);
+    }
+    function write_bytes(write self, read src: Slice<u8>): Result<usize, i32> {
+        let n = src.len() | 0;
+        if (n > self.chunk) { n = self.chunk; }
+        if (n > 16384 - self.length) { return Err(1); }
+        let write dest = self.bytes.slice_mut();
+    for i of 0..n { dest[self.length + i] = src[i] | 0; }
+        self.length = self.length + n;
+        return Ok(n);
+    }
+    function read_vectored(write self, write dst: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(2);
+    }
+    function write_vectored(write self, read src: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(3);
+    }
+}
+
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    for i of 0..a.len() { if (a[i] != b[i]) { return false; } }
+    return true;
+}
+
+function error_code(e: archive.ArchiveError): i32 {
+    match (e) {
+        .InvalidFormat => { return 1; },
+        .Truncated => { return 2; },
+        .Integrity => { return 3; },
+        .OutputLimit => { return 4; },
+        _ => { return 5; },
+    }
+}
+
+// Require the same result from the byte API and one-byte streaming reads.
+// Reading one byte at a time puts trailing bytes in a separate provider call.
+function check_frame(format: archive.Compression, read wire: [u8; 64], count: usize, expected: i32): bool {
+    let abc: [u8; 3] = [97,98,99];
+    let limits = archive.Limits.default().max_output_bytes(3);
+    match (archive.decompress(wire[0..count], format, limits)) {
+        Ok(raw) => { if (expected != 0 || !same(raw.slice(), abc[..])) { return false; } },
+        Err(e) => { if (expected == 0 || error_code(e) != expected) { return false; } },
+    }
+    let write source = Buffer(storage(), 0, 0, 1);
+    source.length = count;
+    let write dest = source.bytes.slice_mut();
+    for i of 0..count { let byte: u8 = wire[i] | 0; dest[i] = byte; }
+    let write sink = Buffer(storage(), 0, 0, 1);
+    let write progress: u64 = 99;
+    match (archive.decompress_stream<Buffer, Buffer, i32, i32>(
+        write source, write sink, format, limits, write progress)) {
+        Ok(n) => {
+            if (source.pos != source.length || expected != 0 || n != 3 || progress != n) { return false; }
+            return same(sink.bytes.slice()[0..sink.length], abc[..]);
+        },
+        Err(e) => {
+            if (sink.length > 3 || progress != wrapping_cast<u64>(sink.length)) { return false; }
+            match (e) {
+                .CodecError(cause) => { return expected != 0 && error_code(cause) == expected; },
+                _ => { return false; },
+            }
+        },
+    }
+}
+
+function vectors(format: archive.Compression, read wire: [u8; 64], n: usize,
+    read wrong: [u8; 64], other: usize, checksum: bool): i32 {
+
+    if (!check_frame(format, wire, n, 0)) { return 1; }
+    if (!check_frame(format, wrong, other, 1)) { return 2; }
+    if (!check_frame(format, wire, 0, 2)) { return 3; }
+    if (!check_frame(format, wire, n-1, 2)) { return 4; }
+    let write changed: [u8; 64] = [0; 64];
+    for i of 0..n {
+        changed[i] = wire[i] | 0;
+        changed[n+i] = wire[i] | 0;
+    }
+    if (!check_frame(format, changed, n+1, 1)) { return 5; }
+    if (!check_frame(format, changed, n+n, 1)) { return 6; }
+    if (checksum) {
+        changed[n-1] = changed[n-1] ^ 1;
+        if (!check_frame(format, changed, n, 3)) { return 7; }
+    } else {
+        // Raw DEFLATE has no checksum. BTYPE 11 is reserved.
+        changed[0] = 7;
+        if (!check_frame(format, changed, n, 1)) { return 8; }
+    }
+    return 0;
+}
+
+function bytes_case(format: archive.Compression, read data: Slice<u8>): i32 {
+    let limits = archive.Limits.default();
+    let size = wrapping_cast<u64>(data.len());
+    match (archive.compress(data, format)) {
+        Err(_) => { return 9; },
+        Ok(encoded) => {
+            if (encoded.len() == 0) { return 10; }
+            let total = wrapping_cast<u64>(encoded.len());
+            match (archive.compress_with_limits(data, format, limits.max_output_bytes(total))) {
+                Err(_) => { return 11; },
+                Ok(exact) => { if (!same(exact.slice(), encoded.slice())) { return 12; } },
+            }
+            match (archive.compress_with_limits(data, format, limits.max_output_bytes(total - 1))) {
+                Ok(_) => { return 13; },
+                Err(e) => { if (error_code(e) != 4) { return 14; } },
+            }
+            match (archive.decompress(encoded.slice(), format, limits.max_output_bytes(size))) {
+                Err(_) => { return 15; },
+                Ok(raw) => { if (!same(raw.slice(), data)) { return 16; } },
+            }
+            if (size != 0) {
+                match (archive.decompress(encoded.slice(), format, limits.max_output_bytes(size - 1))) {
+                    Ok(_) => { return 17; },
+                    Err(e) => { if (error_code(e) != 4) { return 18; } },
+                }
+            }
+        },
+    }
+    return 0;
+}
+
+function round_trip(format: archive.Compression, size: usize, chunk: usize): i32 {
+    let write source = Buffer(storage(), size, 0, chunk);
+    let write dest = source.bytes.slice_mut();
+    for i of 0..size { dest[i] = wrapping_cast<u8>(i * 31 + i / 257); }
+    let status = bytes_case(format, source.bytes.slice()[0..size]);
+    if (status != 0) { return status; }
+    let write packed = Buffer(storage(), 0, 0, 31);
+    let write sink = Buffer(storage(), 0, 0, 17);
+    let write progress: u64 = 99;
+    let limits = archive.Limits.default();
+    let total = wrapping_cast<u64>(size);
+    match (archive.compress_stream<Buffer, Buffer, i32, i32>(
+        write source, write packed, format, limits, write progress)) {
+        Err(_) => { return 19; },
+        Ok(n) => {
+            if (source.pos != size || n == 0 || n != progress || n != wrapping_cast<u64>(packed.length)) { return 20; }
+        },
+    }
+    let encoded_size = progress;
+    source.pos = 0;
+    packed.length = 0;
+    match (archive.compress_stream<Buffer, Buffer, i32, i32>(
+        write source, write packed, format, limits.max_output_bytes(encoded_size), write progress)) {
+        Err(_) => { return 28; },
+        Ok(n) => { if (n != encoded_size || progress != n || n != wrapping_cast<u64>(packed.length)) { return 29; } },
+    }
+    match (archive.decompress_stream<Buffer, Buffer, i32, i32>(
+        write packed, write sink, format, limits.max_output_bytes(total), write progress)) {
+        Err(_) => { return 21; },
+        Ok(n) => {
+            if (n != total || progress != n || packed.pos != packed.length) { return 22; }
+            if (!same(source.bytes.slice()[0..size], sink.bytes.slice()[0..sink.length])) { return 23; }
+        },
+    }
+    if (size != 0) {
+        packed.pos = 0;
+        sink.length = 0;
+        match (archive.decompress_stream<Buffer, Buffer, i32, i32>(
+            write packed, write sink, format, limits.max_output_bytes(total - 1), write progress)) {
+            Ok(_) => { return 24; },
+            Err(e) => {
+                match (e) {
+                    .CodecError(cause) => { if (error_code(cause) != 4) { return 25; } },
+                    _ => { return 26; },
+                }
+            },
+        }
+        if (progress >= total || progress != wrapping_cast<u64>(sink.length)) { return 27; }
+    }
+    source.pos = 0;
+    packed.length = 0;
+    match (archive.compress_stream<Buffer, Buffer, i32, i32>(
+        write source, write packed, format, limits.max_output_bytes(encoded_size - 1), write progress)) {
+        Ok(_) => { return 30; },
+        Err(e) => {
+            match (e) {
+                .CodecError(cause) => { if (error_code(cause) != 4) { return 31; } },
+                _ => { return 32; },
+            }
+        },
+    }
+    if (progress >= encoded_size || progress != wrapping_cast<u64>(packed.length)) { return 33; }
+    return 0;
+}
+
+function suite(format: archive.Compression, read wire: [u8; 64], n: usize,
+    read wrong: [u8; 64], other: usize, checksum: bool): i32 {
+    let code = vectors(format, wire, n, wrong, other, checksum);
+    if (code != 0) { return code; }
+    // Input scratch is 4096 bytes. Output scratch is 4128 bytes.
+    let sizes: [usize; 9] = [0, 1, 4095, 4096, 4097, 4127, 4128, 4129, 8193];
+    for i of 0..9 {
+        let chunk: usize = 4096;
+        if (sizes[i] == 8193) { chunk = 4095; }
+        let status = round_trip(format, sizes[i], chunk);
+        if (status != 0) { return status; }
+    }
+    return 0;
+}
+
+function frame(read data: Slice<u8>): [u8; 64] {
+    let write buffer: [u8; 64] = [0; 64];
+    for i of 0..data.len() { buffer[i] = data[i] | 0; }
+    return buffer;
+}
+
+function main(): i32 {
+    if (archive.Limits.default().memory != 16777216) { return 250; }
+    // Independent frames for abc. Zstd and LZ4 use literal blocks and
+    // content checksums (low 32 bits of XXH64 and XXH32 respectively).
+    let raw: [u8; 5] = [75,76,74,6,0];
+    let zlib: [u8; 11] = [120,156,75,76,74,6,0,2,77,1,39];
+    let gzip: [u8; 23] = [31,139,8,0,0,0,0,0,2,3,75,76,74,6,0,194,65,36,53,3,0,0,0];
+    let zstd: [u8; 16] = [40,181,47,253,36,3,25,0,0,97,98,99,153,9,119,173];
+    let lz4: [u8; 22] = [4,34,77,24,100,64,167,3,0,0,128,97,98,99,0,0,0,0,255,83,209,50];
+    let code = suite(archive.Compression.Deflate, frame(raw[..]), raw.len(), frame(gzip[..]), gzip.len(), false);
+    if (code != 0) { return code; }
+    code = suite(archive.Compression.Zlib, frame(zlib[..]), zlib.len(), frame(gzip[..]), gzip.len(), true);
+    if (code != 0) { return 40 + code; }
+    code = suite(archive.Compression.Gzip, frame(gzip[..]), gzip.len(), frame(zlib[..]), zlib.len(), true);
+    if (code != 0) { return 80 + code; }
+    code = suite(archive.Compression.Zstd, frame(zstd[..]), zstd.len(), frame(gzip[..]), gzip.len(), true);
+    if (code != 0) { return 120 + code; }
+    code = suite(archive.Compression.Lz4, frame(lz4[..]), lz4.len(), frame(gzip[..]), gzip.len(), true);
+    if (code != 0) { return 160 + code; }
+    print("ok");
+    return 0;
+}

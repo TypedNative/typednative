@@ -1,0 +1,855 @@
+// Literal operations and similarity. See the std.text section of the manual.
+export enum SimilarityAlgorithm { Trigram, Levenshtein, DamerauLevenshtein, JaroWinkler }
+
+@effect_ceiling("none")
+extern(native) function tn_uc_similarity(a: Ptr<u8>, n: usize, b: Ptr<u8>, m: usize, mode: i32): f64;
+
+// Both spans are validated UTF-8 and remain borrowed for one synchronous call.
+internal trusted function score_views(read a: strs.StringSlice, read b: strs.StringSlice, mode: i32): f64 {
+    let result = tn_uc_similarity(slice_base(a), a.len(), slice_base(b), b.len(), mode);
+    if (result < 0.0) { allocator.abort_fatal(); }
+    return result;
+}
+
+export function similarity_slices_with(read a: strs.StringSlice, read b: strs.StringSlice, algorithm: SimilarityAlgorithm): f64 {
+    match (algorithm) {
+        .Trigram => { return score_views(a, b, 0); },
+        .Levenshtein => { return score_views(a, b, 1); },
+        .DamerauLevenshtein => { return score_views(a, b, 2); },
+        .JaroWinkler => { return score_views(a, b, 3); },
+    }
+}
+
+export function similarity_with(read a: string, read b: string, algorithm: SimilarityAlgorithm): f64 {
+    return similarity_slices_with(strs.string_view(a), strs.string_view(b), algorithm);
+}
+
+export function similarity_strings(read a: string, read b: string): f64 {
+    return similarity_with(a, b, .Trigram);
+}
+
+export function similarity_slices(read a: strs.StringSlice, read b: strs.StringSlice): f64 {
+    return similarity_slices_with(a, b, .Trigram);
+}
+
+export function similarity = overload { similarity_strings, similarity_with, similarity_slices, similarity_slices_with };
+
+export function word_similarity(read query: string, read input: string): f64 {
+    return score_views(strs.string_view(query), strs.string_view(input), 4);
+}
+
+export function strict_word_similarity(read query: string, read input: string): f64 {
+    return score_views(strs.string_view(query), strs.string_view(input), 5);
+}
+
+export function fuzzy_match(read query: string, read input: string, threshold: f64): bool {
+    return threshold >= 0.0 && threshold <= 1.0 && word_similarity(query, input) >= threshold;
+}
+
+// The matcher never retains either pointer. The sentinel is outside [0, len].
+@effect_ceiling("none")
+extern(native) function tn_text_find(s: Ptr<u8>, n: usize, key: Ptr<u8>, k: usize, start: usize, backward: i32): usize;
+
+internal trusted function locate(read s: strs.StringSlice, read key: strs.StringSlice, start: usize, backward: i32): usize? {
+    let pos = tn_text_find(slice_base(s), s.len(), slice_base(key), key.len(), start, backward);
+    if (pos > s.len()) { return none; }
+    return pos;
+}
+
+// Only used for ranges constructed from scalar, grapheme or match boundaries.
+internal function span_view(read s: strs.StringSlice, start: usize, end: usize): read strs.StringSlice {
+    let part = try s.slice(start, end) else {
+        allocator.abort_fatal();
+        return strs.string_view("");
+    };
+    return part;
+}
+
+export function index_of_slice(read s: strs.StringSlice, read key: strs.StringSlice): usize? {
+    return locate(s, key, 0, 0);
+}
+
+export function last_index_of_slice(read s: strs.StringSlice, read key: strs.StringSlice): usize? {
+    return locate(s, key, 0, 1);
+}
+
+export function contains_slice(read s: strs.StringSlice, read key: strs.StringSlice): bool {
+    let pos = try index_of_slice(s, key) else { return false; };
+    return true;
+}
+
+export function starts_with_slice(read s: strs.StringSlice, read key: strs.StringSlice): bool {
+    if (key.len() > s.len()) { return false; }
+    let head = try s.slice(0, key.len()) else { return false; };
+    return head.equals(key);
+}
+
+export function ends_with_slice(read s: strs.StringSlice, read key: strs.StringSlice): bool {
+    if (key.len() > s.len()) { return false; }
+    let tail = try s.slice(s.len() - key.len(), s.len()) else { return false; };
+    return tail.equals(key);
+}
+
+export function equals_slice(read s: strs.StringSlice, read key: strs.StringSlice): bool {
+    return s.equals(key);
+}
+
+export function substring_slice(read s: strs.StringSlice, start: usize, end: usize): strs.String? {
+    let part = try s.slice(start, end) else { return none; };
+    return part.to_string();
+}
+
+export function strip_prefix_slice(read s: strs.StringSlice, read key: strs.StringSlice): strs.String? {
+    if (!starts_with_slice(s, key)) { return none; }
+    let part = try s.slice(key.len(), s.len()) else { return none; };
+    return part.to_string();
+}
+
+export function strip_suffix_slice(read s: strs.StringSlice, read key: strs.StringSlice): strs.String? {
+    if (!ends_with_slice(s, key)) { return none; }
+    let part = try s.slice(0, s.len() - key.len()) else { return none; };
+    return part.to_string();
+}
+
+// A zero-width match at the end is emitted once. Otherwise advance by a
+// complete scalar without consuming it from the replacement/split output.
+internal struct MatchCursor {
+    at: usize,
+    done: bool,
+
+    function next(write self, read s: strs.StringSlice, read key: strs.StringSlice): usize? {
+        if (self.done) { return none; }
+        let pos = try locate(s, key, self.at, 0) else { return none; };
+        self.at = pos + key.len();
+        if (key.is_empty()) {
+            if (pos == s.len()) { self.done = true; }
+            else { self.at = pos + decode_valid(slice_base(s), pos).offset; }
+        }
+        return pos;
+    }
+}
+
+export function find_all_slice(read s: strs.StringSlice, read key: strs.StringSlice): arrays.Array<usize> {
+    let found = arrays.Array<usize>.new();
+    let cursor = MatchCursor(0, false);
+    while (!cursor.done) {
+        let pos = try cursor.next(s, key) else { break; };
+        found.push(pos);
+    }
+    return found;
+}
+
+export function count_matches_slice(read s: strs.StringSlice, read key: strs.StringSlice): usize {
+    let total: usize = 0;
+    let cursor = MatchCursor(0, false);
+    while (!cursor.done) {
+        let pos = try cursor.next(s, key) else { break; };
+        total = total + 1;
+    }
+    return total;
+}
+
+internal function substitute(read s: strs.StringSlice, read key: strs.StringSlice, read value: strs.StringSlice, all: bool): strs.String {
+    let out = strs.String.with_capacity(s.len());
+    let cursor = MatchCursor(0, false);
+    let from: usize = 0;
+    while (!cursor.done) {
+        let pos = try cursor.next(s, key) else { break; };
+        out.push_str(span_view(s, from, pos));
+        out.push_str(value);
+        from = pos + key.len();
+        if (!all) { break; }
+    }
+    out.push_str(span_view(s, from, s.len()));
+    return out;
+}
+
+export function replace_slice(read s: strs.StringSlice, read key: strs.StringSlice, read value: strs.StringSlice): strs.String {
+    return substitute(s, key, value, false);
+}
+
+export function replace_all_slice(read s: strs.StringSlice, read key: strs.StringSlice, read value: strs.StringSlice): strs.String {
+    return substitute(s, key, value, true);
+}
+
+export struct TextPair {
+    left: strs.String,
+    right: strs.String,
+}
+
+export function split_once_slice(read s: strs.StringSlice, read key: strs.StringSlice): TextPair? {
+    let pos = try index_of_slice(s, key) else { return none; };
+    return TextPair(span_view(s, 0, pos).to_string(), span_view(s, pos + key.len(), s.len()).to_string());
+}
+
+export function split_slice(read s: strs.StringSlice, read key: strs.StringSlice): arrays.Array<strs.String> {
+    let parts = arrays.Array<strs.String>.new();
+    let cursor = MatchCursor(0, false);
+    let from: usize = 0;
+    while (!cursor.done) {
+        let pos = try cursor.next(s, key) else { break; };
+        parts.push(span_view(s, from, pos).to_string());
+        from = pos + key.len();
+    }
+    parts.push(span_view(s, from, s.len()).to_string());
+    return parts;
+}
+
+export function join_array(read parts: arrays.Array<strs.String>, read separator: string): strs.String {
+    let out = strs.String.new();
+    let items = parts.slice();
+    let i: usize = 0;
+    while (i < items.len()) {
+        if (i > 0) { out.push_str(strs.string_view(separator)); }
+        out.push_str(items[i].as_slice());
+        i = i + 1;
+    }
+    return out;
+}
+
+export function join_literals(read parts: [string], read separator: string): strs.String {
+    let out = strs.String.new();
+    let first = true;
+    for part of parts {
+        if (!first) { out.push_str(strs.string_view(separator)); }
+        out.push_str(strs.string_view(part));
+        first = false;
+    }
+    return out;
+}
+
+export function join = overload { join_array, join_literals };
+
+export function split_whitespace_slice(read s: strs.StringSlice): arrays.Array<strs.String> {
+    let parts = arrays.Array<strs.String>.new();
+    let start: usize = 0;
+    let at: usize = 0;
+    while (at < s.len()) {
+        let c = decode_valid(slice_base(s), at);
+        if (is_whitespace(c.value)) {
+            if (start < at) { parts.push(span_view(s, start, at).to_string()); }
+            start = at + c.offset;
+        }
+        at = at + c.offset;
+    }
+    if (start < at) { parts.push(span_view(s, start, at).to_string()); }
+    return parts;
+}
+
+export function lines_slice(read s: strs.StringSlice): arrays.Array<strs.String> {
+    let parts = arrays.Array<strs.String>.new();
+    let start: usize = 0;
+    while (start < s.len()) {
+        let pos = try locate(s, strs.string_view("\n"), start, 0) else {
+            parts.push(span_view(s, start, s.len()).to_string());
+            break;
+        };
+        let end = pos;
+        if (end > start && byte_at(slice_base(s), end - 1) == 13) { end = end - 1; }
+        parts.push(span_view(s, start, end).to_string());
+        start = pos + 1;
+    }
+    return parts;
+}
+
+internal function trimmed(read s: strs.StringSlice, left: bool, right: bool): read strs.StringSlice {
+    let start: usize = 0;
+    let end: usize = 0;
+    let at: usize = 0;
+    while (at < s.len()) {
+        let c = decode_valid(slice_base(s), at);
+        if (is_whitespace(c.value)) {
+            if (left && start == at) { start = at + c.offset; }
+        } else {
+            if (!right) { break; }
+            end = at + c.offset;
+        }
+        at = at + c.offset;
+    }
+    if (!right || start > end) { end = s.len(); }
+    return span_view(s, start, end);
+}
+
+export function trim_slice(read s: strs.StringSlice): strs.String {
+    return trimmed(s, true, true).to_string();
+}
+
+export function trim_start_slice(read s: strs.StringSlice): strs.String {
+    return trimmed(s, true, false).to_string();
+}
+
+export function trim_end_slice(read s: strs.StringSlice): strs.String {
+    return trimmed(s, false, true).to_string();
+}
+
+export function repeat_slice(read s: strs.StringSlice, times: usize): strs.String {
+    if (s.is_empty() || times == 0) { return strs.String.new(); }
+    let out = strs.String.with_capacity(s.len() * times);
+    let i: usize = 0;
+    while (i < times) {
+        out.push_str(s);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Reverse whole extended grapheme clusters, retaining their original bytes.
+export trusted function reverse_slice(read s: strs.StringSlice): strs.String {
+    let out = strs.String.with_capacity(s.len());
+    let starts = arrays.Array<usize>.new();
+    let end: usize = 0;
+    while (end < s.len()) {
+        starts.push(end);
+        end = tn_uxt_next_grapheme(slice_base(s), s.len(), end);
+    }
+    while (end > 0) {
+        let start = try starts.pop() else { break; };
+        out.push_str(span_view(s, start, end));
+        end = start;
+    }
+    return out;
+}
+
+internal function padded(read s: strs.StringSlice, width: usize, fill: char, left: bool): strs.String {
+    let size = grapheme_count_slice(s);
+    let out = strs.String.with_capacity(s.len());
+    if (!left) { out.push_str(s); }
+    while (size < width) {
+        push_char(write out, fill);
+        size = size + 1;
+    }
+    if (left) { out.push_str(s); }
+    return out;
+}
+
+export function pad_start_slice(read s: strs.StringSlice, width: usize, fill: char): strs.String {
+    return padded(s, width, fill, true);
+}
+
+export function pad_end_slice(read s: strs.StringSlice, width: usize, fill: char): strs.String {
+    return padded(s, width, fill, false);
+}
+
+@effect_ceiling("none")
+extern(native) function tn_uc_full_case(read cp: i64, read mode: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_uc_case_flags(read cp: i64): i64;
+
+internal function followed_by_cased(read s: strs.StringSlice, at: usize): bool {
+    let pos = at;
+    while (pos < s.len()) {
+        let c = decode_valid(slice_base(s), pos);
+        let flags = tn_uc_case_flags(code(c.value));
+        if ((flags & 2) == 0) { return (flags & 1) != 0; }
+        pos = pos + c.offset;
+    }
+    return false;
+}
+
+// The modes follow tn_uc_map: upper, lower, title, fold. Capitalization
+// titlecases the first scalar and preserves the rest of the input.
+internal function map_text(read s: strs.StringSlice, mode: i64): strs.String {
+    let out = strs.String.with_capacity(s.len());
+    let at: usize = 0;
+    let preceded = false;
+    while (at < s.len()) {
+        let one = decode_valid(slice_base(s), at);
+        let c = one.value;
+        at = at + one.offset;
+        if (is_ascii(c)) {
+            if (mode == 0 || mode == 2) { push_char(write out, ascii_to_upper(c)); }
+            else { push_char(write out, ascii_to_lower(c)); }
+        } else if (mode == 1 && scalar(c) == 0x3A3 && preceded && !followed_by_cased(s, at)) {
+            push_char(write out, char_of(0x3C2));
+        } else {
+            let packed = tn_uc_full_case(code(c), mode);
+            while (packed > 0) {
+                push_char(write out, char_of(wrapping_cast<u32>(packed & 0x1FFFFF)));
+                packed = packed >> 21;
+            }
+        }
+        if (mode == 2) {
+            out.push_str(span_view(s, at, s.len()));
+            break;
+        }
+        if (mode == 1) {
+            let flags = tn_uc_case_flags(code(c));
+            if ((flags & 2) == 0) { preceded = (flags & 1) != 0; }
+        }
+    }
+    return out;
+}
+
+export function to_uppercase_slice(read s: strs.StringSlice): strs.String {
+    return map_text(s, 0);
+}
+
+export function to_lowercase_slice(read s: strs.StringSlice): strs.String {
+    return map_text(s, 1);
+}
+
+export function capitalize_slice(read s: strs.StringSlice): strs.String {
+    return map_text(s, 2);
+}
+
+export function casefold_slice(read s: strs.StringSlice): strs.String {
+    return map_text(s, 3);
+}
+
+export function equals_ignore_case_slice(read s: strs.StringSlice, read key: strs.StringSlice): bool {
+    if (s.equals(key)) { return true; }
+    let a = casefold_slice(s);
+    let b = casefold_slice(key);
+    return a.equals(b);
+}
+
+internal function nonspacing_diacritic(read c: char): bool {
+    match (general_category(c)) {
+        .Mn => { return (tn_uc_case_flags(code(c)) & 4) != 0; },
+        _ => { return false; },
+    }
+}
+
+// Only remove nonspacing diacritics, preserving e.g. emoji variation selectors.
+export function remove_accents_slice(read s: strs.StringSlice): strs.String {
+    let decomposed = normalize_slice(s, .NFD);
+    let clean = strs.String.with_capacity(decomposed.len());
+    for c of chars_slice(decomposed.as_slice()) {
+        if (nonspacing_diacritic(c)) { continue; }
+        push_char(write clean, c);
+    }
+    return normalize_slice(clean.as_slice(), .NFC);
+}
+
+// American Soundex. H and W do not separate equal consonant codes.
+internal function sound_code(c: char): u32 {
+    match (c) {
+        'B' | 'F' | 'P' | 'V' => { return 1; },
+        'C' | 'G' | 'J' | 'K' | 'Q' | 'S' | 'X' | 'Z' => { return 2; },
+        'D' | 'T' => { return 3; },
+        'L' => { return 4; },
+        'M' | 'N' => { return 5; },
+        'R' => { return 6; },
+        _ => { return 0; },
+    }
+}
+
+export function soundex_slice(read s: strs.StringSlice): strs.String {
+    let plain = remove_accents_slice(s);
+    let out = strs.String.with_capacity(4);
+    let previous: u32 = 0;
+    for ch of chars_slice(plain.as_slice()) {
+        if (!is_ascii_alphabetic(ch)) { continue; }
+        let c = ascii_to_upper(ch);
+        let digit = sound_code(c);
+        if (out.len() == 0) { push_char(write out, c); }
+        else if (c == 'H' || c == 'W') { continue; }
+        else if (digit != 0 && digit != previous) { push_char(write out, char_of(48 + digit)); }
+        if (out.len() == 4) { break; }
+        previous = digit;
+    }
+    while (out.len() > 0 && out.len() < 4) { push_char(write out, '0'); }
+    return out;
+}
+
+
+export function index_of_string(read s: string, read key: string): usize? {
+    return index_of_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function index_of = overload { index_of_string, index_of_slice };
+export function find = overload { index_of_string, index_of_slice };
+
+export function last_index_of_string(read s: string, read key: string): usize? {
+    return last_index_of_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function last_index_of = overload { last_index_of_string, last_index_of_slice };
+
+export function contains_string(read s: string, read key: string): bool {
+    return contains_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function contains = overload { contains_string, contains_slice };
+
+export function starts_with_string(read s: string, read key: string): bool {
+    return starts_with_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function starts_with = overload { starts_with_string, starts_with_slice };
+
+export function ends_with_string(read s: string, read key: string): bool {
+    return ends_with_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function ends_with = overload { ends_with_string, ends_with_slice };
+
+export function equals_string(read s: string, read key: string): bool {
+    return equals_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function equals = overload { equals_string, equals_slice };
+
+export function substring_string(read s: string, start: usize, end: usize): strs.String? {
+    return substring_slice(strs.string_view(s), start, end);
+}
+
+export function substring = overload { substring_string, substring_slice };
+
+export function strip_prefix_string(read s: string, read key: string): strs.String? {
+    return strip_prefix_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function strip_prefix = overload { strip_prefix_string, strip_prefix_slice };
+
+export function strip_suffix_string(read s: string, read key: string): strs.String? {
+    return strip_suffix_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function strip_suffix = overload { strip_suffix_string, strip_suffix_slice };
+
+export function find_all_string(read s: string, read key: string): arrays.Array<usize> {
+    return find_all_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function find_all = overload { find_all_string, find_all_slice };
+
+export function count_matches_string(read s: string, read key: string): usize {
+    return count_matches_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function count_matches = overload { count_matches_string, count_matches_slice };
+
+export function replace_string(read s: string, read key: string, read value: string): strs.String {
+    return replace_slice(strs.string_view(s), strs.string_view(key), strs.string_view(value));
+}
+
+export function replace = overload { replace_string, replace_slice };
+
+export function replace_all_string(read s: string, read key: string, read value: string): strs.String {
+    return replace_all_slice(strs.string_view(s), strs.string_view(key), strs.string_view(value));
+}
+
+export function replace_all = overload { replace_all_string, replace_all_slice };
+
+export function split_once_string(read s: string, read key: string): TextPair? {
+    return split_once_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function split_once = overload { split_once_string, split_once_slice };
+
+export function split_string(read s: string, read key: string): arrays.Array<strs.String> {
+    return split_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function split = overload { split_string, split_slice };
+
+export function split_whitespace_string(read s: string): arrays.Array<strs.String> {
+    return split_whitespace_slice(strs.string_view(s));
+}
+
+export function split_whitespace = overload { split_whitespace_string, split_whitespace_slice };
+
+export function lines_string(read s: string): arrays.Array<strs.String> {
+    return lines_slice(strs.string_view(s));
+}
+
+export function lines = overload { lines_string, lines_slice };
+
+export function trim_string(read s: string): strs.String {
+    return trim_slice(strs.string_view(s));
+}
+
+export function trim = overload { trim_string, trim_slice };
+
+export function trim_start_string(read s: string): strs.String {
+    return trim_start_slice(strs.string_view(s));
+}
+
+export function trim_start = overload { trim_start_string, trim_start_slice };
+
+export function trim_end_string(read s: string): strs.String {
+    return trim_end_slice(strs.string_view(s));
+}
+
+export function trim_end = overload { trim_end_string, trim_end_slice };
+
+export function repeat_string(read s: string, times: usize): strs.String {
+    return repeat_slice(strs.string_view(s), times);
+}
+
+export function repeat = overload { repeat_string, repeat_slice };
+
+export function reverse_string(read s: string): strs.String {
+    return reverse_slice(strs.string_view(s));
+}
+
+export function reverse = overload { reverse_string, reverse_slice };
+
+export function pad_start_string(read s: string, width: usize, fill: char): strs.String {
+    return pad_start_slice(strs.string_view(s), width, fill);
+}
+
+export function pad_start_space(read s: string, width: usize): strs.String {
+    return pad_start_string(s, width, ' ');
+}
+
+export function pad_start_space_slice(read s: strs.StringSlice, width: usize): strs.String {
+    return pad_start_slice(s, width, ' ');
+}
+
+export function pad_start = overload { pad_start_space, pad_start_space_slice, pad_start_string, pad_start_slice };
+
+export function pad_end_string(read s: string, width: usize, fill: char): strs.String {
+    return pad_end_slice(strs.string_view(s), width, fill);
+}
+
+export function pad_end_space(read s: string, width: usize): strs.String {
+    return pad_end_string(s, width, ' ');
+}
+
+export function pad_end_space_slice(read s: strs.StringSlice, width: usize): strs.String {
+    return pad_end_slice(s, width, ' ');
+}
+
+export function pad_end = overload { pad_end_space, pad_end_space_slice, pad_end_string, pad_end_slice };
+
+export function to_uppercase_string(read s: string): strs.String {
+    return to_uppercase_slice(strs.string_view(s));
+}
+
+export function to_uppercase = overload { to_uppercase_string, to_uppercase_slice };
+
+export function to_lowercase_string(read s: string): strs.String {
+    return to_lowercase_slice(strs.string_view(s));
+}
+
+export function to_lowercase = overload { to_lowercase_string, to_lowercase_slice };
+
+export function capitalize_string(read s: string): strs.String {
+    return capitalize_slice(strs.string_view(s));
+}
+
+export function capitalize = overload { capitalize_string, capitalize_slice };
+
+export function casefold_string(read s: string): strs.String {
+    return casefold_slice(strs.string_view(s));
+}
+
+export function casefold = overload { casefold_string, casefold_slice };
+
+export function equals_ignore_case_string(read s: string, read key: string): bool {
+    return equals_ignore_case_slice(strs.string_view(s), strs.string_view(key));
+}
+
+export function equals_ignore_case = overload { equals_ignore_case_string, equals_ignore_case_slice };
+
+export function remove_accents_string(read s: string): strs.String {
+    return remove_accents_slice(strs.string_view(s));
+}
+
+export function remove_accents = overload { remove_accents_string, remove_accents_slice };
+
+export function soundex_string(read s: string): strs.String {
+    return soundex_slice(strs.string_view(s));
+}
+
+export function soundex = overload { soundex_string, soundex_slice };
+
+export extension StringText for strs.String {
+    function similarity(read self, read other: string): f64 {
+        return similarity_slices(self.as_slice(), strs.string_view(other));
+    }
+    function find(read self, read key: string): usize? {
+        return index_of_slice(self.as_slice(), strs.string_view(key));
+    }
+    function index_of(read self, read key: string): usize? {
+        return index_of_slice(self.as_slice(), strs.string_view(key));
+    }
+    function last_index_of(read self, read key: string): usize? {
+        return last_index_of_slice(self.as_slice(), strs.string_view(key));
+    }
+    function contains(read self, read key: string): bool {
+        return contains_slice(self.as_slice(), strs.string_view(key));
+    }
+    function starts_with(read self, read key: string): bool {
+        return starts_with_slice(self.as_slice(), strs.string_view(key));
+    }
+    function ends_with(read self, read key: string): bool {
+        return ends_with_slice(self.as_slice(), strs.string_view(key));
+    }
+    function substring(read self, start: usize, end: usize): strs.String? {
+        return substring_slice(self.as_slice(), start, end);
+    }
+    function strip_prefix(read self, read key: string): strs.String? {
+        return strip_prefix_slice(self.as_slice(), strs.string_view(key));
+    }
+    function strip_suffix(read self, read key: string): strs.String? {
+        return strip_suffix_slice(self.as_slice(), strs.string_view(key));
+    }
+    function find_all(read self, read key: string): arrays.Array<usize> {
+        return find_all_slice(self.as_slice(), strs.string_view(key));
+    }
+    function count_matches(read self, read key: string): usize {
+        return count_matches_slice(self.as_slice(), strs.string_view(key));
+    }
+    function replace(read self, read key: string, read value: string): strs.String {
+        return replace_slice(self.as_slice(), strs.string_view(key), strs.string_view(value));
+    }
+    function replace_all(read self, read key: string, read value: string): strs.String {
+        return replace_all_slice(self.as_slice(), strs.string_view(key), strs.string_view(value));
+    }
+    function split_once(read self, read key: string): TextPair? {
+        return split_once_slice(self.as_slice(), strs.string_view(key));
+    }
+    function split(read self, read key: string): arrays.Array<strs.String> {
+        return split_slice(self.as_slice(), strs.string_view(key));
+    }
+    function split_whitespace(read self): arrays.Array<strs.String> {
+        return split_whitespace_slice(self.as_slice());
+    }
+    function lines(read self): arrays.Array<strs.String> {
+        return lines_slice(self.as_slice());
+    }
+    function trim(read self): strs.String {
+        return trim_slice(self.as_slice());
+    }
+    function trim_start(read self): strs.String {
+        return trim_start_slice(self.as_slice());
+    }
+    function trim_end(read self): strs.String {
+        return trim_end_slice(self.as_slice());
+    }
+    function repeat(read self, times: usize): strs.String {
+        return repeat_slice(self.as_slice(), times);
+    }
+    function reverse(read self): strs.String {
+        return reverse_slice(self.as_slice());
+    }
+    function pad_start(read self, width: usize, fill: char): strs.String {
+        return pad_start_slice(self.as_slice(), width, fill);
+    }
+    function pad_end(read self, width: usize, fill: char): strs.String {
+        return pad_end_slice(self.as_slice(), width, fill);
+    }
+    function to_uppercase(read self): strs.String {
+        return to_uppercase_slice(self.as_slice());
+    }
+    function to_lowercase(read self): strs.String {
+        return to_lowercase_slice(self.as_slice());
+    }
+    function capitalize(read self): strs.String {
+        return capitalize_slice(self.as_slice());
+    }
+    function casefold(read self): strs.String {
+        return casefold_slice(self.as_slice());
+    }
+    function equals_ignore_case(read self, read key: string): bool {
+        return equals_ignore_case_slice(self.as_slice(), strs.string_view(key));
+    }
+    function remove_accents(read self): strs.String {
+        return remove_accents_slice(self.as_slice());
+    }
+    function soundex(read self): strs.String {
+        return soundex_slice(self.as_slice());
+    }
+}
+
+export extension SliceText for strs.StringSlice {
+    function similarity(read self, read other: string): f64 {
+        return similarity_slices(self, strs.string_view(other));
+    }
+    function find(read self, read key: string): usize? {
+        return index_of_slice(self, strs.string_view(key));
+    }
+    function index_of(read self, read key: string): usize? {
+        return index_of_slice(self, strs.string_view(key));
+    }
+    function last_index_of(read self, read key: string): usize? {
+        return last_index_of_slice(self, strs.string_view(key));
+    }
+    function contains(read self, read key: string): bool {
+        return contains_slice(self, strs.string_view(key));
+    }
+    function starts_with(read self, read key: string): bool {
+        return starts_with_slice(self, strs.string_view(key));
+    }
+    function ends_with(read self, read key: string): bool {
+        return ends_with_slice(self, strs.string_view(key));
+    }
+    function substring(read self, start: usize, end: usize): strs.String? {
+        return substring_slice(self, start, end);
+    }
+    function strip_prefix(read self, read key: string): strs.String? {
+        return strip_prefix_slice(self, strs.string_view(key));
+    }
+    function strip_suffix(read self, read key: string): strs.String? {
+        return strip_suffix_slice(self, strs.string_view(key));
+    }
+    function find_all(read self, read key: string): arrays.Array<usize> {
+        return find_all_slice(self, strs.string_view(key));
+    }
+    function count_matches(read self, read key: string): usize {
+        return count_matches_slice(self, strs.string_view(key));
+    }
+    function replace(read self, read key: string, read value: string): strs.String {
+        return replace_slice(self, strs.string_view(key), strs.string_view(value));
+    }
+    function replace_all(read self, read key: string, read value: string): strs.String {
+        return replace_all_slice(self, strs.string_view(key), strs.string_view(value));
+    }
+    function split_once(read self, read key: string): TextPair? {
+        return split_once_slice(self, strs.string_view(key));
+    }
+    function split(read self, read key: string): arrays.Array<strs.String> {
+        return split_slice(self, strs.string_view(key));
+    }
+    function split_whitespace(read self): arrays.Array<strs.String> {
+        return split_whitespace_slice(self);
+    }
+    function lines(read self): arrays.Array<strs.String> {
+        return lines_slice(self);
+    }
+    function trim(read self): strs.String {
+        return trim_slice(self);
+    }
+    function trim_start(read self): strs.String {
+        return trim_start_slice(self);
+    }
+    function trim_end(read self): strs.String {
+        return trim_end_slice(self);
+    }
+    function repeat(read self, times: usize): strs.String {
+        return repeat_slice(self, times);
+    }
+    function reverse(read self): strs.String {
+        return reverse_slice(self);
+    }
+    function pad_start(read self, width: usize, fill: char): strs.String {
+        return pad_start_slice(self, width, fill);
+    }
+    function pad_end(read self, width: usize, fill: char): strs.String {
+        return pad_end_slice(self, width, fill);
+    }
+    function to_uppercase(read self): strs.String {
+        return to_uppercase_slice(self);
+    }
+    function to_lowercase(read self): strs.String {
+        return to_lowercase_slice(self);
+    }
+    function capitalize(read self): strs.String {
+        return capitalize_slice(self);
+    }
+    function casefold(read self): strs.String {
+        return casefold_slice(self);
+    }
+    function equals_ignore_case(read self, read key: string): bool {
+        return equals_ignore_case_slice(self, strs.string_view(key));
+    }
+    function remove_accents(read self): strs.String {
+        return remove_accents_slice(self);
+    }
+    function soundex(read self): strs.String {
+        return soundex_slice(self);
+    }
+}

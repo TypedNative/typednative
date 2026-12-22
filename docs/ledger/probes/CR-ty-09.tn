@@ -1,0 +1,21 @@
+// CR-ty-09 (crate-review ty P2) — CLOSED 2026-10-17:
+// `TypeProperties::fixed_address` was set from the type's own declaration
+// attribute only (`meta.rs:548-553`), while `const_::fixed_address_of` and
+// `derive_relocation_inner` are transitive. A struct that contains a
+// `@fixed_address` field therefore reported `FixedAddress = false` while
+// `Movable = false` (relocation, transitive) for the same declaration. While the
+// gap was OPEN both lines printed `false`; the properties now use the transitive
+// walk, so the first line prints `true`.
+@fixed_address
+struct FixedThing {
+    v: i32,
+}
+
+struct Holder {
+    f: FixedThing,
+}
+
+function main(): void {
+    print(Holder.FixedAddress);
+    print(Holder.Movable);
+}

@@ -1,0 +1,11 @@
+//@ run-pass
+import alloc.array;
+
+function forward<T>(write a: array.Array<T>, read fill: T): void where T.Copyable {
+    a.resize(2, fill);
+}
+
+function main(): void {
+    let write a = array.Array<i32>.new();
+    forward<i32>(a, 7);
+}

@@ -1,0 +1,26 @@
+//@ run-pass
+// BOUND-INT-LITERAL-UNCHECKED: a literal whose default type (`i32`) implements the bound is
+// accepted, and a literal unified with a wider type by a later use is checked as that type.
+interface Named {
+    function name(read self): i32;
+}
+
+i32 implements Named {
+    function name(read self): i32 { return 5; }
+}
+
+i64 implements Named {
+    function name(read self): i32 { return 6; }
+}
+
+function free<P: Named>(read p: P): i32 {
+    return p.name();
+}
+
+function main() {
+    print(free(7));
+    let x = 7;
+    let y: i64 = x;
+    print(free(x));
+    print(y);
+}

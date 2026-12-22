@@ -1,0 +1,74 @@
+// Check-only probes, extracted separately by the D8 review. Never execute.
+// D8-copy: function probe(read key: crypto.Key): crypto.Key { return key; }
+// D8-json: function probe(read key: crypto.Key): void { let data = json.encode<crypto.Key>(key); }
+// D8-control: function probe(move key: crypto.Key): crypto.Key { let data = json.encode<i32>(42); return key; }
+import std.crypto;
+import alloc.array;
+import core.result;
+
+extern(native) function tn_crypto_live_keys(): u32;
+
+trusted function live(): u32 { return tn_crypto_live_keys(); }
+
+function rejected(read key: crypto.Key, read msg: crypto.SealedMessage, read aad: Slice<u8>): bool {
+    match (key.decrypt(msg, aad)) {
+        Ok(_) => { return false; },
+        Err(e) => { match (e) { .AuthenticationFailed => { return true; }, _ => { return false; }, } },
+    }
+}
+
+function exercise(move key: crypto.Key): i32 {
+    let abc: [u8; 3] = [97, 98, 99];
+    let aad: [u8; 2] = [4, 5];
+    let msg = try key.encrypt(abc[..], aad[..]) else { return 2; };
+    if (msg.bytes.len() != 32 || msg.bytes.slice()[0] != 1) { return 3; }
+    if (msg.bytes.slice()[11] != 0 || msg.bytes.slice()[12] != 1) { return 23; }
+    let plain = try key.decrypt(msg, aad[..]) else { return 4; };
+    if (plain.len() != 3 || plain.slice()[0] != 97 || plain.slice()[1] != 98 || plain.slice()[2] != 99) { return 5; }
+    if (!rejected(key, msg, abc[..])) { return 6; }
+    let other = try crypto.Key.generate() else { return 7; };
+    if (live() != 2 || !rejected(other, msg, aad[..])) { return 8; }
+    let empty = try key.encrypt(abc[0..0], aad[0..0]) else { return 9; };
+    if (empty.bytes.len() != 29 || empty.bytes.slice()[12] == msg.bytes.slice()[12]) { return 10; }
+    let decoded = try key.decrypt(empty, aad[0..0]) else { return 11; };
+    if (decoded.len() != 0) { return 12; }
+    let bytes = array.Array<u8>.new();
+    for i of 0..31 { bytes.push(msg.bytes.slice()[i]); }
+    if (msg.bytes.slice()[31] == 0) { bytes.push(1); } else { bytes.push(0); }
+    let bad = crypto.SealedMessage(bytes);
+    if (!rejected(key, bad, aad[..])) { return 13; }
+    return 0;
+}
+
+function early(move key: crypto.Key): i32 {
+    let malformed = crypto.SealedMessage(array.Array<u8>.new());
+    let aad: [u8; 1] = [0];
+    match (key.decrypt(malformed, aad[..])) {
+        Ok(_) => { return 24; },
+        Err(e) => { match (e) {
+            .InvalidInput => { if (live() == 1) { return 0; } },
+            _ => { return 25; },
+        } },
+    }
+    return 14;
+}
+
+function main(): i32 {
+    let zero: [u8; 32] = [0; 32];
+    let one: [u8; 32] = [1; 32];
+    if (!crypto.equal_32(zero[..], zero[..]) || crypto.equal_32(zero[..], one[..])) { return 15; }
+    let lengths: [u8; 33] = [0; 33];
+    if (crypto.equal_32(lengths[0..31], zero[..]) || crypto.equal_32(zero[..], lengths[..])) { return 19; }
+    if (crypto.equal_32(zero[..], lengths[0..31]) || crypto.equal_32(lengths[..], zero[..])) { return 20; }
+    let key = try crypto.Key.generate() else { return 1; };
+    // Reserve IV 0 before moving the owner. The next seal must use IV 1.
+    let first = try key.encrypt(zero[0..0], zero[0..0]) else { return 21; };
+    if (first.bytes.slice()[12] != 0) { return 22; }
+    let result = exercise(key);
+    if (result != 0) { return result; }
+    if (live() != 0) { return 16; }
+    let second = try crypto.Key.generate() else { return 17; };
+    if (early(second) != 0 || live() != 0) { return 18; }
+    print("ok");
+    return 0;
+}

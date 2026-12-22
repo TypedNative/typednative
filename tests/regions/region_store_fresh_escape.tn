@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E2101
+// RC-06 / A21-02: a fresh allocation inside `region {}` (here the value `make`
+// returns) is stored into an outer place, so it would dangle after the region
+// exits. Phase 21 §5.5 rejects the escape. (S17: the value is a
+// destructor-carrying struct; a `string` is allocator-owned and copies, which
+// `region_store_string_copy_ok.tn` shows.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function make(): Name {
+    return Name("hello");
+}
+
+function main(): i32 {
+    let outer = Name("x");
+    region {
+        outer = make();
+    }
+    print(outer.text);
+    return 0;
+}

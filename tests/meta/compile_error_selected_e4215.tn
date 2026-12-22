@@ -1,0 +1,14 @@
+//@ compile-fail
+// Phase 42 rev 25: `compile_error` in a selected `when` arm is E4215, reported per instantiation.
+function first<T>(read x: T): void {
+    when (T.Size > 4) {
+        compile_error("a value this large has no first byte"); //~ ERROR E4215
+    } else {
+        print(1);
+    }
+}
+
+function main(): void {
+    first<i32>(1);
+    first<i64>(2);
+}

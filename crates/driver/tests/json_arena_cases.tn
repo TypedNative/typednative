@@ -1,0 +1,82 @@
+import alloc.allocator as allocator;
+import alloc.array as arrays;
+import alloc.scratch as scratch;
+import alloc.string as strings;
+import alloc.unique as unique;
+import core.mem;
+import std.json as json;
+
+struct Record {
+    values: arrays.Array<strings.String>,
+}
+
+function parse_strings(source: string, write alloc: allocator.Allocator): Result<unique.UniquePtr<Record>, json.JsonError> {
+    let reader = json.token_reader(source);
+    try json.expect_token(write reader, 91, json.JsonErrorKind.ExpectedValue) else (let e) { return Err(e); };
+    let values = try fill_strings(
+        arrays.with_allocator_capacity<strings.String>(write alloc, 1), write reader, write alloc,
+    ) else (let e) { return Err(e); };
+    try json.finish_tokens(write reader) else (let e) { return Err(e); };
+    return Ok(unique.UniquePtr<Record>.with_allocator(write alloc, Record(values)));
+}
+
+function fill_strings(move values: arrays.Array<strings.String>, write reader: json.TokenReader, write alloc: allocator.Allocator): Result<arrays.Array<strings.String>, json.JsonError> {
+    while (true) {
+        let token = try json.next_token(write reader) else (let e) { return Err(e); };
+        let text = try json.token_string_with_allocator(reader, token, write alloc) else (let e) { return Err(e); };
+        values.push(text);
+        let more = try json.token_container_more(write reader, 93) else (let e) { return Err(e); };
+        if (!more) { break; }
+    }
+    return Ok(values);
+}
+
+function main(): i32 {
+    let arena = scratch.ArenaAllocator.new(128);
+    let first: strings.String = "plain";
+    let second: strings.String = "prefix\t🚀suffix";
+
+    for i of 0..5 {
+        {
+            let record = try parse_strings("[\"plain\",\"prefix\\t\\uD83D\\uDE80suffix\",\"\"]", write arena) else { return 1; };
+            let parts = record.deref().values.slice();
+            if (parts.len() != 3 || !parts[0].equals(first) || !parts[1].equals(second) || !parts[2].is_empty()) {
+                return 2;
+            }
+            if (arena.live_allocations() != 4 || arena.reset(arena.reserved())) { return 3; }
+        }
+        if (arena.live_allocations() != 0) { return 4; }
+        let retained = arena.reserved();
+        // Failure after one String and one Array have been allocated must drop both.
+        match (parse_strings("[\"partial\",false]", write arena)) {
+            Ok(_) => { return 5; },
+            Err(e) => {
+                if (e.offset != 11) { return 6; }
+            },
+        }
+        if (arena.live_allocations() != 0 || !arena.reset(retained)
+            || arena.used() != 0 || arena.reserved() != retained) { return 7; }
+    }
+
+    let allocs = core.mem.alloc_count();
+    {
+        let reader = json.token_reader("\"plain\"");
+        let token = try json.next_token(write reader) else { return 8; };
+        let text = try json.token_string_with_allocator(reader, token, write arena) else { return 9; };
+        if (!text.equals(first)) { return 10; }
+    }
+    if (core.mem.alloc_count() != allocs || arena.live_allocations() != 0) { return 11; }
+
+    let allocs = core.mem.alloc_count();
+    {
+        let reader = json.token_reader("[\"prefix\\t\\uD83D\\uDE80suffix\"]");
+        try json.expect_token(write reader, 91, json.JsonErrorKind.ExpectedValue) else { return 12; };
+        let values = try fill_strings(
+            arrays.with_allocator_capacity<strings.String>(write arena, 1), write reader, write arena,
+        ) else { return 13; };
+        if (values.len() != 1 || !values.slice()[0].equals(second)) { return 14; }
+        try json.finish_tokens(write reader) else { return 15; };
+    }
+    if (core.mem.alloc_count() != allocs || arena.live_allocations() != 0) { return 16; }
+    return 0;
+}

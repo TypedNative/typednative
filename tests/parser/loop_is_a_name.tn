@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 01 rev 20: `loop` is no longer a keyword, so it names a binding and a field
+// like any other word; `while (true)` is the infinite loop.
+struct S {
+    loop: i32,
+}
+
+function main(): void {
+    let loop = 3;
+    println(loop);
+    println(S(4).loop);
+}

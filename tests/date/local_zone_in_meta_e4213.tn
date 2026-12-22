@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 58 section 2.7 item 2: the process's zone is a run-time observation, never a compile-time constant.
+import std.date as dt;
+
+meta function zone_length(): i64 {
+    return wrapping_cast<i64>(dt.local_zone().id);
+}
+
+const AT_BUILD: i64 = zone_length(); //~ ERROR E4213
+
+function main(): void {
+    print(AT_BUILD);
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 (array of views, condition 7 (a)): writing an element's owner while an array holds a view of it is E1101. The array carries the owner (its carried roots), so the owner write is under a live view.
+// Phase 54 rev 9 (array of views, condition 7 (a)): an array holds a view of `inner`; writing
+// `inner` while the array is live and then reading through the array is a conflict: the array's
+// carried roots include `inner`, so the owner is written under a live view (E1101).
+function main(): void {
+    let __owner_inner: [u8] = [1, 2]; let write inner: Slice<u8> = __owner_inner;
+    let __owner_grid: [Slice<u8>] = [inner[0..2]]; let write grid: Slice<Slice<u8>> = __owner_grid; //~ ERROR E1101
+    inner[0] = 7;
+    print(grid[0][0]);
+}

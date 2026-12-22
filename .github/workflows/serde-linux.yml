@@ -1,0 +1,56 @@
+name: Linux typed JSON and TOML
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/serde-linux.yml"
+      - "crates/parser/src/pat_ty.rs"
+      - "crates/parser/src/serde.rs"
+      - "crates/parser/src/serde/**"
+      - "crates/resolve/src/stdlib.rs"
+      - "crates/resolve/src/std_date.tn"
+      - "crates/resolve/src/std_json.tn"
+      - "crates/resolve/src/std_toml.tn"
+      - "crates/codegen-llvm/src/types.rs"
+      - "crates/runtime-c/src/lib.rs"
+      - "crates/runtime-c/src/format_float.c"
+      - "crates/runtime-c/src/json_scan.c"
+      - "crates/runtime-c/src/toml_bridge.c"
+      - "crates/driver/tests/typed_serde.rs"
+      - "crates/driver/tests/*serde*.tn"
+      - "crates/driver/tests/json*cases.tn"
+      - "crates/driver/tests/toml_cases.tn"
+      - "crates/parser/src/item.rs"
+      - "crates/ast/src/node.rs"
+      - "crates/driver/tests/serde_modules/**"
+      - "crates/driver/tests/flatten_model.tn"
+      - "crates/driver/tests/const_interface_abi.tn"
+      - "third_party/tomlc17/**"
+      - "scripts/linux_matrix.py"
+      - "scripts/test_serde_linux.py"
+      - "scripts/serde_linux/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: serde-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  serde:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the compiler
+        run: cargo build --locked -p driver --bin tn
+      - name: Reject missing interfaces and unsafe predicates
+        run: cargo test --locked -p driver --test typed_serde one_way_derive_rejects_missing_interfaces_and_unsafe_predicates -- --exact
+      - name: Check typed conversions and cleanup in all four LLVM modes
+        run: |
+          python3 scripts/test_serde_linux.py --out "$RUNNER_TEMP/serde"
+          sh "$RUNNER_TEMP/serde/run.sh"

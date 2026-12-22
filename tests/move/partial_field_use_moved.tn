@@ -1,0 +1,24 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E2507
+// Phase 28 §7: use of a moved field. (S17: the field is non-`Copy` because of its
+// destructor - a `string` field is `Copyable` now, so it is not a partial move.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct User {
+    name: Name,
+    age: i32,
+}
+
+function main(): void {
+    let user = User(Name("ada"), 42);
+    let move name = user.name;
+    print(user.name);
+    print(name);
+}

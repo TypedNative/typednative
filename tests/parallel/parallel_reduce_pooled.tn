@@ -1,0 +1,70 @@
+//@ run-pass
+// Phase 47 §5 E / §21 (increment I): a `let reduce` accumulator in a *pooled* `parallel for`
+// gets one cell per participating slot — the storage is a typed cell block in the enclosing
+// frame, the outlined body writes its own slot's cell through the declared combine, and the
+// join folds the cells in slot order into the binding. So the value is the serial one
+// whatever the granted capacity (§6 invariant 6), and the cells are given up at the join
+// (invariant 7). The capacity is the hosted default (this build installs the platform's own
+// threads), so these ranges really do run on more than one slot.
+function main(): void {
+    let write lo: i64 = 0;
+    let write hi: i64 = 1000;
+
+    // A saturating accumulator: each cell saturates on its own and the fold saturates
+    // again, so the total is 7000 in any build mode.
+    let reduce total: i32 = 0 with saturating_add;
+    parallel for i in lo..hi {
+        total += 7;
+    }
+    print(total);
+
+    // The same shape past the accumulator's range: the declared combine saturates where
+    // the written `+` would wrap, which is what a lost combine would get wrong.
+    let reduce capped: i32 = 2147483647 with saturating_add;
+    parallel for i in lo..hi {
+        capped += 1;
+    }
+    print(capped);
+
+    // Terms read through the slot's own view, and the explicit combine form `min`/`max`
+    // need (they have no compound operator).
+    let __owner_items: [i32] = [4, 9, 2, 7]; let write items: Slice<i32> = __owner_items;
+    let write four: i64 = 4;
+    let reduce biggest: i32 = 0 with max;
+    let reduce smallest: i32 = 100 with min;
+    parallel for i in lo..four {
+        biggest = max(biggest, items[i]);
+        smallest = min(smallest, items[i]);
+    }
+    print(biggest);
+    print(smallest);
+
+    // A slot-local takes the same per-slot storage and has no combine, so the view's
+    // lifetime ends at the join (23) and the binding keeps the value it had when the
+    // region opened: four slot views each counted to one, and none of them is written
+    // back. A wrong lowering would leave the shared binding at four.
+    let local seen: i32 = 0;
+    parallel for i in lo..four {
+        seen += 1;
+    }
+    print(seen);
+
+    // A slot-local whose element is conservatively not trivially duplicable
+    // (`needs_drop` is true of every `Slice<T>` today) keeps the serial schedule, where
+    // the region's one view is its own binding. Recorded limitation, not a race.
+    let local scratch = [0, 0, 0, 0];
+    parallel for i in lo..four {
+        scratch[i] = items[i] * 2;
+    }
+    print(scratch[0]);
+
+    // A non-identity initial value: the cells start at the combine@s identity, so the
+    // initial value enters the fold exactly once and the result does not depend on how
+    // many slots participated (invariant 6). Starting the cells from the initial value
+    // instead would observe 5 for every slot and print 7005 plus 5 per extra slot.
+    let reduce seeded: i32 = 5 with saturating_add;
+    parallel for i in lo..hi {
+        seeded += 1;
+    }
+    print(seeded);
+}

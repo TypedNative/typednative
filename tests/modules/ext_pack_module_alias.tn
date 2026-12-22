@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): a module-import alias is still an import of the same
+// target module, so condition 2 holds and the alias qualifies both the type and
+// the receiver (the local name does not change what is activated).
+import std.sync as y;
+
+function main(): void {
+    let write s: y.Semaphore = y.Semaphore.new(1);
+    if (s.try_acquire()) {
+        print("ok");
+    } else {
+        print("err");
+    }
+}

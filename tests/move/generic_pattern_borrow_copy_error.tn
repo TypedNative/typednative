@@ -1,0 +1,12 @@
+//@ run-pass
+// Copy payloads remain usable by value; a surrounding generic type is not a move.
+function forward<E>(move result: Result<usize, E>): Result<usize, E> {
+    match (move result) {
+        Ok(n) => { return Ok(n); },
+        Err(error) => { return Err(error); },
+    }
+}
+function main(): void {
+    let result = forward<u32>(Err(7));
+    println(match (result) { Err(e) => e == 7, else => false, });
+}

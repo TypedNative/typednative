@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E5313
+// Phase 53 section 2.27 (rev 33): an API struct needs at least one field; the error points at the user's struct.
+
+import std.dynlib;
+import std.dynlib.load;
+
+struct Empty { }
+
+trusted function f(): void {
+    match (load<Empty>("lib", "demo.logic", 1)) {
+        Ok(a) => { print(1); },
+        Err(e) => { print(2); },
+    }
+}
+
+function main(): void { f(); }

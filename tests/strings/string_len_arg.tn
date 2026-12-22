@@ -1,0 +1,7 @@
+//@ compile-fail
+// Phase 03 §5.11: `len` takes no argument; the arity code is E3506.
+
+function main(): void {
+    let s: string = "abc";
+    print(s.len(1)); //~ ERROR E3506
+}

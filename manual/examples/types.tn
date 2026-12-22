@@ -1,0 +1,42 @@
+// widening, explicit casts, arrays and slices.
+import alloc.array.Array;
+
+function sum(read s: Slice<i32>): i32 {
+    let total = 0;
+    for v of s { total = total + v; }
+    return total;
+}
+
+function main(): void {
+    // An exact numeric widening is implicit; the result type is the lossless one.
+    let small: i16 = 2;
+    let mid: i32 = 40;
+    let wide: i64 = mid;                      // i32 -> i64
+    print(small + mid);                       // i16 + i32 -> i32: 42
+    print(" ");
+    print(wide);                              // 40
+    print("\n");
+
+    // Narrowing is never implicit: write the policy you mean.
+    let big: i64 = 300;
+    print(try_cast<u8>(big) ?? 0);            // none -> 0 (does not fit)
+    print(" ");
+    print(wrapping_cast<u8>(big));            // modulo 256: 44
+    print(" ");
+    print(saturating_cast<u8>(big));          // clamps: 255
+    print(" ");
+    let seven: i32 = 7;
+    print(round_cast<f32>(seven));            // integer -> float: 7
+    print("\n");
+
+    // Three array forms.
+    let fixed: [i32; 3] = [1, 2, 3];
+    let owned: [i32] = [4, 5, 6];
+    print(sum(fixed[..]));                    // a fixed array becomes a slice explicitly
+    print(" ");
+    print(sum(owned));                        // an owned array coerces at an argument
+    print(" ");
+    let named: Array<i32, 4> = [1, 2, 3, 4];  // alias of [i32; 4], needs the import above
+    print(named.len());
+    print("\n");
+}

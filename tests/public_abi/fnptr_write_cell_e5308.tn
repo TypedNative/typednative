@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 section 2.19 (rev 31): a cell is not an in/out parameter, in a pointer signature as in a public function.
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+@abi("demo.callbacks", major = 1)
+extern(public) function f(read g: extern(public) function(write Pair) -> i32): i32 { return 0; }
+
+function main(): void { }

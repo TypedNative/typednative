@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 I2: an explicitly imported named exported extension activates the
+// `for` protocol hook (`next`), matching receiver-dot activation.
+import for_protocol_owner;
+import for_protocol_owner.Stepper;
+import for_protocol_owner.StepperIter;
+
+function main(): void {
+    let s = Stepper(0);
+    for x of s {
+        print(x);
+    }
+}

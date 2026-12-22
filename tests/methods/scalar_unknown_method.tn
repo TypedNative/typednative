@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0302
+// A03-15: the same missing-method diagnostic for a builtin scalar receiver.
+
+function main(): void {
+    print(5.foo());
+}

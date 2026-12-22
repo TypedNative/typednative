@@ -1,0 +1,26 @@
+//@ run-pass
+// A by-reference receiver/argument must be a *place*. A `write self` method
+// (or a `write` parameter) called on a projected place — `x.field` or
+// `x.a.b` — used to be handed a copy, so the callee wrote into the copy and the
+// field never changed.
+import alloc.array;
+
+struct Inner { data: alloc.array.Array<u8> }
+struct Outer { inner: Inner, count: usize }
+
+trusted function push_into(write a: alloc.array.Array<u8>, v: u8): void {
+    a.push(v);
+}
+
+function main(): void {
+    let write o = Outer(Inner(alloc.array.Array<u8>.new()), 0);
+    o.count = 1;
+    o.inner.data.push(4);
+    push_into(o.inner.data, 5);
+    o.inner.data.push(6);
+    let s = o.inner.data.slice();
+    print(s[0]);
+    print(s[2]);
+    print(o.count);
+    print(o.inner.data.len());
+}

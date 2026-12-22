@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 41: `RawColumn<T>` — typed allocation, bounds-checked access, and a
+// trusted unchecked read.
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+trusted function unchecked_read(col: RawColumn<Position>, index: i64): i32 {
+    return col.get_unchecked(index).x;
+}
+
+function main(): void {
+    let col = Position.allocate(3);
+    print(col.len());
+    print(col.capacity());
+
+    col.set(0, Position(1, 2));
+    col.set(1, Position(3, 4));
+
+    let p = col.get(0);
+    let q = col.get(1);
+    print(p.x);
+    print(p.y);
+    print(q.x);
+    print(q.y);
+
+    print(unchecked_read(col, 1));
+}

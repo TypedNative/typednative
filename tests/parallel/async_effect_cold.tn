@@ -1,0 +1,3 @@
+//@ run-pass
+async function work(): i32 { println(99); return 42; }
+function main(): void { parallel { let t = work(); } println(1); }

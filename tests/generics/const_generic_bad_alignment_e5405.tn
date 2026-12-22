@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5405
+// A54-06 (phase-54 §2.11 / §4): `AlignedPtr<T, N>` requires a power-of-two `N`,
+// so `AlignedPtr<u8, 3>` is **E5405**.
+
+trusted function read_byte(read p: AlignedPtr<u8, 3>): void { }
+
+function main(): void { }

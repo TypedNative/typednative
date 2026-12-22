@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4007
+// A40-07 / P40.4.13: a slice of zero-size elements has no element storage, so
+// both slice-from-parts forms reject it.
+struct Empty {}
+
+trusted function f(): void {
+    let base: usize = 16;
+    let s = Empty.raw_slice_from_parts(base, 2);
+    print(s.len());
+}
+
+function main(): void {}

@@ -1,0 +1,403 @@
+import core.task;
+import std.process.Shutdown;
+import std.process.Pipeline;
+import std.process.PipeBindings;
+import alloc.array;
+import alloc.string as text;
+import std.path;
+import std.fs;
+import std.process;
+import std.env;
+import std.time;
+import core.cancellation;
+import std.process.Command;
+import std.process.PipelineError;
+import std.path.Path;
+import std.time.Duration;
+import std.time.Deadline;
+import core.cancellation.CancelToken;
+
+// Timeout cases require an already started pipeline. Leave room for
+// process creation on busy hosts, well below the 20 s sleep. Pipe-only
+// tests below still exercise 20 ms deadlines.
+function launch_budget(): Duration {
+    return Duration(2000000000);
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    let helper = Path.from_text(args.slice()[1].as_slice());
+    let data = alloc.array.Array<u8>.new();
+    data.resize(262144, 65);
+    let plan = Command.builder_path(helper.as_slice()).arg("duplex")
+        .input(data.slice()).timeout(Duration(5000000000));
+    let passed = CancelToken.new();
+    concurrent { spawn check_async(ctx, helper, data.slice(), passed); }
+    if (!passed.is_cancelled()) { return 50; }
+    let pending = CancelToken.signaled();
+    let verified = CancelToken.new();
+    concurrent {
+        spawn cancel_read(ctx, pending, verified);
+        spawn notify(pending);
+    }
+    if (!verified.is_cancelled()) { return 51; }
+    let cancel = CancelToken.signaled();
+    // A shared stop must complete every capture, retaining each child's
+    // status and buffered output while other captures are being reaped.
+    let markers: [string] = ["tn-ready-0", "tn-ready-1", "tn-ready-2", "tn-ready-3",
+        "tn-ready-4", "tn-ready-5", "tn-ready-6", "tn-ready-7"];
+    let root = try ctx.filesystem.open_root(".") else { return 53; };
+    for name of markers {
+        match (root.metadata(name)) { Err(.NotFound) => {}, _ => { return 54; }, }
+    }
+    let checked = array.Array<CancelToken>.with_capacity(8);
+    for i of 0..8 { checked.push(CancelToken.new()); }
+    concurrent {
+        for i of 0..8 {
+            spawn cancel_capture(ctx, helper, cancel, checked.slice()[i], markers[i]);
+        }
+        spawn cancel_when_ready(ctx, cancel, root, markers);
+    }
+    for done of checked.slice() {
+        if (!done.is_cancelled()) { return 52; }
+    }
+    let reply = try plan.output(ctx.processes) else { return 1; };
+    if (!reply.success() || reply.stdout.len() != 393216 || reply.stderr.len() != 131072) { return 2; }
+    if (reply.stdout.slice()[131072] != 65 || reply.stdout.slice()[0] != 66 || reply.stderr.slice()[0] != 67) { return 3; }
+    let again = try plan.output(ctx.processes) else { return 4; };
+    if (again.stdout.len() != 393216) { return 5; }
+    let chain = Pipeline.new()
+        .command(helper, ["duplex"])
+        .command(helper, ["cat"])
+        .command(helper, ["cat"])
+        .input(data.slice()).timeout(Duration(5000000000));
+    let batch = try chain.output(ctx.processes) else { return 6; };
+    if (!batch.success() || batch.statuses.len() != 3 || batch.stdout.len() != 393216 || batch.stderr.len() != 131072) { return 7; }
+    if (batch.stdout.slice()[393215] != 65 || batch.stderr.slice()[131071] != 67) { return 8; }
+    let pipe = try ctx.processes.pipe() else { return 9; };
+    let reader = try pipe.take_reader() else { return 10; };
+    let writer = try pipe.take_writer() else { return 11; };
+    let cmd = Command.from_path(helper.as_slice());
+    cmd.arg("args");
+    cmd.arg("abc");
+    let ends = PipeBindings.new().stdout(move writer).timeout(Duration(2000000000));
+    let status = try cmd.run_piped(ctx.processes, move ends) else { return 12; };
+    if (!status.success()) { return 13; }
+    let buf = alloc.array.Array<u8>.new();
+    buf.resize(32, 0);
+    let got = try reader.read_until(write buf.slice_mut(), Deadline.after(Duration(1000000000))) else { return 14; };
+    if (got == 0) { return 15; }
+    let eof = try reader.read_until(write buf.slice_mut(), Deadline.after(Duration(1000000000))) else { return 16; };
+    if (eof != 0) { return 17; }
+    let missing = Pipeline.new().command(helper, ["sleep","20"])
+        .command("tn-unknown-program-9071", ["unused"]).command(helper, ["cat"]);
+    match (missing.output(ctx.processes)) {
+        Err(.Spawn(index, _)) => { if (index != 1) { return 18; } },
+        _ => { return 19; },
+    }
+    match (Pipeline.new().output(ctx.processes)) {
+        Err(.Empty) => {}, _ => { return 20; },
+    }
+    let later = Command.from_path(helper.as_slice());
+    later.arg("cat");
+    let two = try Pipeline.new().command(helper, ["exit","7"]).stage(move later)
+        .output(ctx.processes) else { return 21; };
+    if (two.success() || !two.status.success() || two.statuses.len() != 2) { return 22; }
+    let limited = Command.builder_path(helper.as_slice()).arg("duplex").output_limit(1024).stdout_limit(1000000);
+    match (limited.output(ctx.processes)) {
+        Err(.OutputLimitExceeded(part)) => { if (part.stderr.len() != 1024) { return 23; } },
+        _ => { return 24; },
+    }
+    let stopped = CancelToken.new();
+    stopped.cancel();
+    match (Command.builder("tn-unknown-program-9071").cancellation(stopped).output(ctx.processes)) {
+        Err(.Cancelled(part)) => { if (part.statuses.len() != 0 || part.success()) { return 25; } },
+        _ => { return 26; },
+    }
+    let stalled = Pipeline.new().command(helper, ["say-sleep","20"]).command(helper, ["cat"])
+        .input(data.slice()).timeout(Duration(5000000000)).deadline(Deadline.after(launch_budget()));
+    match (stalled.output(ctx.processes)) {
+        Err(.TimedOut(part)) => { if (part.statuses.len() != 2) { return 27; } },
+        _ => { return 28; },
+    }
+    let sleepy = Command.from_path(helper.as_slice());
+    sleepy.arg("sleep");
+    sleepy.arg("20");
+    match (sleepy.run_piped(ctx.processes, PipeBindings.new().timeout(Duration(100000000)))) {
+        Err(.TimedOut) => {}, _ => { return 29; },
+    }
+    let child = try sleepy.spawn(ctx.processes) else { return 30; };
+    let early = try child.try_wait() else { return 31; };
+    if (let some(status) = early) { return 32; }
+    let killed = try child.force_stop() else { return 33; };
+    let quick = Command.from_path(helper.as_slice());
+    quick.arg("exit");
+    quick.arg("0");
+    let done = try quick.spawn(ctx.processes) else { return 34; };
+    let until = Deadline.after(Duration(3000000000));
+    while (true) {
+        let state = try done.try_wait() else { return 35; };
+        if (let some(status) = state) {
+            if (!status.success()) { return 36; }
+            break;
+        }
+        if (until.expired()) { return 37; }
+    }
+    match (done.try_wait()) { Err(.InvalidMode) => {}, _ => { return 38; }, }
+    let env = try Command.builder_path(helper.as_slice()).args(["env","TN_VALUE"])
+        .env("TN_VALUE", "abc").cwd(".").output(ctx.processes) else { return 39; };
+    if (env.stdout.len() < 3 || env.stdout.slice()[0] != 97) { return 40; }
+    if (!cancel_busy(ctx, helper, data.slice())) { return 41; }
+    let short = try Command.builder_path(helper.as_slice()).args(["exit", "0"]).output(ctx.processes) else { return 42; };
+    if (!short.success()) { return 43; }
+    match (Pipeline.new().command(helper, ["cat"]).input(data.slice())
+        .stdout_limit(37).output(ctx.processes)) {
+        Err(.OutputLimitExceeded(part)) => { if (part.stdout.len() != 37 || part.stdout.slice()[36] != 65) { return 44; } },
+        _ => { return 45; },
+    }
+    match (sleepy.run_piped(ctx.processes, PipeBindings.new().cancellation(stopped))) {
+        Err(.Cancelled) => {}, _ => { return 46; },
+    }
+    let early_exit = try Command.builder_path(helper.as_slice()).args(["exit","0"])
+        .input(data.slice()).timeout(Duration(3000000000)).output(ctx.processes) else { return 47; };
+    if (!early_exit.success()) { return 48; }
+    return 0;
+}
+
+// Test-only worker joins before the token goes out of scope.
+extern(native) function tn_blocking_worker_submit(slot: usize, entry: usize, env: usize, arg: usize): i32;
+extern(native) function tn_blocking_worker_join(handle: usize): void;
+
+struct StopSignal { token: CancelToken, root: std.fs.Dir }
+
+trusted function cancel_later(address: usize): void {
+    let signals = from_raw_parts(Ptr<StopSignal>.from_address(address), 1);
+    let until = Deadline.after(Duration(5000000000));
+    while (!until.expired()) {
+        match (signals[0].root.remove("tn-ready-0", .FileOnly)) {
+            Ok(_) => { signals[0].token.cancel(); return; },
+            _ => {},
+        }
+        let tick = Deadline.after(Duration(10000000));
+        while (!tick.expired()) {}
+    }
+}
+
+trusted function cancel_busy(read ctx: std.context.ProcessContext, read helper: Path, read data: Slice<u8>): bool {
+    let root = try ctx.filesystem.open_root(".") else { return false; };
+    let signal = StopSignal(CancelToken.signaled(), move root);
+    let plan = Command.builder_path(helper.as_slice()).args(["say-sleep", "20", "tn-ready-0"]).input(data)
+        .cancellation(signal.token).timeout(Duration(8000000000));
+    let worker: function(usize) -> void = (address) => cancel_later(address);
+    let pair = Ptr<usize>.from_address(address_of(worker));
+    let slot: usize = 0;
+    if (tn_blocking_worker_submit(address_of(slot), pair.raw_read(), pair.raw_offset(1).raw_read(), address_of(signal)) == 0) { return false; }
+    let ok = false;
+    match (plan.output(ctx.processes)) {
+        Err(.Cancelled(part)) => { ok = part.statuses.len() == 1 && part.stdout.len() == 7; },
+        _ => {},
+    }
+    tn_blocking_worker_join(slot);
+    let keep = address_of(worker);
+    return ok;
+}
+
+async function check_async(read ctx: std.context.ProcessContext, read helper: Path, read data: Slice<u8>,
+        read passed: CancelToken): void {
+    let plan = Command.builder_path(helper.as_slice()).arg("duplex")
+        .input(data).timeout(Duration(5000000000));
+    let reply = try await plan.output_async(ctx.processes) else { return; };
+    if (!reply.success() || reply.stdout.len() != 393216 || reply.stderr.len() != 131072) { return; }
+    let chain = Pipeline.new().command(helper, ["duplex"]).command(helper, ["cat"])
+        .command(helper, ["cat"]).input(data).timeout(Duration(5000000000));
+    let batch = try await chain.output_async(ctx.processes) else { return; };
+    if (!batch.success() || batch.statuses.len() != 3 || batch.stdout.len() != 393216 || batch.stderr.len() != 131072) { return; }
+    if (batch.stdout.slice()[0] != 66 || batch.stdout.slice()[131072] != 65 ||
+            batch.stderr.slice()[131071] != 67) { return; }
+    // Leave both stdin and a read pending while the child sleeps. Cleanup
+    // must not lose the captured prefix or wait for the child to exit.
+    let stalled = Pipeline.new().command(helper, ["say-sleep", "20"])
+        .input(data).timeout(Duration(5000000000)).deadline(Deadline.after(launch_budget()));
+    match (await stalled.output_async(ctx.processes)) {
+        Err(.TimedOut(part)) => {
+            if (part.statuses.len() != 1 || part.stdout.len() != 7) { return; }
+        },
+        _ => { return; },
+    }
+    let limited = Command.builder_path(helper.as_slice()).arg("duplex")
+        .input(data).output_limit(1024).stdout_limit(1000000);
+    match (await limited.output_async(ctx.processes)) {
+        Err(.OutputLimitExceeded(part)) => {
+            if (part.stderr.len() != 1024 || part.stderr.slice()[1023] != 67) { return; }
+        },
+        _ => { return; },
+    }
+    let cmd = Command.from_path(helper.as_slice());
+    cmd.arg("cat");
+    cmd.stdin(std.process.Stdio.Pipe);
+    cmd.stdout(std.process.Stdio.Pipe);
+    let child = try await cmd.spawn_async(ctx.processes) else { return; };
+    let input = child.stdin();
+    let output = child.stdout();
+    let until = Deadline.after(Duration(2000000000));
+    let sent = try await input.write_async_until(data[0..4], until) else { return; };
+    child.close_stdin();
+    let buf = alloc.array.Array<u8>.new();
+    buf.resize(32, 0);
+    let got = try await output.read_async_until(write buf.slice_mut(), until) else { return; };
+    let status = try await child.wait_async_until(until) else { return; };
+    if (sent != 4 || got != 4 || buf.slice()[0] != 65 || !status.success()) { return; }
+    let pipe = try ctx.processes.pipe() else { return; };
+    let reader = try pipe.take_reader() else { return; };
+    let writer = try pipe.take_writer() else { return; };
+    match (await reader.read_async_until(write buf.slice_mut(), Deadline.after(Duration(20000000)))) {
+        Err(.TimedOut) => {}, _ => { return; },
+    }
+    let n = try await writer.write_async(data[0..2]) else { return; };
+    let m = try await reader.read_async(write buf.slice_mut()) else { return; };
+    if (n != 2 || m != 2) { return; }
+    let ends = PipeBindings.new().stdout(move writer).timeout(Duration(2000000000));
+    let quick = Command.from_path(helper.as_slice());
+    quick.arg("args");
+    quick.arg("hello");
+    let finished = try await quick.run_piped_async(ctx.processes, move ends) else { return; };
+    let bytes = try await reader.read_async_until(write buf.slice_mut(), Deadline.after(Duration(1000000000))) else { return; };
+    let eof = try await reader.read_async_until(write buf.slice_mut(), Deadline.after(Duration(1000000000))) else { return; };
+    if (!finished.success() || bytes == 0 || eof != 0) { return; }
+    let sleepy = Command.from_path(helper.as_slice());
+    sleepy.arg("sleep");
+    sleepy.arg("20");
+    let slow = try await sleepy.spawn_async(ctx.processes) else { return; };
+    match (await slow.wait_async_until(Deadline.after(Duration(20000000)))) {
+        Err(.TimedOut) => {}, _ => { return; },
+    }
+    let stopped = CancelToken.signaled();
+    stopped.cancel();
+    match (await slow.wait_async_cancellable(stopped, Deadline.never())) {
+        Err(.Cancelled) => {}, _ => { return; },
+    }
+    // Bounded waits must leave stdin usable. Unbounded wait supplies
+    // EOF itself, or the cat helper would wait forever.
+    let echo = try await cmd.spawn_async(ctx.processes) else { return; };
+    match (await echo.wait_async_until(Deadline.after(Duration(20000000)))) {
+        Err(.TimedOut) => {}, _ => { return; },
+    }
+    match (await echo.wait_async_cancellable(stopped, Deadline.never())) {
+        Err(.Cancelled) => {}, _ => { return; },
+    }
+    let sink = echo.stdin();
+    let count = try await sink.write_async_until(data[0..4], Deadline.after(Duration(1000000000))) else { return; };
+    let eof_status = try await echo.wait_async() else { return; };
+    if (count != 4 || !eof_status.success() || echo.id() != -1) { return; }
+    match (await echo.wait_async()) {
+        Err(.Os(.InvalidMode)) => {}, _ => { return; },
+    }
+    let blocking = try cmd.spawn(ctx.processes) else { return; };
+    match (blocking.wait_until(Deadline.after(Duration(20000000)))) {
+        Err(.TimedOut) => {}, _ => { return; },
+    }
+    let ok = try blocking.wait() else { return; };
+    if (!ok.success()) { return; }
+    let settings = Shutdown.new().grace_period(Duration(30000000));
+    let done = try await slow.shutdown_async(settings) else { return; };
+    if (slow.id() != -1) { return; }
+    let other = try sleepy.spawn(ctx.processes) else { return; };
+    let ended = try other.shutdown(settings) else { return; };
+    if (other.id() != -1) { return; }
+    let stalled = Pipeline.new().command(helper, ["say-sleep","20"]).command(helper, ["cat"])
+        .input(data).timeout(launch_budget());
+    match (await stalled.output_async(ctx.processes)) {
+        Err(.TimedOut(part)) => { if (part.statuses.len() != 2) { return; } },
+        _ => { return; },
+    }
+    let missing = Pipeline.new().command(helper, ["sleep","20"]).command("tn-unknown-program-9071", ["unused"]);
+    match (await missing.output_async(ctx.processes)) {
+        Err(.Spawn(index, _)) => { if (index != 1) { return; } },
+        _ => { return; },
+    }
+    let pre = Command.builder("tn-unknown-program-9071").cancellation(stopped);
+    match (await pre.output_async(ctx.processes)) {
+        Err(.Cancelled(part)) => { if (part.statuses.len() != 0) { return; } },
+        _ => { return; },
+    }
+    let bounded = Command.builder_path(helper.as_slice()).arg("duplex").stdout_limit(128);
+    match (await bounded.output_async(ctx.processes)) {
+        Err(.OutputLimitExceeded(part)) => { if (part.stdout.len() != 128) { return; } },
+        _ => { return; },
+    }
+    let deadline = Deadline.after(Duration(50000000));
+    let bindings = PipeBindings.new().deadline(deadline);
+    match (await sleepy.run_piped_async(ctx.processes, move bindings)) {
+        Err(.TimedOut) => {}, _ => { return; },
+    }
+    let cooperative = try await cmd.spawn_async(ctx.processes) else { return; };
+    let grace = Shutdown.new().grace_period(Duration(2000000000));
+    let reaped = try await cooperative.shutdown_async(grace) else { return; };
+    if (cooperative.id() != -1) { return; }
+    let forced = try await sleepy.spawn_async(ctx.processes) else { return; };
+    let cancelled = Shutdown.new().cancellation(stopped);
+    match (await forced.shutdown_async(cancelled)) {
+        Err(.Cancelled) => {},
+        Ok(_) => {},
+        _ => { return; },
+    }
+    if (forced.id() != -1) { return; }
+    passed.cancel();
+}
+
+async function notify(read token: CancelToken): void {
+    await core.task.yield_now();
+    token.cancel();
+}
+
+async function cancel_read(read ctx: std.context.ProcessContext, read token: CancelToken, read verified: CancelToken): void {
+    let pipe = try ctx.processes.pipe() else { return; };
+    let reader = try pipe.take_reader() else { return; };
+    let buf = alloc.array.Array<u8>.new();
+    buf.resize(1, 0);
+    match (await reader.read_async_cancellable(write buf.slice_mut(), token, Deadline.after(Duration(1000000000)))) {
+        Err(.Cancelled) => { verified.cancel(); },
+        _ => {},
+    }
+}
+
+async function cancel_capture(read ctx: std.context.ProcessContext, read helper: Path, read token: CancelToken,
+        read checked: CancelToken, marker: string): void {
+    let plan = Command.builder_path(helper.as_slice()).args(["say-sleep", "20", marker])
+        .cancellation(token).timeout(Duration(8000000000));
+    match (await plan.output_async(ctx.processes)) {
+        Err(.Cancelled(part)) => {
+            if (part.statuses.len() == 1 && !part.status.success() &&
+                part.status.raw == part.statuses.slice()[0].raw &&
+                part.stdout.len() == 7 && part.stdout.slice()[0] == 112 && part.stdout.slice()[6] == 108) {
+                checked.cancel();
+            }
+        },
+        _ => {},
+    }
+}
+
+// Wait for each child to flush its prefix. A fixed delay races process
+// creation under load. The pipe timer yields to all captures on this executor.
+async function cancel_when_ready(read ctx: std.context.ProcessContext, read token: CancelToken,
+        read root: std.fs.Dir, read markers: [string]): void {
+    let pipe = try ctx.processes.pipe() else { return; };
+    let reader = try pipe.take_reader() else { return; };
+    let buf = alloc.array.Array<u8>.new();
+    buf.resize(1, 0);
+    let until = Deadline.after(Duration(5000000000));
+    for name of markers {
+        while (true) {
+            match (root.remove(name, .FileOnly)) {
+                Ok(_) => { break; },
+                _ => {},
+            }
+            if (until.expired()) { return; }
+            match (await reader.read_async_until(write buf.slice_mut(), Deadline.after(Duration(10000000)))) {
+                Err(.TimedOut) => {},
+                _ => { return; },
+            }
+        }
+    }
+    token.cancel();
+}

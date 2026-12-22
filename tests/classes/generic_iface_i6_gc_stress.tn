@@ -1,0 +1,29 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 22 class monomorphization C5c (P22.2.c2, I6): a collection on every
+// allocation keeps each interface value's instance and its itable dispatch intact.
+
+interface Getter<T> {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): T;
+}
+
+class Box<T> {
+    v: T,
+}
+
+Box<T> implements Getter<T> {
+    function get(read self): T {
+        return self.v;
+    }
+}
+
+function main(): void {
+    let i = 0;
+    let total = 0;
+    while (i < 100) {
+        let g: Getter<i32> = Box<i32>(i);
+        total = total + g.get();
+        i = i + 1;
+    }
+    print(total);
+}

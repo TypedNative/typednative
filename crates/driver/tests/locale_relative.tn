@@ -1,0 +1,31 @@
+import std.locale as locale;
+import alloc.string as text;
+
+function eq(move result: Result<text.String, locale.FormatError>, expected: string): bool {
+    let s = try result else { return false; };
+    return s.as_slice().equals(text.string_view(expected));
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let auto = br.relative_time_format().numeric(.Auto);
+    if (!eq(br.relative_time(-2.0, .Day), "há 2 dias")) { return 1; }
+    if (!eq(auto.format(-2.0, .Day), "anteontem")) { return 2; }
+    if (!eq(auto.format(1.0, .Day), "amanhã")) { return 3; }
+    if (!eq(auto.format(0.0, .Second), "agora")) { return 4; }
+    if (!eq(auto.format(3.0, .Hour), "em 3 horas")) { return 5; }
+    if (!eq(us.relative_time(-1.5, .Week), "1.5 weeks ago")) { return 6; }
+    if (!eq(us.relative_time_format().style(.Narrow).format(3.0, .Day), "in 3d")) { return 7; }
+    if (!eq(locale.format(.PtPT).relative_time(2.0, .Day), "dentro de 2 dias")) { return 8; }
+    if (!eq(locale.format(.FrFR).relative_time(-1.0, .Month), "il y a 1 mois")) { return 9; }
+    if (!eq(locale.format(.DeDE).relative_time(3.0, .Day), "in 3 Tagen")) { return 10; }
+    if (!eq(locale.format(.EsES).relative_time_format().numeric(.Auto).format(-1.0, .Day), "ayer")) { return 11; }
+    if (!eq(locale.format(.EnGB).relative_time_format().style(.Short).format(-2.0, .Hour), "2 hr ago")) { return 12; }
+    if (!eq(us.relative_time(0.0, .Year), "in 0 years")) { return 13; }
+    if (!eq(us.relative_time(-0.0, .Year), "0 years ago")) { return 14; }
+    if (!eq(br.relative_time(1.5, .Hour), "em 1,5 hora")) { return 15; }
+    if (!eq(br.relative_time(1000.0, .Quarter), "em 1.000 trimestres")) { return 16; }
+    match (br.relative_time(1.0 / 0.0, .Day)) { Err(_) => {}, _ => { return 17; } }
+    return 0;
+}

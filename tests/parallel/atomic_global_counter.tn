@@ -1,0 +1,24 @@
+//@ run-pass
+// A45-10: a global `Atomic<T>` is an operation receiver (design §19, the remedy E4701 names for a
+// global counter). The operation acts on the program storage, not on a loaded copy, so updates made
+// in another function and inside a `parallel for` are all observed.
+import core.atomic.Atomic;
+let hits: Atomic<i64> = Atomic<i64>(0);
+let flag: Atomic<i32> = Atomic<i32>(0);
+
+function bump(): void {
+    hits.fetch_add(10);
+}
+
+function main(): void {
+    hits.fetch_add(5);
+    bump();
+    print(hits.load());
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    parallel for item of items {
+        hits.fetch_add(1);
+    }
+    print(hits.load());
+    flag.store(9);
+    print(flag.load());
+}

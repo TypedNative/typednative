@@ -1,0 +1,13 @@
+// A50-hosted-io-02 (impl-defect, media): the pre-P50-09 residue `std.io.IoError`
+// (struct `{ code: i64 }`) coexists with the `core.io.IoError` enum. Defect: `accepts`.
+// CLOSED 2026-10-18 (resolve/stdlib.rs): the forked `std.io.IoError` is removed
+// (the canonical domain is the `core.io.IoError` enum, and `std` must not fork
+// the protocols, phase 50 §6.3.5 / P50.6.3.14), so this probe is now
+// `rejects:E0201`. The probes.tsv cell keeps the defect-time `accepts`.
+import std.io;
+
+function main(): i32 {
+    let e = std.io.IoError(1);
+    print(e.code);
+    return 0;
+}

@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 52 52B (P52-03, the adopted exact-conversion slice): `try_cast<T>(value)`
+// checks exact representability — `some(value)` when the value fits `T`, `none`
+// otherwise; it never truncates. The adopted slice is the same-width integer
+// pair, which is the `usize`/`i64` bridge the frozen Phase 40 §4 raw surface
+// needs (addresses and counts are `usize`; only `raw_offset` is signed). A
+// narrower width is the runtime range test `cast_narrow.tn` covers, and the
+// wider pairs are `cast_widen.tn`.
+function main(): void {
+    let fits: usize = 5;
+    match (try_cast<i64>(fits)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    // `u64::MAX` is not representable in `i64`: `none`, not a truncation.
+    let too_big: usize = 18446744073709551615;
+    match (try_cast<i64>(too_big)) {
+        some(v) => { print(9); },
+        none => { print(1); },
+    }
+    let negative: i64 = -5;
+    match (try_cast<usize>(negative)) {
+        some(v) => { print(9); },
+        none => { print(2); },
+    }
+    let positive: i64 = 7;
+    match (try_cast<usize>(positive)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+}

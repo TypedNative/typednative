@@ -1,0 +1,19 @@
+//@ compile-fail
+//@ compile-flags: --strict-memory
+//~ ERROR E2001
+//~ NOTE N0000 implicit GC fallback is disabled
+// Phase 27 rev 5 (G08): a class handle requires managed storage. Strict memory
+// forbids the implicit GC fallback and reports E2001 (phase-27 §7).
+//
+// A20-06 (phase-20 §8.4): the failure carries its **remediation** note — restructure
+// to a provable lifetime, use owned storage, or opt in with `managed` — and the
+// marker above pins that note, not just the code.
+
+class Counter {
+    n: i32,
+}
+
+function main(): void {
+    let c = Counter(1);
+    print(c.n);
+}

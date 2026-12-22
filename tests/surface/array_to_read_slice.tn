@@ -1,0 +1,18 @@
+//@ run-pass
+// Surface review A1: a fixed array is accepted where a `read` slice of the same element type is
+// expected; it needs no `a[..]`.
+struct Bag { xs: [i32; 3], }
+
+function sum(read s: Slice<i32>): i32 {
+    let t = 0;
+    for v of s { t = t + v; }
+    return t;
+}
+
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    print(sum(a)); print(" ");
+    let b = Bag([4, 5, 6]);
+    print(sum(b.xs)); print(" ");
+    print(sum(a[1..]));
+}

@@ -1,0 +1,22 @@
+// literals, templates, operators, `??`, ranges.
+function main(): void {
+    let n = 5;
+    print(`n=${n} next=${n + 1}`);          // template string
+    print("\n");
+
+    print(1 + 2 * 3);                         // precedence: 7
+    print(" ");
+    print(-7 / 2);                            // truncates toward zero: -3
+    print(" ");
+    print(-7 % 2);                            // -1
+    print("\n");
+
+    let none_i: i32? = none;
+    let two: i32? = 2;
+    print(none_i ?? two ?? 9);                // right associative: 2
+    print("\n");
+
+    for i of 0..3 { print(i); }               // 012
+    for j of 0..=2 { print(j); }              // 012
+    print("\n");
+}

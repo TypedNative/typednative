@@ -1,0 +1,13 @@
+// A22-03 (impl-defect, media): the instantiation depth cap of 64 was silent
+// (there is no E2202, by design). Unbounded polymorphic recursion was accepted.
+// Defect outcome (while open): `accepts`; now `rejects:E2204` (A22-03, phase 22
+// rev 10 — the deep instantiation is reported at the call site).
+struct Box<T> { v: T }
+
+function f<T>(x: T): i32 {
+    return f<Box<T>>(Box<T>(x));
+}
+
+function main(): i32 {
+    return f(1);
+}

@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E0301
+// S18 (2/3), phase 50 rev 101: the ordering operators key on **conformance**.
+// A `compare` supplied by an `extension` has not implemented
+// `core.cmp.Comparable`, so `<` stays the operator-not-defined error.
+import core.cmp;
+
+struct Point {
+    x: i32,
+}
+
+extension Point {
+    function compare(read self, read other: Self): Ordering {
+        if (self.x < other.x) { return Ordering.Less; }
+        if (self.x > other.x) { return Ordering.Greater; }
+        return Ordering.Equal;
+    }
+}
+
+function main(): void {
+    let a = Point(1);
+    let b = Point(2);
+    if (a < b) { //~ ERROR E0301
+        print(1);
+    }
+}

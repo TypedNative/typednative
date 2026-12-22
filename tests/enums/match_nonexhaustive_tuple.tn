@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0311
+// Phase 46 rev 19 (A46-01): `match` over a tuple uses the standard coverage
+// matrix. A tuple of bools is a product domain: only `(true, true)` is covered
+// here, so the match is non-exhaustive (E0311), the same rule the enum path
+// applies.
+
+function pick(read t: (bool, bool)): i32 {
+    match (t) {
+        (true, true) => { return 1; },
+    }
+    return 0;
+}
+
+function main(): void {
+    print(pick((true, false)));
+}

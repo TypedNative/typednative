@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 49 §2.6: an `extern(C)` function item materializes as its 8-byte
+// function-pointer value (its address). It binds to a function-pointer local,
+// and is invoked through the pointer, both as a local and as a callback argument.
+// The output is compared on both backends: function-pointer calls are where the
+// backends are most likely to diverge. The callback position of a *bodyless*
+// import (which needs a native provider) is tracked in
+// function_item_bodyless_arg.tn, not here.
+
+extern(C) function add_one(read x: i32): i32 { return x + 1; }
+
+extern(C) function apply(read cb: extern(C) function(i32) -> i32, read x: i32): i32 {
+    return cb(x);
+}
+
+function main(): void {
+    let f: extern(C) function(i32) -> i32 = add_one;
+    let from_local = apply(f, 41);
+    let from_item = apply(add_one, 41);
+    print(from_local + from_item);
+}

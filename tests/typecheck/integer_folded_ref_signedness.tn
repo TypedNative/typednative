@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// A high-`u64` const reference folded into a signed destination is rejected
+// against the declared signedness, not accepted as its `i64` bit pattern.
+const HIGH: u64 = 18446744073709551615;
+const BAD: i64 = HIGH;
+
+function main(): void {
+    print(`${BAD}`);
+}

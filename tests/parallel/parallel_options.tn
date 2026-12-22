@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 47 §5 (increment I, the executor-request half): the region option list. This
+// build's executor grants one participating slot, so a request is *descriptive* —
+// `workers` is a desired maximum, never an instruction to create threads, and the serial
+// schedule is what the region actually gets — while a request it cannot honor is E4713
+// rather than a silently inert option. `require` is honorable exactly when the desired
+// maximum is one. The request rides the region marker, so `--emit-mir` shows it.
+function main(): void {
+    let __owner_out: [i32] = [0, 0]; let write out: Slice<i32> = __owner_out;
+
+    // A hint: four slots are desired, one is granted, and degradation is permitted.
+    parallel (workers: 4) {
+        out[0] = 1;
+    }
+    // A requirement the one-slot executor satisfies.
+    parallel (workers: 1, require: true) {
+        out[1] = 2;
+    }
+    print(out[0]);
+    print(out[1]);
+
+    // `grainsize` belongs to the data-parallel form, and the reduction is the legal
+    // cross-iteration path it chunks.
+    let write lo: i32 = 0;
+    let write hi: i32 = 2;
+    let reduce total: i32 = 0 with saturating_add;
+    parallel (workers: 2, grainsize: 1) for i in lo..hi {
+        total += i;
+    }
+    print(total);
+}

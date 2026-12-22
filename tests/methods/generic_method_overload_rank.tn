@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 48 I1-B (lifts the I1-A E4808 guard): a generic member of an explicit
+// `overload` group is ranked by the frozen Phase 24 §5.4 specificity order
+// (`exact concrete > constrained generic > allowed conversion > unconstrained
+// generic`). A `<T: Drawable>` member beats an unconstrained `<U>` member for a
+// `Drawable` argument. Runtime output is locked by the C/LLVM differential in
+// `crates/driver/tests/codegen.rs`.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Shape {
+    v: i32,
+}
+
+Shape implements Drawable {
+    function draw(read self): i32 { return self.v; }
+}
+
+struct Widget {
+    v: i32,
+}
+
+extension Widget {
+    function pick_c<T: Drawable>(read self, read x: T): i32 { return x.draw(); }
+    function pick_u<U>(read self, read x: U): i32 { return 2; }
+    function pick = overload { pick_c, pick_u };
+}
+
+function main(): void {
+    let w = Widget(1);
+    print(w.pick(Shape(7)));
+}

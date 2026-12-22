@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 21 §5.6 (rev 2, P21.5.6b): an owned object with its own Drop, whether a plain local or an
+// allocator-backed owner (`UniquePtr`) whose storage comes from the region's arena, keeps its own
+// drop: it runs at the end of its scope, in reverse declaration order, BEFORE the region frees the
+// arena. A21-05 / E2103 (mixed placement) is therefore not an error.
+import core.ops;
+import alloc.unique;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    region {
+        let h = Handle(1);
+        let u = alloc.unique.UniquePtr<Handle>.new(Handle(2));
+        print(h.id);
+        print(u.deref().id);
+    }
+    print(9);
+}

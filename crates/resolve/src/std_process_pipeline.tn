@@ -1,0 +1,618 @@
+// Capture plans own a snapshot of their input. A relative timeout starts
+// afresh on each invocation, an absolute deadline never moves.
+export struct CaptureOptions {
+    input: array.Array<u8>,
+    out_limit: usize,
+    err_limit: usize,
+    span: time.Duration?,
+    until: time.Deadline,
+    token: cancel.CancelToken,
+
+    function defaults(): CaptureOptions {
+        return CaptureOptions(array.Array<u8>.new(), 8388608, 8388608,
+            none, time.Deadline.never(), cancel.CancelToken.new());
+    }
+
+    function end_time(read self): time.Deadline {
+        if (let some(span) = self.span) {
+            let local = time.Deadline.after(span);
+            if (local.nanos < self.until.nanos) { return local; }
+        }
+        return self.until;
+    }
+}
+
+export struct CommandBuilder {
+    cmd: Command,
+    options: CaptureOptions,
+
+    function arg(move self, value: string): CommandBuilder {
+        self.cmd.arg(value);
+        return move self;
+    }
+
+    function args(move self, read values: [string]): CommandBuilder {
+        for value of values { self.cmd.arg(value); }
+        return move self;
+    }
+
+    function arg_path<P: paths.AsPath>(move self, read value: P): CommandBuilder {
+        self.cmd.arg_path(value.as_path());
+        return move self;
+    }
+
+    function cwd<P: paths.AsPath>(move self, read directory: P): CommandBuilder {
+        self.cmd.cwd(directory.as_path());
+        return move self;
+    }
+
+    function env(move self, name: string, value: string): CommandBuilder {
+        self.cmd.env(name, value);
+        return move self;
+    }
+
+    function env_clear(move self): CommandBuilder {
+        self.cmd.env_clear();
+        return move self;
+    }
+
+    function env_remove(move self, name: string): CommandBuilder {
+        self.cmd.env_remove(name);
+        return move self;
+    }
+
+    function lifetime(move self, policy: ProcessLifetimePolicy): CommandBuilder {
+        self.cmd.lifetime(policy);
+        return move self;
+    }
+
+    function input(move self, read bytes: Slice<u8>): CommandBuilder {
+        self.options.input.clear();
+        for b of bytes { self.options.input.push(b); }
+        return move self;
+    }
+
+    function output_limit(move self, bytes: usize): CommandBuilder {
+        self.options.out_limit = bytes;
+        self.options.err_limit = bytes;
+        return move self;
+    }
+
+    function stdout_limit(move self, bytes: usize): CommandBuilder {
+        self.options.out_limit = bytes;
+        return move self;
+    }
+
+    function stderr_limit(move self, bytes: usize): CommandBuilder {
+        self.options.err_limit = bytes;
+        return move self;
+    }
+
+    function timeout(move self, span: time.Duration): CommandBuilder {
+        self.options.span = optional_duration(span);
+        return move self;
+    }
+
+    function deadline(move self, until: time.Deadline): CommandBuilder {
+        self.options.until = until;
+        return move self;
+    }
+
+    function cancellation(move self, read token: cancel.CancelToken): CommandBuilder {
+        self.options.token = token.clone();
+        return move self;
+    }
+
+    function output(read self, read authority: ProcessAuthority): Result<PipelineOutput, PipelineError> {
+        let rest = array.Array<Command>.new();
+        return execute_capture(authority, self.cmd, rest.slice(), self.options);
+    }
+
+    async function output_async(read self, read authority: ProcessAuthority): Result<PipelineOutput, PipelineError> {
+        let rest = array.Array<Command>.new();
+        return await execute_capture_async(authority, self.cmd, rest.slice(), self.options);
+    }
+}
+
+// Both a single command and a chain report the final status and the
+// individual statuses in launch order. Stderr is shared by all stages.
+export struct PipelineOutput {
+    status: ExitStatus,
+    statuses: array.Array<ExitStatus>,
+    stdout: array.Array<u8>,
+    stderr: array.Array<u8>,
+
+    function success(read self): bool {
+        if (self.statuses.len() == 0) { return false; }
+        for status of self.statuses.slice() {
+            if (!status.success()) { return false; }
+        }
+        return true;
+    }
+}
+
+export enum PipelineError {
+    Empty,
+    Spawn(usize, fs.OsError),
+    Os(fs.OsError),
+    TimedOut(PipelineOutput),
+    Cancelled(PipelineOutput),
+    OutputLimitExceeded(PipelineOutput),
+}
+
+// Each slot owns a child until wait or kill consumes its handle. Stop
+// every survivor before reaping any one, including on partial launch.
+@trusted_access
+struct RunGuard {
+    handles: array.Array<i64>,
+}
+
+trusted function stop_all(read guard: RunGuard): void {
+    let i: usize = 0;
+    while (i < guard.handles.len()) {
+        let h = handle_at(guard.handles, i);
+        if (h >= 0) { tn_os_child_terminate(h); }
+        i = i + 1;
+    }
+}
+
+RunGuard implements ops.Drop {
+    trusted function drop(read self): void {
+        stop_all(self);
+        let i: usize = 0;
+        while (i < self.handles.len()) {
+            let h = handle_at(self.handles, i);
+            if (h >= 0) { tn_os_child_kill(h); }
+            i = i + 1;
+        }
+    }
+}
+
+trusted function finish_stage(write handles: Slice<i64>, write statuses: Slice<ExitStatus>, index: usize): Result<void, fs.OsError> {
+    let h = handles[index];
+    handles[index] = -1;
+    let code = tn_os_child_wait(h);
+    if (code < 0) { return Err(fs.error_of(code)); }
+    statuses[index] = ExitStatus(code);
+    return Ok(());
+}
+
+trusted function close_reader(write pair: PipePair): Result<void, fs.OsError> {
+    let end = try pair.take_reader() else { return Err(fs.OsError.InvalidMode); };
+    return end.close();
+}
+
+trusted function close_writer(write pair: PipePair): Result<void, fs.OsError> {
+    let end = try pair.take_writer() else { return Err(fs.OsError.InvalidMode); };
+    return end.close();
+}
+
+// One bounded transfer per stream per round. Zero wait checks readiness,
+// including EOF. A slow consumer never prevents draining the other pipe.
+trusted function drain_chunk(write pipe: PipePair, write dest: array.Array<u8>,
+        limit: usize, write buf: Slice<u8>, wait_ms: i64, token: i64): Result<i64, fs.OsError> {
+    if (!pipe.reader_available) { return Ok(0); }
+    let count = try pipe_read_timed(pipe.reader, write buf, wait_ms, token) else (let e) {
+        match (e) {
+            .TimedOut => { return Ok(0); },
+            .Cancelled => { return Ok(0); },
+            _ => { return Err(plain_error(e)); },
+        }
+    };
+    if (count == 0) {
+        let closed = try close_reader(write pipe) else (let e) { return Err(e); };
+        return Ok(1);
+    }
+    let room = limit - dest.len();
+    let n = count;
+    if (n > room) { n = room; }
+    if (n > 0) {
+        let start = dest.len();
+        dest.resize(start + n, 0);
+        let target = dest.slice_mut();
+        let dst = Ptr<u8>.from_address(address_of(target[start]));
+        let src = Ptr<u8>.from_address(address_of(buf[0]));
+        u8.raw_copy(dst.address(), src.address(), n);
+    }
+    if (count > room) { return Ok(2); }
+    return Ok(1);
+}
+
+trusted function feed_chunk(write pipe: PipePair, read input: Slice<u8>, write offset: usize): Result<bool, fs.OsError> {
+    if (!pipe.writer_available) { return Ok(false); }
+    if (offset < input.len()) {
+        let n = try pipe_write_timed(pipe.writer, input[offset..input.len()], 0, 0) else (let e) {
+            match (e) {
+                .TimedOut => { return Ok(false); },
+                .Os(.BrokenPipe) => {
+                    let done = try close_writer(write pipe) else (let err) { return Err(err); };
+                    return Ok(true);
+                },
+                _ => { return Err(plain_error(e)); },
+            }
+        };
+        offset = offset + n;
+    }
+    if (offset == input.len()) {
+        let done = try close_writer(write pipe) else (let err) { return Err(err); };
+    }
+    return Ok(true);
+}
+
+// 0 completed, 1 output limit, 2 deadline, 3 cancellation.
+function stop_reason(read token: cancel.CancelToken, until: time.Deadline): i64 {
+    if (token.is_cancelled()) { return 3; }
+    if (until.expired()) { return 2; }
+    return 0;
+}
+
+struct PumpState { offset: usize, live: usize, delay: i64 }
+
+// One bounded turn on each stream, then poll all remaining children.
+// A delay of zero keeps every individual operation nonblocking.
+trusted function pump_step(write pipes: Slice<PipePair>, write guard: RunGuard,
+        read options: CaptureOptions, until: time.Deadline, write result: PipelineOutput,
+        write state: PumpState, write buf: Slice<u8>): Result<i64, fs.OsError> {
+    let last = guard.handles.len();
+    if (state.live == 0 && !pipes[last].reader_available && !pipes[last+1].reader_available) { return Ok(0); }
+    let stop = stop_reason(options.token, until);
+    if (stop != 0) { return Ok(stop); }
+    let fed = try feed_chunk(write pipes[0], options.input.slice(), write state.offset) else (let e) { return Err(e); };
+    let out = try drain_chunk(write pipes[last], write result.stdout, options.out_limit, write buf, state.delay, options.token.handle)
+        else (let e) { return Err(e); };
+    if (out == 2) { return Ok(1); }
+    let pause: i64 = 0;
+    if (!pipes[last].reader_available && out == 0) { pause = state.delay; }
+    let err = try drain_chunk(write pipes[last+1], write result.stderr, options.err_limit, write buf, pause, options.token.handle)
+        else (let e) { return Err(e); };
+    if (err == 2) { return Ok(1); }
+    let index: usize = 0;
+    while (index < last) {
+        let h = handle_at(guard.handles, index);
+        if (h >= 0) {
+            let ms: i64 = 0;
+            if (!pipes[last].reader_available && !pipes[last+1].reader_available) {
+                ms = state.delay;
+                state.delay = 0;
+            }
+            let ready = tn_os_child_poll_c(h, ms, options.token.handle);
+            if (ready < 0) { return Err(fs.error_of(ready)); }
+            if (ready == 2) { return Ok(3); }
+            if (ready == 1) {
+                let done = try finish_stage(write guard.handles.slice_mut(), write result.statuses.slice_mut(), index)
+                    else (let e) { return Err(e); };
+                state.live = state.live - 1;
+                if (index == 0 && pipes[0].writer_available) {
+                    let closed = try close_writer(write pipes[0]) else (let e) { return Err(e); };
+                }
+            }
+        }
+        index = index + 1;
+    }
+    state.delay = 0;
+    if (!fed && out == 0 && err == 0) { state.delay = 1; }
+    return Ok(4);
+}
+
+extern(native) function tn_os_pipeline_pipe(dest: usize, parent_writes: i64): i64;
+
+// Only the three capture endpoints belong to the async pump. In particular,
+// a pipe shared between two child processes must stay synchronous at both ends.
+trusted function capture_link(read authority: ProcessAuthority, index: usize, count: usize,
+        asynchronous: bool): Result<PipePair, fs.OsError> {
+    if (!asynchronous || (index > 0 && index < count)) { return authority.pipe(); }
+    let ends = array.Array<i64>.new();
+    ends.resize(2, 0);
+    let direction: i64 = 0;
+    if (index == 0) { direction = 1; }
+    let write buf = ends.slice_mut();
+    let r = tn_os_pipeline_pipe(address_of(buf[0]), direction);
+    if (r < 0) { return Err(fs.error_of(r)); }
+    return Ok(PipePair(handle_at(ends, 0), handle_at(ends, 1), true, true));
+}
+
+function open_links(read authority: ProcessAuthority, write pipes: array.Array<PipePair>, count: usize,
+        read options: CaptureOptions, until: time.Deadline, asynchronous: bool): Result<i64, PipelineError> {
+    let stop = stop_reason(options.token, until);
+    while (stop == 0 && pipes.len() < count + 2) {
+        let pair = try capture_link(authority, pipes.len(), count, asynchronous) else (let e) { return Err(PipelineError.Os(e)); };
+        pipes.push(move pair);
+        stop = stop_reason(options.token, until);
+    }
+    return Ok(stop);
+}
+
+trusted function record_stage(h: i64, index: usize, write guard: RunGuard, write result: PipelineOutput,
+        write pipes: array.Array<PipePair>): Result<void, PipelineError> {
+    if (h < 0) { return Err(PipelineError.Spawn(index, fs.error_of(h))); }
+    guard.handles.push(h);
+    result.statuses.push(ExitStatus(0));
+    let a = try close_reader(write pipes.slice_mut()[index]) else (let e) { return Err(PipelineError.Os(e)); };
+    let b = try close_writer(write pipes.slice_mut()[index + 1]) else (let e) { return Err(PipelineError.Os(e)); };
+    return Ok(());
+}
+
+function stage_launch(read cmd: Command, read links: Slice<PipePair>, index: usize, count: usize): Launch {
+    return launch_options(cmd, 0, 0, 0, false, links[index].reader, links[index+1].writer, links[count+1].writer);
+}
+
+trusted function communicate(write pipes: Slice<PipePair>, write guard: RunGuard,
+        read options: CaptureOptions, until: time.Deadline, write result: PipelineOutput): Result<i64, fs.OsError> {
+    let last = guard.handles.len();
+    let buf = array.Array<u8>.new();
+    buf.resize(32768, 0);
+    let state = PumpState(0, last, 0);
+    while (true) {
+        let reason = try pump_step(write pipes, write guard, options, until, write result,
+            write state, write buf.slice_mut()) else (let e) { return Err(e); };
+        if (reason != 4) { return Ok(reason); }
+    }
+}
+
+trusted async function communicate_async(write pipes: Slice<PipePair>, write guard: RunGuard,
+        read options: CaptureOptions, until: time.Deadline, write result: PipelineOutput): Result<i64, fs.OsError> {
+    let last = guard.handles.len();
+    let buf = array.Array<u8>.new();
+    buf.resize(32768, 0);
+    let state = PumpState(0, last, 0);
+    // Only back off after consecutive empty rounds. Every successful
+    // transfer returns to the shortest interval. Deadlines stay absolute.
+    let delay_ms: i64 = 1;
+    while (true) {
+        let reason = try pump_step(write pipes, write guard, options, until, write result,
+            write state, write buf.slice_mut()) else (let e) { return Err(e); };
+        if (reason != 4) { return Ok(reason); }
+        if (state.delay != 0) {
+            state.delay = 0;
+            let input: i64 = -1;
+            let output: i64 = -1;
+            let errors: i64 = -1;
+            if (pipes[0].writer_available) { input = pipes[0].writer; }
+            if (pipes[last].reader_available) { output = pipes[last].reader; }
+            if (pipes[last+1].reader_available) { errors = pipes[last+1].reader; }
+            let wake = await pipeline_ready(input, output, errors, delay_ms, until,
+                options.token.handle, guard.handles.slice());
+            if (delay_ms < 16) { delay_ms *= 2; }
+            if (wake == -10) { return Ok(3); }
+            if (wake == -9) { return Ok(2); }
+            if (wake < 0) { return Err(fs.OsError.Other(0)); }
+        } else {
+            delay_ms = 1;
+            await proc_task.yield_now();
+        }
+    }
+}
+
+trusted function finish_capture(write guard: RunGuard, move result: PipelineOutput,
+        stop: i64): Result<PipelineOutput, PipelineError> {
+    // On a stopped capture the caller has already signalled every stage.
+    if (stop != 0) {
+        let i: usize = 0;
+        while (i < guard.handles.len()) {
+            if (handle_at(guard.handles, i) >= 0) {
+                let done = try finish_stage(write guard.handles.slice_mut(), write result.statuses.slice_mut(), i)
+                    else (let e) { return Err(PipelineError.Os(e)); };
+            }
+            i = i + 1;
+        }
+    }
+    if (result.statuses.len() != 0) {
+        result.status = ExitStatus(result.statuses.slice()[result.statuses.len()-1].raw);
+    }
+    if (stop == 1) { return Err(PipelineError.OutputLimitExceeded(move result)); }
+    if (stop == 2) { return Err(PipelineError.TimedOut(move result)); }
+    if (stop == 3) { return Err(PipelineError.Cancelled(move result)); }
+    return Ok(move result);
+}
+
+trusted function execute_capture(read authority: ProcessAuthority, read first: Command,
+        read rest: Slice<Command>, read options: CaptureOptions): Result<PipelineOutput, PipelineError> {
+    let until = options.end_time();
+    let count = rest.len() + 1;
+    let guard = RunGuard(array.Array<i64>.with_capacity(count));
+    let result = PipelineOutput(ExitStatus(-1), array.Array<ExitStatus>.with_capacity(count),
+        array.Array<u8>.new(), array.Array<u8>.new());
+    let pipes = array.Array<PipePair>.with_capacity(count + 2);
+    let stop = try open_links(authority, write pipes, count, options, until, false) else (let e) { return Err(e); };
+    let index: usize = 0;
+    while (stop == 0 && index < count) {
+        let links = pipes.slice();
+        let input = links[index].reader;
+        let output = links[index + 1].writer;
+        let error = links[count + 1].writer;
+        let h: i64 = -1;
+        if (index == 0) { h = first.start_ends(0, 0, 0, false, input, output, error); }
+        else { h = rest[index - 1].start_ends(0, 0, 0, false, input, output, error); }
+        let started = try record_stage(h, index, write guard, write result, write pipes) else (let e) { return Err(e); };
+        index = index + 1;
+        stop = stop_reason(options.token, until);
+    }
+    if (stop == 0) {
+        let closed = try close_writer(write pipes.slice_mut()[count+1]) else (let e) { return Err(PipelineError.Os(e)); };
+        let reason = try communicate(write pipes.slice_mut(), write guard, options, until, write result)
+            else (let e) { return Err(PipelineError.Os(e)); };
+        stop = reason;
+    }
+    if (stop != 0) { stop_all(guard); }
+    return finish_capture(write guard, move result, stop);
+}
+
+trusted async function execute_capture_async(read authority: ProcessAuthority, read first: Command,
+        read rest: Slice<Command>, read options: CaptureOptions): Result<PipelineOutput, PipelineError> {
+    let until = options.end_time();
+    let count = rest.len() + 1;
+    let guard = RunGuard(array.Array<i64>.with_capacity(count));
+    let result = PipelineOutput(ExitStatus(-1), array.Array<ExitStatus>.with_capacity(count),
+        array.Array<u8>.new(), array.Array<u8>.new());
+    let pipes = array.Array<PipePair>.with_capacity(count + 2);
+    let stop = try open_links(authority, write pipes, count, options, until, true) else (let e) { return Err(e); };
+    let index: usize = 0;
+    while (stop == 0 && index < count) {
+        let task: usize = 0;
+        if (index == 0) { task = launch_task(first, stage_launch(first, pipes.slice(), index, count)); }
+        else { task = launch_task(rest[index-1], stage_launch(rest[index-1], pipes.slice(), index, count)); }
+        let h = await take_spawn(task);
+        let started = try record_stage(h, index, write guard, write result, write pipes) else (let e) { return Err(e); };
+        index = index + 1;
+        stop = stop_reason(options.token, until);
+    }
+    if (stop == 0) {
+        let closed = try close_writer(write pipes.slice_mut()[count+1]) else (let e) { return Err(PipelineError.Os(e)); };
+        let reason = try await communicate_async(write pipes.slice_mut(), write guard, options, until, write result)
+            else (let e) { return Err(PipelineError.Os(e)); };
+        stop = reason;
+    }
+    if (stop != 0 && guard.handles.len() != 0) {
+        stop_all(guard);
+        // Let other captures woken by the same cancellation signal their
+        // children before waiting for ours. RunGuard still owns every handle.
+        await proc_task.yield_now();
+        let i: usize = 0;
+        while (i < guard.handles.len()) {
+            let h = handle_at(guard.handles, i);
+            if (h >= 0) {
+                // Cleanup must finish even after cancellation or timeout.
+                // If readiness fails, finish_capture still reaps the child.
+                let _ = await child_ready(h, time.Deadline.never(), 0);
+            }
+            i = i + 1;
+        }
+    }
+    return finish_capture(write guard, move result, stop);
+}
+
+export struct Pipeline {
+    stages: array.Array<Command>,
+    options: CaptureOptions,
+
+    function new(): Pipeline {
+        return Pipeline(array.Array<Command>.new(), CaptureOptions.defaults());
+    }
+
+    // A stage contributes the program, argv, cwd, env and lifetime.
+    // The pipeline controls all three standard streams.
+    function stage(move self, move cmd: Command): Pipeline {
+        self.stages.push(move cmd);
+        return move self;
+    }
+
+    function command<P: paths.AsPath>(move self, read program: P, read args: [string]): Pipeline {
+        let cmd = Command.from_path(program.as_path());
+        cmd.lifetime(ProcessLifetimePolicy.ManagedGroup);
+        for arg of args { cmd.arg(arg); }
+        self.stages.push(move cmd);
+        return move self;
+    }
+
+    function input(move self, read bytes: Slice<u8>): Pipeline {
+        self.options.input.clear();
+        for b of bytes { self.options.input.push(b); }
+        return move self;
+    }
+
+    function output_limit(move self, bytes: usize): Pipeline {
+        self.options.out_limit = bytes;
+        self.options.err_limit = bytes;
+        return move self;
+    }
+
+    function stdout_limit(move self, bytes: usize): Pipeline {
+        self.options.out_limit = bytes;
+        return move self;
+    }
+
+    function stderr_limit(move self, bytes: usize): Pipeline {
+        self.options.err_limit = bytes;
+        return move self;
+    }
+
+    function timeout(move self, span: time.Duration): Pipeline {
+        self.options.span = optional_duration(span);
+        return move self;
+    }
+
+    function deadline(move self, until: time.Deadline): Pipeline {
+        self.options.until = until;
+        return move self;
+    }
+
+    function cancellation(move self, read token: cancel.CancelToken): Pipeline {
+        self.options.token = token.clone();
+        return move self;
+    }
+
+    function output(read self, read authority: ProcessAuthority): Result<PipelineOutput, PipelineError> {
+        let n = self.stages.len();
+        if (n == 0) { return Err(PipelineError.Empty); }
+        let commands = self.stages.slice();
+        return execute_capture(authority, commands[0], commands[1..n], self.options);
+    }
+
+    async function output_async(read self, read authority: ProcessAuthority): Result<PipelineOutput, PipelineError> {
+        let n = self.stages.len();
+        if (n == 0) { return Err(PipelineError.Empty); }
+        let commands = self.stages.slice();
+        return await execute_capture_async(authority, commands[0], commands[1..n], self.options);
+    }
+}
+
+// Explicit pipe ends for structured execution without capture. The caller
+// owns the peers and is responsible for draining them concurrently.
+export struct PipeBindings {
+    source: PipeReader?,
+    sink: PipeWriter?,
+    errors: PipeWriter?,
+    until: time.Deadline,
+    span: time.Duration?,
+    token: cancel.CancelToken,
+
+    function new(): PipeBindings {
+        return PipeBindings(none, none, none, time.Deadline.never(), none, cancel.CancelToken.new());
+    }
+
+    function stdin(move self, move reader: PipeReader): PipeBindings {
+        self.source = move reader;
+        return move self;
+    }
+
+    function stdout(move self, move writer: PipeWriter): PipeBindings {
+        self.sink = move writer;
+        return move self;
+    }
+
+    function stderr(move self, move writer: PipeWriter): PipeBindings {
+        self.errors = move writer;
+        return move self;
+    }
+
+    function timeout(move self, span: time.Duration): PipeBindings {
+        self.span = optional_duration(span);
+        return move self;
+    }
+
+    function deadline(move self, until: time.Deadline): PipeBindings {
+        self.until = until;
+        return move self;
+    }
+
+    function cancellation(move self, read token: cancel.CancelToken): PipeBindings {
+        self.token = token.clone();
+        return move self;
+    }
+}
+
+// Drop the transferred ends immediately after duplication, before waiting.
+function bind_process(read cmd: Command, read authority: ProcessAuthority,
+        move pipes: PipeBindings): Result<ChildProcess, fs.OsError> {
+    if ((cmd.stdout_mode == 1 && writer_handle(pipes.sink) < 0) ||
+        (cmd.stderr_mode == 1 && writer_handle(pipes.errors) < 0)) {
+        return Err(fs.OsError.InvalidOptions);
+    }
+    let h = cmd.start_ends(cmd.stdin_mode, cmd.stdout_mode, cmd.stderr_mode, true,
+        reader_handle(pipes.source), writer_handle(pipes.sink), writer_handle(pipes.errors));
+    if (h < 0) { return Err(fs.error_of(h)); }
+    return Ok(ChildProcess(h, false));
+}
+
+// Materialize the optional before assigning a nested builder field.
+function optional_duration(span: time.Duration): time.Duration? { return span; }

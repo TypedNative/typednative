@@ -1,0 +1,14 @@
+//@ compile-fail
+//@ compile-flags: --strict-memory
+//~ ERROR E2001
+// A19-01: a class object constructed with no named binding (`return Counter(1)`)
+// is a GC-managed allocation whose only handle is a compiler temporary. Strict
+// memory must report it (the allocation site carries the obligation).
+
+class Counter {
+    n: i32,
+}
+
+function make(): Counter {
+    return Counter(1);
+}

@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 45 increment 5: a contract may name the function's own `static let`
+// (program storage with lexical visibility). At program start it is
+// `Uninitialized`, so `main` discharges the `requires`; the `ensures` makes
+// the post-call state `Live`.
+
+function ensure(): i32 requires cached is uninitialized ensures cached is live {
+    static let cached: i32 = undefined;
+    cached = 3;
+    return cached;
+}
+
+function main(): void {
+    print(ensure());
+}

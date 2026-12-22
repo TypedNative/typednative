@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 51 P51.2.1.u8 (A51-02): `EnvironmentView` is `@trusted_access`; user code
+// cannot fabricate the environment view.
+import std.env.EnvironmentView;
+
+function main(): i32 {
+    let e = EnvironmentView(); //~ ERROR E4009
+    return 0;
+}

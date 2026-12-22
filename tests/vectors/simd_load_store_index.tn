@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 31 §2.15/§2.16 (A31-04/A34-13): the `simd_load`/`simd_store` index may be
+// a **variable** narrower than `i64` (an `i32` loop counter). The LLVM backend
+// emitted the raw `i32` where `i64` was expected (invalid IR); the C backend
+// worked. Both must agree.
+function main(): void {
+    let xs = [10, 20, 30, 40, 50, 60];
+    let i: i32 = 1;
+    let v = simd_load(xs, i, 4);
+    print(v[0]); print(v[1]); print(v[2]); print(v[3]);
+    print("|");
+    let w = simd(7, 8, 9, 10);
+    simd_store(xs, i, w);
+    print(xs[0]); print(xs[1]); print(xs[2]); print(xs[3]); print(xs[4]); print(xs[5]);
+}

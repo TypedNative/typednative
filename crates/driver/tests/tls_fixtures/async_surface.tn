@@ -1,0 +1,9 @@
+import std.net as net;
+import std.net.tls as tls;
+function client<T: net.AsyncTransport<i32>>(move transport: T, read config: tls.TlsClientConfig): void {
+    let cold = tls.handshake_client_async<T, i32>(transport, config);
+}
+function server<T: net.AsyncTransport<i32>>(move transport: T, read config: tls.TlsServerConfig): void {
+    let cold = tls.handshake_server_async<T, i32>(transport, config);
+}
+function main(): void { }

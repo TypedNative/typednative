@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4009
+// A50-hosted-io-05 (phase-50 §6.3.12): `IoWriteRegion::commit` blesses the bytes a
+// provider initialized, so it is `@trusted_access` and may only be called from
+// `trusted` code. This is the **direct** call on the concrete type (the
+// through-the-interface case is `tests/trusted/trusted_access_interface_call.tn`)
+// and the receiver is `move`, so the only diagnostic is **E4009**.
+import alloc.io;
+
+function commit_directly(move w: alloc.io.IoWriteRegion): void {
+    w.commit(0);
+}
+
+function main(): i32 {
+    return 0;
+}

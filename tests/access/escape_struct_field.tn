@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (E5410): a view stored in a struct that is returned escapes the local it views.
+struct H { s: Slice<u8> }
+function f(): H {
+    let write x: Slice<u8> = [1, 2]; //~ ERROR E5410
+    let read v = x;
+    return H(v);
+}
+function main(): void {
+    print(f().s[0]);
+}

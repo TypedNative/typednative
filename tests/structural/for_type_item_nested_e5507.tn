@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 55 §2.2 item 5: an item-level block may not contain another one, in
+// either direction.
+for type T of [i32] {
+    when (true) { //~ ERROR E5507
+        function g(): i32 {
+            return 1;
+        }
+    } else {
+        function g(): i32 {
+            return 2;
+        }
+    }
+}
+
+function main(): void {
+    println(1);
+}

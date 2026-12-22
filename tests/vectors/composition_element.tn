@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+
+function main(): void {
+    let v = vec3(ivec2(1), 2.0);
+}

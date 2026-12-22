@@ -1,0 +1,24 @@
+// A24-10: a default interface method with a `write self` receiver, called on a class implementer,
+// returns garbage (the same default with `read self` works): `k.b()` should be 6.
+interface I {
+    function a(write self): i32;
+    function b(write self): i32 {
+        return self.a() + 1;
+    }
+}
+class Cls {
+    n: i32,
+}
+Cls implements I {
+    function a(write self): i32 {
+        return self.n;
+    }
+}
+function main(): void {
+    let write k = Cls(5);
+    if (k.b() == 6) {
+        print(1);
+    } else {
+        print(0);
+    }
+}

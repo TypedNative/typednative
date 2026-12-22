@@ -1,0 +1,32 @@
+import core.ops;
+
+struct Counter { value: i32, }
+struct Ticket { number: i32, }
+
+Ticket implements ops.Drop {
+    function drop(read self): void {
+        print(`drop ticket=${self.number}\n`);
+    }
+}
+
+function inspect(read counter: Counter): i32 {
+    return counter.value;
+}
+
+function increment(write counter: Counter): void {
+    counter.value = counter.value + 1;
+}
+
+function finish(move ticket: Ticket): void {
+    print(`finish ticket=${ticket.number}\n`);
+}
+
+function main(): void {
+    let original = Counter(4);
+    let copy = original;
+    increment(write copy);
+    print(`original=${inspect(original)} copy=${inspect(copy)}\n`);
+    let ticket = Ticket(7);
+    finish(move ticket);
+    print("back in main\n");
+}

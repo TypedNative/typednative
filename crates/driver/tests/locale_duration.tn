@@ -1,0 +1,30 @@
+import std.locale as locale;
+import std.time as time;
+import alloc.string as text;
+
+function eq(read value: text.String, expected: string): bool {
+    return value.as_slice().equals(text.string_view(expected));
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let span = time.Duration(3723000000000);
+    let fmt = br.duration_format();
+    if (!eq(br.duration(span), "1 h, 2 min e 3 s")) { return 1; }
+    if (!eq(fmt.style(.Long).format(span), "1 hora, 2 minutos e 3 segundos")) { return 2; }
+    let clock = fmt.style(.Digital);
+    if (!eq(clock.format(span), "1:02:03")) { return 3; }
+    if (!eq(clock.format(time.Duration(1)), "0:00:00,000000001")) { return 4; }
+    if (!eq(clock.format(time.Duration(125000000)), "0:00:00,125")) { return 5; }
+    if (!eq(clock.format(time.Duration(86400000000000)), "1 dia e 0:00:00")) { return 6; }
+    let eng = us.duration_format();
+    if (!eq(eng.style(.Long).format(time.Duration(0)), "0 seconds")) { return 7; }
+    if (!eq(eng.style(.Digital).format(time.Duration(0)), "0:00:00")) { return 8; }
+    if (!eq(eng.style(.Narrow).format(span), "1h 2m 3s")) { return 9; }
+    let calendar = locale.duration_parts(time.Duration(0)).with_unit(.Year, 1).with_unit(.Month, 2).negative();
+    if (!eq(eng.style(.Long).format_parts(calendar), "-1 year, 2 months")) { return 10; }
+    if (!eq(eng.style(.Digital).format(time.Duration(18446744073709551615)), "213,503 days, 23:34:33.709551615")) { return 11; }
+    if (!eq(eng.style(.Long).format(time.Duration(1002003)), "1 millisecond, 2 microseconds, 3 nanoseconds")) { return 12; }
+    return 0;
+}

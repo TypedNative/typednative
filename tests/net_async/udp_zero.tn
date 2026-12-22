@@ -1,0 +1,32 @@
+//@ run-pass
+import std.context;
+
+import std.net;
+
+import alloc.array;
+
+async function receive(write receiver: std.net.UdpSocket, write data: Slice<u8>): void {
+    let r = try await receiver.recv_from_async(write data) else {
+        return;
+    };
+    println(r.len);
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let receiver = try ctx.net.udp_bind(std.net.SocketAddr.loopback_v4(0)) else {
+        return;
+    };
+    let sender = try ctx.net.udp_bind(std.net.SocketAddr.loopback_v4(0)) else {
+        return;
+    };
+    let addr = try receiver.local_addr() else {
+        return;
+    };
+    let write empty = alloc.array.Array<u8>.new();
+    let data = alloc.array.Array<u8>.new();
+    concurrent {
+        spawn receive(write receiver, write empty.slice_mut());
+        spawn sender.send_to_async(data.slice(), addr);
+    }
+    println("zero-datagram");
+}

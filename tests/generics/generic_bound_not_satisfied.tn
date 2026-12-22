@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E2406
+// Phase 24 §7 (rev 17, CR-ty-05): a not-satisfied generic bound is **E2406**;
+// Phase 22 §7 owns **E2201** for the infinite-size recursive type. A tuple can
+// never satisfy a nominal interface bound.
+
+interface Drawable {
+    function draw(read self): void;
+}
+
+function render<T: Drawable>(read value: T): void {
+}
+
+function main(): void {
+    render((1, 2));
+}

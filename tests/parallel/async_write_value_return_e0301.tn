@@ -1,0 +1,4 @@
+//@ compile-fail
+struct Value { n:i32 }
+async function borrow(write v:Value):write Value { return v; } //~ ERROR E0301
+function main():void { let v=Value(41); let t=borrow(write v); }

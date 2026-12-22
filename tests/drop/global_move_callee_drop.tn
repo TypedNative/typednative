@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 45 rev 16 (A16-09 residue 1): a callee that moves a global out leaves it `Moved`
+// in the caller, so main ends with nothing live (no E4508). `takeg` drops the value it took
+// at its own end ("1"); then main prints "9". Output "19".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = Handle(1);
+
+function takeg(): void {
+    let y = move(g);
+}
+
+function main(): void {
+    takeg();
+    print(9);
+}

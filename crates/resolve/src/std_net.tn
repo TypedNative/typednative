@@ -1,0 +1,728 @@
+import core.io as cio;
+import core.ops;
+import alloc.array as array;
+import alloc.string as net_text;
+import std.time as time;
+import core.cancellation as cancel;
+
+// Phase 51 rev 39 (section 2.25): blocking TCP over the net fragment of the runtime. Every bridge
+// result is an i64: a value (handle, byte count, family) is >= 0 and an error is `-(code)`, the
+// codes of `NetError` in declaration order.
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_listen(read addr: usize, read family: i64, read port: i64, read scope: i64, read backlog: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_connect(read addr: usize, read family: i64, read port: i64, read scope: i64, read timeout_ms: i64, read token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_accept(read listener: i64, read timeout_ms: i64, read token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_read(read handle: i64, read buf: usize, read cap: i64, read timeout_ms: i64, read token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_write(read handle: i64, read buf: usize, read len: i64, read timeout_ms: i64, read token: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_shutdown_write(read handle: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_addr(read handle: i64, read which: i64, read out: usize): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_close(read handle: i64): i64;
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_last_code(): i64;
+
+// The closed error set of the network (section 2.25 item 2). A would-block or interrupted
+// condition never surfaces.
+export enum NetError {
+    InvalidInput,
+    InvalidState,
+    AddressInUse,
+    AddressNotAvailable,
+    ConnectionRefused,
+    ConnectionReset,
+    ConnectionAborted,
+    NotConnected,
+    TimedOut,
+    Cancelled,
+    HostUnreachable,
+    NetworkUnreachable,
+    PermissionDenied,
+    MessageTooLarge,
+    Unsupported,
+    Other(i32),
+}
+
+trusted function net_error(read result: i64): NetError {
+    let kind = 0 - result;
+    if (kind == 1) { return NetError.InvalidInput; }
+    if (kind == 2) { return NetError.InvalidState; }
+    if (kind == 3) { return NetError.AddressInUse; }
+    if (kind == 4) { return NetError.AddressNotAvailable; }
+    if (kind == 5) { return NetError.ConnectionRefused; }
+    if (kind == 6) { return NetError.ConnectionReset; }
+    if (kind == 7) { return NetError.ConnectionAborted; }
+    if (kind == 8) { return NetError.NotConnected; }
+    if (kind == 9) { return NetError.TimedOut; }
+    if (kind == 10) { return NetError.Cancelled; }
+    if (kind == 11) { return NetError.HostUnreachable; }
+    if (kind == 12) { return NetError.NetworkUnreachable; }
+    if (kind == 13) { return NetError.PermissionDenied; }
+    if (kind == 14) { return NetError.MessageTooLarge; }
+    if (kind == 15) { return NetError.Unsupported; }
+    let code = try try_cast<i32>(tn_net_last_code()) else {
+        return NetError.Other(0);
+    };
+    return NetError.Other(code);
+}
+
+// The span a deadline has left in whole milliseconds, rounded up and clamped to what the runtime
+// waits on in one call.
+function deadline_millis(deadline: time.Deadline): i64 {
+    if (deadline.nanos == 9223372036854775807) { return 0 - 1; }
+    let nanos = deadline.remaining().as_nanos();
+    let ms = nanos / 1000000;
+    if (nanos % 1000000 != 0) {
+        ms = ms + 1;
+    }
+    let value = try try_cast<i64>(ms) else {
+        return 2147483646;
+    };
+    return value;
+}
+
+internal trusted function view_bytes(p: Ptr<u8>, n: usize): read Slice<u8> {
+    return from_raw_parts(p, n);
+}
+
+export enum IpFamily {
+    V4,
+    V6,
+}
+
+// The result of reading a number in the address parser.
+struct Number {
+    value: u64,
+    next: usize,
+    digits: usize,
+}
+
+function digit_value(b: u8): u64 {
+    if (b >= 48 && b <= 57) {
+        return b - 48;
+    }
+    if (b >= 97 && b <= 102) {
+        return b - 87;
+    }
+    if (b >= 65 && b <= 70) {
+        return b - 55;
+    }
+    return 255;
+}
+
+// A decimal number at `from`; `digits` is 0 when none starts there. A leading zero followed by a digit is
+// not accepted (the strict form: `010` is neither decimal ten nor octal eight).
+function read_decimal(read bytes: Slice<u8>, from: usize): Number {
+    let write value: u64 = 0;
+    let i = from;
+    while (i < bytes.len()) {
+        let d = digit_value(bytes[i]);
+        if (d > 9) {
+            break;
+        }
+        if (i > from && bytes[from] == 48) {
+            return Number(0, i, 0);
+        }
+        value = value * 10 + d;
+        if (value > 4294967295) {
+            return Number(0, i, 0);
+        }
+        i = i + 1;
+    }
+    return Number(value, i, i - from);
+}
+
+// A hexadecimal group of one to four digits at `from`.
+function read_hex_group(read bytes: Slice<u8>, from: usize): Number {
+    let write value: u64 = 0;
+    let i = from;
+    while (i < bytes.len()) {
+        let d = digit_value(bytes[i]);
+        if (d > 15) {
+            break;
+        }
+        if (i - from >= 4) {
+            return Number(0, i, 0);
+        }
+        value = value * 16 + d;
+        i = i + 1;
+    }
+    return Number(value, i, i - from);
+}
+
+function byte_at(read word: u64, index: usize): u8 {
+    let shift: u64 = 56 - 8 * index;
+    let part = (word >> shift) & 255;
+    let narrow = try try_cast<u8>(part) else {
+        return 0;
+    };
+    return narrow;
+}
+
+// A socket address: an IPv4 or IPv6 address, a port and (IPv6) a scope. The 16 address bytes are two
+// big-endian words; an IPv4 address occupies the first four bytes. There is no default address: the
+// wildcard is a constructor, never a zero value.
+export struct SocketAddr {
+    family: IpFamily,
+    high: u64,
+    low: u64,
+    port: u16,
+    scope: u32,
+
+    function v4(a: u8, b: u8, c: u8, d: u8, port: u16): SocketAddr {
+        let wa: u64 = a;
+        let wb: u64 = b;
+        let wc: u64 = c;
+        let wd: u64 = d;
+        return SocketAddr(IpFamily.V4, (wa << 56) | (wb << 48) | (wc << 40) | (wd << 32), 0, port, 0);
+    }
+
+    function any_v4(port: u16): SocketAddr {
+        return SocketAddr(IpFamily.V4, 0, 0, port, 0);
+    }
+
+    function loopback_v4(port: u16): SocketAddr {
+        return SocketAddr(IpFamily.V4, 2130706433 << 32, 0, port, 0);
+    }
+
+    function any_v6(port: u16): SocketAddr {
+        return SocketAddr(IpFamily.V6, 0, 0, port, 0);
+    }
+
+    function loopback_v6(port: u16): SocketAddr {
+        return SocketAddr(IpFamily.V6, 0, 1, port, 0);
+    }
+
+    // True for 127.0.0.0/8, ::1 and an IPv4-mapped IPv6 address of the first kind.
+    function is_loopback(read self): bool {
+        match (self.family) {
+            .V4 => {
+                return byte_at(self.high, 0) == 127;
+            },
+            .V6 => {
+                if (self.high == 0 && self.low == 1) {
+                    return true;
+                }
+                let mapped = (self.low >> 32) == 65535;
+                return self.high == 0 && mapped && byte_at(self.low, 4) == 127;
+            },
+        }
+    }
+
+    // The 16 address bytes in network order.
+    function address_bytes(read self): array.Array<u8> {
+        let out = array.Array<u8>.new();
+        let write i: usize = 0;
+        while (i < 8) {
+            out.push(byte_at(self.high, i));
+            i = i + 1;
+        }
+        i = 0;
+        while (i < 8) {
+            out.push(byte_at(self.low, i));
+            i = i + 1;
+        }
+        return out;
+    }
+
+    // The canonical form: `a.b.c.d:port`, or `[groups]:port` for IPv6 (no compression is chosen, so the
+    // output is the long form; `parse` accepts both).
+    trusted function parse(text: string): Result<SocketAddr, NetError> {
+        let words = Ptr<usize>.from_address(address_of(text));
+        let base = Ptr<u8>.from_address(words.raw_read());
+        return parse_socket_addr(view_bytes(base, words.raw_offset(1).raw_read()));
+    }
+}
+
+function parse_port(read bytes: Slice<u8>, from: usize): Result<u16, NetError> {
+    let number = read_decimal(bytes, from);
+    if (number.digits == 0 || number.next != bytes.len() || number.value > 65535) {
+        return Err(NetError.InvalidInput);
+    }
+    let port = try try_cast<u16>(number.value) else {
+        return Err(NetError.InvalidInput);
+    };
+    return Ok(port);
+}
+
+function parse_socket_addr(read bytes: Slice<u8>): Result<SocketAddr, NetError> {
+    if (bytes.len() == 0) {
+        return Err(NetError.InvalidInput);
+    }
+    if (bytes[0] == 91) {
+        return parse_v6(bytes);
+    }
+    let write octets: u64 = 0;
+    let write at: usize = 0;
+    let write k: usize = 0;
+    while (k < 4) {
+        let number = read_decimal(bytes, at);
+        if (number.digits == 0 || number.value > 255) {
+            return Err(NetError.InvalidInput);
+        }
+        octets = (octets << 8) | number.value;
+        at = number.next;
+        k = k + 1;
+        if (k < 4) {
+            if (at >= bytes.len() || bytes[at] != 46) {
+                return Err(NetError.InvalidInput);
+            }
+            at = at + 1;
+        }
+    }
+    if (at >= bytes.len() || bytes[at] != 58) {
+        return Err(NetError.InvalidInput);
+    }
+    let port = try parse_port(bytes, at + 1) else (let error) {
+        return Err(error);
+    };
+    return Ok(SocketAddr(IpFamily.V4, octets << 32, 0, port, 0));
+}
+
+function parse_v6(read bytes: Slice<u8>): Result<SocketAddr, NetError> {
+    let groups = array.Array<u64>.new();
+    let write tail_from: usize = 8;
+    let write at: usize = 1;
+    let write seen_gap = false;
+    if (at + 1 < bytes.len() && bytes[at] == 58 && bytes[at + 1] == 58) {
+        seen_gap = true;
+        tail_from = 0;
+        at = at + 2;
+    } else if (at < bytes.len() && bytes[at] == 58) {
+        return Err(NetError.InvalidInput);
+    }
+    while (at < bytes.len() && bytes[at] != 93 && bytes[at] != 37) {
+        let group = read_hex_group(bytes, at);
+        if (group.digits == 0 || groups.len() >= 8) {
+            return Err(NetError.InvalidInput);
+        }
+        groups.push(group.value);
+        at = group.next;
+        if (at < bytes.len() && bytes[at] == 58) {
+            if (at + 1 < bytes.len() && bytes[at + 1] == 58) {
+                if (seen_gap) {
+                    return Err(NetError.InvalidInput);
+                }
+                seen_gap = true;
+                tail_from = groups.len();
+                at = at + 2;
+            } else {
+                at = at + 1;
+                if (at >= bytes.len() || bytes[at] == 93 || bytes[at] == 37) {
+                    return Err(NetError.InvalidInput);
+                }
+            }
+        }
+    }
+    if (!seen_gap && groups.len() != 8) {
+        return Err(NetError.InvalidInput);
+    }
+    if (seen_gap && groups.len() > 7) {
+        return Err(NetError.InvalidInput);
+    }
+    let write scope: u64 = 0;
+    if (at < bytes.len() && bytes[at] == 37) {
+        let zone = read_decimal(bytes, at + 1);
+        if (zone.digits == 0) {
+            return Err(NetError.InvalidInput);
+        }
+        scope = zone.value;
+        at = zone.next;
+    }
+    if (at + 1 >= bytes.len() || bytes[at] != 93 || bytes[at + 1] != 58) {
+        return Err(NetError.InvalidInput);
+    }
+    let port = try parse_port(bytes, at + 2) else (let error) {
+        return Err(error);
+    };
+    // Lay the groups out: those before the gap, zeros, then those after it.
+    let full = array.Array<u64>.new();
+    let write i: usize = 0;
+    let group_view = groups.slice();
+    while (i < tail_from && i < group_view.len()) {
+        full.push(group_view[i]);
+        i = i + 1;
+    }
+    if (seen_gap) {
+        let write fill: usize = 8 - groups.len();
+        while (fill > 0) {
+            full.push(0);
+            fill = fill - 1;
+        }
+    }
+    i = tail_from;
+    while (i < groups.len()) {
+        full.push(group_view[i]);
+        i = i + 1;
+    }
+    let write high: u64 = 0;
+    let write low: u64 = 0;
+    let full_view = full.slice();
+    i = 0;
+    while (i < 4) {
+        high = (high << 16) | full_view[i];
+        low = (low << 16) | full_view[i + 4];
+        i = i + 1;
+    }
+    let zone_id = try try_cast<u32>(scope) else {
+        return Err(NetError.InvalidInput);
+    };
+    return Ok(SocketAddr(IpFamily.V6, high, low, port, zone_id));
+}
+
+function family_code(read family: IpFamily): i64 {
+    match (family) {
+        .V4 => { return 4; },
+        .V6 => { return 6; },
+    }
+}
+
+function is_multicast_address(addr: SocketAddr): bool {
+    if (family_code(addr.family) == 4) { return (addr.high >> 60) == 14; }
+    return (addr.high >> 56) == 255;
+}
+
+function address_record_tail(read o: Slice<u8>): u32 {
+    let b0: u32 = o[20];
+    let b1: u32 = o[21];
+    let b2: u32 = o[22];
+    let b3: u32 = o[23];
+    return b0 + b1 * 256 + b2 * 65536 + b3 * 16777216;
+}
+
+// Decodes the 24-byte record of `tn_net_addr`: 16 address bytes, the port (two bytes, little endian),
+// two zero bytes and the scope (four bytes, little endian).
+function decode_addr(read family: i64, read out: array.Array<u8>): SocketAddr {
+    let write high: u64 = 0;
+    let write low: u64 = 0;
+    let o = out.slice();
+    let write i: usize = 0;
+    while (i < 8) {
+        let hb: u64 = o[i];
+        let lb: u64 = o[i + 8];
+        high = (high << 8) | hb;
+        low = (low << 8) | lb;
+        i = i + 1;
+    }
+    let p0: u32 = o[16];
+    let p1: u32 = o[17];
+    let port = try try_cast<u16>(p0 + p1 * 256) else {
+        return SocketAddr(IpFamily.V4, 0, 0, 0, 0);
+    };
+    let scope = address_record_tail(o);
+    if (family == 4) {
+        return SocketAddr(IpFamily.V4, high, low, port, 0);
+    }
+    return SocketAddr(IpFamily.V6, high, low, port, scope);
+}
+
+@trusted_access
+trusted function address_of_handle(read handle: Ptr<u8>, read which: i64): Result<SocketAddr, NetError> {
+    let out = array.Array<u8>.new();
+    let write i: usize = 0;
+    while (i < 24) {
+        out.push(0);
+        i = i + 1;
+    }
+    let view = out.slice();
+    let family = tn_net_addr(net_value(handle), which, address_of(view[0]));
+    if (family < 0) {
+        return Err(net_error(family));
+    }
+    return Ok(decode_addr(family, out));
+}
+
+@effect_ceiling("opaque_io")
+extern(native) function tn_net_input_idle(handle: i64): i64;
+
+export interface Transport<E> extends cio.Reader<E>, cio.Writer<E>, cio.Flush<E> {
+    // A nonblocking, non-consuming check at a protocol message boundary.
+    @effect_ceiling("opaque_io", "opaque_io") function input_idle(read self): bool { return false; }
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function read_cancellable(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, E>;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function write_cancellable(write self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, E>;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function flush_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, E>;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function shutdown_write_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, E>;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function close(move self): Result<void, E>;
+}
+
+// A connected TCP stream. It owns its handle: dropping it closes the socket.
+@trusted_access
+export struct TcpStream {
+    handle: Ptr<u8>,
+    write_closed: bool,
+
+    trusted function read_until(write self, write buffer: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return self.read_with(write buffer, deadline_millis(deadline), 0);
+    }
+
+    @trusted_access
+    trusted function read_with(write self, write buffer: Slice<u8>, timeout_ms: i64, token: i64): Result<usize, NetError> {
+        return read_socket(self.handle, write buffer, timeout_ms, token);
+    }
+
+    trusted function write_until(write self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return self.write_with(data, deadline_millis(deadline), 0);
+    }
+
+    @trusted_access
+    trusted function write_with(write self, read data: Slice<u8>, timeout_ms: i64, token: i64): Result<usize, NetError> {
+        if (self.write_closed) { return Err(NetError.InvalidState); }
+        return write_socket(self.handle, data, timeout_ms, token);
+    }
+
+    // Idempotent: a second call, or one on a stream whose peer is gone, is `Ok`.
+    trusted function shutdown_write(write self): Result<void, NetError> {
+        if (self.write_closed) { return Ok(()); }
+        let r = tn_net_shutdown_write(net_value(self.handle));
+        if (r < 0) {
+            return Err(net_error(r));
+        }
+        self.write_closed = true;
+        return Ok(());
+    }
+
+    trusted function shutdown_write_with_token(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, NetError> {
+        if (self.write_closed) { return Ok(()); }
+        if (token.is_cancelled()) { return Err(NetError.Cancelled); }
+        if (deadline_millis(deadline) == 0) { return Err(NetError.TimedOut); }
+        return self.shutdown_write();
+    }
+
+    trusted function local_addr(read self): Result<SocketAddr, NetError> {
+        return address_of_handle(self.handle, 0);
+    }
+
+    trusted function peer_addr(read self): Result<SocketAddr, NetError> {
+        return address_of_handle(self.handle, 1);
+    }
+
+}
+
+TcpStream implements ops.Drop, cio.Reader<NetError>, cio.Writer<NetError>, cio.Flush<NetError> {
+    trusted function drop(read self): void {
+        if (self.handle.address() != 0) {
+            tn_net_close(net_value(self.handle));
+        }
+    }
+
+    trusted function read_bytes(write self, write buffer: Slice<u8>): Result<usize, NetError> {
+        return self.read_with(write buffer, 0 - 1, 0);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, NetError> {
+        let write total: usize = 0;
+        for part of buffers {
+            match (self.read_bytes(write part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+
+    trusted function write_bytes(write self, read data: Slice<u8>): Result<usize, NetError> {
+        return self.write_with(data, 0 - 1, 0);
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, NetError> {
+        if (self.write_closed) { return Err(NetError.InvalidState); }
+        let write total: usize = 0;
+        for part of buffers {
+            match (self.write_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) { return Ok(total); }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+
+    // A socket has no user-space buffer: the bytes are already with the operating system.
+    function flush(write self): Result<void, NetError> {
+        return Ok(());
+    }
+}
+
+TcpStream implements Transport<NetError> {
+    trusted function input_idle(read self): bool { return tn_net_input_idle(net_value(self.handle)) != 0; }
+    trusted function read_cancellable(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return self.read_with(write buffer, deadline_millis(deadline), token.handle);
+    }
+    trusted function write_cancellable(write self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return self.write_with(data, deadline_millis(deadline), token.handle);
+    }
+    function flush_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, NetError> { return Ok(()); }
+    trusted function shutdown_write_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, NetError> {
+        return self.shutdown_write_with_token(token, deadline);
+    }
+    trusted function close(move self): Result<void, NetError> {
+        return close_stream_socket(write self.handle);
+    }
+}
+
+trusted function close_stream_socket(write handle: Ptr<u8>): Result<void, NetError> {
+    let socket = handle;
+    handle = net_pointer(0);
+    if (socket.address() != 0) {
+        let result = tn_net_close(net_value(socket));
+        if (result < 0) { return Err(net_error(result)); }
+    }
+    return Ok(());
+}
+
+// A listening TCP socket. Dropping it closes the socket.
+@trusted_access
+export struct TcpListener {
+    handle: Ptr<u8>,
+
+    trusted function accept(write self): Result<TcpStream, NetError> {
+        return self.accept_with(0 - 1, 0);
+    }
+
+    trusted function accept_until(write self, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return self.accept_with(deadline_millis(deadline), 0);
+    }
+
+    trusted function accept_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        return self.accept_with(deadline_millis(deadline), token.handle);
+    }
+
+    @trusted_access
+    trusted function accept_with(write self, timeout_ms: i64, token: i64): Result<TcpStream, NetError> {
+        let r = tn_net_accept(net_value(self.handle), timeout_ms, token);
+        if (r < 0) {
+            return Err(net_error(r));
+        }
+        return Ok(TcpStream(net_pointer(r), false));
+    }
+
+    trusted function local_addr(read self): Result<SocketAddr, NetError> {
+        return address_of_handle(self.handle, 0);
+    }
+}
+
+TcpListener implements ops.Drop {
+    trusted function drop(read self): void {
+        if (self.handle.address() != 0) {
+            tn_net_close(net_value(self.handle));
+        }
+    }
+}
+
+// The capability to use the network (`ProcessContext.net`). Every entry point is a method on it.
+@trusted_access
+export struct NetAuthority {
+    policy: i64,
+
+    trusted function connect(read self, read addr: SocketAddr): Result<TcpStream, NetError> {
+        let allowed = try check_endpoint(self.policy, 1, addr, false) else (let e) { return Err(e); };
+        return connect_with(addr, 0 - 1, 0);
+    }
+
+    trusted function connect_until(read self, read addr: SocketAddr, deadline: time.Deadline): Result<TcpStream, NetError> {
+        let allowed = try check_endpoint(self.policy, 1, addr, false) else (let e) { return Err(e); };
+        return connect_with(addr, deadline_millis(deadline), 0);
+    }
+
+    trusted function connect_cancellable(read self, read addr: SocketAddr, read token: cancel.CancelToken, deadline: time.Deadline): Result<TcpStream, NetError> {
+        let allowed = try check_endpoint(self.policy, 1, addr, false) else (let e) { return Err(e); };
+        return connect_with(addr, deadline_millis(deadline), token.handle);
+    }
+
+    trusted function listen(read self, read addr: SocketAddr, backlog: i32): Result<TcpListener, NetError> {
+        let allowed = try check_endpoint(self.policy, 2, addr, true) else (let e) { return Err(e); };
+        let bytes = addr.address_bytes();
+        let view = bytes.slice();
+        let r = tn_net_listen(address_of(view[0]), family_code(addr.family), addr.port, addr.scope, backlog);
+        if (r < 0) {
+            return Err(net_error(r));
+        }
+        return Ok(TcpListener(net_pointer(r)));
+    }
+}
+
+@trusted_access
+trusted function connect_with(read addr: SocketAddr, timeout_ms: i64, token: i64): Result<TcpStream, NetError> {
+    let bytes = addr.address_bytes();
+    let view = bytes.slice();
+    let r = tn_net_connect(address_of(view[0]), family_code(addr.family), addr.port, addr.scope, timeout_ms, token);
+    if (r < 0) {
+        return Err(net_error(r));
+    }
+    return Ok(TcpStream(net_pointer(r), false));
+}
+
+@trusted_access
+trusted function read_socket(handle: Ptr<u8>, write buffer: Slice<u8>, timeout_ms: i64, token: i64): Result<usize, NetError> {
+    let n = buffer.len();
+    if (n == 0) {
+        return Ok(0);
+    }
+    let want = try try_cast<i64>(n) else {
+        return Err(NetError.InvalidInput);
+    };
+    let r = tn_net_read(net_value(handle), address_of(buffer[0]), want, timeout_ms, token);
+    if (r < 0) {
+        return Err(net_error(r));
+    }
+    let got = try try_cast<usize>(r) else {
+        return Err(NetError.InvalidState);
+    };
+    return Ok(got);
+}
+
+@trusted_access
+trusted function write_socket(handle: Ptr<u8>, read data: Slice<u8>, timeout_ms: i64, token: i64): Result<usize, NetError> {
+    let n = data.len();
+    if (n == 0) {
+        return Ok(0);
+    }
+    let len = try try_cast<i64>(n) else {
+        return Err(NetError.InvalidInput);
+    };
+    let r = tn_net_write(net_value(handle), address_of(data[0]), len, timeout_ms, token);
+    if (r < 0) {
+        return Err(net_error(r));
+    }
+    let put = try try_cast<usize>(r) else {
+        return Err(NetError.InvalidState);
+    };
+    return Ok(put);
+}
+
+// Opaque pointers give socket owners the existing transferable-but-not-shareable property.
+// Only a successful positive native allocation or zero reaches net_pointer. net_value
+// sees only those pointers: both conversions are exact on supported Windows/Linux hosts;
+// the defensive fallbacks below are unreachable for a valid live owner. Neither helper
+// dereferences the native object; ownership is transferred/cleared only by close/split.
+@trusted_access
+trusted function net_pointer(handle: i64): Ptr<u8> {
+    let address = try try_cast<usize>(handle) else { return Ptr<u8>.from_address(0); };
+    return Ptr<u8>.from_address(address);
+}
+@trusted_access
+trusted function net_value(handle: Ptr<u8>): i64 {
+    let value = try try_cast<i64>(handle.address()) else { return 0 - 1; }; return value;
+}

@@ -1,0 +1,49 @@
+//@ run-pass
+// S19 (phase 24 §5.6): `for x of coll` accepts a **collection** whose `iter()`
+// yields an iterator (`next(): T?`), so a library collection is directly
+// iterable without the user picking the adapter. The collection is borrowed,
+// not consumed - it stays usable after the loop - and the explicit
+// `coll.iter()` form is the same lowering.
+import alloc.collections;
+
+struct Range3 {
+    n: i32,
+}
+
+struct Cursor {
+    n: i32,
+}
+
+extension Cursor {
+    function next(write self): i32? {
+        if (self.n >= 3) {
+            return none;
+        }
+        self.n = self.n + 1;
+        return self.n;
+    }
+}
+
+extension Range3 {
+    function iter(read self): Cursor {
+        return Cursor(0);
+    }
+}
+
+function main(): void {
+    let write s = alloc.collections.Set<i32>.new();
+    s.insert(7);
+    s.insert(8);
+    for v of s {
+        print(v);
+    }
+    // borrowed: the set is still usable
+    print(s.len());
+    let r = Range3(0);
+    for v of r {
+        print(v);
+    }
+    for v of r.iter() {
+        print(v);
+    }
+}

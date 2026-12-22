@@ -1,0 +1,16 @@
+//@ run-pass
+// Phase 53 §2.14 item 5: the same declaration name at two majors of one
+// family, and in a second family, coexist: their derived symbols differ.
+import a;
+import b;
+import c;
+
+function main(): void {
+    print(a.version());
+    print("
+");
+    print(b.version());
+    print("
+");
+    print(c.version());
+}

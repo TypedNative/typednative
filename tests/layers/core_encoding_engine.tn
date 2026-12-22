@@ -1,0 +1,68 @@
+//@ run-pass
+// Phase 50 §6.3.2: the allocation-free codec engines drive a codec's step loop
+// over caller-supplied regions, advancing them with `Slice<u8>.tail` and
+// reporting the accumulated progress with the final status.
+import core.encoding;
+
+// A byte-for-byte codec: one input byte per step, so the engine must loop.
+struct Copy {
+    pad: usize,
+}
+
+Copy implements encoding.DecodeCodec<encoding.DecodeError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, encoding.DecodeError> {
+        if (input.len() == 0) {
+            if (final) {
+                return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.Finished));
+            }
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedOutput));
+        }
+        output[0] = input[0] + 1;
+        return Ok(encoding.DecodeStep(1, 1, encoding.DecodeStatus.Continue));
+    }
+}
+
+function main(): void {
+    let write codec = Copy(0);
+    let __owner_input: [u8] = [10, 20, 30]; let input: Slice<u8> = __owner_input;
+    let __owner_output: [u8] = [0, 0, 0]; let write output: Slice<u8> = __owner_output;
+    match (encoding.decode_into<Copy, encoding.DecodeError, encoding.Bytes>(codec, input, output)) {
+        Ok(step) => {
+            print(step.consumed);
+            print(step.produced);
+            print(output[0]);
+            print(output[2]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    let write codec2 = Copy(0);
+    let __owner_small: [u8] = [0, 0]; let write small: Slice<u8> = __owner_small;
+    match (encoding.decode_into<Copy, encoding.DecodeError, encoding.Bytes>(codec2, input, small)) {
+        Ok(step) => {
+            print(step.produced);
+            match (step.status) {
+                .NeedOutput => {
+                    print(1);
+                },
+                .Finished => {
+                    print(2);
+                },
+                .NeedInput => {
+                    print(3);
+                },
+                .Continue => {
+                    print(4);
+                },
+            }
+        },
+        Err(e) => {
+            print(8);
+        },
+    }
+}

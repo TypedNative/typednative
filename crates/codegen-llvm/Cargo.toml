@@ -1,0 +1,18 @@
+[package]
+name = "codegen-llvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+diag = { workspace = true }
+ast = { workspace = true }
+hir = { workspace = true }
+resolve = { workspace = true }
+span = { workspace = true }
+ty = { workspace = true }
+mir = { workspace = true }
+runtime-c = { workspace = true }
+
+[dev-dependencies]
+test-support = { workspace = true }

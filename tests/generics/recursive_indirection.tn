@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 22 §5.2 / P22.5.2.4 (RC-11 A22-01 / CR-ty-01) control: recursion
+// **with** indirection (a `Ptr`, or an enum variant carrying one) is finite and
+// accepted on both backends.
+struct Node<T> {
+    value: T,
+    next: Ptr<Node<T>>,
+}
+
+enum Tree {
+    Leaf,
+    Branch(Ptr<Tree>),
+}
+
+function main(): void {
+    print(size_of<Node<i32>>());
+    print(size_of<Tree>());
+    print("\n");
+}

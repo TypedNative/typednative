@@ -1,0 +1,146 @@
+"""Resolve real source citations without editing Markdown or fenced examples.
+
+GitHub builds link to their actual repository/SHA. Local previews include plain
+text source snapshots, not guessed GitHub URLs or a second normative manual.
+"""
+import html
+from html.parser import HTMLParser
+import os
+from pathlib import Path, PurePosixPath
+import posixpath
+import re
+from urllib.parse import quote, unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+MANUAL = ROOT / 'manual'
+SOURCES = {}
+PUBLIC_FILES = {
+    'README.md', 'RELEASE_NOTES.md', 'Cargo.toml', 'CONTRIBUTING.md', 'SECURITY.md',
+    'scripts/gen_locale.cjs', 'third_party/libyaml/README.md', 'third_party/tls/README.md',
+}
+
+
+def source_target(href, source_uri):
+    parsed = urlsplit(href)
+    if parsed.scheme or parsed.netloc or not parsed.path or parsed.path.startswith('/'):
+        return None
+    target = (MANUAL / PurePosixPath(source_uri).parent / unquote(parsed.path)).resolve()
+    if target.is_relative_to(MANUAL):
+        return None
+    if not target.is_relative_to(ROOT):
+        raise ValueError(f'Manual citation escapes the repository: {href}')
+    relative = target.relative_to(ROOT)
+    if relative.parts[0] not in {'docs', 'crates', 'tests'} and relative.as_posix() not in PUBLIC_FILES:
+        raise ValueError(f'Manual citation is not a public source: {href}')
+    if not target.exists():
+        raise ValueError(f'Manual citation does not exist: {href}')
+    return target, relative.as_posix(), parsed.fragment
+
+
+def source_url(href, source_uri, output_url, repo_url, source_ref):
+    result = source_target(href, source_uri)
+    if result is None:
+        return href
+    target, relative, fragment = result
+    if repo_url:
+        kind = 'tree' if target.is_dir() else 'blob'
+        url = f'{repo_url.rstrip("/")}/{kind}/{quote(source_ref, safe="")}/{quote(relative)}'
+        return url + ('#' + fragment if fragment else '')
+    asset = 'assets/sources/' + relative + ('/index.txt' if target.is_dir() else '.txt')
+    SOURCES[asset] = target
+    return posixpath.relpath(asset, str(PurePosixPath(output_url).parent))
+
+
+class SourceLinks(HTMLParser):
+    def __init__(self, source_uri, output_url, repo_url, source_ref):
+        super().__init__(convert_charrefs=False)
+        self.options = source_uri, output_url, repo_url, source_ref
+        self.output = []
+
+    def handle_starttag(self, tag, attrs):
+        original = self.get_starttag_text()
+        if tag == 'a':
+            href = dict(attrs).get('href')
+            if href:
+                rewritten = source_url(href, *self.options)
+                if rewritten != href:
+                    original = re.sub(r'\bhref=("[^"]*"|\x27[^\x27]*\x27)',
+                                      lambda _: 'href="' + html.escape(rewritten, quote=True) + '"', original, count=1)
+        self.output.append(original)
+
+    def handle_startendtag(self, tag, attrs):
+        self.output.append(self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        self.output.append(f'</{tag}>')
+
+    def handle_data(self, data):
+        self.output.append(data)
+
+    def handle_entityref(self, name):
+        self.output.append('&' + name + ';')
+
+    def handle_charref(self, name):
+        self.output.append('&#' + name + ';')
+
+    def handle_comment(self, data):
+        self.output.append('<!--' + data + '-->')
+
+
+def rewrite_html(content, source_uri, output_url, repo_url, source_ref):
+    parser = SourceLinks(source_uri, output_url, repo_url, source_ref)
+    parser.feed(content)
+    parser.close()
+    return ''.join(parser.output)
+
+
+def on_config(config):
+    # MkDocs cleans site_dir recursively. Check the resolved target before that
+    # happens; all documented build/preview outputs live in this workspace target.
+    output = Path(config['site_dir']).resolve()
+    base = (ROOT / 'target').resolve()
+    if output == base or not output.is_relative_to(base):
+        raise ValueError('Manual output must be a subdirectory of repository target/')
+    repo = os.environ.get('MANUAL_REPO_URL', config.get('repo_url') or '')
+    if not repo and os.environ.get('GITHUB_REPOSITORY'):
+        name = os.environ['GITHUB_REPOSITORY']
+        if not re.fullmatch(r'[\w.-]+/[\w.-]+', name):
+            raise ValueError('Invalid GITHUB_REPOSITORY')
+        repo = os.environ.get('GITHUB_SERVER_URL', 'https://github.com').rstrip('/') + '/' + name
+    if repo:
+        if urlsplit(repo).scheme != 'https' or not urlsplit(repo).netloc:
+            raise ValueError('Repository URL must be an actual HTTPS repository URL')
+        config['repo_url'] = repo.rstrip('/')
+        config['repo_name'] = 'Source repository'
+        config['edit_uri'] = ''
+    if os.environ.get('MANUAL_SITE_URL'):
+        config['site_url'] = os.environ['MANUAL_SITE_URL'].rstrip('/') + '/'
+    config['extra']['source_ref'] = os.environ.get('MANUAL_SOURCE_REF', os.environ.get('GITHUB_SHA', 'HEAD'))
+    return config
+
+
+def on_pre_build(config):
+    SOURCES.clear()
+
+
+def on_page_content(html, page, config, files):
+    return rewrite_html(html, page.file.src_uri, page.url,
+                        config.get('repo_url') or '', config['extra']['source_ref'])
+
+
+def on_post_build(config):
+    output = Path(config['site_dir']).resolve()
+    for uri, source in SOURCES.items():
+        destination = (output / uri).resolve()
+        if not destination.is_relative_to(output):
+            raise ValueError('Source copy escapes manual output')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            content = 'Repository directory: ' + source.relative_to(ROOT).as_posix() + '\n\n'
+            content += '\n'.join(p.name + ('/' if p.is_dir() else '') for p in sorted(source.iterdir())) + '\n'
+            destination.write_text(content, encoding='utf-8-sig')
+        else:
+            # Static hosts may serve .txt without a charset. A BOM keeps the
+            # UTF-8 source readable in browsers without requiring server config.
+            destination.write_text(source.read_text(encoding='utf-8-sig'), encoding='utf-8-sig')
+    (output / '.nojekyll').write_text('', encoding='utf-8')

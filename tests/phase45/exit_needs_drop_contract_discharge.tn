@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 45 increment 11 (G12): the design §22.6 teardown shape — shutdown
+// through declared contracts. `retire` requires the storage `live` and
+// establishes `moved` with a real `move`; the caller's state carries
+// `moved` past the program exit, so E4507 and E4508 are both discharged
+// without any implicit destructor ordering.
+
+let handle: string = "x";
+
+function retire(): void requires handle is live ensures handle is moved {
+    let taken: string = move handle;
+    print(taken);
+}
+
+function main(): void {
+    retire();
+}

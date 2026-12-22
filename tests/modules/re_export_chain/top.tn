@@ -1,0 +1,4 @@
+//@ run-pass
+//@ check-only: helper module of `re_export_chain`; re-exports what `mid` published.
+export import mid.P;
+export import mid.make;

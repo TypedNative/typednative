@@ -1,0 +1,8 @@
+import std.sync;
+let saved: Slice<i32> = undefined;
+
+function main(): void {
+    let m = sync.ConcurrentMap<i32, i32>.new();
+    m.inspect_view(1, (read items) => { saved = items; }); // E5410
+    m.inspect_view(1, (read items) => { let alias = items; saved = alias; }); // E5410
+}

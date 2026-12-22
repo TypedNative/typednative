@@ -1,0 +1,40 @@
+//@ compile-fail
+// Risk fixture B (Phase 41 rev 13, BLK-3 slice 1): READING the owner while
+// the write place is live.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct Vec {
+    items: [H; 4],
+    len: usize,
+}
+
+extension Vec {
+    trusted function get_mut(write self, index: usize): write H {
+        return place(Ptr<H>.from_address(address_of(self.items[index])));
+    }
+
+    function peek(read self, index: usize): i32 {
+        return self.items[index].id;
+    }
+}
+
+trusted function case_read(): void {
+    let v = Vec([H(1), H(2), H(3), H(4)], 2);
+    let write item = v.get_mut(0);
+    print(v.peek(1)); //~ ERROR E1101
+    item.id = 7;
+}
+
+function main(): void {
+    case_read();
+}

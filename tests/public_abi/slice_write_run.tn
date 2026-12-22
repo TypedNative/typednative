@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 53 rev 18: a `write Slice<scalar>` parameter is a buffer the caller owns
+// and the function fills: `(ptr, len)` on the wire, like the read form, with no
+// ownership crossing the boundary. The C host in crates/driver/tests/public_abi.rs
+// passes a real buffer.
+
+@abi("demo.data", major = 1)
+extern(public) function fill(write xs: Slice<i32>, read v: i32): i32 {
+    if (xs.len() < 2) { return 0; }
+    xs[0] = v;
+    xs[1] = v + 1;
+    return 1;
+}
+
+function main(): void {
+    let __owner_buf: [i32] = [0, 0, 7]; let write buf: Slice<i32> = __owner_buf;
+    print(fill(buf, 10));
+    print("\n");
+    print(buf[1]);
+    print("\n");
+}

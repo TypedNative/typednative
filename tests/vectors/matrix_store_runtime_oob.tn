@@ -1,0 +1,6 @@
+//@ runtime-fail
+function main(): void {
+    let write m = mat2(1.0);
+    let i: i32 = 2;
+    m[i] = vec2(1.0); print(m[0].x);
+}

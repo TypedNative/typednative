@@ -1,0 +1,9 @@
+// `parallel for i in lo..hi` accepts a write to a global; E4701 is emitted only for the `of` form.
+let total: i32 = 0;
+function main(): i32 {
+    parallel for i in 0..4 {
+        total = total + 1;
+    }
+    print(total);
+    return 0;
+}

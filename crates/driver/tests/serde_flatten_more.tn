@@ -1,0 +1,136 @@
+import core.mem;
+import alloc.collections as c;
+import flatten_model as model;
+import flatten_model.Incoming as External;
+import std.json as j;
+import std.toml as t;
+import alloc.string as s;
+
+@derive(Json, Toml)
+struct Pair<T, const N: usize> {
+    @serde(alias="legacy") values: [T; N],
+    note: T?,
+}
+
+@derive(Json, Toml)
+struct Group<U> { @serde(flatten) fields: Pair<U, 2> }
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Config { id: i32, @serde(flatten) group: Group<s.String> }
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Person { id:i32, @serde(flatten) address:model.Address<i32> }
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Maybe { id: i32, @serde(flatten) place: model.Address<i32>? }
+
+function optional_group(): i32 {
+    let absent = try j.decode<Maybe>("{\"id\":2}") else { return 10; };
+    match (absent.place) { none => {}, some(_) => { return 11; } }
+    let small = try j.encode<Maybe>(absent) else { return 12; };
+    if (!small.as_slice().equals(s.string_view("{\"id\":2}"))) { return 13; }
+    let present = try t.decode<Maybe>("id=1\nzip=7\ncity='yes'") else { return 14; };
+    let text = try j.encode<Maybe>(present) else { return 15; };
+    let back = try j.decode_slice<Maybe>(text.as_slice()) else { return 16; };
+    match (back.place) {
+        some(place) => { if (place.postal_code != 7 || place.city.len() != 3) { return 17; } },
+        none => { return 18; },
+    }
+    match (j.decode<Maybe>("{\"id\":2,\"zip\":3}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("city"))) { return 19; } },
+        _ => { return 20; },
+    }
+    match (t.decode<Maybe>("id=2\nzip=3\npostal_code=4\ncity='a'")) {
+        Err(.Conversion(e)) => { match (e.cause) { .DuplicateField(_) => {}, _ => { return 21; } } },
+        _ => { return 22; },
+    }
+    return 0;
+}
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Open {
+    @serde(flatten) extra: c.Map<s.String, s.String>,
+    @serde(alias="legacy") id: i32,
+    @serde(flatten) address: model.Address<i32>?,
+}
+
+function extras(): i32 {
+    let v = try j.decode<Open>("{\"a\":\"A\",\"legacy\":3,\"zip\":9,\"city\":\"ok\",\"b\":\"B\"}") else { return 31; };
+    if (v.extra.len() != 2 || v.id != 3) { return 32; }
+    let text = try t.encode<Open>(v) else { return 33; };
+    let back = try t.decode_slice<Open>(text.as_slice()) else { return 34; };
+    if (back.extra.len() != 2 || back.id != 3) { return 35; }
+    let empty = try t.decode<Open>("id=2") else { return 36; };
+    if (empty.extra.len() != 0) { return 37; }
+    let only = try j.encode<Open>(empty) else { return 38; };
+    if (!only.as_slice().equals(s.string_view("{\"id\":2}"))) { return 39; }
+    match (j.decode<Open>("{\"id\":1,\"a\":\"first\",\"a\":\"again\"}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("a"))) { return 40; } },
+        _ => { return 41; },
+    }
+    match (t.decode<Open>("id=1\nok='first'\nwrong=42")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("wrong"))) { return 42; } },
+        _ => { return 43; },
+    }
+    match (j.decode<Open>("{\"id\":3,\"a\":\"owned\",\"zip\":7}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("city"))) { return 46; } },
+        _ => { return 47; },
+    }
+    let k: s.String = "zip";
+    let bad: s.String = "collision";
+    empty.extra.insert(move k, move bad);
+    match (j.encode<Open>(empty)) { Err(.DuplicateKey) => {}, _ => { return 44; } }
+    match (t.encode<Open>(empty)) { Err(.DuplicateKey) => {}, _ => { return 45; } }
+    return 0;
+}
+
+// A same-named function here must not override the imported field policy.
+function omit_zero(read value: i32): bool { return false; }
+
+@derive(FromToml, ToJson)
+struct Bridge {
+    @serde(flatten) payload: External<i32>?,
+    @serde(flatten) more: c.Map<s.String, i32>,
+}
+
+function directional(): i32 {
+    let v = try t.decode<Bridge>("old=1\nx=2") else { return 51; };
+    let text = try j.encode<Bridge>(v) else { return 52; };
+    if (!text.as_slice().equals(s.string_view("{\"count\":1,\"x\":2}"))) { return 53; }
+    let empty = try t.decode<Bridge>("x=2") else { return 54; };
+    let raw = try j.encode<Bridge>(empty) else { return 55; };
+    if (!raw.as_slice().equals(s.string_view("{\"x\":2}"))) { return 56; }
+    return 0;
+}
+
+function exercise(): i32 {
+    let dir = directional();
+    if (dir != 0) { return dir; }
+    let rc = extras();
+    if (rc != 0) { return rc; }
+    let opt = optional_group();
+    if (opt != 0) { return opt; }
+    let who = try t.decode<Person>("id=3\nzip=1\ncity='abc'") else { return 7; };
+    let city = try j.encode<Person>(who) else { return 8; };
+    if (!city.as_slice().equals(s.string_view("{\"id\":3,\"postal_code\":1,\"city\":\"abc\"}"))) { return 9; }
+    let a = try j.decode<Config>("{\"id\":3,\"legacy\":[\"a\",\"b\"],\"note\":\"yes\"}") else { return 1; };
+    let wire = try t.encode<Config>(a) else { return 2; };
+    let b = try t.decode_slice<Config>(wire.as_slice()) else { return 3; };
+    if (b.group.fields.values[1].len() != 1) { return 4; }
+    let text = try j.encode<Config>(b) else { return 5; };
+    if (!text.as_slice().equals(s.string_view("{\"id\":3,\"values\":[\"a\",\"b\"],\"note\":\"yes\"}"))) { return 6; }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

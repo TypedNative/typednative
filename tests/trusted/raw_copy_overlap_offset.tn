@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4008
+// A40-06: `raw_copy` of two overlapping ranges on the same base (`a`, `a + 1`)
+// is rejected. The addresses name the same place with a known compile-time
+// offset, so the byte intervals [0, 4) and [1, 5) overlap.
+trusted function f(): void {
+    let x = 7;
+    i32.raw_copy(address_of(x), address_of(x) + 1, 4);
+}
+
+function main(): void {}

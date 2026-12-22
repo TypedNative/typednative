@@ -1,0 +1,8 @@
+// A52-11: `try_cast<usize>` of a narrow `u8` local compiles in the checker but the LLVM backend emits
+// IR that clang rejects (`%t1` defined as i8 but used as i64). The same widening through a function
+// parameter works, so the defect is in how the cast reads a local/pattern-bound narrow integer.
+function main(): void {
+    let b: u8 = 5;
+    let w = try try_cast<usize>(b) else { 0 };
+    print(w);
+}

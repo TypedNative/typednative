@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0202
+// Phase 50 I4 (P50-08-R8 / §9.2): `PriorityQueue<T>` is a v1-deferred collection (`Deque<T>` landed in rev 113) and
+// must be an unknown name after the skeleton reconciliation, never a silently
+// declared placeholder. Naming it in type position is an unknown type.
+import alloc.collections;
+
+function f(d: alloc.collections.PriorityQueue<i32>): void {
+}
+
+function main(): void {
+}

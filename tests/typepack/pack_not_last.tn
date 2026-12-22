@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3501
+struct Bad<...Ts, U> {
+    x: U,
+}
+
+function main(): void {}

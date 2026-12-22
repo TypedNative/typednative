@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a write record parameter is a mutable view, outside the MVP.
+
+@repr(public)
+struct R { a: i32 }
+
+@abi("demo.records", major = 1)
+extern(public) function f(write r: R): i32 { return r.a; }
+
+function main(): void { }

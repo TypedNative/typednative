@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 41 §4.1: a dynamically dispatched call of a `read`/`write` slot yields
+// a view, exactly as a static call to the same declaration does. The view owns
+// nothing, so only the owner `h` runs the destructor; before this fix the
+// dynamic call was treated as owned and the value was destroyed twice.
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d\n");
+    }
+}
+
+struct Boxed { p: NonNull<H> }
+
+Boxed implements ops.Deref<H> {
+    trusted function deref(read self): read H {
+        return self.p.raw_read();
+    }
+}
+
+trusted function main(): void {
+    let h = H(7);
+    let b = Boxed(NonNull<H>.from_address(address_of(h)));
+    let d: ops.Deref<H> = b;
+    let t = d.deref();
+    print(`end ${t.id}\n`);
+}

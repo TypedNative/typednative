@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-11 / Phase 03 §5.5b (rev 27): a `while let` payload binding is a `read` binding.
+function main(): void {
+    let o: i32? = 3;
+    while (let some(v) = o) {
+        v = 4;
+        break;
+    }
+}

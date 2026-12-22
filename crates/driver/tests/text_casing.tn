@@ -1,0 +1,23 @@
+import std.text as text;
+import alloc.string as strs;
+import std.text.StringText;
+
+function same(read s: strs.String, read value: string): bool {
+    return s.as_slice().equals(strs.string_view(value));
+}
+
+function main(): i32 {
+    if (!same(text.to_uppercase("Straße áﬁ"), "STRASSE ÁFI")) { return 1; }
+    if (!same(text.to_lowercase("İ Σ ΟΣ ΟΣΑ"), "i\u{307} σ ος οσα")) { return 2; }
+    if (!same(text.to_lowercase("ΑΣ\u{301}Α"), "ασ\u{301}α")) { return 3; }
+    if (!same(text.capitalize("ßETA"), "SsETA")) { return 4; }
+    if (!text.equals_ignore_case("Straße", "STRASSE") || text.equals_ignore_case("café", "cafe")) { return 5; }
+    if (!same(text.casefold("Σςσ"), "σσσ")) { return 6; }
+    let plain = text.remove_accents("Ação cafe\u{301} ❤️ 한");
+    if (!same(plain, "Acao cafe ❤️ 한") || !plain.equals_ignore_case("ACAO CAFE ❤️ 한")) { return 7; }
+    if (!same(text.soundex("Robert"), "R163") || !same(text.soundex("Rupert"), "R163")) { return 8; }
+    if (!same(text.soundex("Ashcraft"), "A261") || !same(text.soundex("Pfister"), "P236")) { return 9; }
+    if (!same(text.soundex("123"), "") || !same(text.soundex("Á"), "A000")) { return 10; }
+    if (!same(text.capitalize(""), "") || !same(text.to_uppercase("a\u{0}b"), "A\u{0}B")) { return 11; }
+    return 0;
+}

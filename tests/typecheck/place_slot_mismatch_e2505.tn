@@ -1,0 +1,15 @@
+//@ compile-fail
+// BLK-3 slice 1 (Phase 41 rev 13): a slot declared `-> write T` is a place, so an
+// implementation that declares `: T` does not match it (E2505).
+import core.ops;
+
+struct Cell {
+    value: i32,
+}
+
+Cell implements ops.DerefWrite<i32> {
+    function deref(read self): i32 { return self.value; }
+    function deref_write(write self): i32 { return self.value; } //~ ERROR E2505
+}
+
+function main(): void {}

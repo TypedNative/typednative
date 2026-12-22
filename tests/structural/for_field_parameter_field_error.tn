@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 55 \u00a72.1 item 7 (rev 9): a diagnostic produced while checking one
+// iteration identifies that iteration's field. Only the `string` field fails,
+// once, with the note `in field name`.
+struct Row { id: i32, name: string }
+
+function total<T>(read v: T): i64 {
+    let sum: i64 = 0;
+    for field f of T.Fields {
+        sum = sum + v.(f); //~ ERROR E0301
+    }
+    return sum;
+}
+
+function main(): void {
+    println(total(Row(1, "hi")));
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+struct Factory {
+    @trusted_access
+    trusted function make(): i32 { return 42; }
+}
+interface Creator {
+    @trusted_access
+    function make(): i32;
+}
+struct Value {}
+Value implements Creator {
+    @trusted_access
+    trusted function make(): i32 { return 42; }
+}
+function build<T: Creator>(): i32 {
+    return T.make(); //~ ERROR E4009
+}
+function main(): void {
+    println(Factory.make()); //~ ERROR E4009
+}

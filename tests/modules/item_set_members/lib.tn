@@ -1,0 +1,19 @@
+//@ run-pass
+//@ check-only: no main; helper module for `main.tn`
+// Phase 55 §2.3 item 2: a declaration of another module is a member only when
+// it is `export`ed (or `internal`) and in the same package.
+@component
+export struct Exported {
+    a: i32,
+}
+
+@component
+struct Hidden {
+    b: i32,
+}
+
+@component
+export function exported_fn(): void {}
+
+@component
+function hidden_fn(): void {}

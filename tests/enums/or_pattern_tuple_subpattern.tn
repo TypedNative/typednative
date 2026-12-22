@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 46 rev 12: an or-pattern nested in a tuple sub-pattern. The tuple is
+// the match scrutinee; each element is projected and the or-pattern alternatives
+// bind the same name, so the shared arm body reads one binding.
+
+enum C {
+    A(i32),
+    B(i32),
+    D(i32),
+}
+
+function f(read p: (C, i32)): i32 {
+    match (p) {
+        (.A(n) | .B(n), x) => { return n + x; },
+        (.D(n), x) => { return n - x; },
+    }
+}
+
+function main(): void {
+    print(f((C.A(10), 1)));
+    print(f((C.B(20), 2)));
+    print(f((C.D(30), 3)));
+}

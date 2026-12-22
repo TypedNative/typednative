@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4313
+// Phase 50 I1: `core` is a reserved standard-library layer root (like `std`);
+// a user source file under `core/` may not shadow the library module. The
+// library skeleton is embedded, not user-relative.
+import core.mem;

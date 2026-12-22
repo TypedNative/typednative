@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E1001
+function update(read v: vec3): void {
+    v.yx = vec2(1.0);
+}
+function main(): void {
+    update(vec3(0.0));
+}

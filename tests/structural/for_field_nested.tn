@@ -1,0 +1,14 @@
+//@ run-pass
+// C15 (phase 55 §2.1 items 10 and 11): structural loops nest, the body is checked
+// and lowered once per pair, and a node's type is read per path.
+struct P { x: i32, y: i32 }
+
+function main(): void {
+    let p = P(1, 2);
+    for field a of P.Fields {
+        for field b of P.Fields {
+            print(p.(a) + p.(b));
+        }
+    }
+    println("");
+}

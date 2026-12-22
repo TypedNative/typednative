@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 47 increment H1: one error type per region. The second residual fails with a `bool`, the
+// first with an `i32`, so the second is a type mismatch (the spec's E0317 text is revised in rev 65).
+import alloc.array;
+import std.parallel.ParallelFailure;
+
+function a(i: i32): Result<i32, i32> {
+    return Ok(i);
+}
+
+function b(i: i32): Result<i32, bool> {
+    return Ok(i);
+}
+
+function run(): Result<void, ParallelFailure<i32>> {
+    let r = parallel for i in 0..50 {
+        let v = try a(i) else return;
+        let w = try b(i) else return;
+    };
+    return r;
+}
+
+function main(): void {
+}

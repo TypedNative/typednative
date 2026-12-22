@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3901
+// A destructuring `for` pattern must have the element's arity (A39-07).
+function main(): void {
+    let xs = [(1, 2), (3, 4)];
+    for (a, b, c) of xs {
+        print(a);
+    }
+}

@@ -1,0 +1,7 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Imported by `import_sibling.tn`; also checked standalone. It has no imports
+// of its own, so discovery finds exactly the root module.
+export function helper(): i32 {
+    return 1;
+}

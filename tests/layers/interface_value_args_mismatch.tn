@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 50 §3.4 (P50-I4-R2): a parameterized interface value target takes the
+// instantiation it names, so an ArrayIter<i32> is not an Iterator<string>. The
+// coercion is rejected rather than left to dispatch the i32 itable through a
+// value the caller reads as string.
+import alloc.array;
+
+function drain(write it: Iterator<string>): i32 {
+    return 0;
+}
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    print(drain(a.iter()));
+}

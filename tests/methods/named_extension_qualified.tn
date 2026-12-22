@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 48 I2: a named, non-exported local extension is selected with the
+// qualified form `Name.method(receiver, …)`, which binds the receiver as the
+// explicit first argument without activating receiver-dot lookup.
+struct User {
+    id: i32
+}
+
+extension UserMath for User {
+    function bumped(read self): i32 {
+        return self.id + 1;
+    }
+}
+
+function main(): void {
+    let u = User(41);
+    print(UserMath.bumped(u));
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E2505
+// Phase 50 I2 §3.2: an `Equatable` implementation whose `equals` signature does
+// not match the interface contract (here the return type) is rejected. The
+// `Self`-typed parameter is compared against the implementer's concrete type.
+
+import core.cmp;
+
+struct K {
+    x: i32,
+}
+
+K implements cmp.Equatable {
+    function equals(read self, read other: Self): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+}

@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 38 P38.2.15 (rev 8): a generic `@reflect` type's instances retain the attributes of
+// the generic declaration, each instance with its own descriptor.
+
+@reflect
+@tag("box", 2)
+struct Box<T> {
+    value: T,
+}
+
+trusted function rfi(p: Ptr<i64>, i: i64): i64 {
+    return Ptr<i64>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+trusted function rf(p: Ptr<i64>, i: i64): usize {
+    return Ptr<usize>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+trusted function word(base: usize, i: i64): usize {
+    return Ptr<usize>.from_address(base).raw_offset(i).raw_read();
+}
+
+trusted function wordi(base: usize, i: i64): i64 {
+    return Ptr<i64>.from_address(base).raw_offset(i).raw_read();
+}
+
+trusted function str_at(addr: usize): string {
+    return string.raw_read(addr);
+}
+
+function main(): void {
+    let a = Box<i64>.reflection();
+    let b = Box<bool>.reflection();
+    print(rfi(a, 3));
+    print(str_at(rf(a, 4)));
+    print(wordi(rf(a, 4), 2));
+    print(rfi(b, 3));
+    print(str_at(rf(b, 4)));
+    print(wordi(rf(b, 4), 2));
+}

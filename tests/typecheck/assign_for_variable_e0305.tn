@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-11 / Phase 03 §5.5b (rev 27): the variable of a `for ... of` loop is `read` by default.
+function main(): void {
+    let a = [1, 2, 3];
+    for e of a {
+        e = 0;
+    }
+}

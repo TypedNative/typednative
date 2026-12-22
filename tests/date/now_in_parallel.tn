@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 58 section 2.7 item 2: `now()` is an ambient read-only clock read, allowed inside `parallel for`.
+import std.date as dt;
+import core.atomic.Atomic;
+
+function main(): void {
+    let start = dt.now();
+    let early = Atomic<i32>(0);
+    parallel for i in 0..4 {
+        let t = dt.now();
+        if (t.seconds + 3600 < start.seconds) {
+            early.fetch_add(1);
+        }
+    }
+    if (early.load() != 0) { print(`early`); }
+    print(`done`);
+}

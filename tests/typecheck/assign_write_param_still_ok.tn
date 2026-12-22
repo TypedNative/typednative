@@ -1,0 +1,12 @@
+//@ run-pass
+// A09-11 / Phase 03 §5.5b (rev 27): a `write` parameter and an owner local stay assignable.
+function bump(write x: i32): void {
+    x = x + 1;
+}
+
+function main(): void {
+    let n = 1;
+    bump(n);
+    n = n + 1;
+    print(n);
+}

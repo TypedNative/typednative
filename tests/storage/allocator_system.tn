@@ -1,0 +1,65 @@
+//@ run-pass
+// Phase 50 rev 108 (§5.11): `SystemAllocator` serves plain system blocks; `Array`
+// growth uses the moving `remap` for a trivially relocatable element and the
+// relocate path for a type with a destructor. `GcAllocator` is the explicit
+// collector capability.
+import alloc.array;
+import alloc.allocator;
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    trusted function drop(read self): void {
+        print(`d`);
+        print(self.id);
+        print(` `);
+    }
+}
+
+function main(): void {
+    let write sys = allocator.SystemAllocator();
+    let xs = array.Array<u32>.with_allocator(write sys);
+    let i: u32 = 0;
+    while (i < 1000) {
+        xs.push(i);
+        i = i + 1;
+    }
+    print(xs.len());
+    print(` `);
+    match (xs.get(999)) {
+        some(v) => {
+            print(v);
+        },
+        none => {
+            print(0);
+        },
+    }
+    print(`\n`);
+
+    let write sys2 = allocator.SystemAllocator();
+    let hs = array.Array<H>.with_allocator(write sys2);
+    hs.push(H(1));
+    hs.push(H(2));
+    hs.push(H(3));
+    print(hs.len());
+    print(`\n`);
+
+    let write gc = allocator.GcAllocator();
+    let gs = array.Array<u32>.with_allocator(write gc);
+    gs.push(7);
+    gs.push(8);
+    print(gs.len());
+    print(` `);
+    match (gs.get(1)) {
+        some(v) => {
+            print(v);
+        },
+        none => {
+            print(0);
+        },
+    }
+    print(`\n`);
+}

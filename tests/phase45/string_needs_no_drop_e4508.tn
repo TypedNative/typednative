@@ -1,0 +1,10 @@
+//@ run-pass
+// S17 (2026-11-12): a `string` owns nothing, so a program-storage `string` has no
+// exit obligation. The E4508 form is `exit_needs_drop_live.tn`, with a
+// destructor-carrying type.
+
+let greeting: string = "hello";
+
+function main(): void {
+    print(greeting);
+}

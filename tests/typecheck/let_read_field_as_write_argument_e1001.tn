@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E1001
+// D7: a field of a `let read` struct is read-only too.
+struct C { n: i32, }
+function bump(write x: i32): void { x = x + 1; }
+
+function main(): void {
+    let read c = C(1);
+    bump(c.n);
+    print(c.n);
+}

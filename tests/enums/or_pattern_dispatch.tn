@@ -1,0 +1,22 @@
+//@ run-pass
+// G07 rev 6: an or-pattern arm `A() | B()` fires for either alternative; the
+// shared body runs once for the selected alternative.
+
+enum C {
+    A,
+    B,
+    D,
+}
+
+function f(read c: C): i32 {
+    match (c) {
+        .A() | .B() => { return 1; },
+        .D() => { return 2; },
+    }
+}
+
+function main(): void {
+    print(f(C.A));
+    print(f(C.B));
+    print(f(C.D));
+}

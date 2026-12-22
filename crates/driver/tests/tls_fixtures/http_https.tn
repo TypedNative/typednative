@@ -1,0 +1,926 @@
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.env as env;
+import std.net.http.tls.ClientHttps;
+import std.net.http.tls.ClientSecurity;
+import std.net.http.tls.RequestHttps;
+
+function ip_server_config(mode: u16, read alpn: Slice<Slice<u8>>): Result<tls.TlsServerConfig, tls.TlsConfigError> {
+    let chain = engine_ip_pem();
+    let key = engine_key_pem();
+    let identity = try tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes())
+        else (let error) { return Err(error); };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else (let error) { return Err(error); };
+    if (mode >= 11 && mode <= 13) { at = tls.VerificationTime.system_clock(); }
+    if (mode == 27) {
+        let trust = try select_roots(mode) else (let error) { return Err(error); };
+        let client_roots: tls.TrustStore? = trust;
+        return tls.TlsServerConfig.new_with_options(identity, at, alpn, client_roots, true);
+    }
+    return tls.TlsServerConfig.new(move identity, at, alpn);
+}
+
+function upload_settings(move trust: tls.TrustStore, when: tls.VerificationTime, mode: u16): Result<https.ClientTls, tls.TlsConfigError> {
+    let builder = https.ClientTls.configure(move trust, when);
+    if (mode == 27) {
+        let chain = engine_client_pem();
+        let key = engine_key_pem();
+        let id = try tls.ClientIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes())
+            else (let e) { return Err(e); };
+        return Ok(builder.client_identity(move id).session_resumption(.Enabled));
+    }
+    return Ok(builder.session_resumption(.Disabled));
+}
+
+function select_config(mode: u16, read alpn: Slice<Slice<u8>>): Result<tls.TlsServerConfig, tls.TlsConfigError> {
+    if (mode >= 8) { return ip_server_config(mode, alpn); }
+    return server_config(alpn);
+}
+
+function select_roots(mode: u16): Result<tls.TrustStore, tls.TlsConfigError> {
+    if (mode >= 8) {
+        let pem = engine_ca_pem();
+        let store = try tls.TrustStore.from_pem(pem.as_slice().as_bytes()) else (let error) { return Err(error); };
+        if (mode < 14 || mode > 16) { return Ok(store); }
+        let entries = match (mode) {
+            14 => engine_crl_good_der(),
+            15 => engine_crl_revoked_der(),
+            _ => engine_crl_unauthenticated_der(),
+        };
+        let lists: [Slice<u8>] = [entries.slice()];
+        return store.with_required_crls(lists);
+    }
+    return roots(mode == 2);
+}
+
+function failure(read error: https.HttpsError, mode: u16): bool {
+    match (error) {
+        .Http(value) => {
+            match (value) { .InvalidRequest => { return mode == 19 || mode == 20; }, _ => { return false; } }
+        },
+        .Connection(value) => {
+            match (value) { .Cancelled => { return mode == 7; }, _ => { return false; } }
+        },
+        .Handshake(value) => {
+            match (value) {
+                .NameMismatch => { return mode == 1; },
+                .UntrustedIssuer => { return mode == 2; },
+                .CertificateExpired => { return mode == 3 || mode == 12; },
+                .CertificateNotYetValid => { return mode == 13; },
+                .CertificateRevoked => { return mode == 15; },
+                .RevocationUnavailable => { return mode == 16; },
+                .NoApplicationProtocol => { return mode == 4; },
+                .TimedOut => { return mode == 6; },
+                .Transport(value) => {
+                    match (value) { .TimedOut => { return mode == 6; }, _ => { return false; } }
+                },
+                _ => { return false; },
+            }
+        },
+        _ => { return false; },
+    }
+}
+
+function localhost_slot(read alpn: Slice<Slice<u8>>): Result<tls.TlsServerConfigSlot, tls.TlsConfigError> {
+    let name = try std.net.DomainName.parse("LOCALHOST") else { return Err(tls.TlsConfigError.InvalidInput); };
+    let entry = try identity() else (let error) { return Err(error); };
+    let fallback = try entry.clone() else (let error) { return Err(error); };
+    let when = try tls.VerificationTime.from_unix_seconds(1735689600) else (let error) { return Err(error); };
+    let routes: [tls.TlsServerRoute] = [tls.TlsServerRoute(name, entry, none)];
+    let updated = try tls.TlsServerConfig.new_routed(move fallback, when, alpn, none, false, routes)
+        else (let error) { return Err(error); };
+    return tls.TlsServerConfigSlot.new(updated);
+}
+
+function response_failed(stage: string, read error: http.HttpError<tls.TlsError<std.net.NetError>>): bool {
+    println(stage);
+    match (error) {
+        .TimedOut => { println("HTTP deadline"); },
+        .Transport(tls_error) => {
+            match (tls_error) {
+                .Cancelled => { println("TLS cancelled"); },
+                .TimedOut => { println("TLS deadline"); },
+                .Transport(io_error) => {
+                    match (io_error) {
+                        .ConnectionReset => { println("TCP reset"); },
+                        .ConnectionAborted => { println("TCP aborted"); },
+                        .Other(code) => { println(code); },
+                        _ => { println("TCP transport failure"); },
+                    }
+                },
+                _ => { println("TLS failure"); },
+            }
+        },
+        _ => { println("HTTP failure"); },
+    }
+    return false;
+}
+
+// Redirects discard the intermediate response internally. The managed
+// client also releases a non-reusable HEAD lease as soon as headers arrive.
+// Neither exposes a stream on which the test can await close_notify.
+// Only accept a reset during teardown of these already-written, bodyless
+// responses. The client must independently validate the HTTP result.
+function released_before_shutdown(read error: http.HttpError<tls.TlsError<std.net.NetError>>): bool {
+    match (error) {
+        .Transport(tls_error) => {
+            match (tls_error) {
+                .Transport(io_error) => {
+                    match (io_error) {
+                        .ConnectionReset => { return true; },
+                        _ => {},
+                    }
+                },
+                _ => {},
+            }
+        },
+        _ => {},
+    }
+    return false;
+}
+
+function serve_secure(ctx: std.context.ProcessContext, mode: u16): bool {
+    let endpoint = std.net.SocketAddr.loopback_v4(0);
+    if (mode == 9) { endpoint = std.net.SocketAddr.loopback_v6(0); }
+    let listener = try ctx.net.listen(endpoint, 4) else { return false; };
+    let address = try listener.local_addr() else { return false; };
+    let wire = "http/1.1";
+    if (mode == 4) { wire = "h2"; }
+    let selection = alloc.string.string_view(wire).as_bytes();
+    let choices: [Slice<u8>] = [selection];
+    let config = try select_config(mode, choices) else { return false; };
+    let slot: tls.TlsServerConfigSlot? = none;
+    if (mode == 0 || mode == 5) {
+        let current = try localhost_slot(choices) else { return false; };
+        slot = current;
+    }
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return false; };
+    let token = core.cancellation.CancelToken.new();
+    let deadline = std.time.Deadline.after(std.time.Duration(6000000000));
+    if (mode == 5 || mode == 10) {
+        let accepted = match (slot) {
+            some(current) => https.accept_websocket_from_slot(write listener, current, "/socket", none, 4096, 1024, token, deadline),
+            none => https.accept_websocket(write listener, config, "/socket", none, 4096, 1024, token, deadline),
+        };
+        let ws = try accepted else { return false; };
+        let received = try ws.receive() else { return false; };
+        match (received) {
+            .Text(text) => {
+                if (!text.as_slice().equals(alloc.string.string_view("hello"))) { return false; }
+            },
+            _ => { return false; },
+        }
+        let bytes: [u8] = [0, 41, 255];
+        let sent = try ws.send_binary(bytes) else { return false; };
+        let closed = try ws.receive() else { return false; };
+        match (closed) { .Closed => { return true; }, _ => { return false; } }
+    }
+    let options = http.ServerOptions(4096, none, false, true);
+    if (mode == 24 || mode == 25) {
+        {
+            let request = try https.accept_request(write listener, config, options, token, deadline)
+                else { return false; };
+            let headers = alloc.array.Array<http.Header>.new();
+            let location = "/redirected";
+            if (mode == 25) { location = "http://127.0.0.1:1/plain"; }
+            headers.push(http.Header("Location", location));
+            let opened = try request.begin_response(307, headers, http.BodyLength.Known(0)) else { return false; };
+            match (request.finish_response()) {
+                Err(error) => {
+                    if (!released_before_shutdown(error)) { return response_failed("redirect shutdown", error); }
+                },
+                _ => {},
+            }
+        }
+        if (mode == 25) { return true; }
+        let request = try https.accept_request(write listener, config, options, token, deadline) else { return false; };
+        if (!request.target().as_slice().equals(alloc.string.string_view("/redirected"))) { return false; }
+        let headers = alloc.array.Array<http.Header>.new();
+        let opened = try request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+        let finished = try request.finish_response() else { return false; };
+        return true;
+    }
+    if (mode == 22) {
+        let managed_options = http.ListenerOptions(1, time.Duration(7000000000), options);
+        let phase = time.Duration(6000000000);
+        let phases = http.ServerTimeouts(phase, phase, phase, phase);
+        let server = try http.new_http_listener_with_timeouts(move listener, managed_options, phases) else { return false; };
+        let control = server.control_handle();
+        {
+            let accepted = try http.accept_socket(write server, deadline) else { return false; };
+            if (control.active() != 1) { return false; }
+            let connection = try https.open_connection(move accepted, config, token, deadline)
+                else { return false; };
+            let headers = alloc.array.Array<http.Header>.new();
+            {
+                let write request = connection.exchange_mut();
+                if (!request.target().as_slice().equals(alloc.string.string_view("/secure?q=%2F"))) { return false; }
+                let started = try request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+                let finished = try request.finish_response() else { return false; };
+            }
+            let next = try https.next_connection_exchange(write connection, token) else { return false; };
+            {
+                let write request = connection.exchange_mut();
+                if (!request.method_token().name().equals(alloc.string.string_view("HEAD"))) { return false; }
+                let final = try request.begin_response_with_close(200, headers, http.BodyLength.Known(9), true)
+                    else { return false; };
+                let ended = try request.finish_response() else { return false; };
+            }
+            control.stop();
+        }
+        let drained = try control.drain(deadline) else { return false; };
+        return control.active() == 0 && control.stopping();
+    }
+    if (mode == 23 || mode == 26 || mode == 28 || mode == 29) {
+        let request = try https.accept_persistent_request(write listener, config, options, token, deadline)
+            else { return false; };
+        let headers = alloc.array.Array<http.Header>.new();
+        if (!request.target().as_slice().equals(alloc.string.string_view("/secure?q=%2F"))) { return false; }
+        if (mode == 29) {
+            if (let some(leak) = request.headers().find_from("Proxy-Authorization", 0)) { return false; }
+            headers.push(http.Header("ETag", "\"v1\""));
+            let begin = try request.begin_response(200, headers, http.BodyLength.Known(2)) else { return false; };
+            let body = try request.write_body(alloc.string.string_view("ok").as_bytes()) else { return false; };
+            let done = try request.finish_response() else { return false; };
+            let next = try request.next_request(token, deadline) else { return false; };
+            let fields = request.headers();
+            let index = try fields.find_from("If-None-Match", 0) else { return false; };
+            let value = try fields.value_at(index) else { return false; };
+            if (value.len() != 4 || value[1] != 118 || value[2] != 49) { return false; }
+            if (let some(leak) = fields.find_from("Proxy-Authorization", 0)) { return false; }
+            let final = try request.begin_response_with_close(304, headers, http.BodyLength.Known(2), true) else { return false; };
+            let closed = try request.finish_response() else (let err) { return released_before_shutdown(err); };
+            return true;
+        }
+        if (mode == 28) {
+            let location = alloc.array.Array<http.Header>.new();
+            location.push(http.Header("Location", "/redirected"));
+            location.push(http.Header("Set-Cookie", "auth=ok; Path=/; Secure; HttpOnly"));
+            let redirect = try request.begin_response(302, location, http.BodyLength.Known(0)) else { return false; };
+            let sent = try request.finish_response() else { return false; };
+            let retry = try request.next_request(token, deadline) else { return false; };
+            if (!request.target().as_slice().equals(alloc.string.string_view("/redirected"))) { return false; }
+            let busy = try request.begin_response(503, headers, http.BodyLength.Known(0)) else { return false; };
+            let ended = try request.finish_response() else { return false; };
+            let again = try request.next_request(token, deadline) else { return false; };
+            if (!request.target().as_slice().equals(alloc.string.string_view("/redirected"))) { return false; }
+            let cookies = request.headers();
+            let cookie = try cookies.find_from("Cookie", 0) else { return false; };
+            let pair = try cookies.value_at(cookie) else { return false; };
+            if (pair.len() != 7 || pair[0] != 97 || pair[6] != 107) { return false; }
+            let coding = alloc.array.Array<http.Header>.new();
+            coding.push(http.Header("Content-Encoding", "deflate"));
+            let encoded: [u8] = [120, 156, 43, 41, 42, 77, 5, 0, 4, 121, 1, 193];
+            let ok = try request.begin_response(200, coding, http.BodyLength.Known(12)) else { return false; };
+            let bytes = try request.write_body(encoded) else { return false; };
+            let finished = try request.finish_response() else { return false; };
+        } else {
+            let begun = try request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+            let first = try request.finish_response() else { return false; };
+        }
+        if (mode == 28) {
+            let plain = try http.accept_request(write listener, 4096, token, deadline) else { return false; };
+            if (let some(leaked) = plain.headers().find_from("Cookie", 0)) { return false; }
+            let begin = try plain.begin_response(200, headers, http.BodyLength.Known(4)) else { return false; };
+            let body = try plain.write_body(alloc.string.string_view("true").as_bytes()) else { return false; };
+            let done = try plain.finish_response() else { return false; };
+        }
+        let next = try request.next_request(token, deadline) else { return false; };
+        if (!request.method_token().name().equals(alloc.string.string_view("HEAD"))) { return false; }
+        let final = try request.begin_response_with_close(200, headers, http.BodyLength.Known(9), true)
+            else { return false; };
+        let last = try request.finish_response() else (let error) {
+            if (mode == 28 && released_before_shutdown(error)) { return true; }
+            return response_failed("HEAD shutdown", error);
+        };
+        return true;
+    }
+    let accepted = match (slot) {
+        some(current) => https.accept_request_from_slot(write listener, current, options, token, deadline),
+        none => https.accept_request(write listener, config, options, token, deadline),
+    };
+    let request = try accepted else { return (mode >= 1 && mode <= 4) || (mode >= 12 && mode <= 16 && mode != 14); };
+    if ((mode != 0 && mode != 8 && mode != 9 && mode != 11 && mode != 14 && mode != 17 && mode != 18 && mode != 21 && mode != 27) || !request.target().as_slice().equals(alloc.string.string_view("/secure?q=%2F"))) {
+        return false;
+    }
+    if (mode == 17 || mode == 18 || mode == 27) {
+        if (!request.method_token().name().equals(alloc.string.string_view("PURGE"))) { return false; }
+        let fields = request.headers();
+        let index = try fields.find_from("x-request-id", 0) else { return false; };
+        let value = try fields.value_at(index) else { return false; };
+        if (value.len() != 2 || value[0] != 111 || value[1] != 107) { return false; }
+        let upload = alloc.array.Array<u8>.new();
+        upload.resize(3, 0);
+        let offset: usize = 0;
+        while (offset < 3) {
+            let count = try request.read_body(write upload.slice_mut()[offset..3]) else { return false; };
+            if (count == 0) { return false; }
+            offset = offset + count;
+        }
+        if (upload.slice()[0] != 0 || upload.slice()[1] != 41 || upload.slice()[2] != 255) { return false; }
+        let eof = try request.read_body(write upload.slice_mut()) else { return false; };
+        if (eof != 0) { return false; }
+    }
+    let headers = alloc.array.Array<http.Header>.new();
+    let begun = try request.begin_response(200, headers, http.BodyLength.Known(3)) else (let error) { return response_failed("begin response", error); };
+    let content: [u8] = [0, 41, 255];
+    if (mode == 21) {
+        if (!request.method_token().name().equals(alloc.string.string_view("HEAD"))) { return false; }
+    } else {
+        let sent = try request.write_body(content) else (let error) { return response_failed("write response", error); };
+    }
+    let finished = try request.finish_response() else (let error) { return response_failed("finish response", error); };
+    return true;
+}
+
+function fetch_secure(ctx: std.context.ProcessContext, mode: u16): bool {
+    let text = try ctx.environment.var("TN_HTTPS_URL") else { return false; };
+    let url = try http.Url.parse_view(text.as_slice()) else { return false; };
+    let trust = try select_roots(mode) else { return false; };
+    let at: i64 = 1735689600;
+    if (mode == 3) { at = 1767312000; }
+    let when = try tls.VerificationTime.from_unix_seconds(at) else { return false; };
+    if (mode >= 11 && mode <= 13) { when = tls.VerificationTime.system_clock(); }
+    let token = core.cancellation.CancelToken.new();
+    if (mode == 7) { token.cancel(); }
+    let duration = std.time.Duration(6000000000);
+    if (mode == 6) { duration = std.time.Duration(1000000000); }
+    let deadline = std.time.Deadline.after(duration);
+    if (mode == 24 || mode == 25) {
+        let policy = http.RedirectPolicy(4, true);
+        let headers = alloc.array.Array<http.Header>.new();
+        let response = try https.request_following_redirects(ctx.net, url, http.Method.Get, headers, policy,
+            trust, when, none, false, 4096, token, deadline) else (let error) {
+                match (error) { .UnsupportedScheme => { return mode == 25; }, _ => { return false; } }
+            };
+        let closed = try response.wait_for_peer_close()
+            else (let error) { return response_failed("redirect close", error); };
+        return mode == 24 && response.status() == 204;
+    }
+    if (mode == 5 || mode == 10) {
+        let ws = try https.connect_websocket(ctx.net, url, move trust, when, 4096, 1024, token, deadline)
+            else { return false; };
+        let sent = try ws.send_text("hello") else { return false; };
+        let received = try ws.receive() else { return false; };
+        match (received) {
+            .Binary(bytes) => {
+                if (bytes.len() != 3 || bytes.slice()[0] != 0 || bytes.slice()[1] != 41 || bytes.slice()[2] != 255) {
+                    return false;
+                }
+            },
+            _ => { return false; },
+        }
+        let close = try ws.close() else { return false; };
+        let closed = try ws.receive() else { return false; };
+        match (closed) { .Closed => { return true; }, _ => { return false; } }
+    }
+    let uploading = mode >= 17;
+    let wire_method = "PURGE";
+    if (mode == 20) { wire_method = "CONNECT"; }
+    if (mode == 21) { wire_method = "HEAD"; }
+    let method = try http.MethodToken.parse(wire_method) else { return false; };
+    let headers = alloc.array.Array<http.Header>.new();
+    headers.push(http.Header("X-Request-ID", "ok"));
+    if (mode == 19) { headers.push(http.Header("hOsT", "other.test")); }
+    let body: http.BodyLength? = http.BodyLength.Known(3);
+    if (mode == 18) { body = http.BodyLength.Chunked; }
+    if (mode == 21) { body = none; }
+    if (mode == 29) {
+        let settings = https.ClientTls.new(move trust, when, none, true);
+        let proxy = http.Proxy.http("http://127.0.0.1:PROXY_PORT").auth("Bearer proxy-only");
+        let client = try http.Client.builder(ctx.net).proxy(proxy).tls(move settings).timeout(duration).build() else { return false; };
+        let first = try https.cached_get(write client, "https://127.0.0.1:8443/secure?q=%2F", 16, token) else { return false; };
+        if (first.status() != 200 || first.revalidated()) { return false; }
+        let second = try https.cached_get(write client, "https://127.0.0.1:8443/secure?q=%2F", 16, token) else { return false; };
+        return second.revalidated() && second.body().len() == 2 && second.body()[0] == 111;
+    }
+    if (mode == 28) {
+        let settings = https.ClientTls.configure(move trust, when);
+        if (!settings.resume) { return false; }
+        let jar = try http.CookieJar.new() else { return false; };
+        let client = try http.Client.builder(ctx.net).tls(move settings).cookie_jar(jar).timeout(duration).pool_size(1)
+            .retry(1, std.time.Duration(1000000)).max_redirects(3).decompress(true)
+            .header("X-Default", "secure").build() else { return false; };
+        let stopped = core.cancellation.CancelToken.new();
+        stopped.cancel();
+        match (client.request_view("GET", text.as_slice()).send(stopped)) {
+            Err(.Cancelled) => {}, _ => { return false; },
+        }
+        match (client.request_view("GET", text.as_slice()).timeout(std.time.Duration(0)).send(token)) {
+            Err(.TimedOut) => {}, _ => { return false; },
+        }
+        let first = try client.request_view("GET", text.as_slice()).send(token) else { return false; };
+        if (first.status() != 200) { return false; }
+        let decoded = try first.json() else { return false; };
+        match (decoded) { .Bool(true) => {}, _ => { return false; }, }
+        let plain_url = try ctx.environment.var("TN_PLAIN_URL") else { return false; };
+        let plain = try client.request_view("GET", plain_url.as_slice()).send(token) else { return false; };
+        let value = try plain.json() else { return false; };
+        match (value) { .Bool(true) => {}, _ => { return false; }, }
+        let second = try client.request_view("HEAD", text.as_slice()).send(token) else { return false; };
+        return second.status() == 200;
+    }
+    if (mode == 26 || mode == 27) {
+        let client = try http.Client.new(ctx.net) else { return false; };
+        client.set_timeout(duration);
+        let settings = try upload_settings(move trust, when, mode) else { return false; };
+        if (settings.resume != (mode == 27)) { return false; }
+        if (mode == 27) {
+            let payload: [u8] = [0, 41, 255];
+            let response = try client.request_view("PURGE", text.as_slice()).header("X-Request-ID", "ok")
+                .body(payload).send_https(settings, token) else { return false; };
+            let reply = try response.read_all(3) else { return false; };
+            let closed = try response.wait_for_peer_close()
+                else (let error) { return response_failed("upload close", error); };
+            return response.status() == 200 && reply.len() == 3 && reply.slice()[1] == 41;
+        }
+        let limits = http.PoolOptions(1, 4096, duration, std.time.Duration(30000000000));
+        let pool = try client.https_pool(url, limits, settings) else { return false; };
+        if (!pool.enable_wait_queue(1)) { return false; }
+        let stopped = core.cancellation.CancelToken.new();
+        stopped.cancel();
+        match (client.request_view("GET", text.as_slice()).send_https_pooled(pool, stopped)) {
+            Err(.Cancelled) => {}, _ => { return false; },
+        }
+        let first = try client.request_view("GET", text.as_slice()).send_https_pooled(pool, token) else { return false; };
+        match (client.request_view("GET", text.as_slice()).timeout(std.time.Duration(2000000)).send_https_pooled(pool, token)) {
+            Err(.TimedOut) => {}, _ => { return false; },
+        }
+        let cached = try https.return_pool(pool, move first) else { return false; };
+        if (!cached) { return false; }
+        let next = try client.request_view("HEAD", text.as_slice()).send_https_pooled(pool, token) else { return false; };
+        if (http.pooled_status<tls.TlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(next) != 200) { return false; }
+        let closed = try http.pooled_wait_for_peer_close<tls.TlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+            write next) else (let error) { return response_failed("pooled HEAD close", error); };
+        let stored = try https.return_pool(pool, move next) else { return false; };
+        return !stored && pool.stats().cache_checkouts == 1 && pool.stats().leased == 0;
+    }
+    if (mode == 23) {
+        let limits = http.PoolOptions(1, 4096, std.time.Duration(5000000000), std.time.Duration(30000000000));
+        let alternate = try trust.clone() else { return false; };
+        let pool = try https.new_pool(ctx.net, url, limits, move trust, when, none, false)
+            else { return false; };
+        let other = try https.new_pool(ctx.net, url, limits, move alternate, when, none, false)
+            else { return false; };
+        let quota = try http.PoolBudget.with_wait_queue(1, 1) else { return false; };
+        if (!pool.enable_wait_queue(1) || !other.enable_wait_queue(1) ||
+            !pool.bind_budget(quota) || !other.bind_budget(quota)) { return false; }
+        let first = try https.reserve_pool(write pool, token, deadline) else { return false; };
+        match (https.reserve_pool(write other, token, deadline)) { Err(.GlobalBusy) => {}, _ => { return false; } }
+        let short = time.Deadline.after(time.Duration(3000000));
+        match (https.reserve_pool_wait(other, token, short)) { Err(.TimedOut) => {}, _ => { return false; } }
+        match (https.request_on_lease(other, write first, url, http.Method.Get, headers, none, token, deadline)) {
+            Err(.WrongPool) => {}, _ => { return false; },
+        }
+        let sent = try https.request_on_lease(pool, write first, url, http.Method.Get, headers, none, token, deadline)
+            else { return false; };
+        if (http.pooled_status<tls.TlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+                first) != 204) { return false; }
+        let stored = try https.release_pool(write pool, move first) else { return false; };
+        if (!stored || pool.stats().cached != 1) { return false; }
+        let next = try https.reserve_pool_wait(pool, token, deadline) else { return false; };
+        let second = try https.request_on_lease(pool, write next, url, http.Method.Head, headers, none, token, deadline)
+            else { return false; };
+        if (http.pooled_status<tls.TlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+                next) != 200) { return false; }
+        let peer_closed = try http.pooled_wait_for_peer_close<tls.TlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+            write next) else { return false; };
+        let closed = try https.release_pool(write pool, move next) else { return false; };
+        return !closed && pool.stats().cache_checkouts == 1 && pool.stats().leased == 0 && quota.in_use() == 0;
+    }
+    if (mode == 22) {
+        let response = try https.request_persistent(ctx.net, url, http.Method.Get, headers, none,
+            move trust, when, none, false, 4096, token, deadline) else { return false; };
+        if (response.status() != 204 || !response.can_request_next()) { return false; }
+        let next = try response.next_request(url, http.Method.Head, headers, none, token, deadline) else { return false; };
+        if (response.status() != 200 || response.can_request_next()) { return false; }
+        let closed = try response.wait_for_peer_close() else { return false; };
+        return true;
+    }
+    let output = match (uploading) {
+        true => https.request_with_method(ctx.net, url, method, headers, body, move trust, when, none, false, 4096, token, deadline),
+        false => https.request(ctx.net, url, http.Method.Get, move trust, when, 4096, token, deadline),
+    };
+    let response = try output else (let err) { return failure(err, mode); };
+    if (mode == 17 || mode == 18) {
+        let first: [u8] = [0];
+        let second: [u8] = [41, 255];
+        let a = try response.write_body(first) else { return false; };
+        let b = try response.write_body(second) else { return false; };
+        let finished = try response.finish_upload() else { return false; };
+    }
+    if ((mode != 0 && mode != 8 && mode != 9 && mode != 11 && mode != 14 && mode != 17 && mode != 18 && mode != 21) || response.status() != 200) { return false; }
+    let buffer = alloc.array.Array<u8>.new();
+    buffer.resize(3, 0);
+    let count = try response.read_body(write buffer.slice_mut()) else { return false; };
+    if (mode == 21) {
+        if (count != 0) { return false; }
+    } else if (count != 3 || buffer.slice()[0] != 0 || buffer.slice()[1] != 41 || buffer.slice()[2] != 255) {
+        return false;
+    }
+    let done = try response.read_body(write buffer.slice_mut()) else { return false; };
+    if (done != 0) { return false; }
+    let closed = try response.wait_for_peer_close()
+        else (let error) { return response_failed("wait for server close", error); };
+    return true;
+}
+
+async function serve_secure_async(ctx: std.context.ProcessContext, mode: u16): bool {
+    let endpoint = std.net.SocketAddr.loopback_v4(0);
+    if (mode == 9) { endpoint = std.net.SocketAddr.loopback_v6(0); }
+    let listener = try ctx.net.listen(endpoint, 4) else { return false; };
+    let address = try listener.local_addr() else { return false; };
+    let wire = "http/1.1";
+    if (mode == 4) { wire = "h2"; }
+    let selection = alloc.string.string_view(wire).as_bytes();
+    let choices: [Slice<u8>] = [selection];
+    let config = try select_config(mode, choices) else { return false; };
+    let slot: tls.TlsServerConfigSlot? = none;
+    if (mode == 0 || mode == 5) {
+        let current = try localhost_slot(choices) else { return false; };
+        slot = current;
+    }
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return false; };
+    let token = core.cancellation.CancelToken.new();
+    let deadline = std.time.Deadline.after(std.time.Duration(6000000000));
+    if (mode == 5 || mode == 10) {
+        let accepted = match (slot) {
+            some(current) => await https.accept_websocket_from_slot_async(write listener, current, "/socket", none, 4096, 1024, token, deadline),
+            none => await https.accept_websocket_async(write listener, config, "/socket", none, 4096, 1024, token, deadline),
+        };
+        let ws = try accepted else { return false; };
+        let received = try await ws.receive() else { return false; };
+        match (received) {
+            .Text(text) => {
+                if (!text.as_slice().equals(alloc.string.string_view("hello"))) { return false; }
+            },
+            _ => { return false; },
+        }
+        let bytes: [u8] = [0, 41, 255];
+        let sent = try await ws.send_binary(bytes) else { return false; };
+        let closed = try await ws.receive() else { return false; };
+        match (closed) { .Closed => { return true; }, _ => { return false; } }
+    }
+    let options = http.ServerOptions(4096, none, false, true);
+    if (mode == 24 || mode == 25) {
+        {
+            let request = try await https.accept_request_async(write listener, config, options, token, deadline)
+                else { return false; };
+            let headers = alloc.array.Array<http.Header>.new();
+            let location = "/redirected";
+            if (mode == 25) { location = "http://127.0.0.1:1/plain"; }
+            headers.push(http.Header("Location", location));
+            let opened = try await request.begin_response(307, headers, http.BodyLength.Known(0)) else { return false; };
+            match (await request.finish_response()) {
+                Err(error) => {
+                    if (!released_before_shutdown(error)) { return response_failed("redirect shutdown", error); }
+                },
+                _ => {},
+            }
+        }
+        if (mode == 25) { return true; }
+        let request = try await https.accept_request_async(write listener, config, options, token, deadline) else { return false; };
+        if (!request.target().as_slice().equals(alloc.string.string_view("/redirected"))) { return false; }
+        let headers = alloc.array.Array<http.Header>.new();
+        let opened = try await request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+        let finished = try await request.finish_response() else { return false; };
+        return true;
+    }
+    if (mode == 22) {
+        let managed_options = http.ListenerOptions(1, time.Duration(7000000000), options);
+        let phase = time.Duration(6000000000);
+        let phases = http.ServerTimeouts(phase, phase, phase, phase);
+        let server = try http.new_http_listener_with_timeouts(move listener, managed_options, phases) else { return false; };
+        let control = server.control_handle();
+        {
+            let accepted = try await http.accept_socket_async(write server, deadline) else { return false; };
+            if (control.active() != 1) { return false; }
+            let connection = try await https.open_connection_async(move accepted, config, token, deadline)
+                else { return false; };
+            let headers = alloc.array.Array<http.Header>.new();
+            {
+                let write request = connection.exchange_mut();
+                if (!request.target().as_slice().equals(alloc.string.string_view("/secure?q=%2F"))) { return false; }
+                let started = try await request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+                let finished = try await request.finish_response() else { return false; };
+            }
+            let next = try await https.next_connection_exchange_async(write connection, token) else { return false; };
+            {
+                let write request = connection.exchange_mut();
+                if (!request.method_token().name().equals(alloc.string.string_view("HEAD"))) { return false; }
+                let final = try await request.begin_response_with_close(200, headers, http.BodyLength.Known(9), true)
+                    else { return false; };
+                let ended = try await request.finish_response() else { return false; };
+            }
+            control.stop();
+        }
+        let drained = try await control.drain_async(deadline) else { return false; };
+        return control.active() == 0 && control.stopping();
+    }
+    if (mode == 23 || mode == 26 || mode == 28 || mode == 29) {
+        let request = try await https.accept_persistent_request_async(write listener, config, options, token, deadline)
+            else { return false; };
+        let headers = alloc.array.Array<http.Header>.new();
+        if (!request.target().as_slice().equals(alloc.string.string_view("/secure?q=%2F"))) { return false; }
+        if (mode == 29) {
+            if (let some(leak) = request.headers().find_from("Proxy-Authorization", 0)) { return false; }
+            headers.push(http.Header("ETag", "\"v1\""));
+            let begin = try await request.begin_response(200, headers, http.BodyLength.Known(2)) else { return false; };
+            let body = try await request.write_body(alloc.string.string_view("ok").as_bytes()) else { return false; };
+            let done = try await request.finish_response() else { return false; };
+            let next = try await request.next_request(token, deadline) else { return false; };
+            let fields = request.headers();
+            let index = try fields.find_from("If-None-Match", 0) else { return false; };
+            let value = try fields.value_at(index) else { return false; };
+            if (value.len() != 4 || value[1] != 118 || value[2] != 49) { return false; }
+            if (let some(leak) = fields.find_from("Proxy-Authorization", 0)) { return false; }
+            let final = try await request.begin_response_with_close(304, headers, http.BodyLength.Known(2), true) else { return false; };
+            let closed = try await request.finish_response() else (let err) { return released_before_shutdown(err); };
+            return true;
+        }
+        if (mode == 28) {
+            let location = alloc.array.Array<http.Header>.new();
+            location.push(http.Header("Location", "/redirected"));
+            location.push(http.Header("Set-Cookie", "auth=ok; Path=/; Secure; HttpOnly"));
+            let redirect = try await request.begin_response(302, location, http.BodyLength.Known(0)) else { return false; };
+            let sent = try await request.finish_response() else { return false; };
+            let retry = try await request.next_request(token, deadline) else { return false; };
+            if (!request.target().as_slice().equals(alloc.string.string_view("/redirected"))) { return false; }
+            let busy = try await request.begin_response(503, headers, http.BodyLength.Known(0)) else { return false; };
+            let ended = try await request.finish_response() else { return false; };
+            let again = try await request.next_request(token, deadline) else { return false; };
+            if (!request.target().as_slice().equals(alloc.string.string_view("/redirected"))) { return false; }
+            let cookies = request.headers();
+            let cookie = try cookies.find_from("Cookie", 0) else { return false; };
+            let pair = try cookies.value_at(cookie) else { return false; };
+            if (pair.len() != 7 || pair[0] != 97 || pair[6] != 107) { return false; }
+            let coding = alloc.array.Array<http.Header>.new();
+            coding.push(http.Header("Content-Encoding", "deflate"));
+            let encoded: [u8] = [120, 156, 43, 41, 42, 77, 5, 0, 4, 121, 1, 193];
+            let ok = try await request.begin_response(200, coding, http.BodyLength.Known(12)) else { return false; };
+            let bytes = try await request.write_body(encoded) else { return false; };
+            let finished = try await request.finish_response() else { return false; };
+        } else {
+            let begun = try await request.begin_response(204, headers, http.BodyLength.Known(0)) else { return false; };
+            let first = try await request.finish_response() else { return false; };
+        }
+        if (mode == 28) {
+            let plain = try await http.accept_request_async(write listener, 4096, token, deadline) else { return false; };
+            if (let some(leaked) = plain.headers().find_from("Cookie", 0)) { return false; }
+            let begin = try await plain.begin_response(200, headers, http.BodyLength.Known(4)) else { return false; };
+            let body = try await plain.write_body(alloc.string.string_view("true").as_bytes()) else { return false; };
+            let done = try await plain.finish_response() else { return false; };
+        }
+        let next = try await request.next_request(token, deadline) else { return false; };
+        if (!request.method_token().name().equals(alloc.string.string_view("HEAD"))) { return false; }
+        let final = try await request.begin_response_with_close(200, headers, http.BodyLength.Known(9), true)
+            else { return false; };
+        let last = try await request.finish_response() else (let error) {
+            if (mode == 28 && released_before_shutdown(error)) { return true; }
+            return response_failed("HEAD shutdown", error);
+        };
+        return true;
+    }
+    let accepted = match (slot) {
+        some(current) => await https.accept_request_from_slot_async(write listener, current, options, token, deadline),
+        none => await https.accept_request_async(write listener, config, options, token, deadline),
+    };
+    let request = try accepted else { return (mode >= 1 && mode <= 4) || (mode >= 12 && mode <= 16 && mode != 14); };
+    if ((mode != 0 && mode != 8 && mode != 9 && mode != 11 && mode != 14 && mode != 17 && mode != 18 && mode != 21 && mode != 27) || !request.target().as_slice().equals(alloc.string.string_view("/secure?q=%2F"))) {
+        return false;
+    }
+    if (mode == 17 || mode == 18 || mode == 27) {
+        if (!request.method_token().name().equals(alloc.string.string_view("PURGE"))) { return false; }
+        let fields = request.headers();
+        let index = try fields.find_from("x-request-id", 0) else { return false; };
+        let value = try fields.value_at(index) else { return false; };
+        if (value.len() != 2 || value[0] != 111 || value[1] != 107) { return false; }
+        let upload = alloc.array.Array<u8>.new();
+        upload.resize(3, 0);
+        let offset: usize = 0;
+        while (offset < 3) {
+            let count = try await request.read_body(write upload.slice_mut()[offset..3]) else { return false; };
+            if (count == 0) { return false; }
+            offset = offset + count;
+        }
+        if (upload.slice()[0] != 0 || upload.slice()[1] != 41 || upload.slice()[2] != 255) { return false; }
+        let eof = try await request.read_body(write upload.slice_mut()) else { return false; };
+        if (eof != 0) { return false; }
+    }
+    let headers = alloc.array.Array<http.Header>.new();
+    let begun = try await request.begin_response(200, headers, http.BodyLength.Known(3)) else (let error) { return response_failed("begin response", error); };
+    let content: [u8] = [0, 41, 255];
+    if (mode == 21) {
+        if (!request.method_token().name().equals(alloc.string.string_view("HEAD"))) { return false; }
+    } else {
+        let sent = try await request.write_body(content) else (let error) { return response_failed("write response", error); };
+    }
+    let finished = try await request.finish_response() else (let error) { return response_failed("finish response", error); };
+    return true;
+}
+
+async function fetch_secure_async(ctx: std.context.ProcessContext, mode: u16): bool {
+    let text = try ctx.environment.var("TN_HTTPS_URL") else { return false; };
+    let url = try http.Url.parse_view(text.as_slice()) else { return false; };
+    let trust = try select_roots(mode) else { return false; };
+    let at: i64 = 1735689600;
+    if (mode == 3) { at = 1767312000; }
+    let when = try tls.VerificationTime.from_unix_seconds(at) else { return false; };
+    if (mode >= 11 && mode <= 13) { when = tls.VerificationTime.system_clock(); }
+    let token = core.cancellation.CancelToken.new();
+    if (mode == 7) { token.cancel(); }
+    let duration = std.time.Duration(6000000000);
+    if (mode == 6) { duration = std.time.Duration(1000000000); }
+    let deadline = std.time.Deadline.after(duration);
+    if (mode == 24 || mode == 25) {
+        let policy = http.RedirectPolicy(4, true);
+        let headers = alloc.array.Array<http.Header>.new();
+        let response = try await https.request_following_redirects_async(ctx.net, url, http.Method.Get, headers, policy,
+            trust, when, none, false, 4096, token, deadline) else (let error) {
+                match (error) { .UnsupportedScheme => { return mode == 25; }, _ => { return false; } }
+            };
+        let closed = try await response.wait_for_peer_close()
+            else (let error) { return response_failed("redirect close", error); };
+        return mode == 24 && response.status() == 204;
+    }
+    if (mode == 5 || mode == 10) {
+        let ws = try await https.connect_websocket_async(ctx.net, url, move trust, when, 4096, 1024, token, deadline)
+            else { return false; };
+        let sent = try await ws.send_text("hello") else { return false; };
+        let received = try await ws.receive() else { return false; };
+        match (received) {
+            .Binary(bytes) => {
+                if (bytes.len() != 3 || bytes.slice()[0] != 0 || bytes.slice()[1] != 41 || bytes.slice()[2] != 255) {
+                    return false;
+                }
+            },
+            _ => { return false; },
+        }
+        let close = try await ws.close() else { return false; };
+        let closed = try await ws.receive() else { return false; };
+        match (closed) { .Closed => { return true; }, _ => { return false; } }
+    }
+    let uploading = mode >= 17;
+    let wire_method = "PURGE";
+    if (mode == 20) { wire_method = "CONNECT"; }
+    if (mode == 21) { wire_method = "HEAD"; }
+    let method = try http.MethodToken.parse(wire_method) else { return false; };
+    let headers = alloc.array.Array<http.Header>.new();
+    headers.push(http.Header("X-Request-ID", "ok"));
+    if (mode == 19) { headers.push(http.Header("hOsT", "other.test")); }
+    let body: http.BodyLength? = http.BodyLength.Known(3);
+    if (mode == 18) { body = http.BodyLength.Chunked; }
+    if (mode == 21) { body = none; }
+    if (mode == 29) {
+        let settings = https.ClientTls.new(move trust, when, none, true);
+        let proxy = http.Proxy.http("http://127.0.0.1:PROXY_PORT").auth("Bearer proxy-only");
+        let client = try http.Client.builder(ctx.net).proxy(proxy).tls(move settings).timeout(duration).build() else { return false; };
+        let first = try await https.cached_get_async(write client, "https://127.0.0.1:8443/secure?q=%2F", 16, token) else { return false; };
+        if (first.status() != 200 || first.revalidated()) { return false; }
+        let second = try await https.cached_get_async(write client, "https://127.0.0.1:8443/secure?q=%2F", 16, token) else { return false; };
+        return second.revalidated() && second.body().len() == 2 && second.body()[0] == 111;
+    }
+    if (mode == 28) {
+        let settings = https.ClientTls.configure(move trust, when);
+        if (!settings.resume) { return false; }
+        let jar = try http.CookieJar.new() else { return false; };
+        let client = try http.Client.builder(ctx.net).tls(move settings).cookie_jar(jar).timeout(duration).pool_size(1)
+            .retry(1, std.time.Duration(1000000)).max_redirects(3).decompress(true)
+            .header("X-Default", "secure").build() else { return false; };
+        let stopped = core.cancellation.CancelToken.new();
+        stopped.cancel();
+        match (await client.request_view("GET", text.as_slice()).send_async(stopped)) {
+            Err(.Cancelled) => {}, _ => { return false; },
+        }
+        match (await client.request_view("GET", text.as_slice()).timeout(std.time.Duration(0)).send_async(token)) {
+            Err(.TimedOut) => {}, _ => { return false; },
+        }
+        let first = try await client.request_view("GET", text.as_slice()).send_async(token) else { return false; };
+        if (first.status() != 200) { return false; }
+        let decoded = try await first.json() else { return false; };
+        match (decoded) { .Bool(true) => {}, _ => { return false; }, }
+        let plain_url = try ctx.environment.var("TN_PLAIN_URL") else { return false; };
+        let plain = try await client.request_view("GET", plain_url.as_slice()).send_async(token) else { return false; };
+        let value = try await plain.json() else { return false; };
+        match (value) { .Bool(true) => {}, _ => { return false; }, }
+        let second = try await client.request_view("HEAD", text.as_slice()).send_async(token) else { return false; };
+        return second.status() == 200;
+    }
+    if (mode == 26 || mode == 27) {
+        let client = try http.Client.new(ctx.net) else { return false; };
+        client.set_timeout(duration);
+        let settings = try upload_settings(move trust, when, mode) else { return false; };
+        if (settings.resume != (mode == 27)) { return false; }
+        if (mode == 27) {
+            let payload: [u8] = [0, 41, 255];
+            let response = try await client.request_view("PURGE", text.as_slice()).header("X-Request-ID", "ok")
+                .body(payload).send_https_async(settings, token) else { return false; };
+            let reply = try await response.read_all(3) else { return false; };
+            let closed = try await response.wait_for_peer_close()
+                else (let error) { return response_failed("upload close", error); };
+            return response.status() == 200 && reply.len() == 3 && reply.slice()[1] == 41;
+        }
+        let limits = http.PoolOptions(1, 4096, duration, std.time.Duration(30000000000));
+        let pool = try client.https_pool_async(url, limits, settings) else { return false; };
+        if (!pool.enable_wait_queue(1)) { return false; }
+        let stopped = core.cancellation.CancelToken.new();
+        stopped.cancel();
+        match (await client.request_view("GET", text.as_slice()).send_https_pooled_async(pool, stopped)) {
+            Err(.Cancelled) => {}, _ => { return false; },
+        }
+        let first = try await client.request_view("GET", text.as_slice()).send_https_pooled_async(pool, token) else { return false; };
+        match (await client.request_view("GET", text.as_slice()).timeout(std.time.Duration(2000000)).send_https_pooled_async(pool, token)) {
+            Err(.TimedOut) => {}, _ => { return false; },
+        }
+        let cached = try https.return_pool_async(pool, move first) else { return false; };
+        if (!cached) { return false; }
+        let next = try await client.request_view("HEAD", text.as_slice()).send_https_pooled_async(pool, token) else { return false; };
+        if (http.pooled_status_async<tls.AsyncTlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(next) != 200) { return false; }
+        let closed = try await http.pooled_wait_for_peer_close_async<tls.AsyncTlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+            write next) else (let error) { return response_failed("pooled HEAD close", error); };
+        let stored = try https.return_pool_async(pool, move next) else { return false; };
+        return !stored && pool.stats().cache_checkouts == 1 && pool.stats().leased == 0;
+    }
+    if (mode == 23) {
+        let limits = http.PoolOptions(1, 4096, std.time.Duration(5000000000), std.time.Duration(30000000000));
+        let alternate = try trust.clone() else { return false; };
+        let pool = try https.new_pool_async(ctx.net, url, limits, move trust, when, none, false)
+            else { return false; };
+        let other = try https.new_pool_async(ctx.net, url, limits, move alternate, when, none, false)
+            else { return false; };
+        let quota = try http.PoolBudget.with_wait_queue(1, 1) else { return false; };
+        if (!pool.enable_wait_queue(1) || !other.enable_wait_queue(1) ||
+            !pool.bind_budget(quota) || !other.bind_budget(quota)) { return false; }
+        let first = try https.reserve_pool_async(write pool, token, deadline) else { return false; };
+        match (https.reserve_pool_async(write other, token, deadline)) { Err(.GlobalBusy) => {}, _ => { return false; } }
+        let short = time.Deadline.after(time.Duration(3000000));
+        match (await https.reserve_pool_wait_async(other, token, short)) { Err(.TimedOut) => {}, _ => { return false; } }
+        match (await https.request_on_lease_async(other, write first, url, http.Method.Get, headers, none, token, deadline)) {
+            Err(.WrongPool) => {}, _ => { return false; },
+        }
+        let sent = try await https.request_on_lease_async(pool, write first, url, http.Method.Get, headers, none, token, deadline)
+            else { return false; };
+        if (http.pooled_status_async<tls.AsyncTlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+                first) != 204) { return false; }
+        let stored = try https.release_pool_async(write pool, move first) else { return false; };
+        if (!stored || pool.stats().cached != 1) { return false; }
+        let next = try await https.reserve_pool_wait_async(pool, token, deadline) else { return false; };
+        let second = try await https.request_on_lease_async(pool, write next, url, http.Method.Head, headers, none, token, deadline)
+            else { return false; };
+        if (http.pooled_status_async<tls.AsyncTlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+                next) != 200) { return false; }
+        let peer_closed = try await http.pooled_wait_for_peer_close_async<tls.AsyncTlsStream<std.net.TcpStream, std.net.NetError>, tls.TlsError<std.net.NetError>>(
+            write next) else { return false; };
+        let closed = try https.release_pool_async(write pool, move next) else { return false; };
+        return !closed && pool.stats().cache_checkouts == 1 && pool.stats().leased == 0 && quota.in_use() == 0;
+    }
+    if (mode == 22) {
+        let response = try await https.request_persistent_async(ctx.net, url, http.Method.Get, headers, none,
+            move trust, when, none, false, 4096, token, deadline) else { return false; };
+        if (response.status() != 204 || !response.can_request_next()) { return false; }
+        let next = try await response.next_request(url, http.Method.Head, headers, none, token, deadline) else { return false; };
+        if (response.status() != 200 || response.can_request_next()) { return false; }
+        let closed = try await response.wait_for_peer_close() else { return false; };
+        return true;
+    }
+    let output = match (uploading) {
+        true => await https.request_with_method_async(ctx.net, url, method, headers, body, move trust, when, none, false, 4096, token, deadline),
+        false => await https.request_async(ctx.net, url, http.Method.Get, move trust, when, 4096, token, deadline),
+    };
+    let response = try output else (let err) { return failure(err, mode); };
+    if (mode == 17 || mode == 18) {
+        let first: [u8] = [0];
+        let second: [u8] = [41, 255];
+        let a = try await response.write_body(first) else { return false; };
+        let b = try await response.write_body(second) else { return false; };
+        let finished = try await response.finish_upload() else { return false; };
+    }
+    if ((mode != 0 && mode != 8 && mode != 9 && mode != 11 && mode != 14 && mode != 17 && mode != 18 && mode != 21) || response.status() != 200) { return false; }
+    let buffer = alloc.array.Array<u8>.new();
+    buffer.resize(3, 0);
+    let count = try await response.read_body(write buffer.slice_mut()) else { return false; };
+    if (mode == 21) {
+        if (count != 0) { return false; }
+    } else if (count != 3 || buffer.slice()[0] != 0 || buffer.slice()[1] != 41 || buffer.slice()[2] != 255) {
+        return false;
+    }
+    let done = try await response.read_body(write buffer.slice_mut()) else { return false; };
+    if (done != 0) { return false; }
+    let closed = try await response.wait_for_peer_close()
+        else (let error) { return response_failed("wait for server close", error); };
+    return true;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let role = try env.var_as<u16>(ctx.environment, "TN_HTTPS_ROLE") else { return 1; };
+    let mode = try env.var_as<u16>(ctx.environment, "TN_HTTPS_CASE") else { return 2; };
+    let ok = false;
+    if (role == 0) { ok = serve_secure(ctx, mode); }
+    if (role == 1) { ok = fetch_secure(ctx, mode); }
+    if (role == 2) { ok = await serve_secure_async(ctx, mode); }
+    if (role == 3) { ok = await fetch_secure_async(ctx, mode); }
+    if (!ok) { return 3; }
+    return 0;
+}

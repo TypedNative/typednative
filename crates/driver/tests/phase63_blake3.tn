@@ -1,0 +1,89 @@
+import alloc.array;
+import std.crypto;
+import core.result;
+
+// Official BLAKE3 1.8.2 test_vectors/test_vectors.json, unkeyed hash.
+// The pinned revision and vector SHA-256 are in third_party/blake3/blake3.inc.
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    let i: usize = 0;
+    while (i < a.len()) {
+        if (a[i] != b[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+function check_vector(read data: Slice<u8>, read expected: Slice<u8>): bool {
+    let digest = try crypto.blake3(data) else { return false; };
+    if (!same(digest.slice(), expected[..32])) { return false; }
+    let write state = try crypto.Blake3.new() else { return false; };
+    match (state.update(data[..0])) { Ok(_) => {}, Err(_) => { return false; }, }
+    let start: usize = 0;
+    while (start < data.len()) {
+        let end = start + 63;
+        if (end > data.len()) { end = data.len(); }
+        match (state.update(data[start..end])) { Ok(_) => {}, Err(_) => { return false; }, }
+        start = end;
+    }
+    let parts = try state.finish() else { return false; };
+    if (!same(parts.slice(), expected[..32])) { return false; }
+    match (state.finish()) { Ok(_) => { return false; }, Err(_) => {}, }
+    match (state.update(data)) { Ok(_) => { return false; }, Err(_) => { return true; }, }
+}
+
+function main(): i32 {
+    let write data: [u8; 4097] = [0; 4097];
+    let i: usize = 0;
+    while (i < 4097) {
+        data[i] = wrapping_cast<u8>(i % 251);
+        i = i + 1;
+    }
+    let hash0: [u8; 32] = [
+        175, 19, 73, 185, 245, 249, 161, 166, 160, 64, 77, 234, 54, 220, 201, 73,
+        155, 203, 37, 201, 173, 193, 18, 183, 204, 154, 147, 202, 228, 31, 50, 98
+    ];
+    if (!check_vector(data[..0], hash0[..])) { return 1; }
+    let hash64: [u8; 32] = [
+        78, 237, 113, 65, 234, 74, 92, 212, 183, 136, 96, 107, 210, 63, 70, 226,
+        18, 175, 156, 172, 235, 172, 220, 125, 31, 76, 109, 199, 242, 81, 27, 152
+    ];
+    if (!check_vector(data[..64], hash64[..])) { return 2; }
+    let hash1024: [u8; 32] = [
+        66, 33, 71, 57, 240, 149, 164, 6, 243, 252, 131, 222, 184, 137, 116, 74,
+        192, 13, 248, 49, 193, 13, 170, 85, 24, 155, 93, 18, 28, 133, 90, 247
+    ];
+    if (!check_vector(data[..1024], hash1024[..])) { return 3; }
+    let hash1025: [u8; 32] = [
+        208, 2, 120, 174, 71, 235, 39, 179, 79, 174, 207, 103, 180, 254, 38, 63,
+        130, 213, 65, 41, 22, 193, 255, 217, 124, 140, 183, 251, 129, 75, 132, 68
+    ];
+    if (!check_vector(data[..1025], hash1025[..])) { return 4; }
+    let hash4097: [u8; 131] = [
+        155, 64, 82, 179, 143, 28, 95, 200, 177, 249, 255, 122, 199, 178, 124, 210,
+        66, 72, 123, 61, 137, 13, 21, 201, 106, 28, 37, 184, 170, 15, 185, 149,
+        5, 249, 27, 11, 86, 0, 161, 18, 81, 101, 46, 172, 250, 148, 151, 179,
+        28, 211, 196, 9, 206, 46, 69, 207, 230, 192, 160, 22, 150, 115, 22, 196,
+        38, 189, 38, 246, 25, 234, 181, 215, 10, 249, 164, 24, 184, 69, 198, 8,
+        132, 3, 144, 243, 97, 99, 11, 212, 151, 177, 171, 68, 1, 147, 22, 53,
+        124, 97, 219, 224, 145, 206, 114, 252, 22, 220, 52, 10, 195, 214, 224, 9,
+        224, 80, 179, 173, 172, 75, 91, 44, 146, 231, 34, 207, 253, 196, 101, 1,
+        83, 25, 86
+    ];
+    if (!check_vector(data[..4097], hash4097[..])) { return 5; }
+    let xof = try crypto.blake3_xof(data[..], 131) else { return 6; };
+    if (!same(xof.slice(), hash4097[..])) { return 7; }
+    let write state = try crypto.Blake3.new() else { return 8; };
+    match (state.update(data[..1024])) { Ok(_) => {}, Err(_) => { return 9; }, }
+    match (state.update(data[1024..])) { Ok(_) => {}, Err(_) => { return 10; }, }
+    match (state.finish_xof(1048577)) {
+        Ok(_) => { return 11; },
+        Err(e) => { match (e) { .InvalidInput => {}, _ => { return 12; }, } },
+    }
+    let parts = try state.finish_xof(131) else { return 13; };
+    if (!same(parts.slice(), hash4097[..])) { return 14; }
+    let empty = try crypto.blake3_xof(data[..0], 0) else { return 15; };
+    if (empty.len() != 0) { return 16; }
+    print("ok");
+    return 0;
+}

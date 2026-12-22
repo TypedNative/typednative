@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0013
+function f() {
+    for (;;) {
+    }
+}

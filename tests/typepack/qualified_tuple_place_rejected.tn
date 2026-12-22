@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0301
+// A39-08 decision (2026-10-29): a qualified tuple element is a **value**
+// (`PackElement<T, read|write>` is ABI-equal to T); a place is not borrowed.
+// Building it from a place is E0301. Borrowing returns/iterators are the
+// separate BLK-3 proposal (docs/design/blk-3-borrowing-returns.md).
+struct Position { x: i32 }
+struct Bundle<...Ts> {
+    items: (i32, Ts...),
+}
+
+function main(): i32 {
+    let p = Position(1);
+    let b = Bundle<read Position>((0, p));
+    print(b.items.0);
+    return 0;
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 16 rev 11 (rule 1): an assignment consumes its non-Copy source, so a
+// later use of that source is the ordinary move error E0801.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a = Handle(1);
+    let h = Handle(2);
+    a = h;
+    print(h.id); //~ ERROR E0801
+}

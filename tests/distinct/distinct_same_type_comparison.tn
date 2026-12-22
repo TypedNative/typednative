@@ -1,0 +1,16 @@
+//@ run-pass
+// A39-02 / P39.2.4: two values of the *same* `distinct` type compare with the
+// base type's `==`, `!=` and ordering operators; the result is `bool`, never a
+// distinct value. Arithmetic is not defined (see distinct_arithmetic_e0301.tn).
+
+distinct Meters = i32;
+
+function main(): void {
+    let a = Meters.distinct(3);
+    let b = Meters.distinct(4);
+    if (a < b) { print(1); } else { print(0); }
+    if (a == b) { print(1); } else { print(0); }
+    if (a != b) { print(1); } else { print(0); }
+    if (a >= b) { print(1); } else { print(0); }
+    print(a.underlying() + b.underlying());
+}

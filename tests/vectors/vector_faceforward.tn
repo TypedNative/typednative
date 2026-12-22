@@ -1,0 +1,16 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let n = vec3(2.0, -3.0, 4.0);
+    println(math.faceforward(n, -n) == n && math.faceforward(n, n) == -n);
+    println(math.faceforward(n, n, -n) == n);
+    println(math.faceforward(n, vec3(0.0)) == -n);
+    let a = vec2(1.0, 0.0);
+    println(math.faceforward(a, vec2(0.0, 1.0)) == -a);
+    let v = vec<f64, 4>(-1.0, 0.0, 2.0, 4.0);
+    let ray = vec<f64, 4>(1.0, 2.0, 3.0, 4.0);
+    println(math.faceforward(v, ray, -ray) == v && math.faceforward(v, ray) == -v);
+    println(math.faceforward(2.0, -1.0) == 2.0 && math.faceforward(2.0, -1.0, -1.0) == -2.0);
+}

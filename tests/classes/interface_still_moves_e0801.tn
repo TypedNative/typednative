@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E0801
+// S14 / Phase 25 §5.1 and Phase 53 §2.18: a **class** handle is `Copyable` (the
+// object is shared), but an **interface** value is a fat pointer `{context,
+// vtable}` the caller owns - it still moves, so a second use is E0801. The
+// contrast with `handle_copies_and_shares.tn` is the rule.
+interface Tagged {
+    function tag(read self): i32;
+}
+
+class Cat implements Tagged {
+    function tag(read self): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    let a: Tagged = Cat();
+    let b = a;
+    print(b.tag());
+    print(a.tag());
+}

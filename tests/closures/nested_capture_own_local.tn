@@ -1,0 +1,12 @@
+//@ run-pass
+// A nested closure that captures only locals of its enclosing closure body needs no forwarding. Output: `3`.
+function main(): void {
+    let run = () => {
+        let x: i32 = 3;
+        let inner = () => {
+            print(x);
+        };
+        inner();
+    };
+    run();
+}

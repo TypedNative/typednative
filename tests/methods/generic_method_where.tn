@@ -1,0 +1,34 @@
+//@ run-pass
+// Runtime output is asserted by the `generic_extend_method_where` differential
+// in `crates/driver/tests/codegen.rs`; the directive harness only checks
+// compilation, so no `expect-stdout` here.
+
+interface Show {
+    function show(read self): i32;
+}
+
+struct Yes {
+    v: i32,
+}
+
+Yes implements Show {
+    function show(read self): i32 {
+        return self.v;
+    }
+}
+
+struct Box {
+    value: i32,
+}
+
+extension Box {
+    function pick<T>(read self, read x: T): T where T.Implements(Show) {
+        return x;
+    }
+}
+
+function main(): void {
+    let b = Box(1);
+    let y = b.pick(Yes(7));
+    print(y.show());
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 55 §2.3 item 3: `.count` is the only member of an item set.
+build input commands = items_with_attribute(@command);
+
+@command
+function hello(): void {}
+
+function main(): void {
+    println(commands.nope); //~ ERROR E5506
+}

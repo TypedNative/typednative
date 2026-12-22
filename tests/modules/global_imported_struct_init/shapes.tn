@@ -1,0 +1,17 @@
+//@ run-pass
+//@ check-only: no main; the struct global of the importing module
+// The aggregate types live in their own module.
+@repr(C)
+export struct Pair {
+    x: f32,
+    y: f32,
+}
+
+@repr(C)
+export struct Outer {
+    first: Pair,
+    second: Pair,
+    scale: f32,
+}
+
+export const SCALE: f32 = 5.0;

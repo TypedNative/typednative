@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4313
+// User source may not occupy the reserved `std` logical root: `std/math.tn`
+// exists in this directory, so importing `std.math` is a collision.
+import std.math;

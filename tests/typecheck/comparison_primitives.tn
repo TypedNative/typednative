@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 50 §3.2: `==`/`!=`/`<`/`<=`/`>`/`>=` keep their built-in meaning on
+// the primitive types (integers, floats, `bool`, `char`). Rejecting user-type
+// operators must not narrow the primitive surface.
+
+function main(): void {
+    print(1 == 1);
+    print(1 < 2);
+    print(1.5 >= 1.5);
+    print(true != false);
+    print('a' < 'b');
+}

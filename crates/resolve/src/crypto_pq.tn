@@ -1,0 +1,218 @@
+
+extern(native) function tn_crypto_pq_generate(alg: i32, dest: usize): i32;
+extern(native) function tn_crypto_pq_public(handle: usize, alg: i32, dest: usize): i32;
+extern(native) function tn_crypto_pq_import(alg: i32, input: usize, n: usize, dest: usize): i32;
+extern(native) function tn_crypto_pq_export(handle: usize, alg: i32, output: usize, cap: usize): i32;
+extern(native) function tn_crypto_pq_kem(handle: usize, encap: i32, ciphertext: usize, n: usize,
+    secret: usize, cap: usize): i32;
+extern(native) function tn_crypto_pq_dsa(handle: usize, signing: i32, message: usize, n: usize,
+    context: usize, extra: usize, signature: usize, size: usize): i32;
+
+// The caller owns the 32 secret bytes. Only ciphertext is sent to the peer.
+export struct MlKem768Encapsulation {
+    ciphertext: array.Array<u8>,
+    shared_secret: array.Array<u8>,
+}
+
+@trusted_access
+export struct MlKem768PrivateKey {
+    handle: usize,
+
+    trusted function generate(): Result<MlKem768PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_generate(1, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlKem768PrivateKey(handle));
+    }
+
+    trusted function public_key(read self): Result<MlKem768PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_public(self.handle, 1, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlKem768PublicKey(handle));
+    }
+
+    // Implicit rejection: a 1088-byte ciphertext can yield a different secret
+    // without an error. Authenticate the transcript before relying on it.
+    trusted function decapsulate(read self, read ciphertext: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        if (ciphertext.len() != 1088) { return Err(CryptoError.InvalidInput); }
+        let secret = try key_buffer(32) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_kem(self.handle, 0, address(ciphertext), ciphertext.len(),
+            address(secret.slice_mut()), 32);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(secret);
+    }
+}
+
+MlKem768PrivateKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct MlKem768PublicKey {
+    handle: usize,
+
+    trusted function import_raw(read bytes: Slice<u8>): Result<MlKem768PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_import(1, address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlKem768PublicKey(handle));
+    }
+
+    trusted function export_raw(read self): Result<array.Array<u8>, CryptoError> {
+        let bytes = try key_buffer(1184) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_export(self.handle, 1, address(bytes.slice_mut()), 1184);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(bytes);
+    }
+
+    trusted function encapsulate(read self): Result<MlKem768Encapsulation, CryptoError> {
+        let ciphertext = try key_buffer(1088) else (let e) { return Err(e); };
+        let secret = try key_buffer(32) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_kem(self.handle, 1, address(ciphertext.slice_mut()), 1088,
+            address(secret.slice_mut()), 32);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlKem768Encapsulation(ciphertext, secret));
+    }
+}
+
+MlKem768PublicKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct MlDsa65PrivateKey {
+    handle: usize,
+
+    trusted function generate(): Result<MlDsa65PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_generate(2, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlDsa65PrivateKey(handle));
+    }
+
+    trusted function public_key(read self): Result<MlDsa65PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_public(self.handle, 2, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlDsa65PublicKey(handle));
+    }
+
+    // Pure ML-DSA-65. Context is an explicit 0..255 byte domain separator.
+    trusted function sign(read self, read message: Slice<u8>, read context: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        let signature = try key_buffer(3309) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_dsa(self.handle, 1, address(message), message.len(),
+            address(context), context.len(), address(signature.slice_mut()), 3309);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(signature);
+    }
+}
+
+MlDsa65PrivateKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct MlDsa65PublicKey {
+    handle: usize,
+
+    trusted function import_raw(read bytes: Slice<u8>): Result<MlDsa65PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_import(2, address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(MlDsa65PublicKey(handle));
+    }
+
+    trusted function export_raw(read self): Result<array.Array<u8>, CryptoError> {
+        let bytes = try key_buffer(1952) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_export(self.handle, 2, address(bytes.slice_mut()), 1952);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(bytes);
+    }
+
+    trusted function verify(read self, read message: Slice<u8>, read context: Slice<u8>,
+        read signature: Slice<u8>): Result<bool, CryptoError> {
+        let rc = tn_crypto_pq_dsa(self.handle, 0, address(message), message.len(),
+            address(context), context.len(), address(signature), signature.len());
+        if (rc == 5) { return Ok(false); }
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(true);
+    }
+}
+
+MlDsa65PublicKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+// OpenSSL X25519MLKEM768 group encoding, without a TLS handshake.
+// The caller owns the 64 secret bytes. Only ciphertext is sent to the peer.
+export struct X25519MlKem768Encapsulation {
+    ciphertext: array.Array<u8>,
+    shared_secret: array.Array<u8>,
+}
+
+@trusted_access
+export struct X25519MlKem768PrivateKey {
+    handle: usize,
+
+    trusted function generate(): Result<X25519MlKem768PrivateKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_generate(3, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519MlKem768PrivateKey(handle));
+    }
+
+    trusted function public_key(read self): Result<X25519MlKem768PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_public(self.handle, 3, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519MlKem768PublicKey(handle));
+    }
+
+    // Implicit rejection: a 1120-byte ciphertext can yield a different secret
+    // without an error. Authenticate the transcript before relying on it.
+    trusted function decapsulate(read self, read ciphertext: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        if (ciphertext.len() != 1120) { return Err(CryptoError.InvalidInput); }
+        let secret = try key_buffer(64) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_kem(self.handle, 0, address(ciphertext), ciphertext.len(),
+            address(secret.slice_mut()), 64);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(secret);
+    }
+}
+
+X25519MlKem768PrivateKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}
+
+@trusted_access
+export struct X25519MlKem768PublicKey {
+    handle: usize,
+
+    trusted function import_raw(read bytes: Slice<u8>): Result<X25519MlKem768PublicKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_pq_import(3, address(bytes), bytes.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519MlKem768PublicKey(handle));
+    }
+
+    trusted function export_raw(read self): Result<array.Array<u8>, CryptoError> {
+        let bytes = try key_buffer(1216) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_export(self.handle, 3, address(bytes.slice_mut()), 1216);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(bytes);
+    }
+
+    trusted function encapsulate(read self): Result<X25519MlKem768Encapsulation, CryptoError> {
+        let ciphertext = try key_buffer(1120) else (let e) { return Err(e); };
+        let secret = try key_buffer(64) else (let e) { return Err(e); };
+        let rc = tn_crypto_pq_kem(self.handle, 1, address(ciphertext.slice_mut()), 1120,
+            address(secret.slice_mut()), 64);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(X25519MlKem768Encapsulation(ciphertext, secret));
+    }
+}
+
+X25519MlKem768PublicKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_keys_release(self.handle); }
+}

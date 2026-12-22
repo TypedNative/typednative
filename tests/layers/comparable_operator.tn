@@ -1,0 +1,48 @@
+//@ run-pass
+// S18 (2/3), phase 50 rev 101: `<`/`<=`/`>`/`>=` dispatch to
+// `Comparable.compare` for a type that conforms. Each operator calls `compare`
+// once and tests the returned `Ordering` tag (`<=` is `!Greater`, `>=` is
+// `!Less`).
+import core.cmp;
+
+struct Point {
+    x: i32,
+}
+
+Point implements cmp.Comparable {
+    function compare(read self, read other: Self): Ordering {
+        if (self.x < other.x) { return Ordering.Less; }
+        if (self.x > other.x) { return Ordering.Greater; }
+        return Ordering.Equal;
+    }
+}
+
+class Rank {
+    level: i32,
+}
+
+Rank implements cmp.Comparable {
+    function compare(read self, read other: Self): Ordering {
+        if (self.level < other.level) { return Ordering.Less; }
+        if (self.level > other.level) { return Ordering.Greater; }
+        return Ordering.Equal;
+    }
+}
+
+function main(): void {
+    let a = Point(1);
+    let b = Point(2);
+    let c = Point(1);
+    if (a < b) { print(1); } else { print(0); }
+    if (a < c) { print(1); } else { print(0); }
+    if (a <= c) { print(1); } else { print(0); }
+    if (b > a) { print(1); } else { print(0); }
+    if (a >= b) { print(1); } else { print(0); }
+    if (a >= c) { print(1); } else { print(0); }
+    let low = Rank(1);
+    let high = Rank(9);
+    if (low < high) { print(1); } else { print(0); }
+    // The built-in ordering of the primitives is untouched.
+    if (3 <= 4) { print(1); } else { print(0); }
+    print("\n");
+}

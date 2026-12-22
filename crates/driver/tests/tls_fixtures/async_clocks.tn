@@ -1,0 +1,47 @@
+import core.task;
+async function clock_server(move tcp: std.net.TcpStream, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): void {
+    // Authentication failure belongs to the client; a server can finish locally
+    // before the client's certificate alert arrives.
+    let settled = await tls.handshake_server_async_cancellable<std.net.TcpStream, std.net.NetError>(tcp, config, token, deadline);
+}
+async function clock_accept(write listener: std.net.TcpListener, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): void {
+    concurrent {
+        let i = 0;
+        while (i < 3) {
+            let tcp = try await listener.accept_async_cancellable(token, deadline) else { println("accept-error"); return; };
+            spawn clock_server(tcp, config, token, deadline);
+            i = i + 1;
+        }
+    }
+}
+async function clock_client(read authority: std.net.NetAuthority, address: std.net.SocketAddr, read config: tls.TlsClientConfig, kind: i32, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): void {
+    let tcp = try await authority.connect_async_cancellable(address, token, deadline) else { println(false); return; };
+    await task.yield_now();
+    println(match (await tls.handshake_client_async_cancellable<std.net.TcpStream, std.net.NetError>(tcp, config, token, deadline)) {
+        Ok(stream) => kind == 0,
+        Err(.CertificateExpired) => kind == 1,
+        Err(.CertificateNotYetValid) => kind == 2,
+        else => false,
+    });
+}
+function main(ctx: std.context.ProcessContext): void {
+    let alpn = protocols();
+    let valid = try client_config("localhost", 1735689600, false, alpn.slice()) else { println("config-error"); return; };
+    let expired = try client_config("localhost", 1767312000, false, alpn.slice()) else { println("config-error"); return; };
+    let future = try client_config("localhost", 1703980800, false, alpn.slice()) else { println("config-error"); return; };
+    let server = try server_config(alpn.slice()) else { println("config-error"); return; };
+    let token = core.cancellation.CancelToken.new();
+    let deadline = std.time.Deadline.after(std.time.Duration(15000000000));
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 8) else { println("listen-error"); return; };
+    let address = try listener.local_addr() else { println("addr-error"); return; };
+    concurrent {
+        spawn clock_accept(write listener, server, token, deadline);
+        let good = clock_client(ctx.net, address, valid, 0, token, deadline);
+        let old = clock_client(ctx.net, address, expired, 1, token, deadline);
+        let young = clock_client(ctx.net, address, future, 2, token, deadline);
+        spawn good;
+        spawn old;
+        spawn young;
+    }
+    println("clocks-done");
+}

@@ -1,0 +1,29 @@
+//@ compile-fail
+//~ ERROR E4810
+// Phase 48 I1-C: a generic interface method called through a `T: I` static
+// constraint (`value.map<U>(x)`) is a recorded v1 restriction (owner I1-C
+// follow-up; trigger: bound-call generic methods). The MIR bound-call lowering
+// (`Callee::Bound`) carries no method-generic substitutions, so the call is
+// rejected explicitly with E4810 rather than silently mis-monomorphized.
+
+interface Mapper {
+    function map<U>(read self, read x: U): U;
+}
+
+struct Id {
+    v: i32,
+}
+
+Id implements Mapper {
+    function map<U>(read self, read x: U): U {
+        return x;
+    }
+}
+
+function use<T: Mapper>(read value: T): void {
+    print(value.map(7));
+}
+
+function main(): void {
+    use(Id(0));
+}

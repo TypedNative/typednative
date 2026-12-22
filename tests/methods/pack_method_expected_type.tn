@@ -1,0 +1,31 @@
+//@ run-pass
+// Type packs, methods: an expected type decides a method's own pack.
+// `let r: Query<i32> = q.me()` takes `Us = i32` from the annotation, so `r` has one
+// element and `count` prints `1`.
+struct Query<...Ts> {}
+
+extension<...Ts> Query<Ts> {
+    function n<...Us>(read self): i32 {
+        let c = 0;
+        for type U of Us {
+            c = c + 1;
+        }
+        return c;
+    }
+    function count(read self): i32 {
+        let c = 0;
+        for type T of Ts {
+            c = c + 1;
+        }
+        return c;
+    }
+    function me<...Us>(read self): Query<Us> {
+        return Query();
+    }
+}
+
+function main(): void {
+    let q: Query<i32> = Query();
+    let r: Query<i32> = q.me();
+    print(r.count());
+}

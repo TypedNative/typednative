@@ -1,0 +1,30 @@
+//@ run-pass
+// A11-04 (accept, nested loops): `r` is loop-carried (read in the inner loop), but after the
+// write `r` is dead: the path returns, so no back edge reaches a use of `r`.
+
+struct P { x: i32 }
+
+function nested(): i32 {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 2) {
+        let j = 0;
+        while (j < 2) {
+            if (i == 1) {
+                if (j == 1) {
+                    print(r.x);
+                    s.x = 5;
+                    return s.x;
+                }
+            }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+function main(): void {
+    print(nested());
+}

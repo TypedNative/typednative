@@ -1,0 +1,15 @@
+//@ run-pass
+// `for...of` borrows the collection for reading and never consumes it. A13-05:
+// the fixture used to be check-only because `main` took a parameter; it now owns
+// the collection and **uses it after the loop**, so an implementation that moved
+// the collection into the iteration fails to check, and the executed output pins
+// that the values are unchanged (1 2 3, length 3, last element 3).
+
+function main(): void {
+    let values = [1, 2, 3];
+    for value of values {
+        print(value);
+    }
+    print(values.len());
+    print(values[2]);
+}

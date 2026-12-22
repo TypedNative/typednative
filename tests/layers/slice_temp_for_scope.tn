@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): the literal `[H]` temporary consumed by a `for`
+// operand lives through the whole loop and drops after it.
+
+import core.ops;
+
+function head(read s: Slice<H>): Slice<H> {
+    return s;
+}
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+function main(): void {
+    for x of head([H(1), H(2)]) {
+        print(x.id);
+    }
+    print("| ");
+}

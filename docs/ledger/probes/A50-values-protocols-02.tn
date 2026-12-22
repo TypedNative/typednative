@@ -1,0 +1,19 @@
+// `x is Iface<U>` ignores type arguments: C implements Iface<i32>, yet `is Iface<bool>` prints true.
+interface Iface<T> {
+    function get(read self): T;
+}
+class C {
+    v: i32,
+}
+C implements Iface<i32> {
+    function get(read self): i32 {
+        return self.v;
+    }
+}
+function main(): i32 {
+    let c = C(1);
+    let i: Iface<i32> = c;
+    let b = i is Iface<bool>;
+    print(b);
+    return 0;
+}

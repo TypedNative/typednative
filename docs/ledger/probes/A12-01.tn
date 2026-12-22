@@ -1,0 +1,8 @@
+// A `read` borrow of an element (`let read r = xs[0]`) creates no access, so a later write to the element is accepted.
+function main(): i32 {
+    let xs = [1, 2, 3];
+    let read r = xs[0];
+    xs[0] = 9;
+    print(r);
+    return 0;
+}

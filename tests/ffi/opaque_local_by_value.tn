@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4908
+// Phase 49 §2.4: an `@opaque` record is indirect-only; a local of that type is
+// by-value storage and is rejected.
+
+@opaque
+@repr(C)
+struct Opaque { }
+
+function main(): void {
+    let x: Opaque = Opaque();
+}

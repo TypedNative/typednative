@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 24 rev 23 (A24-04): tiers 1-2 come first. An extension method `show` wins over the free
+// function `show(read s: S)`, so the free function is reached only by the plain call `show(s)`.
+struct S {
+    x: i32,
+}
+
+extension S {
+    function show(read self): i32 {
+        return 100;
+    }
+}
+
+function show(read s: S): i32 {
+    return s.x + 1;
+}
+
+function main(): void {
+    let s = S(4);
+    print(s.show());
+    print(show(s));
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 03 §5.10: `string.clone(read self)` duplicates a string into new storage with the
+// same bytes. The receiver is only read, so it stays usable. Without `clone`, a `string`
+// field read through a reference would have to be moved, which is refused (E2510).
+// Output: `xyxyzz`.
+
+struct Box {
+    s: string,
+}
+
+function dup_field(read b: Box): string {
+    return b.s.clone();
+}
+
+function main(): void {
+    let s: string = "xy";
+    let t = s.clone();
+    print(s);
+    print(t);
+    let b = Box("zz");
+    print(dup_field(b));
+}

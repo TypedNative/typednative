@@ -1,0 +1,48 @@
+//@ run-pass
+// Phase 47 §21.1 (increment E, rev 25): the modular combines. The row names
+// `wrapping_add`/`wrapping_mul` first, and §21's own canonical reduction is
+// `let reduce total: u64 = 0 with wrapping_add;`. Modular arithmetic is associative
+// under its real runtime semantics — the property the row requires and checked `+`
+// does not have — so a wrapping accumulator is legal, and it cannot trap.
+function main(): void {
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+
+    // §21's example in this language's `for` spelling.
+    let __owner_items: [u64] = [1, 2, 3]; let write items: Slice<u64> = __owner_items;
+    let reduce total: u64 = 0 with wrapping_add;
+    parallel for i in lo..hi {
+        total += items[i];
+    }
+    print(total);
+
+    // A wrapping accumulator wraps where a saturating one clamps: 250 + 10 is 4 in
+    // `u8`, and three of those is 24 (a `saturating_add` reducer prints 255).
+    let reduce capped: u8 = 250 with wrapping_add;
+    parallel for i in lo..hi {
+        capped += 10;
+    }
+    print(capped);
+
+    // The multiply half through the compound spelling (`3 * 100^3` modulo 256).
+    let reduce product: u8 = 3 with wrapping_mul;
+    parallel for i in lo..hi {
+        product *= 100;
+    }
+    print(product);
+
+    // ... and through the explicit application, the other accepted form.
+    let reduce doubled: u8 = 3 with wrapping_mul;
+    parallel for i in lo..hi {
+        doubled = wrapping_mul(doubled, 100);
+    }
+    print(doubled);
+
+    // Outside a reduction the builtins are ordinary integer arithmetic: the wrap is
+    // modulo the width, and on a *signed* type it is the same bit pattern rather than
+    // the overflow C would leave undefined.
+    let a: i8 = 127;
+    print(wrapping_add(a, 1));
+    let b: u8 = 200;
+    print(wrapping_mul(b, 2));
+}

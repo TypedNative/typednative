@@ -1,0 +1,91 @@
+import core.task;
+// Exercise an application adapter, including a short read buffer owned by its
+// suspended frame. No raw pointer, detached worker, or synchronous socket call.
+struct YieldingTcp { inner: alloc.array.Array<std.net.TcpStream> }
+function yielding(move tcp: std.net.TcpStream): YieldingTcp {
+    let inner = alloc.array.Array<std.net.TcpStream>.new(); inner.push(tcp);
+    return YieldingTcp(inner);
+}
+YieldingTcp implements std.net.AsyncTransport<std.net.NetError> {
+    async function read_async_cancellable(write self, write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, std.net.NetError> {
+        if (buffer.len() == 0) { return Ok(0); }
+        await task.yield_now();
+        let one = alloc.array.Array<u8>.new(); one.push(0);
+        let n = try await self.inner.slice_mut()[0].read_async_cancellable(write one.slice_mut(), token, deadline) else (let e) { return Err(e); };
+        if (n == 1) { buffer[0] = one.slice()[0]; }
+        return Ok(n);
+    }
+    async function write_async_cancellable(write self, read buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, std.net.NetError> {
+        await task.yield_now();
+        return await self.inner.slice_mut()[0].write_async_cancellable(buffer, token, deadline);
+    }
+    async function shutdown_write_async_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, std.net.NetError> {
+        return await self.inner.slice_mut()[0].shutdown_write_async_cancellable(token, deadline);
+    }
+}
+async function establish<T: std.net.AsyncTransport<std.net.NetError>>(move tcp: T, server: bool, read client: tls.TlsClientConfig, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<tls.AsyncTlsStream<T, std.net.NetError>, tls.TlsError<std.net.NetError>> {
+    // These local snapshots die when this Task finishes. The returned stream
+    // must keep its own native snapshot rather than a source-level config loan.
+    if (server) {
+        let local = try config.clone() else { return Err(tls.TlsError.InvalidInput); };
+        return await tls.handshake_server_async_cancellable<T, std.net.NetError>(tcp, local, token, deadline);
+    }
+    let local = try client.clone() else { return Err(tls.TlsError.InvalidInput); };
+    return await tls.handshake_client_async_cancellable<T, std.net.NetError>(tcp, local, token, deadline);
+}
+async function exchange<T: std.net.AsyncTransport<std.net.NetError>>(move tcp: T, server: bool, read client: tls.TlsClientConfig, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): bool {
+    let stream = try await establish<T>(tcp, server, client, config, token, deadline) else { return false; };
+    let data = alloc.array.Array<u8>.new(); data.push(73);
+    let buffer = alloc.array.Array<u8>.new(); buffer.push(0);
+    if (server) {
+        let got = try await stream.read_async_cancellable(write buffer.slice_mut(), token, deadline) else { return false; };
+        if (got != 1 || buffer.slice()[0] != 73) { return false; }
+    }
+    let sent = try await stream.write_async_until(data.slice(), deadline) else { return false; };
+    if (sent != 1) { return false; }
+    if (!server) {
+        let got = try await stream.read_async_until(write buffer.slice_mut(), deadline) else { return false; };
+        if (got != 1 || buffer.slice()[0] != 73) { return false; }
+    }
+    let closed = try await stream.shutdown_write_async_cancellable(token, deadline) else { return false; };
+    let eof = try await stream.read_async_cancellable(write buffer.slice_mut(), token, deadline) else { return false; };
+    if (eof != 0) { return false; }
+    // Idempotent shutdown wins over a newly cancelled/expired budget.
+    let stopped = core.cancellation.CancelToken.new(); stopped.cancel();
+    let repeated = try await stream.shutdown_write_async_cancellable(stopped, std.time.Deadline.after(std.time.Duration(0))) else { return false; };
+    // A stopped nonempty read still poisons an established stream, including
+    // after orderly shutdown. Poison wins over empty-buffer/idempotent shortcuts.
+    let failed = await stream.read_async_cancellable(write buffer.slice_mut(), stopped, std.time.Deadline.after(std.time.Duration(0)));
+    if (!match (failed) { Err(.Cancelled) => true, else => false, }) { return false; }
+    let empty = alloc.array.Array<u8>.new();
+    let reused = await stream.read_async(write empty.slice_mut());
+    if (!match (reused) { Err(.InvalidState) => true, else => false, }) { return false; }
+    let closed_again = await stream.shutdown_write_async();
+    return match (closed_again) { Err(.InvalidState) => true, else => false, };
+}
+async function server_once(write listener: std.net.TcpListener, custom: bool, read client: tls.TlsClientConfig, read config: tls.TlsServerConfig, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): void {
+    let tcp = try await listener.accept_async_cancellable(token, deadline) else { println("accept-error"); return; };
+    if (custom) { println(await exchange<YieldingTcp>(yielding(tcp), true, client, config, token, deadline)); }
+    else { println(await exchange<std.net.TcpStream>(tcp, true, client, config, token, deadline)); }
+}
+async function sibling(): void { await task.yield_now(); println("sibling"); }
+function main(ctx: std.context.ProcessContext): void {
+    let alpn = protocols();
+    let client = try client_config("localhost", 1735689600, false, alpn.slice()) else { println("config-error"); return; };
+    let server = try server_config(alpn.slice()) else { println("config-error"); return; };
+    let token = core.cancellation.CancelToken.new();
+    let deadline = std.time.Deadline.after(std.time.Duration(15000000000));
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 8) else { println("listen-error"); return; };
+    let address = try listener.local_addr() else { println("addr-error"); return; };
+    let round = 0;
+    while (round < 2) {
+        concurrent {
+            spawn server_once(write listener, round == 1, client, server, token, deadline);
+            spawn sibling();
+            let tcp = try await ctx.net.connect_async_cancellable(address, token, deadline) else { println("connect-error"); return; };
+            if (round == 1) { println(await exchange<YieldingTcp>(yielding(tcp), false, client, server, token, deadline)); }
+            else { println(await exchange<std.net.TcpStream>(tcp, false, client, server, token, deadline)); }
+        }
+        round = round + 1;
+    }
+}

@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E2502
+// An implementation may not demand stronger receiver access than the contract.
+
+interface Renderer {
+    function render(write self): void;
+}
+
+struct Mesh {
+    name: string,
+}
+
+Mesh implements Renderer {
+    function render(move self): void {
+    }
+}
+
+function main(): void {
+}

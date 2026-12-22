@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15 item 3: usize is not a public type.
+
+@abi("demo.math", major = 1)
+extern(public) function f(read n: usize): i32 { return 1; }
+
+function main(): void { }

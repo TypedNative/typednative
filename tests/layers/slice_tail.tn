@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 50 §6.3.2: `Slice<T>.tail(start)` is the sub-view from `start` to the
+// end — bounds-checked and allocation-free, so a library step driver can
+// advance through a caller-supplied buffer with no `trusted` boundary.
+function total(read s: Slice<u8>): u8 {
+    let write sum: u8 = 0;
+    for b of s {
+        sum = sum + b;
+    }
+    return sum;
+}
+
+function main(): void {
+    let __owner_a: [u8] = [1, 2, 3, 4]; let a: Slice<u8> = __owner_a;
+    let t = a.tail(2);
+    print(t.len());
+    print(t[0]);
+    print(total(t));
+    let e = a.tail(4);
+    print(e.len());
+    let z = a.tail(0);
+    print(z.len());
+}

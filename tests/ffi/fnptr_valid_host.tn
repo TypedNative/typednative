@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 49 P49.2.1.2 / §2.6 (rev 12, A49-03): a valid `extern(C)` function-pointer type is
+// accepted on the host profile in every position (let, parameter, return, field, distinct),
+// and the call through the pointer agrees on both backends.
+
+struct Ops { cb: extern(C) function(i32) -> i32 }
+
+distinct Callback = extern(C) function(i32) -> i32;
+
+extern(C) function add_one(read x: i32): i32 { return x + 1; }
+
+function apply(f: extern(C) function(i32) -> i32, x: i32): i32 {
+    return f(x);
+}
+
+function pick(): extern(C) function(i32) -> i32 {
+    return add_one;
+}
+
+function main(): void {
+    let f: extern(C) function(i32) -> i32 = add_one;
+    let ops = Ops { cb: pick() };
+    print(apply(f, 41) + ops.cb(1));
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 38 P38.2.15 (rev 8): a `@reflect` type with no declaration attribute other than
+// `@reflect` retains an empty attribute list (`attr_count` 0, null `attrs`).
+
+@reflect
+struct Plain {
+    x: i64,
+}
+
+trusted function rfi(p: Ptr<i64>, i: i64): i64 {
+    return Ptr<i64>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+trusted function rf(p: Ptr<i64>, i: i64): usize {
+    return Ptr<usize>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+function main(): void {
+    let d = Plain.reflection();
+    print(rfi(d, 3));
+    print(rf(d, 4) == 0);
+}

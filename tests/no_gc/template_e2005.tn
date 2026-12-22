@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (level 0): a template string allocates a temporary with
+// no deterministic owner.
+function main(): void {
+    let n = 3;
+    let s = `x${n}y`; //~ ERROR E2005
+    print(s);
+}

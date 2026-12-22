@@ -1,0 +1,11 @@
+//@ compile-fail
+let global_pair: (i32, i32) = (1, 2);
+function two(write a: i32, write b: i32): void { a += 1; b += 1; }
+function captured(write pair: (i32, i32)): void {
+    let change = () => { two(write pair.1, write pair.1); }; //~ ERROR E1102
+    change();
+}
+function main(): void {
+    two(write global_pair.1, write global_pair.1); //~ ERROR E1102
+    let pair = (1, 2); captured(write pair);
+}

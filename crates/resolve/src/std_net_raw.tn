@@ -1,0 +1,80 @@
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_raw_bind(address: usize, family: i64, scope: i64, protocol: i64): i64;
+
+export extension NetAuthorityRawMethods for NetAuthority {
+    trusted function open_raw(read self, local: SocketAddr, protocol: u8): Result<RawSocket, NetError> {
+        if (self.policy != 0) { return Err(NetError.PermissionDenied); }
+        if (protocol == 0 || protocol == 255 || local.port != 0 || !canonical_address(local)) {
+            return Err(NetError.InvalidInput);
+        }
+        let bytes = local.address_bytes(); let view = bytes.slice();
+        let result = tn_net_raw_bind(address_of(view[0]), family_code(local.family), local.scope, protocol);
+        if (result < 0) { return Err(net_error(result)); }
+        return Ok(RawSocket(UdpSocket(net_pointer(result), 0)));
+    }
+}
+
+export struct RawReceive { len: usize, from: SocketAddr }
+
+function raw_address(addr: SocketAddr): SocketAddr {
+    return SocketAddr(addr.family, addr.high, addr.low, 0, addr.scope);
+}
+
+function raw_receive(move result: Result<UdpReceive, NetError>): Result<RawReceive, NetError> {
+    let received = try result else (let error) { return Err(error); };
+    return Ok(RawReceive(received.len, raw_address(received.from)));
+}
+
+@trusted_access
+export struct RawSocket {
+    packet_socket: UdpSocket,
+    function local_addr(read self): Result<SocketAddr, NetError> {
+        let address = try self.packet_socket.local_addr() else (let error) { return Err(error); };
+        return Ok(raw_address(address));
+    }
+    trusted function close(move self): Result<void, NetError> {
+        return close_stream_socket(write self.packet_socket.handle);
+    }
+    function send_to(write self, read data: Slice<u8>, addr: SocketAddr): Result<usize, NetError> {
+        if (addr.port != 0 || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        return self.packet_socket.send_to(data, addr);
+    }
+    function recv_from(write self, write data: Slice<u8>): Result<RawReceive, NetError> {
+        return raw_receive(self.packet_socket.recv_from(write data));
+    }
+    function send_to_until(write self, read data: Slice<u8>, addr: SocketAddr, deadline: time.Deadline): Result<usize, NetError> {
+        if (addr.port != 0 || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        return self.packet_socket.send_to_until(data, addr, deadline);
+    }
+    function recv_from_until(write self, write data: Slice<u8>, deadline: time.Deadline): Result<RawReceive, NetError> {
+        return raw_receive(self.packet_socket.recv_from_until(write data, deadline));
+    }
+    function send_to_cancellable(write self, read data: Slice<u8>, addr: SocketAddr, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        if (addr.port != 0 || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        return self.packet_socket.send_to_cancellable(data, addr, token, deadline);
+    }
+    function recv_from_cancellable(write self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<RawReceive, NetError> {
+        return raw_receive(self.packet_socket.recv_from_cancellable(write data, token, deadline));
+    }
+    async function send_to_async(write self, read data: Slice<u8>, addr: SocketAddr): Result<usize, NetError> {
+        if (addr.port != 0 || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        return await self.packet_socket.send_to_async(data, addr);
+    }
+    async function recv_from_async(write self, write data: Slice<u8>): Result<RawReceive, NetError> {
+        return raw_receive(await self.packet_socket.recv_from_async(write data));
+    }
+    async function send_to_async_until(write self, read data: Slice<u8>, addr: SocketAddr, deadline: time.Deadline): Result<usize, NetError> {
+        if (addr.port != 0 || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        return await self.packet_socket.send_to_async_until(data, addr, deadline);
+    }
+    async function recv_from_async_until(write self, write data: Slice<u8>, deadline: time.Deadline): Result<RawReceive, NetError> {
+        return raw_receive(await self.packet_socket.recv_from_async_until(write data, deadline));
+    }
+    async function send_to_async_cancellable(write self, read data: Slice<u8>, addr: SocketAddr, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        if (addr.port != 0 || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        return await self.packet_socket.send_to_async_cancellable(data, addr, token, deadline);
+    }
+    async function recv_from_async_cancellable(write self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<RawReceive, NetError> {
+        return raw_receive(await self.packet_socket.recv_from_async_cancellable(write data, token, deadline));
+    }
+}

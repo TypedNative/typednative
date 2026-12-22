@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 03 §5.9 (A03-10): `for ... of` requires an iterable typed value. An
+// integer literal is accepted as an untyped inference variable by the checker,
+// but it becomes a scalar, so it is E2401 (the existing not-iterable code).
+function main(): void {
+    for j of 5 { //~ ERROR E2401
+        print(j);
+    }
+}

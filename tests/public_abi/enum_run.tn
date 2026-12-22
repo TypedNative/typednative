@@ -1,0 +1,37 @@
+//@ run-pass
+// Phase 53 §2.15: a `@repr(public, i32)` enum crosses the boundary as its
+// integer; only a declared discriminant is a valid inbound value (also inside a
+// public record). The C host in crates/driver/tests/public_abi.rs checks it.
+
+@repr(public, i32)
+enum Mode { Off = 0, On = 5, Auto = 7 }
+
+@repr(public)
+struct Cfg { m: Mode, n: i32 }
+
+@abi("demo.enums", major = 1)
+extern(public) function next(read m: Mode): Mode {
+    match (m) {
+        .Off() => { return Mode.On; },
+        .On() => { return Mode.Auto; },
+        _ => { return Mode.Off; },
+    }
+}
+
+@abi("demo.enums", major = 1)
+extern(public) function code(read c: Cfg): i32 {
+    match (c.m) {
+        .On() => { return c.n; },
+        _ => { return -1; },
+    }
+}
+
+function main(): void {
+    match (next(Mode.On)) {
+        .Auto() => { print(1); },
+        _ => { print(0); },
+    }
+    print("\n");
+    print(code(Cfg(Mode.On, 11)));
+    print("\n");
+}

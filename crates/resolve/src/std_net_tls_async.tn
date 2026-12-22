@@ -1,0 +1,155 @@
+// Appended to std.net.tls by the standard-library source registry.
+@trusted_access
+export struct AsyncTlsStream<T: net.AsyncTransport<E>, E> {
+    inner: array.Array<T>,
+    state: TlsState,
+    poisoned: bool,
+    write_closed: bool,
+    shutdown_complete: bool,
+
+    @trusted_access
+    trusted async function operate(write self, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let handle = self.state.handle;
+        // A started operation may already have advanced ciphertext when its
+        // Task is dropped. Keep the stream terminal unless the pump succeeds.
+        // Merely constructing the cold Task never reaches this assignment.
+        self.poisoned = true;
+        let n = try await tls_pump<AsyncTlsStream<T, E>, E>(write self, handle, operation, data, maximum, token, deadline) else (let e) {
+            self.poisoned = true; tn_tls_poison(self.state.handle); return Err(e);
+        };
+        self.poisoned = false;
+        return Ok(n);
+    }
+
+    trusted function session_reused(read self): bool {
+        return tn_tls_session_reused(self.state.handle) != 0;
+    }
+
+    trusted function negotiated_alpn(read self): array.Array<u8>? {
+        let size = tn_tls_alpn_count(self.state.handle);
+        if (size <= 0) { return none; }
+        let n = try try_cast<usize>(size) else { return none; };
+        let bytes = array.Array<u8>.new();
+        bytes.resize(n, 0);
+        let copied = tn_tls_alpn_copy(self.state.handle, bytes_address(bytes.slice()), n);
+        if (copied != size) { return none; }
+        return bytes;
+    }
+
+    async function read_async(write self, write buffer: Slice<u8>): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return await self.read_async_cancellable(write buffer, token, time.Deadline.never());
+    }
+    async function read_async_until(write self, write buffer: Slice<u8>, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return await self.read_async_cancellable(write buffer, token, deadline);
+    }
+    async function write_async(write self, read data: Slice<u8>): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return await self.write_async_cancellable(data, token, time.Deadline.never());
+    }
+    async function write_async_until(write self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return await self.write_async_cancellable(data, token, deadline);
+    }
+    async function shutdown_write_async(write self): Result<void, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return await self.shutdown_write_async_cancellable(token, time.Deadline.never());
+    }
+    async function shutdown_write_async_until(write self, deadline: time.Deadline): Result<void, TlsError<E>> {
+        let token = cancel.CancelToken.new();
+        return await self.shutdown_write_async_cancellable(token, deadline);
+    }
+}
+
+AsyncTlsStream<T, E> implements TlsDriverTransport<E> {
+    async function driver_read(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, E> {
+        return await self.inner.slice_mut()[0].read_async_cancellable(write buffer, token, deadline);
+    }
+    async function driver_write(write self, read buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, E> {
+        return await self.inner.slice_mut()[0].write_async_cancellable(buffer, token, deadline);
+    }
+    async function driver_flush(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, E> {
+        // AsyncTransport writes publish accepted ciphertext and have no buffered flush slot.
+        return Ok(());
+    }
+}
+
+AsyncTlsStream<T, E> implements net.AsyncTransport<TlsError<E>> {
+    trusted function input_idle_async_transport(read self): bool {
+        return tn_tls_input_idle(self.state.handle) != 0 && self.inner.slice()[0].input_idle_async_transport();
+    }
+    trusted async function read_async_cancellable(write self, write buffer: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        if (self.poisoned) { return Err(TlsError.InvalidState); }
+        if (buffer.len() == 0) { return Ok(0); }
+        let empty = array.Array<u8>.new();
+        let n = try await self.operate(1, empty.slice(), buffer.len(), token, deadline) else (let e) { return Err(e); };
+        // Provider output is copied only after awaiting transport progress. No raw
+        // managed pointer is retained by the provider or the event registration.
+        let copied = tn_tls_read_copy(self.state.handle, bytes_address(buffer), buffer.len());
+        if (copied < 0) { self.poisoned = true; tn_tls_poison(self.state.handle); return Err(stream_error<E>(copied)); }
+        let count = try try_cast<usize>(copied) else { self.poisoned = true; tn_tls_poison(self.state.handle); return Err(TlsError.ProtocolError); };
+        if (count != n || count > buffer.len()) { self.poisoned = true; tn_tls_poison(self.state.handle); return Err(TlsError.ProtocolError); }
+        return Ok(count);
+    }
+    trusted async function write_async_cancellable(write self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+        if (self.poisoned || self.write_closed) { return Err(TlsError.InvalidState); }
+        if (data.len() == 0) { return Ok(0); }
+        return await self.operate(2, data, 0, token, deadline);
+    }
+    trusted async function shutdown_write_async_cancellable(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, TlsError<E>> {
+        if (self.poisoned) { return Err(TlsError.InvalidState); }
+        if (self.shutdown_complete) { return Ok(()); }
+        self.write_closed = true;
+        let empty = array.Array<u8>.new();
+        let sent = try await self.operate(3, empty.slice(), 0, token, deadline) else (let e) { return Err(e); };
+        self.poisoned = true;
+        let closed = try await self.inner.slice_mut()[0].shutdown_write_async_cancellable(token, deadline) else (let e) {
+            self.poisoned = true; tn_tls_poison(self.state.handle); return Err(TlsError.Transport(e));
+        };
+        self.poisoned = false;
+        self.shutdown_complete = true;
+        return Ok(());
+    }
+}
+
+// Seal partial moves; field glue releases provider state and the owned transport.
+AsyncTlsStream<T, E> implements ops.Drop {
+    @trusted_access
+    trusted function drop(read self): void { }
+}
+
+@trusted_access
+trusted async function handshake_async_with<T: net.AsyncTransport<E>, E>(move transport: T, config: i64, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    let checked = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
+    let handle = tn_tls_context_new(config);
+    if (handle < 0) { return Err(stream_error<E>(handle)); }
+    let state = TlsState(handle);
+    let slot = array.Array<T>.new();
+    let inserted = try slot.try_push(transport) else { return Err(TlsError.ResourceLimit); };
+    let stream = AsyncTlsStream<T, E>(slot, state, false, false, false);
+    let empty = array.Array<u8>.new();
+    let authenticated = try await stream.operate(0, empty.slice(), 0, token, deadline) else (let e) { return Err(e); };
+    return Ok(stream);
+}
+
+export trusted async function handshake_client_async_cancellable<T: net.AsyncTransport<E>, E>(move transport: T, read config: TlsClientConfig, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    return await handshake_async_with<T, E>(transport, config.handle, token, deadline);
+}
+export trusted async function handshake_server_async_cancellable<T: net.AsyncTransport<E>, E>(move transport: T, read config: TlsServerConfig, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    return await handshake_async_with<T, E>(transport, config.handle, token, deadline);
+}
+export async function handshake_client_async_until<T: net.AsyncTransport<E>, E>(move transport: T, read config: TlsClientConfig, deadline: time.Deadline): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    let token = cancel.CancelToken.new();
+    return await handshake_client_async_cancellable<T, E>(transport, config, token, deadline);
+}
+export async function handshake_server_async_until<T: net.AsyncTransport<E>, E>(move transport: T, read config: TlsServerConfig, deadline: time.Deadline): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    let token = cancel.CancelToken.new();
+    return await handshake_server_async_cancellable<T, E>(transport, config, token, deadline);
+}
+export async function handshake_client_async<T: net.AsyncTransport<E>, E>(move transport: T, read config: TlsClientConfig): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    return await handshake_client_async_until<T, E>(transport, config, time.Deadline.never());
+}
+export async function handshake_server_async<T: net.AsyncTransport<E>, E>(move transport: T, read config: TlsServerConfig): Result<AsyncTlsStream<T, E>, TlsError<E>> {
+    return await handshake_server_async_until<T, E>(transport, config, time.Deadline.never());
+}

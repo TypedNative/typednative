@@ -1,0 +1,16 @@
+//@ run-pass
+// RC-23 / A06-01: an indexed element store through a local **`static let`**
+// base (`s[i] = v`) has no indexed MIR *place*, so the lowering loads the
+// static array into a temporary, applies the bounds-checked `IndexSet` to the
+// temporary, and writes it back into the static. Before this it was refused
+// with E9002.
+
+function main(): void {
+    static let s: [i32; 3] = undefined;
+    s = [1, 2, 3];
+    s[0] = 9;
+    print(s[0]); print(s[1]); print(s[2]);
+
+    for i in 0..3 { s[i] = i + 10; }
+    for i in 0..3 { print(s[i]); }
+}

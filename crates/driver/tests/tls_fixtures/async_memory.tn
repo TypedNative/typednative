@@ -1,0 +1,48 @@
+import core.task;
+struct AsyncMemory { marker: alloc.array.Array<u8> }
+AsyncMemory implements core.ops.Drop {
+    function drop(read self): void { println("released"); }
+}
+function memory(): AsyncMemory {
+    let marker = alloc.array.Array<u8>.new(); marker.push(73);
+    return AsyncMemory(marker);
+}
+AsyncMemory implements std.net.AsyncTransport<alloc.array.Array<u8>> {
+    async function read_async_cancellable(write self, write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, alloc.array.Array<u8>> {
+        println("io"); await task.yield_now();
+        let error = alloc.array.Array<u8>.new(); error.push(self.marker.slice()[0]);
+        return Err(error);
+    }
+    async function write_async_cancellable(write self, read buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize, alloc.array.Array<u8>> {
+        println("io"); await task.yield_now();
+        let error = alloc.array.Array<u8>.new(); error.push(self.marker.slice()[0]);
+        return Err(error);
+    }
+    async function shutdown_write_async_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void, alloc.array.Array<u8>> { return Ok(()); }
+}
+async function run_client(read config: tls.TlsClientConfig, read token: core.cancellation.CancelToken): void {
+    println("client");
+    println(match (await tls.handshake_client_async_cancellable<AsyncMemory, alloc.array.Array<u8>>(memory(), config, token, std.time.Deadline.never())) {
+        Err(.Transport(bytes)) => bytes.len() == 1 && bytes.slice()[0] == 73,
+        else => false,
+    });
+}
+async function run_server(read config: tls.TlsServerConfig): void {
+    println("server");
+    println(match (await tls.handshake_server_async<AsyncMemory, alloc.array.Array<u8>>(memory(), config)) {
+        Err(.Transport(bytes)) => bytes.len() == 1 && bytes.slice()[0] == 73,
+        else => false,
+    });
+}
+function main(): void {
+    let alpn = protocols();
+    let client = try client_config("localhost", 1735689600, false, alpn.slice()) else { println("config-error"); return; };
+    let server = try server_config(alpn.slice()) else { println("config-error"); return; };
+    let token = core.cancellation.CancelToken.new();
+    { let unstarted = tls.handshake_client_async<AsyncMemory, alloc.array.Array<u8>>(memory(), client); }
+    println("cold");
+    concurrent { spawn run_client(client, token); spawn run_server(server); }
+    token.cancel();
+    println(match (await tls.handshake_client_async_cancellable<AsyncMemory, alloc.array.Array<u8>>(memory(), client, token, std.time.Deadline.after(std.time.Duration(0)))) { Err(.Cancelled) => true, else => false, });
+    println(match (await tls.handshake_server_async_until<AsyncMemory, alloc.array.Array<u8>>(memory(), server, std.time.Deadline.after(std.time.Duration(0)))) { Err(.TimedOut) => true, else => false, });
+}

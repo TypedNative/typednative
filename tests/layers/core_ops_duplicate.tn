@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E2403
+import core.ops;
+
+struct Cell { value: i32 }
+
+Cell implements ops.Deref<i32>, ops.Deref<u32> {
+    function deref(read self): i32 { return self.value; }
+}
+
+function main(): void {}

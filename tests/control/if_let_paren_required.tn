@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0014
+// Phase 46 rev 20: the conditional binding needs its parentheses. Each unparenthesized
+// `if let` / `while let` is one E0014 with a note showing `if (let p = e)`.
+function main(): void {
+    let v: i32? = 7;
+    if let x = v {
+        print(x);
+    }
+    while let y = v {
+        print(y);
+    }
+}

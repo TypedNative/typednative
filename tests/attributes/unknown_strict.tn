@@ -1,0 +1,9 @@
+//@ compile-fail
+//@ compile-flags: --deny-unknown-attrs
+//~ ERROR E3204
+@component(storage = sparse)
+struct Position {
+    value: i32,
+}
+
+function main(): void {}

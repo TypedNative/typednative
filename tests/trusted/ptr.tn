@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 40 increment 3: `Ptr<T>` / `NonNull<T>` — opaque raw pointers with an
+// integer-address bridge (`from_address` / `address`) and trusted deref.
+
+trusted function peek(addr: usize): i32 {
+    let p = Ptr<i32>.from_address(addr);
+    return p.raw_read();
+}
+
+trusted function poke(addr: usize, v: i32): void {
+    let p = Ptr<i32>.from_address(addr);
+    p.raw_write(v);
+}
+
+trusted function roundtrip(addr: usize): bool {
+    let p = NonNull<i32>.from_address(addr);
+    return p.address() == addr;
+}
+
+trusted function offset_zero(addr: usize): i32 {
+    let p = Ptr<i32>.from_address(addr);
+    return p.raw_offset(0).raw_read();
+}
+
+function main(): void {
+    let x = 5;
+    print(peek(address_of(x)));
+
+    poke(address_of(x), 99);
+    print(peek(address_of(x)));
+
+    print(roundtrip(address_of(x)));
+    print(offset_zero(address_of(x)));
+}

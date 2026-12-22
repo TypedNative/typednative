@@ -1,0 +1,684 @@
+// HTTP/1.1 origin server over an already connected transport.
+@effect_ceiling("none")
+extern(native) function tn_http_request_configure(handle: usize, body_limit: u64, allow_http10: i64): void;
+@effect_ceiling("none")
+extern(native) function tn_http_request_version(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_reusable(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_reset(handle: usize, body_limit: u64): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_buffered(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_step(handle: usize, input: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_part(handle: usize, part: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_request_part_length(handle: usize, part: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_is_head(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_response_prefix(minor: i64, status: i64, framing: i64, length: u64, output: usize, cap: usize, persistent: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_rejection(handle: usize, status: i64, output: usize, cap: usize): i64;
+
+export struct ServerOptions {
+    header_limit: usize,
+    body_limit: u64?,
+    allow_http10: bool,
+    automatic_continue: bool,
+}
+
+export struct ServerTimeouts {
+    idle: time.Duration,
+    headers: time.Duration,
+    read_body: time.Duration,
+    write_response: time.Duration,
+}
+
+function earlier_server_deadline(a: time.Deadline, b: time.Deadline): time.Deadline {
+    if (a.nanos < b.nanos) { return a; }
+    return b;
+}
+
+@trusted_access
+export struct ServerExchange {
+    exchange: Exchange,
+    limit: usize,
+    response_started: bool,
+    continue_pending: bool,
+    body_abandoned: bool,
+    persistent: bool,
+    keep_open: bool,
+    body_limit: u64,
+    automatic_continue: bool,
+    timeouts: ServerTimeouts?,
+    total_deadline: time.Deadline,
+    idle_deadline: time.Deadline?,
+}
+
+trusted function configure_request<E>(read options: ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline, read timeouts: ServerTimeouts?): Result<ServerExchange, HttpError<E>> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) { return Err(HttpError.HeaderLimit); }
+    let exchange = try new_exchange<E>(Method.Get, options.header_limit, token, deadline, none)
+        else (let err) { return Err(err); };
+    let body_limit: u64 = 18446744073709551615;
+    match (options.body_limit) {
+        some(value) => { body_limit = value; },
+        none => {},
+    }
+    let allow_http10: i64 = 0;
+    if (options.allow_http10) { allow_http10 = 1; }
+    tn_http_request_configure(exchange.parser.handle, body_limit, allow_http10);
+    exchange.server = true;
+    return Ok(ServerExchange(move exchange, options.header_limit, false, false, false, false, false, body_limit, options.automatic_continue, timeouts, deadline, none));
+}
+
+extension ServerExchange {
+    function header_deadline(read self): time.Deadline {
+        match (self.timeouts) {
+            some(limits) => { return earlier_server_deadline(self.total_deadline, time.Deadline.after(limits.headers)); },
+            none => { return self.total_deadline; },
+        }
+    }
+
+    trusted function waiting_for_input(read self): bool {
+        match (self.idle_deadline) {
+            none => { return false; },
+            some(_) => { return tn_http_request_buffered(self.exchange.parser.handle) == 0; },
+        }
+    }
+
+    function head_wait_deadline(read self): time.Deadline {
+        let idle = try self.idle_deadline else { return self.total_deadline; };
+        return earlier_server_deadline(self.total_deadline, idle);
+    }
+
+    function response_deadline(read self): time.Deadline {
+        match (self.timeouts) {
+            some(limits) => { return earlier_server_deadline(self.total_deadline, time.Deadline.after(limits.write_response)); },
+            none => { return self.total_deadline; },
+        }
+    }
+
+    function begin_body_budget(write self): void {
+        self.idle_deadline = none;
+        match (self.timeouts) {
+            some(limits) => {
+                self.exchange.deadline = earlier_server_deadline(self.total_deadline, time.Deadline.after(limits.read_body));
+            },
+            none => {},
+        }
+    }
+
+    function finish_response_budget(write self): void {
+        match (self.timeouts) {
+            some(limits) => { self.idle_deadline = time.Deadline.after(limits.idle); },
+            none => {},
+        }
+    }
+
+    trusted function can_keep_open(read self): bool {
+        return self.persistent && tn_http_request_reusable(self.exchange.parser.handle) != 0;
+    }
+
+    trusted function reset_request(write self, read token: cancel.CancelToken, deadline: time.Deadline): bool {
+        if (tn_http_request_reset(self.exchange.parser.handle, self.body_limit) == 0) { return false; }
+        self.exchange.token = token.clone();
+        self.exchange.deadline = deadline;
+        self.total_deadline = deadline;
+        self.exchange.writer = BodyWriter.Idle;
+        self.exchange.failed = true;
+        self.response_started = false;
+        self.body_abandoned = false;
+        self.continue_pending = false;
+        self.keep_open = false;
+        return true;
+    }
+
+    function body_state(read self): BodyReadState {
+        if (self.body_abandoned) { return BodyReadState.Abandoned; }
+        let current = self.exchange.body_state();
+        match (current) {
+            .Open => { if (self.continue_pending) { return BodyReadState.Pending; } },
+            _ => {},
+        }
+        return current;
+    }
+
+    trusted function minor_version(read self): i64 {
+        return tn_http_request_version(self.exchange.parser.handle);
+    }
+
+    trusted function step(read self): i64 {
+        let input = self.exchange.input.slice();
+        return tn_http_request_step(self.exchange.parser.handle, address_of(input[0]));
+    }
+
+    trusted function part(read self, part: i64): strings.String {
+        let handle = self.exchange.parser.handle;
+        let length = tn_http_request_part_length(handle, part);
+        let bytes = Ptr<u8>.from_address(tn_http_request_part(handle, part));
+        return strings.copy_utf8(bytes, length);
+    }
+
+    trusted function started(write self, status: i64, read length: BodyLength): void {
+        self.exchange.failed = false;
+        self.response_started = true;
+        self.continue_pending = false;
+        match (length) {
+            .Chunked => { self.exchange.writer = BodyWriter.Chunked; },
+            .Known(size) => {
+                let remaining: u64 = 0;
+                if (tn_http_is_head(self.exchange.parser.handle) == 0 && status != 304) { remaining = size; }
+                self.exchange.writer = BodyWriter.Known(remaining);
+            },
+        }
+    }
+}
+
+trusted function server_rejection<E>(read state: ServerExchange, status: i64): Result<arrays.Array<u8>, HttpError<E>> {
+    let capacity = state.limit;
+    if (capacity > 128) { capacity = 128; }
+    let bytes = arrays.Array<u8>.new();
+    let reserved = try bytes.try_resize(capacity, 0) else { return Err(HttpError.ResourceLimit); };
+    let view = bytes.slice();
+    let code = tn_http_request_rejection(state.exchange.parser.handle, status, address_of(view[0]), capacity);
+    let used = try try_cast<usize>(code) else { return Err(HttpError.HeaderLimit); };
+    bytes.resize(used, 0);
+    return Ok(bytes);
+}
+
+trusted function server_response_bytes<E>(read state: ServerExchange, status: i64, read headers: arrays.Array<Header>,
+                              read body: BodyLength, keep_open: bool): Result<arrays.Array<u8>, HttpError<E>> {
+    let framing: i64 = 1;
+    let length: u64 = 0;
+    let head_only = tn_http_is_head(state.exchange.parser.handle) != 0;
+    match (body) {
+        .Known(n) => {
+            length = n;
+            if ((status == 204 || status == 205) && n != 0) { return Err(HttpError.BodyLengthMismatch); }
+        },
+        .Chunked => {
+            if (head_only || status == 204 || status == 205 || status == 304) {
+                return Err(HttpError.BodyLengthMismatch);
+            }
+            framing = 2;
+        },
+    }
+    if (status == 204) { framing = 0; }
+    let capacity: usize = 128;
+    for field of headers.slice() {
+        let name = strings.string_view(field.name).len();
+        let value = strings.string_view(field.value).len();
+        if (name > state.limit || value > state.limit) { return Err(HttpError.HeaderLimit); }
+        capacity = capacity + name + value + 4;
+        if (capacity > state.limit + 128) { return Err(HttpError.HeaderLimit); }
+    }
+    if (capacity > state.limit) { capacity = state.limit; }
+    let bytes = arrays.Array<u8>.new();
+    let reserved = try bytes.try_resize(capacity, 0) else { return Err(HttpError.ResourceLimit); };
+    let out = bytes.slice();
+    let persistent: i64 = 0;
+    if (keep_open) { persistent = 1; }
+    let code = tn_http_response_prefix(state.minor_version(), status, framing, length, address_of(out[0]), capacity, persistent);
+    if (code == -3) { return Err(HttpError.HeaderLimit); }
+    let used = try try_cast<usize>(code) else { return Err(HttpError.InvalidRequest); };
+    for field of headers.slice() {
+        let added = try append_header<E>(field, write bytes.slice_mut()[used..capacity])
+            else (let err) { return Err(err); };
+        used = used + added;
+    }
+    if (capacity - used < 2) { return Err(HttpError.HeaderLimit); }
+    {
+        let write tail = bytes.slice_mut();
+        tail[used] = 13;
+        tail[used + 1] = 10;
+    }
+    bytes.resize(used + 2, 0);
+    return Ok(bytes);
+}
+
+function request_error<E>(status: i64): HttpError<E> {
+    if (status == 431) { return HttpError.HeaderLimit; }
+    if (status == 413) { return HttpError.BodyLimit; }
+    if (status == -4) { return HttpError.UnexpectedEof; }
+    return HttpError.InvalidRequest;
+}
+
+@trusted_access
+export struct Request<T: net.Transport<E>, E> {
+    stream: arrays.Array<T>,
+    state: ServerExchange,
+
+    function method(read self): strings.String { return self.state.part(0); }
+    function method_token(read self): MethodToken { return MethodToken(self.method()); }
+    function body_state(read self): BodyReadState { return self.state.body_state(); }
+    function target(read self): strings.String { return self.state.part(1); }
+    function authority(read self): strings.String { return self.state.part(2); }
+    function minor_version(read self): i64 { return self.state.minor_version(); }
+    function version(read self): HttpVersion {
+        if (self.minor_version() == 0) { return HttpVersion.Http10; }
+        return HttpVersion.Http11;
+    }
+    function expects_continue(read self): bool { return self.state.continue_pending; }
+    function header_bytes(read self): arrays.Array<u8> { return self.state.exchange.header_bytes(); }
+    function headers(read self): HeaderFields { return header_fields(self.state.exchange.header_bytes(), true); }
+    function trailers(read self): HeaderFields? { return self.state.exchange.trailers(); }
+
+    function continue_request(write self): Result<void, HttpError<E>> {
+        if (!self.state.continue_pending || self.state.exchange.failed) { return Err(HttpError.InvalidState); }
+        let interim = strings.string_view("HTTP/1.1 100 Continue\r\n\r\n").as_bytes();
+        let token = self.state.exchange.token.clone();
+        let deadline = self.state.response_deadline();
+        self.state.exchange.failed = true;
+        let sent = try write_all<T, E>(write self.stream, interim, token, deadline)
+            else (let err) { return Err(err); };
+        let flushed = try self.stream.slice_mut()[0].flush_cancellable(token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        self.state.continue_pending = false;
+        self.state.exchange.failed = false;
+        return Ok(());
+    }
+
+    function read_body(write self, write output: Slice<u8>): Result<usize, HttpError<E>> {
+        if (self.state.response_started || self.state.continue_pending) { return Err(HttpError.InvalidState); }
+        let count = try read_blocking<T, E>(write self.stream, write self.state.exchange, write output)
+            else (let err) {
+                match (err) {
+                    .BodyLimit => {
+                        let rejected = try reject_request<T, E>(write self.stream, self.state, 413)
+                            else (let transport_error) { return Err(transport_error); };
+                    },
+                    _ => {},
+                }
+                return Err(err);
+            };
+        return Ok(count);
+    }
+
+    function begin_response(write self, status: i64, read headers: arrays.Array<Header>,
+                                    read length: BodyLength): Result<void, HttpError<E>> {
+        return self.begin_response_with_close(status, headers, length, false);
+    }
+
+    function begin_response_with_close(write self, status: i64, read headers: arrays.Array<Header>,
+        read length: BodyLength, close: bool): Result<void, HttpError<E>> {
+        if (self.state.response_started || self.state.exchange.failed) { return Err(HttpError.InvalidState); }
+        let token = self.state.exchange.token.clone();
+        let deadline = self.state.response_deadline();
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let keep_open = !close && self.state.can_keep_open();
+        let bytes = try server_response_bytes<E>(self.state, status, headers, length, keep_open)
+            else (let err) { return Err(err); };
+        self.state.exchange.deadline = deadline;
+        self.state.keep_open = keep_open;
+        match (self.state.body_state()) {
+            .Complete => {},
+            _ => { self.state.body_abandoned = true; },
+        }
+        self.state.exchange.failed = true;
+        let sent = try write_all<T, E>(write self.stream, bytes.slice(), token, deadline)
+            else (let err) { return Err(err); };
+        let flushed = try self.stream.slice_mut()[0].flush_cancellable(token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        self.state.started(status, length);
+        return Ok(());
+    }
+
+    function write_body(write self, read input: Slice<u8>): Result<void, HttpError<E>> {
+        return write_upload<T, E>(write self.stream, write self.state.exchange, input);
+    }
+
+    function next_request(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+        if (!self.state.keep_open || self.state.exchange.failed || !self.state.exchange.writer.completed()) {
+            return Err(HttpError.InvalidState);
+        }
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        if (!self.state.reset_request(token, deadline)) { return Err(HttpError.InvalidState); }
+        let head = try read_request_head<T, E>(write self.stream, write self.state)
+            else (let err) { return Err(err); };
+        if (self.state.continue_pending && self.state.automatic_continue) {
+            return self.continue_request();
+        }
+        return Ok(());
+    }
+
+    function finish_response(write self): Result<void, HttpError<E>> {
+        if (self.state.exchange.failed || !self.state.exchange.writer.active()) { return Err(HttpError.InvalidState); }
+        let token = self.state.exchange.token.clone();
+        let deadline = self.state.exchange.deadline;
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        if (!self.state.exchange.writer.ready_to_finish()) {
+            return Err(HttpError.BodyLengthMismatch);
+        }
+        self.state.exchange.failed = true;
+        if (self.state.exchange.writer.chunked()) {
+            let tail = strings.string_view("0\r\n\r\n").as_bytes();
+            let sent = try write_all<T, E>(write self.stream, tail, token, deadline)
+                else (let err) { return Err(err); };
+        }
+        let flushed = try self.stream.slice_mut()[0].flush_cancellable(token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (!self.state.keep_open) {
+            let done = try self.stream.slice_mut()[0].shutdown_write_cancellable(token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+        }
+        self.state.finish_response_budget();
+        self.state.exchange.writer = BodyWriter.Complete;
+        self.state.exchange.failed = false;
+        return Ok(());
+    }
+}
+
+function reject_request<T: net.Transport<E>, E>(write stream: arrays.Array<T>,
+        read state: ServerExchange, status: i64): Result<void, HttpError<E>> {
+    let reply = try server_rejection<E>(state, status) else (let err) { return Err(err); };
+    let token = state.exchange.token.clone();
+    let deadline = state.response_deadline();
+    let sent = try write_all<T, E>(write stream, reply.slice(), token, deadline)
+        else (let err) { return Err(err); };
+    let flushed = try stream.slice_mut()[0].flush_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    let done = try stream.slice_mut()[0].shutdown_write_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return Ok(());
+}
+
+function read_request_head<T: net.Transport<E>, E>(write stream: arrays.Array<T>, write state: ServerExchange): Result<void, HttpError<E>> {
+    let token = state.exchange.token.clone();
+    let first = state.waiting_for_input();
+    let deadline = state.header_deadline();
+    if (first) { deadline = state.head_wait_deadline(); }
+    while (true) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let step = state.step();
+        if (step == -1) {
+            state.exchange.failed = true;
+            let count = try stream.slice_mut()[0].read_cancellable(
+                write state.exchange.input.slice_mut(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            if (!state.exchange.filled(count)) { return Err(HttpError.InvalidState); }
+            if (first) {
+                deadline = state.header_deadline();
+                first = false;
+            }
+            state.exchange.failed = true;
+            continue;
+        }
+        if (step != 100 && step != 1) {
+            state.exchange.failed = true;
+            if (step > 100) {
+                let rejected = try reject_request<T, E>(write stream, state, step)
+                    else (let err) { return Err(err); };
+            }
+            return Err(request_error<E>(step));
+        }
+        state.begin_body_budget();
+        state.continue_pending = step == 100;
+        state.exchange.failed = false;
+        return Ok(());
+    }
+}
+
+internal function open_server_request<T: net.Transport<E>, E>(move transport: T,
+        read options: ServerOptions, read token: cancel.CancelToken, deadline: time.Deadline, persistent: bool, read timeouts: ServerTimeouts?): Result<Request<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let state = try configure_request<E>(options, token, deadline, timeouts) else (let err) { return Err(err); };
+    state.persistent = persistent;
+    let stream = arrays.Array<T>.new();
+    stream.push(move transport);
+    let head = try read_request_head<T, E>(write stream, write state) else (let err) { return Err(err); };
+    let automatic = state.continue_pending && state.automatic_continue;
+    let request = Request<T, E>(move stream, move state);
+    if (automatic) {
+        let continued = try request.continue_request() else (let err) { return Err(err); };
+    }
+    return Ok(request);
+}
+
+export function receive_request_with_options<T: net.Transport<E>, E>(move transport: T,
+        read options: ServerOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<Request<T, E>, HttpError<E>> {
+    return open_server_request<T, E>(move transport, options, token, deadline, false, none);
+}
+
+export function receive_persistent_request<T: net.Transport<E>, E>(move transport: T,
+        read options: ServerOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<Request<T, E>, HttpError<E>> {
+    return open_server_request<T, E>(move transport, options, token, deadline, true, none);
+}
+
+export function receive_request<T: net.Transport<E>, E>(move transport: T, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Request<T, E>, HttpError<E>> {
+    let options = ServerOptions(header_limit, none, false, true);
+    return receive_request_with_options<T, E>(move transport, options, token, deadline);
+}
+
+export function accept_request_with_options(write listener: net.TcpListener, read options: ServerOptions,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Request<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (options.header_limit < 16 || options.header_limit > 1048576) { return Err(HttpError.HeaderLimit); }
+    let stream = try listener.accept_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return receive_request_with_options<net.TcpStream, net.NetError>(move stream, options, token, deadline);
+}
+
+export function accept_request(write listener: net.TcpListener, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<Request<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let options = ServerOptions(header_limit, none, false, true);
+    return accept_request_with_options(write listener, options, token, deadline);
+}
+
+
+@trusted_access
+export struct AsyncRequest<T: net.AsyncTransport<E>, E> {
+    stream: arrays.Array<T>,
+    state: ServerExchange,
+
+    function method(read self): strings.String { return self.state.part(0); }
+    function method_token(read self): MethodToken { return MethodToken(self.method()); }
+    function body_state(read self): BodyReadState { return self.state.body_state(); }
+    function target(read self): strings.String { return self.state.part(1); }
+    function authority(read self): strings.String { return self.state.part(2); }
+    function minor_version(read self): i64 { return self.state.minor_version(); }
+    function version(read self): HttpVersion {
+        if (self.minor_version() == 0) { return HttpVersion.Http10; }
+        return HttpVersion.Http11;
+    }
+    function expects_continue(read self): bool { return self.state.continue_pending; }
+    function header_bytes(read self): arrays.Array<u8> { return self.state.exchange.header_bytes(); }
+    function headers(read self): HeaderFields { return header_fields(self.state.exchange.header_bytes(), true); }
+    function trailers(read self): HeaderFields? { return self.state.exchange.trailers(); }
+
+    async function continue_request(write self): Result<void, HttpError<E>> {
+        if (!self.state.continue_pending || self.state.exchange.failed) { return Err(HttpError.InvalidState); }
+        let interim = strings.string_view("HTTP/1.1 100 Continue\r\n\r\n").as_bytes();
+        let token = self.state.exchange.token.clone();
+        let deadline = self.state.response_deadline();
+        self.state.exchange.failed = true;
+        let sent = try await async_write_all<T, E>(write self.stream, interim, token, deadline)
+            else (let err) { return Err(err); };
+        self.state.continue_pending = false;
+        self.state.exchange.failed = false;
+        return Ok(());
+    }
+
+    async function read_body(write self, write output: Slice<u8>): Result<usize, HttpError<E>> {
+        if (self.state.response_started || self.state.continue_pending) { return Err(HttpError.InvalidState); }
+        let count = try await read_async<T, E>(write self.stream, write self.state.exchange, write output)
+            else (let err) {
+                match (err) {
+                    .BodyLimit => {
+                        let rejected = try await reject_request_async<T, E>(write self.stream, self.state, 413)
+                            else (let transport_error) { return Err(transport_error); };
+                    },
+                    _ => {},
+                }
+                return Err(err);
+            };
+        return Ok(count);
+    }
+
+    async function begin_response(write self, status: i64, read headers: arrays.Array<Header>,
+                                    read length: BodyLength): Result<void, HttpError<E>> {
+        return await self.begin_response_with_close(status, headers, length, false);
+    }
+
+    async function begin_response_with_close(write self, status: i64, read headers: arrays.Array<Header>,
+        read length: BodyLength, close: bool): Result<void, HttpError<E>> {
+        if (self.state.response_started || self.state.exchange.failed) { return Err(HttpError.InvalidState); }
+        let token = self.state.exchange.token.clone();
+        let deadline = self.state.response_deadline();
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let keep_open = !close && self.state.can_keep_open();
+        let bytes = try server_response_bytes<E>(self.state, status, headers, length, keep_open)
+            else (let err) { return Err(err); };
+        self.state.exchange.deadline = deadline;
+        self.state.keep_open = keep_open;
+        match (self.state.body_state()) {
+            .Complete => {},
+            _ => { self.state.body_abandoned = true; },
+        }
+        self.state.exchange.failed = true;
+        let sent = try await async_write_all<T, E>(write self.stream, bytes.slice(), token, deadline)
+            else (let err) { return Err(err); };
+        self.state.started(status, length);
+        return Ok(());
+    }
+
+    async function write_body(write self, read input: Slice<u8>): Result<void, HttpError<E>> {
+        return await async_write_upload<T, E>(write self.stream, write self.state.exchange, input);
+    }
+
+    async function next_request(write self, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+        if (!self.state.keep_open || self.state.exchange.failed || !self.state.exchange.writer.completed()) {
+            return Err(HttpError.InvalidState);
+        }
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        if (!self.state.reset_request(token, deadline)) { return Err(HttpError.InvalidState); }
+        let head = try await read_request_head_async<T, E>(write self.stream, write self.state)
+            else (let err) { return Err(err); };
+        if (self.state.continue_pending && self.state.automatic_continue) {
+            return await self.continue_request();
+        }
+        return Ok(());
+    }
+
+    async function finish_response(write self): Result<void, HttpError<E>> {
+        if (self.state.exchange.failed || !self.state.exchange.writer.active()) { return Err(HttpError.InvalidState); }
+        let token = self.state.exchange.token.clone();
+        let deadline = self.state.exchange.deadline;
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        if (!self.state.exchange.writer.ready_to_finish()) {
+            return Err(HttpError.BodyLengthMismatch);
+        }
+        self.state.exchange.failed = true;
+        if (self.state.exchange.writer.chunked()) {
+            let tail = strings.string_view("0\r\n\r\n").as_bytes();
+            let sent = try await async_write_all<T, E>(write self.stream, tail, token, deadline)
+                else (let err) { return Err(err); };
+        }
+        if (!self.state.keep_open) {
+            let done = try await self.stream.slice_mut()[0].shutdown_write_async_cancellable(token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+        }
+        self.state.finish_response_budget();
+        self.state.exchange.writer = BodyWriter.Complete;
+        self.state.exchange.failed = false;
+        return Ok(());
+    }
+}
+
+async function reject_request_async<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>,
+        read state: ServerExchange, status: i64): Result<void, HttpError<E>> {
+    let reply = try server_rejection<E>(state, status) else (let err) { return Err(err); };
+    let token = state.exchange.token.clone();
+    let deadline = state.response_deadline();
+    let sent = try await async_write_all<T, E>(write stream, reply.slice(), token, deadline)
+        else (let err) { return Err(err); };
+    let done = try await stream.slice_mut()[0].shutdown_write_async_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return Ok(());
+}
+
+async function read_request_head_async<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>, write state: ServerExchange): Result<void, HttpError<E>> {
+    let token = state.exchange.token.clone();
+    let first = state.waiting_for_input();
+    let deadline = state.header_deadline();
+    if (first) { deadline = state.head_wait_deadline(); }
+    while (true) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let step = state.step();
+        if (step == -1) {
+            state.exchange.failed = true;
+            let count = try await stream.slice_mut()[0].read_async_cancellable(
+                write state.exchange.input.slice_mut(), token, deadline)
+                else (let err) { return Err(HttpError.Transport(err)); };
+            if (!state.exchange.filled(count)) { return Err(HttpError.InvalidState); }
+            if (first) {
+                deadline = state.header_deadline();
+                first = false;
+            }
+            state.exchange.failed = true;
+            continue;
+        }
+        if (step != 100 && step != 1) {
+            state.exchange.failed = true;
+            if (step > 100) {
+                let rejected = try await reject_request_async<T, E>(write stream, state, step)
+                    else (let err) { return Err(err); };
+            }
+            return Err(request_error<E>(step));
+        }
+        state.begin_body_budget();
+        state.continue_pending = step == 100;
+        state.exchange.failed = false;
+        return Ok(());
+    }
+}
+
+internal async function open_server_request_async<T: net.AsyncTransport<E>, E>(move transport: T,
+        read options: ServerOptions, read token: cancel.CancelToken, deadline: time.Deadline, persistent: bool, read timeouts: ServerTimeouts?): Result<AsyncRequest<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let state = try configure_request<E>(options, token, deadline, timeouts) else (let err) { return Err(err); };
+    state.persistent = persistent;
+    let stream = arrays.Array<T>.new();
+    stream.push(move transport);
+    let head = try await read_request_head_async<T, E>(write stream, write state) else (let err) { return Err(err); };
+    let automatic = state.continue_pending && state.automatic_continue;
+    let request = AsyncRequest<T, E>(move stream, move state);
+    if (automatic) {
+        let continued = try await request.continue_request() else (let err) { return Err(err); };
+    }
+    return Ok(request);
+}
+
+export async function receive_request_with_options_async<T: net.AsyncTransport<E>, E>(move transport: T,
+        read options: ServerOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncRequest<T, E>, HttpError<E>> {
+    return await open_server_request_async<T, E>(move transport, options, token, deadline, false, none);
+}
+
+export async function receive_persistent_request_async<T: net.AsyncTransport<E>, E>(move transport: T,
+        read options: ServerOptions, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncRequest<T, E>, HttpError<E>> {
+    return await open_server_request_async<T, E>(move transport, options, token, deadline, true, none);
+}
+
+export async function receive_request_async<T: net.AsyncTransport<E>, E>(move transport: T, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncRequest<T, E>, HttpError<E>> {
+    let options = ServerOptions(header_limit, none, false, true);
+    return await receive_request_with_options_async<T, E>(move transport, options, token, deadline);
+}
+
+export async function accept_request_with_options_async(write listener: net.TcpListener, read options: ServerOptions,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncRequest<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    if (options.header_limit < 16 || options.header_limit > 1048576) { return Err(HttpError.HeaderLimit); }
+    let stream = try await listener.accept_async_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return await receive_request_with_options_async<net.TcpStream, net.NetError>(move stream, options, token, deadline);
+}
+
+export async function accept_request_async(write listener: net.TcpListener, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncRequest<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let options = ServerOptions(header_limit, none, false, true);
+    return await accept_request_with_options_async(write listener, options, token, deadline);
+}

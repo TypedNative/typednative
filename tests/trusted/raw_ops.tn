@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 40: raw byte operations and pointer casts (trusted-only).
+
+trusted function one(v: i32): i32 {
+    let p = pin(v);
+    let s = i32.raw_slice_from_parts(p.address(), 1);
+    return s[0];
+}
+
+trusted function copied(): i32 {
+    let a = pin(11);
+    let b = pin(0);
+    // raw_copy counts bytes (Phase 40). Obligation: source and destination each
+    // hold at least i32.Size bytes, and the two ranges do not overlap (a and b
+    // are distinct pinned locals). `i32.Size` is an i64; the byte count is its
+    // exact conversion to usize (Phase 52 `try_cast`, the same-width bridge). The
+    // `none` arm is unreachable for a 4-byte type; if it were reached the copy
+    // would not happen and the output would change, which the oracle detects.
+    match (try_cast<usize>(i32.Size)) {
+        some(bytes) => {
+            i32.raw_copy(b.address(), a.address(), bytes);
+        },
+        none => {},
+    }
+    return b.get();
+}
+
+trusted function casted(addr: usize): bool {
+    let p = Ptr<u8>.from_ptr(Ptr<i32>.from_address(addr));
+    let q = Ptr<u8>.assume_aligned(addr, 4);
+    return p.address() == addr && q.address() == addr;
+}
+
+function main(): void {
+    print(one(42));
+    print(copied());
+    let x = 5;
+    print(casted(address_of(x)));
+}

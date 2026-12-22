@@ -1,0 +1,112 @@
+// Phase51 §2.30. Native snapshots own their rules/ancestors; no caller storage escapes.
+@effect_ceiling("none")
+extern(native) function tn_net_policy_new(parent: i64, resolve: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_policy_add(h: i64, op: i64, addr: usize, family: i64, scope: i64, first: i64, last: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_policy_check(h: i64, op: i64, addr: usize, family: i64, port: i64, scope: i64, dual: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_policy_clone(h: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_net_policy_release(h: i64): i64;
+
+export enum NetOperation { Connect, Listen, UdpBind, UdpSend, UdpJoinMulticast }
+export struct NetRule { op: NetOperation, addr: SocketAddr, first: u16, last: u16 }
+
+function operation_code(op: NetOperation): i64 {
+    return match (op) { .Connect => 1, .Listen => 2, .UdpBind => 3, .UdpSend => 4, .UdpJoinMulticast => 6, };
+}
+
+function canonical_address(addr: SocketAddr): bool {
+    match (addr.family) {
+        .V4 => { return (addr.high & 4294967295) == 0 && addr.low == 0 && addr.scope == 0; },
+        .V6 => {
+            if (addr.high == 0 && (addr.low == 0 || (addr.low >> 32) == 65535)) { return addr.scope == 0; }
+            return true;
+        },
+    }
+}
+
+function policy_address(addr: SocketAddr): SocketAddr {
+    if (family_code(addr.family) == 6 && addr.high == 0 && (addr.low >> 32) == 65535) {
+        return SocketAddr(IpFamily.V4, addr.low << 32, 0, addr.port, 0);
+    }
+    return addr;
+}
+
+export struct NetRestrictions {
+    rules: array.Array<NetRule>,
+    resolving: bool,
+
+    function new(): NetRestrictions { return NetRestrictions(array.Array<NetRule>.new(), false); }
+    function allow_resolve(write self): void { self.resolving = true; }
+    function allow(write self, op: NetOperation, addr: SocketAddr, first: u16, last: u16): Result<void, NetError> {
+        if (first == 0 || first > last || !canonical_address(addr)) { return Err(NetError.InvalidInput); }
+        let normalized = policy_address(addr);
+        let code = operation_code(op);
+        if (code == 6 && !is_multicast_address(normalized)) { return Err(NetError.InvalidInput); }
+        if ((code == 1 || code == 4) && normalized.high == 0 && normalized.low == 0) {
+            return Err(NetError.InvalidInput);
+        }
+        self.rules.push(NetRule(op, addr, first, last));
+        return Ok(());
+    }
+}
+
+// This guard owns even a partly built snapshot; every failed add releases it and its parent.
+struct NetPolicyGuard { handle: i64 }
+NetPolicyGuard implements ops.Drop {
+    trusted function drop(read self): void { let ignored = tn_net_policy_release(self.handle); }
+}
+
+export extension NetAuthorityRestrictions for NetAuthority {
+    trusted function restrict(read self, read rules: NetRestrictions): Result<NetAuthority, NetError> {
+        let resolving: i64 = 0; if (rules.resolving) { resolving = 1; }
+        let result = tn_net_policy_new(self.policy, resolving);
+        if (result < 0) { return Err(net_error(result)); }
+        let guard = NetPolicyGuard(result);
+        let count = rules.rules.len();
+        let index: usize = 0;
+        while (index < count) {
+            let rule: NetRule = rules.rules.slice()[index];
+            let bytes = rule.addr.address_bytes(); let view = bytes.slice();
+            let added = tn_net_policy_add(guard.handle, operation_code(rule.op), address_of(view[0]), family_code(rule.addr.family), rule.addr.scope, rule.first, rule.last);
+            if (added < 0) { return Err(net_error(added)); }
+            index = index + 1;
+        }
+        let snapshot = guard.handle; guard.handle = 0;
+        return Ok(NetAuthority(snapshot));
+    }
+    trusted function clone(read self): Result<NetAuthority, NetError> {
+        let result = tn_net_policy_clone(self.policy);
+        if (result < 0) { return Err(net_error(result)); }
+        return Ok(NetAuthority(result));
+    }
+}
+
+NetAuthority implements ops.Drop {
+    trusted function drop(read self): void { let ignored = tn_net_policy_release(self.policy); }
+}
+
+@trusted_access
+trusted function check_endpoint(policy: i64, op: i64, addr: SocketAddr, dual: bool): Result<void, NetError> {
+    let bytes = addr.address_bytes(); let view = bytes.slice();
+    let both: i64 = 0; if (dual) { both = 1; }
+    let result = tn_net_policy_check(policy, op, address_of(view[0]), family_code(addr.family), addr.port, addr.scope, both);
+    if (result < 0) { return Err(net_error(result)); }
+    return Ok(());
+}
+
+@trusted_access
+trusted function check_resolve(policy: i64): Result<void, NetError> {
+    let result = tn_net_policy_check(policy, 5, 0, 0, 0, 0, 0);
+    if (result < 0) { return Err(net_error(result)); }
+    return Ok(());
+}
+
+// A restricted IP policy cannot safely delegate name resolution to a proxy.
+internal trusted function check_proxy_destination(read authority: NetAuthority, read endpoint: SocketAddr?): Result<void, NetError> {
+    if (let some(addr) = endpoint) { return check_endpoint(authority.policy, 1, addr, false); }
+    if (authority.policy != 0) { return Err(NetError.PermissionDenied); }
+    return Ok(());
+}

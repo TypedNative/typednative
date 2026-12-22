@@ -1,0 +1,31 @@
+//@ run-pass
+// A structured-variant literal and an `is` test spelled through a module
+// qualifier (`fs.Mode.Write { ... }`, `is fs.Mode.Write`) resolve like the
+// imported spelling `Mode.Write { ... }` (gap PARSE-QUALIFIED-VARIANT-LITERAL).
+import std.fs;
+import std.fs as files;
+
+function code(read m: fs.Mode): i32 {
+    match (m) {
+        .Read => { return 0; },
+        .Write { writes: _, existing, absent: _ } => {
+            if (existing is fs.Existing.Truncate) { return 1; }
+            return 2;
+        },
+        .Update { writes: _, existing: _, absent: _ } => { return 3; },
+    }
+}
+
+function main(): void {
+    let w = fs.Mode.Write { writes: .AtCursor, existing: .Truncate, absent: .Create };
+    let u = files.Mode.Update { writes: .AtEnd, existing: .Keep, absent: .Fail };
+    print(code(w));
+    print(" ");
+    print(code(u));
+    print(" ");
+    print(w is fs.Mode.Write);
+    print(" ");
+    print(u is files.Mode.Write);
+    print(" ");
+    print(code(fs.Mode.Read));
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// A05-05 (phase-05 §5.4/§5.8): `break`/`continue` bind to the **innermost** loop, a
+// nested loop's `continue` re-tests the inner condition only, and the traversal
+// order is deterministic (the same output on every run and on both backends).
+// `i` runs 0..2; the inner `j` loop prints `j` 0 and 2 (1 is skipped by
+// `continue`) for each `i`, then the trailing 9 prints once — "0210129".
+
+function main(): void {
+    let i = 0;
+    while (i < 2) {
+        let j = 0;
+        while (j < 3) {
+            if (j == 1) {
+                j = j + 1;
+                continue;
+            }
+            print(i * 10 + j);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    print(9);
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 38 P38.2.12: a generic receiver is checked at instantiation, so the error is at the
+// instance whose `T` is an `@opaque` record.
+@opaque
+@repr(C)
+struct Opaque { }
+
+function describe<T>(): i32 {
+    //~ ERROR E3801
+    let info = T.typeinfo();
+    return 0;
+}
+
+function main(): i32 {
+    print(describe<Opaque>());
+    return 0;
+}

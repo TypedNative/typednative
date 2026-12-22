@@ -1,0 +1,84 @@
+//@ run-pass
+// Phase 24 §5.2/§5.3 with Phase 48 extension receivers: an extension whose
+// receiver is an *interface value* type resolves through a binding of that
+// interface type, exactly as it resolves through a concrete-typed binding or
+// a temporary. The call-site access satisfies the declared self access via
+// the E2803 path: `read self` is callable through plain and `write`
+// bindings alike, and `write self` through a `write` binding. The controls
+// below (temporaries, concrete-typed bindings, direct interface dispatch)
+// check in this same file alongside the interface-typed extension calls.
+interface Box {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): usize;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function bump(write self): usize;
+}
+
+struct T {
+    n: usize,
+}
+
+T implements Box {
+    function get(read self): usize {
+        return self.n;
+    }
+
+    function bump(write self): usize {
+        self.n = self.n + 1;
+        return self.n;
+    }
+}
+
+extension Helpers for Box {
+    function once(read self): usize {
+        return self.get();
+    }
+
+    function twice(write self): usize {
+        self.bump();
+        return self.bump();
+    }
+}
+
+// Control: temporaries resolve both extensions (concrete static type).
+function control_temp(): usize {
+    return T(21).once() + T(21).twice();
+}
+
+// Control: concrete-typed bindings resolve both extensions.
+function control_concrete(): usize {
+    let t = T(21);
+    let write w = T(21);
+    return t.once() + w.twice();
+}
+
+// Control: interface dispatch itself works on an interface-typed binding.
+function control_dispatch(): usize {
+    let t: Box = T(21);
+    return t.get();
+}
+
+// `read self` extension through a plain interface-typed binding.
+function iface_plain_read(): usize {
+    let t: Box = T(21);
+    return t.once();
+}
+
+// `read self` extension through a `write` interface-typed binding.
+function iface_write_read(): usize {
+    let write t: Box = T(21);
+    return t.once();
+}
+
+// `write self` extension through a `write` interface-typed binding.
+function iface_write_write(): usize {
+    let write t: Box = T(21);
+    return t.twice();
+}
+
+function main(): void {
+    print(control_temp());
+    print(control_concrete());
+    print(control_dispatch());
+    print(iface_plain_read());
+    print(iface_write_read());
+    print(iface_write_write());
+}

@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 22 class monomorphization C5b (P22.2.c2, V1): a virtual method of a generic
+// class instance dispatches through the object's own vtable. `b` is a `B<i32>`
+// holding a `D` (non-generic, `extends B<i32>`) whose override answers 2; a plain
+// `B<i32>` answers 1.
+
+class B<T> {
+    a: T,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function describe(read self): i32 { return 1; }
+}
+
+class D extends B<i32> {
+    override function describe(read self): i32 { return 2; }
+}
+
+function main(): void {
+    let b: B<i32> = D(7);
+    print(b.describe());
+    let p = B<i32>(7);
+    print(p.describe());
+}

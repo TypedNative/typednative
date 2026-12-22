@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4309
+// Two explicit import aliases may not bind one local name (design §50).
+import a.f as util;
+import b.g as util;

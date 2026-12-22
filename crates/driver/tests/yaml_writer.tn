@@ -1,0 +1,8 @@
+import std.yaml as yaml;
+import alloc.string as strings;
+
+function main(): i32 {
+    let text = try yaml.stringify(yaml.YamlValue.Null) else { return 1; };
+    if (!text.as_slice().equals(strings.string_view("null"))) { return 2; }
+    return 0;
+}

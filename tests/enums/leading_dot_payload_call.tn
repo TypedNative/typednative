@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0307
+// Phase 46 A46-13 (P46.2.u16): a payload variant with a leading `.` and its
+// argument list is E0307, once; it is not an E0304/E0306 "not callable" pair.
+
+enum Shape {
+    Circle(i32),
+    Empty,
+}
+
+function main(): void {
+    let s = .Circle(3);
+    print(0);
+}

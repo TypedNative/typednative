@@ -1,0 +1,9 @@
+// A51-02 (defect): a `FileSystemAuthority` handle is fabricable by any importer (`FileSystemAuthority()`), although
+// spec P51.2.1.u8 says only a granted handle confers authority. Defect-time outcome: accepted and prints 7.
+import std.fs.FileSystemAuthority;
+
+function main(): i32 {
+    let fs = FileSystemAuthority();
+    print(7);
+    return 0;
+}

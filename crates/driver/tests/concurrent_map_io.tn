@@ -1,0 +1,11 @@
+import std.sync;
+
+function main(): void {
+    let m = sync.ConcurrentMap<i32, i32>.new();
+    m.insert(1, 0);
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { // E4720
+        m.update(1, (write v) => { print(v); });
+    }
+}

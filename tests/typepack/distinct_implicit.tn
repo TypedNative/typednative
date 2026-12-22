@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3902
+distinct Entity = u64;
+
+function main(): void {
+    let x: u64 = 5;
+    let e: Entity = x;
+    print(e);
+}

@@ -1,0 +1,17 @@
+// A31-06 probe (defect shape): the in-memory layout of `mask<9>` differs by backend.
+// C stores it as uint8_t[9] (x at offset 12), LLVM as <9 x i1> (2 bytes, x at offset 4),
+// so the byte at offset 4 of the struct is lane 4 (1) on C and the low byte of x (4) on LLVM.
+// Expected: both backends agree.
+struct M {
+    k: mask<9>,
+    x: i32,
+}
+
+trusted function main(): i32 {
+    let s = M(simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0), 0x01020304);
+    let base = address_of(s);
+    let p4 = Ptr<u8>.from_address(base + 4);
+    print(p4.raw_read());
+    print(size_of<M>());
+    return 0;
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 22 class monomorphization C5b (P22.2.c2, V2): a generic derived class
+// overrides a virtual method. Each instance `D<i32>` and `D<string>` has its own
+// vtable, so the override is reached through a `B<i32>` and a `B<string>` alike.
+
+class B<T> {
+    a: T,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function describe(read self): i32 { return 1; }
+}
+
+class D<U> extends B<U> {
+    override function describe(read self): i32 { return 2; }
+}
+
+function main(): void {
+    let x: B<i32> = D<i32>(7);
+    let y: B<string> = D<string>("s");
+    let z: B<i32> = B<i32>(3);
+    print(x.describe());
+    print(y.describe());
+    print(z.describe());
+}

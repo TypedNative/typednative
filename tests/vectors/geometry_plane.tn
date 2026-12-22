@@ -1,0 +1,30 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let x = vec3(1.0, 0.0, 0.0);
+    let y = vec3(0.0, 1.0, 0.0);
+    let z = vec3(0.0, 0.0, 1.0);
+    let p = try math.Plane.from_point(y * 2.0, y * 9.0) else { return; };
+    println(p.normal() == y && p.signed_distance(y) == -1.0 && p.distance_to(y * 5.0) == 3.0);
+    println(p.closest_point(vec3(4.0, 8.0, 1.0)) == vec3(4.0, 2.0, 1.0));
+    let a = try math.Ray.new(y, y) else { return; };
+    let b = try math.Ray.new(y, -y) else { return; };
+    let c = try math.Ray.new(y, x) else { return; };
+    let d = try math.Ray.new(y * 2.0, z) else { return; };
+    let hit = try p.intersect_ray(a) else { return; };
+    let on = try p.intersect_ray(d) else { return; };
+    println(hit == 1.0 && on == 0.0);
+    println(missing(p.intersect_ray(b)) && missing(p.intersect_ray(c)));
+    let q = try math.Plane.from_points(vec3(0.0), x, y) else { return; };
+    println(q.normal() == z && missing(math.Plane.from_points(x, x, y)));
+    println(missing(math.Plane.from_point(x, vec3(0.0))));
+}

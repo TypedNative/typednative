@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E4611
+// Phase 46 rev 12: the or-pattern binding-consistency rule (E4611) applies at
+// nested positions too. Inside `.Foo`'s payload, `.A(x)` binds `x` while
+// `.B(y)` binds `y`, so the nested or-pattern is rejected.
+
+enum Inner {
+    A(i32),
+    B(i32),
+}
+
+enum Outer {
+    Foo(Inner),
+    Bar,
+}
+
+function f(read o: Outer): i32 {
+    match (o) {
+        .Foo(.A(x) | .B(y)) => { return x; },
+        .Bar() => { return 0; },
+    }
+}
+
+function main(): void {
+    print(f(Outer.Foo(Inner.A(1))));
+}

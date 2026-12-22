@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4713
+// Phase 47 §5 (increment I): `require: true` forbids deliberate degradation to an
+// executor that cannot provide the requested parallel capability. This build's executor
+// grants one participating slot, so a request for a larger capacity cannot be honored:
+// a loud E4713, not a silently inert option that pretends to be satisfied.
+function work(): void {
+    print(1);
+}
+
+function main(): void {
+    parallel (workers: 4, require: true) {
+        work();
+    }
+}

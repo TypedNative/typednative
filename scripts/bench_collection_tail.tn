@@ -1,0 +1,127 @@
+// Build with -O2. Each scheduled iteration records one write/read latency.
+// Use TN_PARALLEL_WORKERS=4 and leave TN_PARALLEL_SERIAL unset.
+import std.sync;
+import std.time;
+import core.cancellation as cancel;
+import alloc.array;
+
+@effect_ceiling("none")
+extern(C) function abort(): void;
+
+extern(C) function tn_parallel_last_participants(): i64;
+
+function tail(read samples: array.Array<u64>): void {
+    let n = samples.len();
+    print(n); print(" samples ns p50="); print(samples.slice()[(n - 1) / 2]); print(" p95="); print(samples.slice()[(n * 95 - 1) / 100]);
+    print(" p99="); print(samples.slice()[(n * 99 - 1) / 100]);
+    print(" max="); println(samples.slice()[n - 1]);
+}
+
+function hot(): void {
+    let map = sync.ConcurrentMap<i32, i32>.with_partitions(16);
+    map.insert(0, 0);
+    let owner = array.Array<u64>.with_capacity(131072);
+    for j of 0..131072 { owner.push(0); }
+    {
+        let write times = owner.slice_mut();
+        let write lo: i64 = 0;
+        let write hi: i64 = 131072;
+        parallel (grainsize: 16) for i in lo..hi {
+            let start = time.Instant.now();
+            if (i % 4 == 0) {
+                if (!map.update(0, (write n) => { n += 1; })) { abort(); }
+            } else {
+                match (map.get(0)) { some(v) => {}, none => { abort(); } }
+            }
+            times[i] = start.elapsed().as_nanos();
+        }
+    }
+    let participants = tn_parallel_last_participants();
+    print("participants="); println(participants);
+    if (participants != 4) { abort(); }
+    let n = try map.get(0) else { abort(); return; };
+    if (n != 32768) { abort(); }
+    let times = owner.slice();
+    // tn_parallel_for assigns contiguous equal ranges to these four
+    // participants. The exact participant count is checked above.
+    for slot of 0..4 {
+        let work = array.Array<u64>.new();
+        for i of 0..32768 { work.push(times[slot * 32768 + i]); }
+        work.sort();
+        print("worker "); print(slot); print(" "); tail(work);
+    }
+    let writes = array.Array<u64>.new();
+    let reads = array.Array<u64>.new();
+    for i of 0..131072 {
+        if (i % 4 == 0) { writes.push(times[i]); }
+        else { reads.push(times[i]); }
+    }
+    writes.sort(); reads.sort();
+    print("writes "); tail(writes);
+    print("reads "); tail(reads);
+}
+
+async function idle(read token: cancel.CancelToken): void {
+    let pair = sync.channel<i32>(1);
+    let limit = time.Deadline.after(time.Duration.from_millis(5));
+    let result = await pair.receiver.receive_async(token, limit);
+    match (result) { Err(.TimedOut) => {}, _ => { abort(); } }
+}
+
+// A single slot forces contention among producers or consumers.
+// Each waiter reports its own tail so one stalled task cannot hide in a mean.
+async function transfer(read pair: sync.Endpoints<i32>, read token: cancel.CancelToken,
+        sending: bool, count: i32, participant: i32, limit: time.Deadline): void {
+    let times = array.Array<u64>.with_capacity(wrapping_cast<usize>(count));
+    for i of 0..count {
+        let start = time.Instant.now();
+        if (sending) {
+            let sent = await pair.sender.send_async(42, token, limit);
+            try sent else { abort(); return; };
+        } else {
+            let received = await pair.receiver.receive_async(token, limit);
+            let n = try received else { abort(); return; };
+            if (n != 42) { abort(); }
+        }
+        times.push(start.elapsed().as_nanos());
+    }
+    times.sort();
+    print("worker "); print(participant); print(" ");
+    if (sending) { print("send "); } else { print("receive "); }
+    tail(times);
+}
+
+function contended(read token: cancel.CancelToken, producers: bool, workers: i32, capacity: usize): void {
+    print("channel "); print(workers); print(" capacity "); print(capacity);
+    if (producers) { println(" send"); } else { println(" receive"); }
+    let pair = sync.channel<i32>(capacity);
+    let limit = time.Deadline.after(time.Duration.from_millis(60000));
+    let start = time.Instant.now();
+    concurrent {
+        for i of 0..workers { spawn transfer(pair, token, producers, 4000 / workers, i, limit); }
+        spawn transfer(pair, token, !producers, 4000, workers, limit);
+    }
+    print("4000 transfers ns="); println(start.elapsed().as_nanos());
+}
+
+function main(): void {
+    hot();
+    let token = cancel.CancelToken.new();
+    contended(token, true, 1, 1);
+    contended(token, false, 1, 1);
+    contended(token, true, 4, 1);
+    contended(token, false, 4, 1);
+    contended(token, true, 32, 1);
+    contended(token, false, 32, 1);
+    contended(token, true, 1, 64);
+    contended(token, false, 1, 64);
+    contended(token, true, 4, 64);
+    contended(token, false, 4, 64);
+    contended(token, true, 32, 64);
+    contended(token, false, 32, 64);
+    let start = time.Instant.now();
+    concurrent {
+        for i of 0..32 { spawn idle(token); }
+    }
+    print("32 independent deadlines 5ms, batch ns="); println(start.elapsed().as_nanos());
+}

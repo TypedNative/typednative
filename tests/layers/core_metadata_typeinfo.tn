@@ -1,0 +1,51 @@
+//@ run-pass
+// A38-03 (Phase 38): `core.metadata.TypeInfo` is the typed view of the runtime descriptor
+// `T.typeinfo()` yields, so a program reads `info.size()` and `info.is_movable()` instead of
+// `p.raw_offset(1).raw_read()` with magic word offsets. The view must agree with the
+// compile-time properties and with the raw words it replaces.
+import core.metadata;
+import core.metadata.TypeInfo;
+
+struct Plain {
+    v: i32,
+}
+
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function raw_word(p: Ptr<i64>, i: i64): i64 {
+    return p.raw_offset(i).raw_read();
+}
+
+function main(): void {
+    let plain = TypeInfo.from_raw(Plain.typeinfo());
+    print(plain.id() > 0);
+    print(plain.size() == Plain.Size);
+    print(plain.alignment() == Plain.Align);
+    print(plain.flags() == Plain.typeinfo_flags());
+    print(plain.is_movable() == Plain.Movable);
+    print(plain.needs_drop() == Plain.NeedsDrop);
+    print(plain.is_copyable() == Plain.Copyable);
+    print(plain.is_trivially_relocatable() == Plain.TriviallyRelocatable);
+
+    // The typed words are the descriptor's words.
+    let raw = Plain.typeinfo();
+    print(plain.id() == raw_word(raw, 0));
+    print(plain.flags() == raw_word(raw, 3));
+
+    let pinned = TypeInfo.from_raw(PinnedValue.typeinfo());
+    print(pinned.is_fixed_after_pin());
+    print(plain.is_fixed_after_pin());
+
+    let fixed = TypeInfo.from_raw(Fixed.typeinfo());
+    print(fixed.is_fixed_address());
+    print(fixed.is_movable());
+    print(plain.is_fixed_address());
+}

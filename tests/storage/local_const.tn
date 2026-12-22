@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 45 rev 19 (A45-04): a block-scope `const` is an immutable binding whose initializer folds
+// at compile time (literals, arithmetic, module consts). A nested block may shadow it.
+const BASE: i32 = 10;
+
+function main(): void {
+    const N: i32 = 3;
+    const M: i32 = BASE * 2 + 1;
+    const F: f64 = 1.5;
+    let x = N + M;
+    print(x);
+    if (F > 1.0) {
+        const N: i32 = 100;
+        print(N);
+    }
+    print(N);
+}

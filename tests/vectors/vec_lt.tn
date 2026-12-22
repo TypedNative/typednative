@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 30 §2.14 (rev 4): a `vec` has no ordering operator; only `==`/`!=`
+// compare all lanes. It used to be accepted and then break in codegen.
+
+function main(): void {
+    let a = vec<i32, 2>(1, 2);
+    let b = vec<i32, 2>(3, 4);
+    print(a < b);
+}

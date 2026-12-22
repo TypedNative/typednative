@@ -1,0 +1,19 @@
+//@ run-pass
+// Type packs: an expected type decides the pack of a bare constructor call.
+// `let q: Query<i32> = Query()` takes its pack from the annotation (`i32`), not
+// the empty pack; the empty pack is only the default when nothing else decides
+// it (Phase 35 §5.2). Output: `names` prints the one element `i32`, then `1`.
+
+struct Query<...Ts> {}
+
+function names<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+    }
+}
+
+function main(): void {
+    let q: Query<i32> = Query();
+    names(q);
+    print(1);
+}

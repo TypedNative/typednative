@@ -1,0 +1,28 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// `String.push_str` rebuilds a byte view of its source (`view_bytes`) and the view is read, never
+// owned. Declared as an owning `Slice<u8>` result, the local holding it was released at scope end
+// and, under `--no-gc` where `tn_dealloc` is a real free, the *source's* pointer was freed - which
+// went unnoticed while the stack below `main` was all zeros (`free(NULL)`) and crashed as soon as
+// something had used that stack first. `dirty` fills a large stack array with 0xAB to make the
+// old defect deterministic.
+import alloc.string as text;
+
+function dirty(): u8 {
+    let junk: [u8; 8192] = [0xAB; 8192];
+    return junk[100];
+}
+
+trusted function main(): void {
+    let touched = dirty();
+    let s = text.String.new();
+    let hi: [u8] = [0x68, 0x69];
+    // `from_utf8` takes a `Slice<u8>`, and `--no-gc` level 2 refuses a view
+    // argument (the callee may retain it; Phase 54 54-B1 section 8), so the
+    // validated view is built here instead: the same bytes, the same
+    // `push_str` path, without a view crossing the call boundary.
+    let v = text.StringSlice(Ptr<u8>.from_address(address_of(hi[0])), 2);
+    s.push_str(v);
+    s.push_str(v);
+    println(s.len());
+}

@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E1501
+// Phase 15 §5.3 (E1501): a `Heap + Traced` object that escapes its frame
+// must not retain a `Stack + Local` slice. The slice value copies the frame
+// address, so returning the managed aggregate would dangle for the caller.
+// Promotion/copy are Phase 19; this phase rejects.
+
+struct H {
+    s: Slice<i32>,
+}
+
+function f(): H {
+    let a = [1, 2, 3]; //~ ERROR E5410
+    let v = a[0..2];
+    let managed m = H(v);
+    return m;
+}
+
+function main(): void {
+    print(f().s[0]);
+}

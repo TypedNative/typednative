@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 01 rev 2, frozen decision 12: struct field shorthand (`Position { x, y }`)
+// is `x: x` / `y: y`. The literal keeps Phase 03's construction rule (every
+// declared field exactly once, ordered by declaration position); the shorthand
+// mixes with the explicit form and with fields of any type.
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Opts {
+    workers: i32,
+    require: bool,
+}
+
+function use(o: Opts): i32 {
+    return o.workers;
+}
+
+function main(): void {
+    let x = 1;
+    let y = 2;
+    // Pure shorthand.
+    let p = Position { x, y };
+    print(p.x);
+    print(p.y);
+    // Mixed: a shorthand entry beside an explicit one.
+    let q = Position { x, y: 3 };
+    print(q.x);
+    print(q.y);
+    // The explicit form may precede a shorthand entry too.
+    let r = Position { x: 4, y };
+    print(r.x);
+    print(r.y);
+    // Shorthand over a non-`i32` field, and the literal as a call argument.
+    let w = 7;
+    let o = Opts { workers: w, require: true };
+    print(use(o));
+    print(o.require);
+}

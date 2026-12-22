@@ -1,0 +1,181 @@
+import std.json as j;
+import std.toml as t;
+import alloc.string as s;
+import alloc.array;
+import core.mem;
+
+// Matrix is a user type. Its N is forwarded under a different name.
+@derive(Json, Toml)
+struct Matrix<T, const N: usize> {
+    @serde(rename="rows", alias="old") data: [[T; N]; N],
+}
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Payload {
+    label: s.String,
+    @serde(alias="v") value: i32,
+}
+
+struct Code { payload: Payload }
+let reads: i32 = 0;
+let writes: i32 = 0;
+
+function read_json(read x: j.JsonValue): Result<Code, j.JsonDecodeIssue> {
+    reads += 1;
+    let p = try j.from_value_detailed<Payload>(x) else (let e) { return Err(e); };
+    return Ok(Code(move p));
+}
+
+function read_toml(read x: t.TomlValue): Result<Code, t.TomlDecodeIssue> {
+    reads += 1;
+    let p = try t.from_value_detailed<Payload>(x) else (let e) { return Err(e); };
+    return Ok(Code(move p));
+}
+
+function write_json(read x: Code): j.JsonValue {
+    writes += 1;
+    return j.to_value<Payload>(x.payload);
+}
+
+function write_toml(read x: Code): t.TomlValue {
+    writes += 1;
+    return t.to_value<Payload>(x.payload);
+}
+
+@derive(Json, Toml)
+struct Metadata {
+    @serde(rename="id", alias="v1.id", json_deserialize_with=read_json, toml_deserialize_with=read_toml,
+        json_serialize_with=write_json, toml_serialize_with=write_toml) code: Code,
+}
+
+@derive(Json, Toml)
+@serde(deny_unknown_fields)
+struct Frame<U, const K: usize> {
+    @serde(flatten) matrix: Matrix<U, K>,
+    @serde(flatten) meta: Metadata,
+}
+
+function round_trip(): i32 {
+    let x = try j.decode<Frame<s.String, 2>>("{\"old\":[[\"a\",\"b\"],[\"c\",\"d\"]],\"v1.id\":{\"label\":\"ok\",\"v\":7}}") else { return 1; };
+    if (reads != 1 || !x.matrix.data[1][0].as_slice().equals(s.string_view("c"))) { return 2; }
+    let wire = try t.encode<Frame<s.String, 2>>(x) else { return 3; };
+    let y = try t.decode_slice<Frame<s.String, 2>>(wire.as_slice()) else { return 4; };
+    if (reads != 2 || writes != 1 || y.meta.code.payload.value != 7) { return 5; }
+    let text = try j.encode<Frame<s.String, 2>>(y) else { return 6; };
+    if (writes != 2 || !text.as_slice().equals(s.string_view("{\"rows\":[[\"a\",\"b\"],[\"c\",\"d\"]],\"id\":{\"label\":\"ok\",\"value\":7}}"))) { return 7; }
+    let matrix = try t.decode<Matrix<i32, 1>>("old=[[42]]") else { return 8; };
+    let doc = j.to_value<Matrix<i32, 1>>(matrix);
+    let back = try j.from_value<Matrix<i32, 1>>(doc) else { return 9; };
+    if (back.data[0][0] != 42) { return 10; }
+    return 0;
+}
+
+function failures(): i32 {
+    reads = 0;
+    // The matrix and label already own strings when the inner converter fails.
+    match (j.decode<Frame<s.String, 1>>("{\"old\":[[\"x\"]],\"v1.id\":{\"label\":\"abc\",\n\"v\": false}}")) {
+        Err(.Conversion(e)) => {
+            let pos = try e.position else { return 11; };
+            if (pos.line != 2 || pos.column != 6 || e.segments.len() != 2 ||
+                !e.path.as_slice().equals(s.string_view("[\"v1.id\"].v"))) { return 12; }
+            match (e.cause) { .InvalidValue => {}, _ => { return 13; } }
+        },
+        _ => { return 14; }
+    }
+    if (reads != 1) { return 15; }
+    match (t.decode<Frame<s.String, 1>>("old=[['x']]\n['v1.id']\nlabel='abc'\nv = false")) {
+        Err(.Conversion(e)) => {
+            let pos = try e.position else { return 16; };
+            if (pos.line != 4 || pos.column != 5 || e.segments.len() != 2 ||
+                !e.path.as_slice().equals(s.string_view("[\"v1.id\"].v"))) { return 17; }
+            match (e.cause) { .InvalidValue => {}, _ => { return 18; } }
+        },
+        _ => { return 19; }
+    }
+    if (reads != 2) { return 20; }
+    match (j.decode<Frame<s.String, 1>>("{\"old\":[[\"x\"]],\"v1.id\":{\"label\":\"abc\"}}")) {
+        Err(.Conversion(e)) => {
+            match (e.cause) { .MissingField(_) => {}, _ => { return 21; } }
+            if (e.position is j.SourcePosition || !e.path.as_slice().equals(s.string_view("[\"v1.id\"].value"))) { return 22; }
+        },
+        _ => { return 23; }
+    }
+    match (t.decode<Frame<s.String, 1>>("old=[['x']]\n['v1.id']\nlabel='abc'")) {
+        Err(.Conversion(e)) => {
+            match (e.cause) { .MissingField(_) => {}, _ => { return 24; } }
+            if (e.position is t.SourcePosition || !e.path.as_slice().equals(s.string_view("[\"v1.id\"].value"))) { return 25; }
+        },
+        _ => { return 26; }
+    }
+    if (reads != 4) { return 27; }
+    // The unknown key must remain owned after decode drops its input tree.
+    match (j.decode<Frame<s.String, 1>>("{\"old\":[[\"x\"]],\"id\":{\"bad.key\":1}}")) {
+        Err(.Conversion(e)) => {
+            let pos = try e.position else { return 44; };
+            if (pos.column != 32 || !e.path.as_slice().equals(s.string_view("id[\"bad.key\"]"))) { return 45; }
+            match (e.cause) {
+                .UnknownField(k) => { if (!k.as_slice().equals(s.string_view("bad.key"))) { return 46; } },
+                _ => { return 47; }
+            }
+        },
+        _ => { return 48; }
+    }
+    match (t.decode<Frame<s.String, 1>>("old=[['x']]\n[id]\n'bad.key'=1")) {
+        Err(.Conversion(e)) => {
+            let pos = try e.position else { return 49; };
+            if (pos.line != 3 || pos.column != 11 || !e.path.as_slice().equals(s.string_view("id[\"bad.key\"]"))) { return 50; }
+            match (e.cause) {
+                .UnknownField(k) => { if (!k.as_slice().equals(s.string_view("bad.key"))) { return 51; } },
+                _ => { return 52; }
+            }
+        },
+        _ => { return 53; }
+    }
+    if (reads != 6) { return 54; }
+    return 0;
+}
+
+function early_errors(): i32 {
+    reads = 0;
+    match (j.decode<Frame<s.String, 1>>("{\"old\":[[\"x\"]],\"id\":{},\"v1.id\":{}}")) {
+        Err(.Conversion(e)) => { match (e.cause) { .DuplicateField(_) => {}, _ => { return 31; } } },
+        _ => { return 32; }
+    }
+    match (t.decode<Frame<s.String, 1>>("old=[['x']]\n'v1.id'={}\nid={}")) {
+        Err(.Conversion(e)) => { match (e.cause) { .DuplicateField(_) => {}, _ => { return 33; } } },
+        _ => { return 34; }
+    }
+    match (j.decode<Frame<s.String, 2>>("{\"old\":[[\"a\",\"b\"],[\"c\"]],\"id\":{}}")) {
+        Err(.Conversion(e)) => {
+            let expected = try e.expected_length else { return 35; };
+            let actual = try e.actual_length else { return 36; };
+            if (expected != 2 || actual != 1 || !e.path.as_slice().equals(s.string_view("old[1]"))) { return 37; }
+        },
+        _ => { return 38; }
+    }
+    match (t.decode<Frame<s.String, 2>>("old=[['a','b'],['c']]\nid={}")) {
+        Err(.Conversion(e)) => {
+            let expected = try e.expected_length else { return 39; };
+            let actual = try e.actual_length else { return 40; };
+            if (expected != 2 || actual != 1 || !e.path.as_slice().equals(s.string_view("old[1]"))) { return 41; }
+        },
+        _ => { return 42; }
+    }
+    if (reads != 0) { return 43; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let first = round_trip();
+    if (first != 0) { return first; }
+    let second = failures();
+    if (second != 0) { return second; }
+    let third = early_errors();
+    if (third != 0) { return third; }
+    let n = mem.alloc_count() - a;
+    if (n > 0 && n == mem.free_count() - f) { print("balanced"); }
+    return 0;
+}

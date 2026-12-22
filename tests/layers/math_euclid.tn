@@ -1,0 +1,30 @@
+//@ run-pass
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    println(math.div_euclid(-7, 3) == -3 && math.rem_euclid(-7, 3) == 2);
+    println(math.div_euclid(-7, -3) == 3 && math.rem_euclid(-7, -3) == 2);
+    println(math.div_euclid(7, -3) == -2 && math.rem_euclid(7, -3) == 1);
+    println(math.div_ceil(7, 3) == 3 && math.div_ceil(-7, 3) == -2);
+    println(math.div_ceil(7, -3) == -2 && math.div_ceil(-7, -3) == 3);
+    println(math.div_ceil(-6, -3) == 2 && math.rem_euclid(-6, 3) == 0);
+    let min: i64 = -9223372036854775808;
+    let max: i64 = 9223372036854775807;
+    println(math.div_euclid(-1, min) == 1 && math.rem_euclid(-1, min) == max);
+    println(math.div_ceil(max, 2) == 4611686018427387904);
+    println(missing(math.checked_div_euclid(min, -1)) && missing(math.checked_rem_euclid(min, -1)));
+    println(missing(math.checked_div_ceil(min, 0)) && missing(math.checked_rem_euclid(1, 0)));
+    println((math.checked_rem_euclid(-1, min) ?? 0) == max);
+    let u: u64 = 18446744073709551615;
+    println(math.div_ceil(u, 2) == 9223372036854775808 && math.rem_euclid(u, 2) == 1);
+    println((math.checked_div_euclid(u, 1) ?? 0) == u);
+    let small: i8 = -128;
+    println(math.rem_euclid(small, 3) == 1 && math.div_ceil(small, -3) == 43);
+}

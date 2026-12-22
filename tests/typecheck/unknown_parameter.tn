@@ -1,0 +1,33 @@
+//@ run-pass
+// `unknown` has a runtime representation (docs/design/unknown-runtime-representation-proposal.md):
+// a box `{ info, payload }` whose payload is the `TypeInfo`-described heap copy of
+// a `Copy` value. `is` compares the `info` pointer with the descriptor address, and
+// the true branch reads the payload as the narrowed type.
+//
+// `User` is `Copy` (an `i32` field, no destructor), so it is inside the box's scope.
+struct User {
+    id: i32,
+}
+
+function by_is(value: unknown): i32 {
+    if (value is User) {
+        return value.id;
+    }
+    return 0;
+}
+
+function classify(value: unknown): i32 {
+    if (value is User) {
+        return value.id * 10;
+    }
+    return -1;
+}
+
+function main(): void {
+    let u: unknown = User { id: 7 };
+    println(by_is(u));
+    // An `i32` box is not a `User`: the test is a runtime identity test.
+    let v: unknown = 42;
+    println(classify(v));
+    println(classify(u));
+}

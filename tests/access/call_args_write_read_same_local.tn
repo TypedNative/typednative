@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 12 §5.7: two arguments of one call access the same place, one `write` and one
+// `read`. The callee writes `a` while it reads `b`, so both name `x` at once.
+function bump(write a: i32, read b: i32): void {
+    a = a + b;
+}
+
+function main(): void {
+    let write x: i32 = 1;
+    bump(x, x);
+    print(x);
+}

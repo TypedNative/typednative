@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 03 §5.5b (**E0305**): the target of an assignment must be a mutable place
+// (a binding, a field, or an index). A literal, a call, an arithmetic expression,
+// … is not a place; it used to pass the checker and be refused later by MIR as the
+// internal E9002 with no source span.
+function f(): i32 { return 1; }
+
+function main(): void {
+    let a: i32 = 1;
+    1 = 2; //~ ERROR E0305
+    f() = 3; //~ ERROR E0305
+    a + 1 = 3; //~ ERROR E0305
+    (1) = 2; //~ ERROR E0305
+    3 += 4; //~ ERROR E0305
+    print(a);
+}

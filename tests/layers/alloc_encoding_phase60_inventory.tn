@@ -1,0 +1,62 @@
+//@ run-pass
+import alloc.encoding as enc;
+import alloc.encoding.ReaderDecoding;
+import alloc.encoding.WriterEncoding;
+import core.encoding.DecodeError;
+import core.encoding.EncodeError;
+import core.io as io;
+
+struct Reader {
+    bytes: Slice<u8>,
+    at: usize,
+}
+Reader implements io.Reader<DecodeError> {
+    function read_bytes(write self, write out: Slice<u8>): Result<usize, DecodeError> {
+        if (out.len() == 0 || self.at == self.bytes.len()) { return Ok(0); }
+        out[0] = self.bytes[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+    function read_vectored(write self, write outs: Slice<Slice<u8>>): Result<usize, DecodeError> { return Ok(0); }
+}
+
+struct Compare {
+    expected: Slice<u8>,
+    at: usize,
+}
+Compare implements io.Writer<EncodeError> {
+    function write_bytes(write self, read bytes: Slice<u8>): Result<usize, EncodeError> {
+        if (bytes.len() > self.expected.len() - self.at) { return Err(EncodeError.InvalidInput); }
+        for i of 0..bytes.len() {
+            if (bytes[i] != self.expected[self.at + i]) { return Err(EncodeError.InvalidInput); }
+        }
+        self.at = self.at + bytes.len();
+        return Ok(bytes.len());
+    }
+    function write_vectored(write self, read inputs: Slice<Slice<u8>>): Result<usize, EncodeError> { return Ok(0); }
+}
+
+function check_codec(which: enc.Codec, move encoded: [u8], move decoded: [u8]): bool {
+    let coded: Slice<u8> = encoded;
+    let text: Slice<u8> = decoded;
+    let storage: [u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let write out: Slice<u8> = storage;
+    let n = try Reader(coded.tail(0), 0).decode_all(which, 8, write out) else { return false; };
+    if (n != text.len()) { return false; }
+    for i of 0..n { if (out[i] != text[i]) { return false; } }
+    let written = try Compare(coded.tail(0), 0).encode_all(which, 8, text) else { return false; };
+    return written == coded.len();
+}
+
+function main(): i32 {
+    if (!check_codec(.utf16_be, [32, 172], [226, 130, 172])) { return 1; }
+    if (!check_codec(.utf32_le, [0, 246, 1, 0], [240, 159, 152, 128])) { return 2; }
+    if (!check_codec(.utf32_be, [0, 1, 246, 0], [240, 159, 152, 128])) { return 3; }
+    if (!check_codec(.ascii, [65, 127], [65, 127])) { return 4; }
+    if (!check_codec(.latin1, [233, 255], [195, 169, 195, 191])) { return 5; }
+    if (!check_codec(.windows_1252, [128, 129], [226, 130, 172, 194, 129])) { return 6; }
+    if (!check_codec(.base64_url, [45, 95, 56], [251, 255])) { return 7; }
+    if (!check_codec(.latin9, [164, 188], [226, 130, 172, 197, 146])) { return 8; }
+    print(1);
+    return 0;
+}

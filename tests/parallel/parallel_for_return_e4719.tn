@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4719
+// Phase 47 increment H0: the body of a `parallel for` is outlined, so `return` is not a function
+// return there. It used to be accepted and act as `continue` of the iteration (A47-14).
+function main(): void {
+    parallel for i in 0..4 {
+        if (i == 2) {
+            return;
+        }
+    }
+    println(99);
+}

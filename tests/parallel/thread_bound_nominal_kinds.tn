@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 47 increment A sub-deferral (landed): `@thread_bound` derives from every nominal
+// declaration, not only from a struct. The derivation already consulted `type_attrs` for
+// `enum`/`class`/`distinct`; what was missing was the recording half — and for a `class`
+// also the attribute itself, since a class declaration carried none in the AST at all, so
+// `@thread_bound class …` was silently ignored and the class kept deriving as
+// transferable. All four nominal declarations record their attributes now.
+
+@thread_bound
+enum BoundPayload { Value(i32), Empty }
+
+@thread_bound
+distinct BoundHandle = u64;
+
+@thread_bound
+class BoundNode {
+    v: i32,
+}
+
+enum PlainPayload { Value(i32), Empty }
+
+class PlainNode {
+    v: i32,
+}
+
+function main(): void {
+    // A bound enum is neither transferable nor shareable.
+    print(BoundPayload.ThreadTransferable);
+    print(BoundPayload.ThreadShareable);
+    // So is a bound `distinct` type.
+    print(BoundHandle.ThreadTransferable);
+    print(BoundHandle.ThreadShareable);
+    // And so is a bound class.
+    print(BoundNode.ThreadTransferable);
+    print(BoundNode.ThreadShareable);
+    // An unbound enum keeps deriving from its payloads.
+    print(PlainPayload.ThreadTransferable);
+    print(PlainPayload.ThreadShareable);
+    // As does an unbound class.
+    print(PlainNode.ThreadTransferable);
+    print(PlainNode.ThreadShareable);
+}

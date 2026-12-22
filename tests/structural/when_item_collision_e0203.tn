@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 55 \u00a72.2 item 6: a contributed declaration colliding with a written
+// one is the ordinary duplicate definition (E0203).
+function f(): i32 {
+    return 1;
+}
+
+when (true) {
+    function f(): i32 { //~ ERROR E0203
+        return 2;
+    }
+} else {
+    function f(): i32 {
+        return 3;
+    }
+}
+
+function main(): void {
+    println(f());
+}

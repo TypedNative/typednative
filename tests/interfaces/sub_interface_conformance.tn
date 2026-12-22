@@ -1,0 +1,37 @@
+//@ run-pass
+// A27-04 (phase-27 §5.6 rev 7): conformance follows the interface `extends`
+// chain. `S implements B` and `B extends A`, so a value of `S` coerces to `B`
+// and, transitively, to `A` — each coercion gets its own itable for the
+// interface in the closure, and the dynamic call reaches the implementer.
+
+interface A {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function a(read self): i32;
+}
+
+interface B extends A {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function b(read self): i32;
+}
+
+struct S {
+    x: i32,
+}
+
+S implements B {
+    function a(read self): i32 {
+        return self.x + 1;
+    }
+
+    function b(read self): i32 {
+        return self.x + 2;
+    }
+}
+
+function main(): void {
+    let s = S(10);
+    // Direct conformance: `S implements B`.
+    let ib: B = s;
+    print(ib.b());
+    // Transitive conformance: the sub-interface's super-interface.
+    let ia: A = s;
+    print(ia.a());
+}

@@ -1,0 +1,6 @@
+//@ compile-fail
+// Phase 22 §5.6 / rev 14 (A22-07): the entry point is concrete. A `main` with
+// a type parameter has no single instance to run, so it is **E2206**, reported
+// at the declaration. Before the rule this compiled and `tn run` exited 0
+// without printing anything.
+function main<T>(): void { print(7); } //~ ERROR E2206

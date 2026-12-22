@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 22 rev 6: an associated function takes explicit type arguments on the
+// *member* form, `Type.member<T>(args)` (`Registry.labelled<u8>(3)`).
+
+struct Registry {
+    tag: i32,
+}
+
+extension Registry {
+    function labelled<T>(tag: i32): Registry {
+        return Registry(tag);
+    }
+}
+
+function main(): void {
+    let r = Registry.labelled<u8>(3);
+    let s = Registry.labelled<bool>(4);
+    print(r.tag);
+    print(s.tag);
+}

@@ -1,0 +1,877 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import std.net as net;
+import std.net.http as http;
+import std.net.tls as tls;
+import std.time as time;
+
+export enum HttpsError {
+    InvalidOrigin,
+    TunnelHandshake(tls.TlsError<tls.TlsError<net.NetError>>),
+    TunnelHttp(http.HttpError<tls.TlsError<tls.TlsError<net.NetError>>>),
+    UnexpectedProtocol,
+    Connection(http.HttpError<net.NetError>),
+    Config(tls.TlsConfigError),
+    Handshake(tls.TlsError<net.NetError>),
+    Http(http.HttpError<tls.TlsError<net.NetError>>),
+}
+
+function client_config(read url: http.Url, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read protocols: Slice<Slice<u8>>, read identity: tls.ClientIdentity?,
+        resume: bool): Result<tls.TlsClientConfig, tls.TlsConfigError> {
+    match (url.ip_endpoint()) {
+        some(address) => {
+            return tls.TlsClientConfig.new_for_ip_with_options(move roots, address, at, protocols, identity, resume);
+        },
+        none => {
+            return tls.client_config_for_name(move roots, url.hostname(), at, protocols, identity, resume);
+        },
+    }
+}
+
+function is_https(read url: http.Url): bool {
+    match (url.scheme()) { .Https => { return true; }, _ => { return false; } }
+}
+
+function is_wss(read url: http.Url): bool {
+    match (url.scheme()) { .Wss => { return true; }, _ => { return false; } }
+}
+
+function http11_selected(move selected: arrays.Array<u8>?): bool {
+    let bytes = try selected else { return false; };
+    let view = try strings.StringSlice.from_utf8(bytes.slice()) else { return false; };
+    return view.equals(strings.string_view("http/1.1"));
+}
+
+function dial_secure(read authority: net.NetAuthority, read url: http.Url, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<tls.TlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    if (token.is_cancelled()) { return Err(HttpsError.Connection(http.HttpError.Cancelled)); }
+    if (deadline.expired()) { return Err(HttpsError.Connection(http.HttpError.TimedOut)); }
+    let id = strings.string_view("http/1.1").as_bytes();
+    let protocols: [Slice<u8>] = [id];
+    let config = try client_config(url, move roots, at, protocols, identity, resume)
+        else (let err) { return Err(HttpsError.Config(err)); };
+    let tcp = try http.connect_url(authority, url, token, deadline)
+        else (let err) { return Err(HttpsError.Connection(err)); };
+    let stream = try tls.handshake_client_cancellable<net.TcpStream, net.NetError>(move tcp, config, token, deadline)
+        else (let err) { return Err(HttpsError.Handshake(err)); };
+    if (!http11_selected(stream.negotiated_alpn())) { return Err(HttpsError.UnexpectedProtocol); }
+    return Ok(stream);
+}
+
+function request_exchange(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline, read method_token: Slice<u8>?, persistent: bool): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (!is_https(url)) { return Err(HttpsError.InvalidOrigin); }
+    let encoded = match (persistent) {
+        true => http.persistent_url_bytes<tls.TlsError<net.NetError>>(url, method, headers, body, header_limit, method_token),
+        false => http.url_request_bytes<tls.TlsError<net.NetError>>(url, method, headers, body, header_limit, method_token),
+    };
+    let bytes = try encoded else (let err) { return Err(HttpsError.Http(err)); };
+    let stream = try dial_secure(authority, url, move roots, at, identity, resume, token, deadline)
+        else (let err) { return Err(err); };
+    let response = try http.start<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, method, bytes.slice(), body, header_limit, token, deadline, false)
+        else (let err) { return Err(HttpsError.Http(err)); };
+    if (persistent) {
+        http.keep_response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write response, url, header_limit);
+    }
+    return Ok(response);
+}
+
+export function request_with_options(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    return request_exchange(authority, url, method, headers, body, move roots, at, identity, resume, header_limit, token, deadline, none, false);
+}
+
+export function request_persistent(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    return request_exchange(authority, url, method, headers, body, move roots, at, identity, resume, header_limit, token, deadline, none, true);
+}
+
+export function request_with_method(read authority: net.NetAuthority, read url: http.Url, read method: http.MethodToken,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let name: Slice<u8>? = method.name().as_bytes();
+    return request_exchange(authority, url, http.response_method_for_token(method), headers, body, move roots, at, identity, resume, header_limit, token, deadline, name, false);
+}
+
+export function request(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        move roots: tls.TrustStore, at: tls.VerificationTime, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let headers = arrays.Array<http.Header>.new();
+    return request_with_options(authority, url, method, headers, none, move roots, at, none, false, header_limit, token, deadline);
+}
+
+function accept_secure(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<tls.TlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    let tcp = try listener.accept_cancellable(token, deadline)
+        else (let err) { return Err(HttpsError.Connection(http.HttpError.Transport(err))); };
+    return secure_server_tcp(move tcp, config, token, deadline);
+}
+
+function accept_secure_from_slot(write listener: net.TcpListener, read slot: tls.TlsServerConfigSlot,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<tls.TlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    let tcp = try listener.accept_cancellable(token, deadline)
+        else (let err) { return Err(HttpsError.Connection(http.HttpError.Transport(err))); };
+    let config = try slot.snapshot() else (let err) { return Err(HttpsError.Config(err)); };
+    return secure_server_tcp(move tcp, config, token, deadline);
+}
+
+function secure_server_tcp(move tcp: net.TcpStream, read config: tls.TlsServerConfig,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<tls.TlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    let stream = try tls.handshake_server_cancellable<net.TcpStream, net.NetError>(move tcp, config, token, deadline)
+        else (let err) { return Err(HttpsError.Handshake(err)); };
+    if (!http11_selected(stream.negotiated_alpn())) { return Err(HttpsError.UnexpectedProtocol); }
+    return Ok(stream);
+}
+
+export function accept_request(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read options: http.ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) {
+        return Err(HttpsError.Http(http.HttpError.HeaderLimit));
+    }
+    let stream = try accept_secure(write listener, config, token, deadline)
+        else (let err) { return Err(err); };
+    return receive_secure_request(move stream, options, token, deadline);
+}
+
+export function accept_persistent_request(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read options: http.ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) {
+        return Err(HttpsError.Http(http.HttpError.HeaderLimit));
+    }
+    let stream = try accept_secure(write listener, config, token, deadline)
+        else (let err) { return Err(err); };
+    let request = try http.receive_persistent_request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        move stream, options, token, deadline) else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(request);
+}
+
+export function accept_request_from_slot(write listener: net.TcpListener, read slot: tls.TlsServerConfigSlot,
+        read options: http.ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) {
+        return Err(HttpsError.Http(http.HttpError.HeaderLimit));
+    }
+    let stream = try accept_secure_from_slot(write listener, slot, token, deadline)
+        else (let err) { return Err(err); };
+    return receive_secure_request(move stream, options, token, deadline);
+}
+
+function receive_secure_request(move stream: tls.TlsStream<net.TcpStream, net.NetError>, read options: http.ServerOptions,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let request = try http.receive_request_with_options<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, options, token, deadline)
+        else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(request);
+}
+
+export function connect_websocket(read authority: net.NetAuthority, read url: http.Url,
+        move roots: tls.TrustStore, at: tls.VerificationTime, header_limit: usize, message_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.WebSocket<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (!is_wss(url)) { return Err(HttpsError.InvalidOrigin); }
+    let stream = try dial_secure(authority, url, move roots, at, none, false, token, deadline)
+        else (let err) { return Err(err); };
+    let socket = try http.upgrade_websocket_for_url<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        move stream, url, header_limit, message_limit, token, deadline) else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(socket);
+}
+
+export function accept_websocket(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.WebSocket<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let stream = try accept_secure(write listener, config, token, deadline)
+        else (let err) { return Err(err); };
+    return upgrade_secure_websocket(move stream, target, origin, header_limit, message_limit, token, deadline);
+}
+
+export function accept_websocket_from_slot(write listener: net.TcpListener, read slot: tls.TlsServerConfigSlot,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.WebSocket<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let stream = try accept_secure_from_slot(write listener, slot, token, deadline)
+        else (let err) { return Err(err); };
+    return upgrade_secure_websocket(move stream, target, origin, header_limit, message_limit, token, deadline);
+}
+
+function upgrade_secure_websocket(move stream: tls.TlsStream<net.TcpStream, net.NetError>, target: string,
+        read origin: string?, header_limit: usize, message_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.WebSocket<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let socket = try http.upgrade_websocket_server<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        move stream, target, origin, header_limit, message_limit, token, deadline) else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(socket);
+}
+
+
+async function dial_secure_async(read authority: net.NetAuthority, read url: http.Url, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<tls.AsyncTlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    if (token.is_cancelled()) { return Err(HttpsError.Connection(http.HttpError.Cancelled)); }
+    if (deadline.expired()) { return Err(HttpsError.Connection(http.HttpError.TimedOut)); }
+    let id = strings.string_view("http/1.1").as_bytes();
+    let protocols: [Slice<u8>] = [id];
+    let config = try client_config(url, move roots, at, protocols, identity, resume)
+        else (let err) { return Err(HttpsError.Config(err)); };
+    let tcp = try await http.connect_url_async(authority, url, token, deadline)
+        else (let err) { return Err(HttpsError.Connection(err)); };
+    let stream = try await tls.handshake_client_async_cancellable<net.TcpStream, net.NetError>(move tcp, config, token, deadline)
+        else (let err) { return Err(HttpsError.Handshake(err)); };
+    if (!http11_selected(stream.negotiated_alpn())) { return Err(HttpsError.UnexpectedProtocol); }
+    return Ok(stream);
+}
+
+async function request_exchange_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline, read method_token: Slice<u8>?, persistent: bool): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (!is_https(url)) { return Err(HttpsError.InvalidOrigin); }
+    let encoded = match (persistent) {
+        true => http.persistent_url_bytes<tls.TlsError<net.NetError>>(url, method, headers, body, header_limit, method_token),
+        false => http.url_request_bytes<tls.TlsError<net.NetError>>(url, method, headers, body, header_limit, method_token),
+    };
+    let bytes = try encoded else (let err) { return Err(HttpsError.Http(err)); };
+    let stream = try await dial_secure_async(authority, url, move roots, at, identity, resume, token, deadline)
+        else (let err) { return Err(err); };
+    let response = try await http.async_start<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, method, bytes.slice(), body, header_limit, token, deadline, false)
+        else (let err) { return Err(HttpsError.Http(err)); };
+    if (persistent) {
+        http.keep_async_response<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write response, url, header_limit);
+    }
+    return Ok(response);
+}
+
+export async function request_with_options_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    return await request_exchange_async(authority, url, method, headers, body, move roots, at, identity, resume, header_limit, token, deadline, none, false);
+}
+
+export async function request_persistent_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    return await request_exchange_async(authority, url, method, headers, body, move roots, at, identity, resume, header_limit, token, deadline, none, true);
+}
+
+export async function request_with_method_async(read authority: net.NetAuthority, read url: http.Url, read method: http.MethodToken,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?, move roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let name: Slice<u8>? = method.name().as_bytes();
+    return await request_exchange_async(authority, url, http.response_method_for_token(method), headers, body, move roots, at, identity, resume, header_limit, token, deadline, name, false);
+}
+
+export async function request_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        move roots: tls.TrustStore, at: tls.VerificationTime, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let headers = arrays.Array<http.Header>.new();
+    return await request_with_options_async(authority, url, method, headers, none, move roots, at, none, false, header_limit, token, deadline);
+}
+
+async function accept_secure_async(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<tls.AsyncTlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    let tcp = try await listener.accept_async_cancellable(token, deadline)
+        else (let err) { return Err(HttpsError.Connection(http.HttpError.Transport(err))); };
+    return await secure_server_tcp_async(move tcp, config, token, deadline);
+}
+
+async function accept_secure_from_slot_async(write listener: net.TcpListener, read slot: tls.TlsServerConfigSlot,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<tls.AsyncTlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    let tcp = try await listener.accept_async_cancellable(token, deadline)
+        else (let err) { return Err(HttpsError.Connection(http.HttpError.Transport(err))); };
+    let config = try slot.snapshot() else (let err) { return Err(HttpsError.Config(err)); };
+    return await secure_server_tcp_async(move tcp, config, token, deadline);
+}
+
+async function secure_server_tcp_async(move tcp: net.TcpStream, read config: tls.TlsServerConfig,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<tls.AsyncTlsStream<net.TcpStream, net.NetError>, HttpsError> {
+    let stream = try await tls.handshake_server_async_cancellable<net.TcpStream, net.NetError>(move tcp, config, token, deadline)
+        else (let err) { return Err(HttpsError.Handshake(err)); };
+    if (!http11_selected(stream.negotiated_alpn())) { return Err(HttpsError.UnexpectedProtocol); }
+    return Ok(stream);
+}
+
+export async function accept_request_async(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read options: http.ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) {
+        return Err(HttpsError.Http(http.HttpError.HeaderLimit));
+    }
+    let stream = try await accept_secure_async(write listener, config, token, deadline)
+        else (let err) { return Err(err); };
+    return await receive_secure_request_async(move stream, options, token, deadline);
+}
+
+export async function accept_persistent_request_async(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        read options: http.ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) {
+        return Err(HttpsError.Http(http.HttpError.HeaderLimit));
+    }
+    let stream = try await accept_secure_async(write listener, config, token, deadline)
+        else (let err) { return Err(err); };
+    let request = try await http.receive_persistent_request_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        move stream, options, token, deadline) else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(request);
+}
+
+export async function accept_request_from_slot_async(write listener: net.TcpListener, read slot: tls.TlsServerConfigSlot,
+        read options: http.ServerOptions, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (options.header_limit < 16 || options.header_limit > 1048576) {
+        return Err(HttpsError.Http(http.HttpError.HeaderLimit));
+    }
+    let stream = try await accept_secure_from_slot_async(write listener, slot, token, deadline)
+        else (let err) { return Err(err); };
+    return await receive_secure_request_async(move stream, options, token, deadline);
+}
+
+async function receive_secure_request_async(move stream: tls.AsyncTlsStream<net.TcpStream, net.NetError>, read options: http.ServerOptions,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let request = try await http.receive_request_with_options_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, options, token, deadline)
+        else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(request);
+}
+
+export async function connect_websocket_async(read authority: net.NetAuthority, read url: http.Url,
+        move roots: tls.TrustStore, at: tls.VerificationTime, header_limit: usize, message_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncWebSocket<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    if (!is_wss(url)) { return Err(HttpsError.InvalidOrigin); }
+    let stream = try await dial_secure_async(authority, url, move roots, at, none, false, token, deadline)
+        else (let err) { return Err(err); };
+    let socket = try await http.upgrade_websocket_for_url_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        move stream, url, header_limit, message_limit, token, deadline) else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(socket);
+}
+
+export async function accept_websocket_async(write listener: net.TcpListener, read config: tls.TlsServerConfig,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncWebSocket<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let stream = try await accept_secure_async(write listener, config, token, deadline)
+        else (let err) { return Err(err); };
+    return await upgrade_secure_websocket_async(move stream, target, origin, header_limit, message_limit, token, deadline);
+}
+
+export async function accept_websocket_from_slot_async(write listener: net.TcpListener, read slot: tls.TlsServerConfigSlot,
+        target: string, read origin: string?, header_limit: usize, message_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncWebSocket<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let stream = try await accept_secure_from_slot_async(write listener, slot, token, deadline)
+        else (let err) { return Err(err); };
+    return await upgrade_secure_websocket_async(move stream, target, origin, header_limit, message_limit, token, deadline);
+}
+
+async function upgrade_secure_websocket_async(move stream: tls.AsyncTlsStream<net.TcpStream, net.NetError>, target: string,
+        read origin: string?, header_limit: usize, message_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncWebSocket<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let socket = try await http.upgrade_websocket_server_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        move stream, target, origin, header_limit, message_limit, token, deadline) else (let err) { return Err(HttpsError.Http(err)); };
+    return Ok(socket);
+}
+
+
+
+@trusted_access
+export struct HttpsPool<R> {
+    pool: http.ClientPool<R>,
+    config: http.PoolPrivate<tls.TlsClientConfig>,
+
+    function enable_wait_queue(write self, limit: usize): bool { return self.pool.enable_wait_queue(limit); }
+    function stats(read self): http.PoolStats { return self.pool.stats(); }
+    function bind_budget(write self, read budget: http.PoolBudget): bool { return self.pool.bind_budget(budget); }
+    function evict_idle(write self): usize { return self.pool.evict_idle(); }
+}
+
+
+export trusted function new_pool(read authority: net.NetAuthority, read url: http.Url,
+        read options: http.PoolOptions, move roots: tls.TrustStore, at: tls.VerificationTime,
+        read identity: tls.ClientIdentity?, resume: bool): Result<HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    if (!is_https(url)) { return Err(http.PoolError.WrongOrigin); }
+    let pool = try http.new_bound_pool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(authority, url, options)
+        else (let err) { return Err(err); };
+    let alpn = strings.string_view("http/1.1").as_bytes();
+    let protocols: [Slice<u8>] = [alpn];
+    let config = try client_config(url, move roots, at, protocols, identity, resume)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Config(err))); };
+    let storage = try http.pool_private<tls.TlsClientConfig, HttpsError>(move config)
+        else (let err) { return Err(err); };
+    return Ok(HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(move pool, move storage));
+}
+
+export function reserve_pool(write pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    return try_reserve_pool(pool, token, deadline);
+}
+
+export function try_reserve_pool(read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    return http.reserve_pool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, token, deadline);
+}
+
+export function reserve_pool_wait(read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    return http.wait_reserve_pool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, token, deadline);
+}
+
+export trusted function request_on_lease(read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        write lease: http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<void, http.PoolError<HttpsError>> {
+    return request_on_lease_token(pool, write lease, url, method, headers, body, token, deadline, none);
+}
+
+trusted function request_on_lease_token(read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        write lease: http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<void, http.PoolError<HttpsError>> {
+    let valid = try http.check_pool_request<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, lease, url, token, deadline)
+        else (let err) { return Err(err); };
+    http.start_pool_lease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+    let reused = try http.try_lease_reuse<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        pool.pool, write lease, url, method, headers, body, token, deadline, wire)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    if (reused) { return Ok(()); }
+    http.new_lease_stream<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+    let limit = http.bound_pool_limit<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(pool.pool);
+    let bytes = try http.persistent_url_bytes<tls.TlsError<net.NetError>>(url, method, headers, body, limit, wire)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    let transport = try http.connect_url(http.bound_pool_authority<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(pool.pool), url, token, deadline)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Connection(err))); };
+    let stream = try tls.handshake_client_cancellable<net.TcpStream, net.NetError>(
+        move transport, http.read_pool_private<tls.TlsClientConfig>(pool.config), token, deadline)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Handshake(err))); };
+    if (!http11_selected(stream.negotiated_alpn())) {
+        return Err(http.PoolError.RequestFailed(HttpsError.UnexpectedProtocol));
+    }
+    let response = try http.start<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, method, bytes.slice(),
+        body, limit, token, deadline, false) else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    http.keep_response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write response, url, limit);
+    if (!http.install_lease_stream<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease, move response)) {
+        return Err(http.PoolError.ResourceLimit);
+    }
+    return Ok(());
+}
+
+export function release_pool(write pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        move lease: http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>): Result<bool, http.PoolError<HttpsError>> {
+    return return_pool(pool, move lease);
+}
+
+export function return_pool(read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        move lease: http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>): Result<bool, http.PoolError<HttpsError>> {
+    let reusable = http.pooled_reusable<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(lease);
+    return http.release_pool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, move lease, reusable);
+}
+
+
+export trusted function new_pool_async(read authority: net.NetAuthority, read url: http.Url,
+        read options: http.PoolOptions, move roots: tls.TrustStore, at: tls.VerificationTime,
+        read identity: tls.ClientIdentity?, resume: bool): Result<HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    if (!is_https(url)) { return Err(http.PoolError.WrongOrigin); }
+    let pool = try http.new_bound_pool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(authority, url, options)
+        else (let err) { return Err(err); };
+    let alpn = strings.string_view("http/1.1").as_bytes();
+    let protocols: [Slice<u8>] = [alpn];
+    let config = try client_config(url, move roots, at, protocols, identity, resume)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Config(err))); };
+    let storage = try http.pool_private<tls.TlsClientConfig, HttpsError>(move config)
+        else (let err) { return Err(err); };
+    return Ok(HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(move pool, move storage));
+}
+
+export function reserve_pool_async(write pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    return try_reserve_pool_async(pool, token, deadline);
+}
+
+export function try_reserve_pool_async(read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    return http.reserve_pool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, token, deadline);
+}
+
+export async function reserve_pool_wait_async(read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    return await http.wait_reserve_pool_async<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, token, deadline);
+}
+
+export trusted async function request_on_lease_async(read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        write lease: http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<void, http.PoolError<HttpsError>> {
+    return await request_on_lease_async_token(pool, write lease, url, method, headers, body, token, deadline, none);
+}
+
+trusted async function request_on_lease_async_token(read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        write lease: http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read body: http.BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<void, http.PoolError<HttpsError>> {
+    let valid = try http.check_pool_request<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, lease, url, token, deadline)
+        else (let err) { return Err(err); };
+    http.start_pool_lease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+    let reused = try await http.try_lease_reuse_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(
+        pool.pool, write lease, url, method, headers, body, token, deadline, wire)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    if (reused) { return Ok(()); }
+    http.new_lease_stream<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+    let limit = http.bound_pool_limit<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(pool.pool);
+    let bytes = try http.persistent_url_bytes<tls.TlsError<net.NetError>>(url, method, headers, body, limit, wire)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    let transport = try await http.connect_url_async(http.bound_pool_authority<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(pool.pool), url, token, deadline)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Connection(err))); };
+    let stream = try await tls.handshake_client_async_cancellable<net.TcpStream, net.NetError>(
+        move transport, http.read_pool_private<tls.TlsClientConfig>(pool.config), token, deadline)
+        else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Handshake(err))); };
+    if (!http11_selected(stream.negotiated_alpn())) {
+        return Err(http.PoolError.RequestFailed(HttpsError.UnexpectedProtocol));
+    }
+    let response = try await http.async_start<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, method, bytes.slice(),
+        body, limit, token, deadline, false) else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    http.keep_async_response<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write response, url, limit);
+    if (!http.install_lease_stream<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease, move response)) {
+        return Err(http.PoolError.ResourceLimit);
+    }
+    return Ok(());
+}
+
+export function release_pool_async(write pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        move lease: http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>): Result<bool, http.PoolError<HttpsError>> {
+    return return_pool_async(pool, move lease);
+}
+
+export function return_pool_async(read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        move lease: http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>): Result<bool, http.PoolError<HttpsError>> {
+    let reusable = http.pooled_reusable_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(lease);
+    return http.release_pool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(pool.pool, move lease, reusable);
+}
+
+export enum ManagedHttpsError {
+    Admission(http.ListenerError),
+    Secure(HttpsError),
+}
+
+export trusted function open_connection(move accepted: http.AcceptedConnection, read config: tls.TlsServerConfig,
+        read token: cancel.CancelToken, handshake_deadline: time.Deadline): Result<http.ListenerConnection<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, ManagedHttpsError> {
+    let permit = try http.take_listener_permit(write accepted) else { return Err(ManagedHttpsError.Admission(http.ListenerError.InvalidAccepted)); };
+    let tcp = try http.take_listener_stream(write accepted) else { return Err(ManagedHttpsError.Admission(http.ListenerError.InvalidAccepted)); };
+    if (http.listener_permit_stopped(permit)) { return Err(ManagedHttpsError.Admission(http.ListenerError.Stopping)); }
+    let stream = try secure_server_tcp(move tcp, config, token, handshake_deadline)
+        else (let err) { return Err(ManagedHttpsError.Secure(err)); };
+    let timeout = accepted.options.exchange_timeout;
+    let request = try http.open_server_request(
+        move stream, accepted.options.request, token, time.Deadline.after(timeout), true, accepted.timeouts)
+        else (let err) { return Err(ManagedHttpsError.Secure(HttpsError.Http(err))); };
+    return Ok(http.ListenerConnection<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(move permit, move request, timeout));
+}
+
+export function next_connection_exchange(write connection: http.ListenerConnection<http.Request<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        read token: cancel.CancelToken): Result<void, ManagedHttpsError> {
+    if (connection.stopping()) { return Err(ManagedHttpsError.Admission(http.ListenerError.Stopping)); }
+    let deadline = connection.exchange_deadline();
+    let write request = connection.exchange_mut();
+    let next = try request.next_request(token, deadline)
+        else (let err) { return Err(ManagedHttpsError.Secure(HttpsError.Http(err))); };
+    return Ok(());
+}
+
+export trusted async function open_connection_async(move accepted: http.AcceptedConnection, read config: tls.TlsServerConfig,
+        read token: cancel.CancelToken, handshake_deadline: time.Deadline): Result<http.ListenerConnection<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, ManagedHttpsError> {
+    let permit = try http.take_listener_permit(write accepted) else { return Err(ManagedHttpsError.Admission(http.ListenerError.InvalidAccepted)); };
+    let tcp = try http.take_listener_stream(write accepted) else { return Err(ManagedHttpsError.Admission(http.ListenerError.InvalidAccepted)); };
+    if (http.listener_permit_stopped(permit)) { return Err(ManagedHttpsError.Admission(http.ListenerError.Stopping)); }
+    let stream = try await secure_server_tcp_async(move tcp, config, token, handshake_deadline)
+        else (let err) { return Err(ManagedHttpsError.Secure(err)); };
+    let timeout = accepted.options.exchange_timeout;
+    let request = try await http.open_server_request_async(
+        move stream, accepted.options.request, token, time.Deadline.after(timeout), true, accepted.timeouts)
+        else (let err) { return Err(ManagedHttpsError.Secure(HttpsError.Http(err))); };
+    return Ok(http.ListenerConnection<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(move permit, move request, timeout));
+}
+
+export async function next_connection_exchange_async(write connection: http.ListenerConnection<http.AsyncRequest<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        read token: cancel.CancelToken): Result<void, ManagedHttpsError> {
+    if (connection.stopping()) { return Err(ManagedHttpsError.Admission(http.ListenerError.Stopping)); }
+    let deadline = connection.exchange_deadline();
+    let write request = connection.exchange_mut();
+    let next = try await request.next_request(token, deadline)
+        else (let err) { return Err(ManagedHttpsError.Secure(HttpsError.Http(err))); };
+    return Ok(());
+}
+
+function redirect_request(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read roots: tls.TrustStore, at: tls.VerificationTime,
+        read identity: tls.ClientIdentity?, use_identity: bool, resume: bool, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let trust = try roots.clone() else (let err) { return Err(HttpsError.Config(err)); };
+    if (!use_identity) {
+        return request_with_options(authority, url, method, headers, none, move trust, at, none,
+            resume, header_limit, token, deadline);
+    }
+    return request_with_options(authority, url, method, headers, none, move trust, at, identity,
+        resume, header_limit, token, deadline);
+}
+
+export function request_following_redirects(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read policy: http.RedirectPolicy, read roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, http.RedirectError<HttpsError>> {
+    let chain = try http.redirect_chain<HttpsError>(method, policy) else (let err) { return Err(err); };
+    let empty = arrays.Array<http.Header>.new();
+    return follow_redirect_chain(authority, url, method, headers, write chain, empty, roots, at, identity, resume, header_limit, token, deadline);
+}
+
+function follow_redirect_chain(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, write chain: http.RedirectChain, read empty: arrays.Array<http.Header>, read roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, http.RedirectError<HttpsError>> {
+    {
+        if (token.is_cancelled()) { return Err(http.RedirectError.ExchangeFailed(HttpsError.Connection(http.HttpError.Cancelled))); }
+        if (deadline.expired()) { return Err(http.RedirectError.ExchangeFailed(HttpsError.Connection(http.HttpError.TimedOut))); }
+        let read selected = http.redirect_headers(chain, headers, empty);
+        let read current = http.redirect_url(chain, url);
+        let response = try redirect_request(authority, current, method, selected, roots,
+            at, identity, http.redirect_original_credentials(chain), resume, header_limit, token, deadline)
+            else (let err) { return Err(http.RedirectError.ExchangeFailed(err)); };
+        if (!http.redirect_status(response.status())) { return Ok(move response); }
+        let fields = response.headers();
+        let followed = try http.redirect_advance<HttpsError>(write chain, url, fields) else (let err) { return Err(err); };
+        if (!followed) { return Ok(move response); }
+    }
+    return follow_redirect_chain(authority, url, method, headers, write chain, empty, roots, at, identity, resume, header_limit, token, deadline);
+}
+
+async function redirect_request_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read roots: tls.TrustStore, at: tls.VerificationTime,
+        read identity: tls.ClientIdentity?, use_identity: bool, resume: bool, header_limit: usize, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+    let trust = try roots.clone() else (let err) { return Err(HttpsError.Config(err)); };
+    if (!use_identity) {
+        return await request_with_options_async(authority, url, method, headers, none, move trust, at, none,
+            resume, header_limit, token, deadline);
+    }
+    return await request_with_options_async(authority, url, method, headers, none, move trust, at, identity,
+        resume, header_limit, token, deadline);
+}
+
+export async function request_following_redirects_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, read policy: http.RedirectPolicy, read roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, http.RedirectError<HttpsError>> {
+    let chain = try http.redirect_chain<HttpsError>(method, policy) else (let err) { return Err(err); };
+    let empty = arrays.Array<http.Header>.new();
+    return await follow_redirect_chain_async(authority, url, method, headers, write chain, empty, roots, at, identity, resume, header_limit, token, deadline);
+}
+
+async function follow_redirect_chain_async(read authority: net.NetAuthority, read url: http.Url, method: http.Method,
+        read headers: arrays.Array<http.Header>, write chain: http.RedirectChain, read empty: arrays.Array<http.Header>, read roots: tls.TrustStore,
+        at: tls.VerificationTime, read identity: tls.ClientIdentity?, resume: bool, header_limit: usize,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, http.RedirectError<HttpsError>> {
+    {
+        if (token.is_cancelled()) { return Err(http.RedirectError.ExchangeFailed(HttpsError.Connection(http.HttpError.Cancelled))); }
+        if (deadline.expired()) { return Err(http.RedirectError.ExchangeFailed(HttpsError.Connection(http.HttpError.TimedOut))); }
+        let read selected = http.redirect_headers(chain, headers, empty);
+        let read current = http.redirect_url(chain, url);
+        let response = try await redirect_request_async(authority, current, method, selected, roots,
+            at, identity, http.redirect_original_credentials(chain), resume, header_limit, token, deadline)
+            else (let err) { return Err(http.RedirectError.ExchangeFailed(err)); };
+        if (!http.redirect_status(response.status())) { return Ok(move response); }
+        let fields = response.headers();
+        let followed = try http.redirect_advance<HttpsError>(write chain, url, fields) else (let err) { return Err(err); };
+        if (!followed) { return Ok(move response); }
+    }
+    return await follow_redirect_chain_async(authority, url, method, headers, write chain, empty, roots, at, identity, resume, header_limit, token, deadline);
+}
+
+// Explicit import keeps the TLS provider out of plain HTTP programs.
+export enum SessionResumption { Enabled, Disabled }
+
+@trusted_access
+export struct ClientTls {
+    roots: tls.TrustStore,
+    at: tls.VerificationTime,
+    identity: tls.ClientIdentity?,
+    resume: bool,
+
+    function configure(move roots: tls.TrustStore, at: tls.VerificationTime): ClientTls {
+        return ClientTls.new(move roots, at, none, true);
+    }
+
+    function client_identity(move self, move value: tls.ClientIdentity): ClientTls {
+        self.identity = move value;
+        return move self;
+    }
+
+    function session_resumption(move self, policy: SessionResumption): ClientTls {
+        match (policy) {
+            .Enabled => { self.resume = true; },
+            .Disabled => { self.resume = false; },
+        }
+        return move self;
+    }
+
+    function new(move roots: tls.TrustStore, at: tls.VerificationTime,
+            move identity: tls.ClientIdentity?, resume: bool): ClientTls {
+        return ClientTls(move roots, at, move identity, resume);
+    }
+}
+
+export extension ClientHttps for http.Client {
+
+    function https_pool(read self, read url: http.Url, read options: http.PoolOptions,
+            read settings: ClientTls): Result<HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+        let roots = try settings.roots.clone() else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Config(err))); };
+        return new_pool(self.authority, url, options, move roots, settings.at, settings.identity, settings.resume);
+    }
+
+    function https_pool_async(read self, read url: http.Url, read options: http.PoolOptions,
+            read settings: ClientTls): Result<HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+        let roots = try settings.roots.clone() else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Config(err))); };
+        return new_pool_async(self.authority, url, options, move roots, settings.at, settings.identity, settings.resume);
+    }
+}
+
+export extension RequestHttps for http.RequestBuilder {
+
+    function send_https(move self, read settings: ClientTls, read token: cancel.CancelToken): Result<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+        let deadline = time.Deadline.after(self.span);
+        let head = try http.prepare_request(write self, token, deadline) else (let err) { return Err(HttpsError.Connection(err)); };
+        let roots = try settings.roots.clone() else (let err) { return Err(HttpsError.Config(err)); };
+        match (self.policy) {
+            Err(err) => { return Err(HttpsError.Connection(http.HttpError.Transport(err))); },
+            Ok(authority) => {
+                let response = try request_with_method(authority, head.url, head.method, self.fields, head.length,
+                    move roots, settings.at, settings.identity, settings.resume, self.max_headers, token, deadline)
+                    else (let err) { return Err(err); };
+                if (self.has_body) {
+                    let sent = try response.write_body(self.payload.slice()) else (let err) { return Err(HttpsError.Http(err)); };
+                    let done = try response.finish_upload() else (let err) { return Err(HttpsError.Http(err)); };
+                }
+                return Ok(move response);
+            },
+        }
+    }
+
+    trusted function send_https_pooled(move self, read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+            read token: cancel.CancelToken): Result<http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+        let deadline = time.Deadline.after(self.span);
+        let head = try http.prepare_request(write self, token, deadline) else (let err) {
+            match (err) {
+                .Cancelled => { return Err(http.PoolError.Cancelled); },
+                .TimedOut => { return Err(http.PoolError.TimedOut); },
+                _ => { return Err(http.PoolError.RequestFailed(HttpsError.Connection(err))); },
+            }
+        };
+        return dispatch_send_https_pooled(self, head, pool, token, deadline, arrays.Array<tls.TlsStream<net.TcpStream, net.NetError>>.new());
+    }
+
+    async function send_https_async(move self, read settings: ClientTls, read token: cancel.CancelToken): Result<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError> {
+        let deadline = time.Deadline.after(self.span);
+        let head = try http.prepare_request(write self, token, deadline) else (let err) { return Err(HttpsError.Connection(err)); };
+        let roots = try settings.roots.clone() else (let err) { return Err(HttpsError.Config(err)); };
+        match (self.policy) {
+            Err(err) => { return Err(HttpsError.Connection(http.HttpError.Transport(err))); },
+            Ok(authority) => {
+                let response = try await request_with_method_async(authority, head.url, head.method, self.fields, head.length,
+                    move roots, settings.at, settings.identity, settings.resume, self.max_headers, token, deadline)
+                    else (let err) { return Err(err); };
+                if (self.has_body) {
+                    let sent = try await response.write_body(self.payload.slice()) else (let err) { return Err(HttpsError.Http(err)); };
+                    let done = try await response.finish_upload() else (let err) { return Err(HttpsError.Http(err)); };
+                }
+                return Ok(move response);
+            },
+        }
+    }
+
+    trusted async function send_https_pooled_async(move self, read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+            read token: cancel.CancelToken): Result<http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+        let deadline = time.Deadline.after(self.span);
+        let head = try http.prepare_request(write self, token, deadline) else (let err) {
+            match (err) {
+                .Cancelled => { return Err(http.PoolError.Cancelled); },
+                .TimedOut => { return Err(http.PoolError.TimedOut); },
+                _ => { return Err(http.PoolError.RequestFailed(HttpsError.Connection(err))); },
+            }
+        };
+        return await dispatch_send_https_pooled_async(self, head, pool, token, deadline, arrays.Array<tls.AsyncTlsStream<net.TcpStream, net.NetError>>.new());
+    }
+}
+
+trusted function dispatch_send_https_pooled(read request: http.RequestBuilder, read head: http.PreparedRequest,
+        read pool: HttpsPool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        read token: cancel.CancelToken, deadline: time.Deadline, move initial: arrays.Array<tls.TlsStream<net.TcpStream, net.NetError>>): Result<http.PoolLease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    let valid = try http.check_builder_pool<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(request, pool.pool, head.url)
+        else (let err) { return Err(err); };
+    let lease = try reserve_pool_wait(pool, token, deadline) else (let err) { return Err(err); };
+    let wire: Slice<u8>? = head.method.name().as_bytes();
+    if (initial.len() > 0) {
+        let stream = try initial.pop() else { return Err(http.PoolError.ResourceLimit); };
+        http.start_pool_lease<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+        http.new_lease_stream<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+        let method = http.response_method_for_token(head.method);
+        let bytes = try http.persistent_url_bytes<tls.TlsError<net.NetError>>(head.url, method, request.fields, head.length, request.max_headers, wire)
+            else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        let response = try http.start<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, method, bytes.slice(),
+            head.length, request.max_headers, token, deadline, false) else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        http.keep_response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write response, head.url, request.max_headers);
+        if (!http.install_lease_stream<http.Response<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease, move response)) { return Err(http.PoolError.ResourceLimit); }
+    } else {
+        let started = try request_on_lease_token(pool, write lease, head.url, http.response_method_for_token(head.method),
+            request.fields, head.length, token, deadline, wire) else (let err) { return Err(err); };
+    }
+    if (request.has_body) {
+        if (request.upload.parts.len() > 0) {
+            let sent = try http.send_parts<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write lease, request.upload, token, deadline)
+                else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        } else {
+            let sent = try http.pooled_write_body<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write lease, request.payload.slice())
+                else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        }
+        let done = try http.pooled_finish_upload<tls.TlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write lease)
+            else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    }
+    return Ok(move lease);
+}
+
+trusted async function dispatch_send_https_pooled_async(read request: http.RequestBuilder, read head: http.PreparedRequest,
+        read pool: HttpsPool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>,
+        read token: cancel.CancelToken, deadline: time.Deadline, move initial: arrays.Array<tls.AsyncTlsStream<net.TcpStream, net.NetError>>): Result<http.PoolLease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>, http.PoolError<HttpsError>> {
+    let valid = try http.check_builder_pool<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>, HttpsError>(request, pool.pool, head.url)
+        else (let err) { return Err(err); };
+    let lease = try await reserve_pool_wait_async(pool, token, deadline) else (let err) { return Err(err); };
+    let wire: Slice<u8>? = head.method.name().as_bytes();
+    if (initial.len() > 0) {
+        let stream = try initial.pop() else { return Err(http.PoolError.ResourceLimit); };
+        http.start_pool_lease<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+        http.new_lease_stream<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease);
+        let method = http.response_method_for_token(head.method);
+        let bytes = try http.persistent_url_bytes<tls.TlsError<net.NetError>>(head.url, method, request.fields, head.length, request.max_headers, wire)
+            else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        let response = try await http.async_start<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(move stream, method, bytes.slice(),
+            head.length, request.max_headers, token, deadline, false) else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        http.keep_async_response<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write response, head.url, request.max_headers);
+        if (!http.install_lease_stream<http.AsyncResponse<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>>(write lease, move response)) { return Err(http.PoolError.ResourceLimit); }
+    } else {
+        let started = try await request_on_lease_async_token(pool, write lease, head.url, http.response_method_for_token(head.method),
+            request.fields, head.length, token, deadline, wire) else (let err) { return Err(err); };
+    }
+    if (request.has_body) {
+        if (request.upload.parts.len() > 0) {
+            let sent = try await http.send_parts_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write lease, request.upload, token, deadline)
+                else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        } else {
+            let sent = try await http.pooled_write_body_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write lease, request.payload.slice())
+                else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+        }
+        let done = try await http.pooled_finish_upload_async<tls.AsyncTlsStream<net.TcpStream, net.NetError>, tls.TlsError<net.NetError>>(write lease)
+            else (let err) { return Err(http.PoolError.RequestFailed(HttpsError.Http(err))); };
+    }
+    return Ok(move lease);
+}

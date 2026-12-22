@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 47 §3 (increment I, the async-surface half): `async` marks a function that may
+// suspend and later resume, and `await` is its suspension point. v1's schedule is the
+// inline one — a task that never needs to interleave observes exactly the sequential
+// result — so `await f(x)` yields what `f(x)` yields, and the AST keeps the node for the
+// coroutine lowering that increment I's executor adds.
+async function double(x: i32): i32 {
+    return x * 2;
+}
+
+async function nested(x: i32): i32 {
+    // `await` inside an async task is its intended use.
+    return await double(x) + 1;
+}
+
+function main(): void {
+    print(await double(21));
+    print(await nested(3));
+}

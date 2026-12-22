@@ -1,0 +1,48 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function depth(m: mat4, z: f32): f32 {
+    let clip = m * vec4(0.0, 0.0, z, 1.0);
+    return clip.z / clip.w;
+}
+
+function main(): void {
+    let dx = math.camera(math.GraphicsApi.DirectX);
+    let vk = math.camera(math.GraphicsApi.Vulkan);
+    let gl = math.camera(math.GraphicsApi.OpenGL);
+    let p = math.Perspective.vertical(math.PI_F32 / 2.0, 2.0).planes(1.0, 10.0);
+    let d = math.perspective(dx, p) ?? mat4(0.0);
+    let v = math.perspective(vk, p) ?? mat4(0.0);
+    let g = math.perspective(gl, p) ?? mat4(0.0);
+    println(math.approx_equal(depth(d, 1.0), 0.0) && math.approx_equal(depth(d, 10.0), 1.0));
+    println(math.approx_equal(depth(v, -1.0), 0.0) && math.approx_equal(depth(v, -10.0), 1.0));
+    println(math.approx_equal(depth(g, -1.0), -1.0) && math.approx_equal(depth(g, -10.0), 1.0));
+    println(math.approx_equal(d[0].x, 0.5) && math.approx_equal(d[1].y, 1.0));
+    println(v[1].y == -g[1].y && d[2].w == 1.0 && v[2].w == -1.0);
+    vk.y_flip = math.YFlip.InViewport;
+    println((math.perspective(vk, p) ?? mat4(0.0))[1].y == g[1].y);
+    dx.depth_mode = math.DepthMode.Reverse;
+    let r = math.perspective(dx, p) ?? mat4(0.0);
+    println(math.approx_equal(depth(r, 1.0), 1.0) && math.approx_equal(depth(r, 10.0), 0.0));
+    let inf = math.perspective(dx, p.infinite(0.5)) ?? mat4(0.0);
+    println(inf[2].z == 0.0 && depth(inf, 0.5) == 1.0 && depth(inf, 1.0e25) < 1.0e-24);
+    gl.depth_mode = math.DepthMode.Reverse;
+    let rev = math.perspective(gl, p.infinite(1.0)) ?? mat4(0.0);
+    println(depth(rev, -1.0) == 1.0 && depth(rev, -1.0e25) == -1.0);
+    println(missing(math.perspective(dx, p.planes(0.0, 1.0))));
+    println(missing(math.perspective(dx, p.planes(3.0, 2.0))));
+    println(missing(math.perspective(dx, math.Perspective.vertical(0.0, 1.0))));
+    println(missing(math.perspective(dx, math.Perspective.vertical(math.PI_F32, 1.0))));
+    println(missing(math.perspective(dx, math.Perspective.vertical(1.0, 0.0))));
+    println(missing(math.perspective(dx, p.infinite(math.F32_MAX * 2.0))));
+    let wide = try math.perspective(gl, math.Perspective64.vertical(math.PI / 2.0, 1.0).planes(1.0e200, 2.0e200)) else { return; };
+    println(abs(wide[3].z / 1.0e200 - 4.0) < 1.0e-13);
+}

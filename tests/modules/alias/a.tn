@@ -1,0 +1,6 @@
+//@ run-pass
+//@ check-only: no main; helper module (f only)
+// Helper for `alias/main.tn`; also checked standalone.
+export function f(): i32 {
+    return 1;
+}

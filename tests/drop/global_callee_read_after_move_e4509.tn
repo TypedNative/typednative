@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E4509
+// Phase 45 rev 16 (A16-09 residue 2): `reader` reads `g`, which `main` moved out before the
+// call. The call is E4509 at the call site (the callee's read is not checked by itself).
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = Handle(1);
+
+function reader(): void {
+    print(g.id);
+}
+
+function main(): void {
+    let y = move(g);
+    reader();
+}

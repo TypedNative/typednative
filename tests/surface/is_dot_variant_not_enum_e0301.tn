@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+function main(): void {
+    let s = "x";
+    print(s is .Circle);
+}

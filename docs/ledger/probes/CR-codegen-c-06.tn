@@ -1,0 +1,19 @@
+// CR-codegen-c-06 (crate-review codegen-c P2) — CLOSED: `tn_cnew_<def>`
+// allocated the class object with a hard-coded alignment of 8
+// (`tn_gc_alloc_desc(sizeof(tn_cN), 8, ...)`), ignoring the object type's
+// alignment, so a class whose layout contains an over-aligned field (`vec4` etc.)
+// was allocated misaligned and the field's store/load was a misaligned `movaps`.
+// While the gap was OPEN this program crashed the LLVM backend (exit
+// 0xC0000005); ca7049b (A34-01) records `class_align` and both backends pass it
+// to the allocation and the type descriptor, so it now prints `71` on both
+// backends.
+class V {
+    p: vec4,
+    n: i32,
+}
+
+function main(): void {
+    let v = V(vec4(1.0, 2.0, 3.0, 4.0), 7);
+    print(v.n);
+    print(v.p.x);
+}

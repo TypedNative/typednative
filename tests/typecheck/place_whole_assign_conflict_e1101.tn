@@ -1,0 +1,13 @@
+//@ compile-fail
+// BLK-3 slice 1 (found while building slice 2): a whole assignment through a place (`v = 5`) is a
+// **use** of the place, so the loan on the owner lives to it. Before the fix the store read as a
+// plain definition, the loan ended at the binding, and the read of the owner between the two
+// went undetected (only a field store or a read of the place kept the loan alive).
+import alloc.unique;
+
+function main(): void {
+    let write u = alloc.unique.UniquePtr<i32>.new(1);
+    let write v = u.deref_write();
+    print(u.deref()); //~ ERROR E1101
+    v = 5;
+}

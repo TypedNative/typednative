@@ -1,0 +1,37 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let zero = vec3(0.0);
+    let x = vec3(1.0, 0.0, 0.0);
+    let s = try math.Sphere.new(zero, 2.0) else { return; };
+    println(s.contains(x) && s.contains(x * 2.0) && !s.contains(x * 3.0));
+    println(s.closest_point(x) == x && s.distance_to(x) == 0.0);
+    let q = vec3(3.0, 4.0, 0.0);
+    println(math.approx_equal(s.closest_point(q), q * 0.4) && s.distance_to(q) == 3.0);
+    let front = try math.Ray.new(x * -5.0, x) else { return; };
+    let miss = try math.Ray.new(x * 5.0, x) else { return; };
+    let skim = try math.Ray.new(vec3(-5.0, 2.0, 0.0), x) else { return; };
+    let inside = try math.Ray.new(zero, x) else { return; };
+    let hit = try s.intersect_ray(front) else { return; };
+    let tangent = try s.intersect_ray(skim) else { return; };
+    let at = try s.intersect_ray(inside) else { return; };
+    println(hit == 3.0 && tangent == 5.0 && at == 0.0 && missing(s.intersect_ray(miss)));
+    let touch = try math.Sphere.new(x * 3.0, 1.0) else { return; };
+    let point = try math.Sphere.new(x * 3.0, 0.0) else { return; };
+    let plane = try math.Plane.from_point(x * 2.0, x) else { return; };
+    let box = try math.Aabb.from_corners(x * 2.0, vec3(4.0)) else { return; };
+    println(s.intersects_sphere(touch) && !s.intersects_sphere(point));
+    println(s.intersects_plane(plane) && !point.intersects_plane(plane) && s.intersects_aabb(box));
+    println(missing(math.Sphere.new(zero, -1.0)) && missing(math.Sphere.new(zero, 0.0 / 0.0)));
+    let near = try math.Ray.new(vec3(-100000.0, 2.1, 0.0), x) else { return; };
+    println(missing(s.intersect_ray(near)));
+}

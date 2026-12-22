@@ -1,0 +1,23 @@
+//@ run-pass
+//@ check-only: memory decisions are asserted by owner_value_returns.rs; giant owner literal is never emitted natively
+// Check-only: no native giant literal emission, no invalid memory use.
+import alloc.array;
+struct Owner { rows: array.Array<i32>, tag: i32, }
+struct Huge { rows: array.Array<i32>, padding: [i32;16384], }
+function managed_owner(): Owner {
+    let managed explicit_owner = Owner(array.Array<i32>.with_capacity(4),7);
+    return explicit_owner;
+}
+function huge_owner(): Huge {
+    let huge_owner_value = Huge(array.Array<i32>.with_capacity(4),[0;16384]);
+    return huge_owner_value;
+}
+function recursive_scalar(n: i32): i32 {
+    if (n > 0) { return recursive_scalar(n-1); }
+    return 0;
+}
+function recursive_owner(): Owner {
+    let recursion_fenced = Owner(array.Array<i32>.with_capacity(4),recursive_scalar(2));
+    return recursion_fenced;
+}
+function main(): void {}

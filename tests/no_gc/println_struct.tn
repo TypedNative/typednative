@@ -1,0 +1,13 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (rev 9, level 1): `println` of a non-scalar still goes
+// through the formatter, but the format temporary is consumed by the statement
+// and released after the print.
+struct P {
+    x: i32,
+}
+
+function main(): void {
+    let p = P(1);
+    println(p);
+}

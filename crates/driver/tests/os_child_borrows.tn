@@ -1,0 +1,72 @@
+import std.context;
+import std.process;
+import std.process.ChildProcess;
+import std.process.ChildStdout;
+import std.process.RunningChild;
+import std.process.Shutdown;
+import core.io;
+
+function after_wait(move child: ChildProcess, write buf: Slice<u8>): void {
+    let output = child.stdout();
+    let status = child.wait();
+    let bytes = output.read_bytes(write buf);
+}
+
+function after_detach(move child: ChildProcess, write buf: Slice<u8>): void {
+    let first = child.stderr();
+    let stream = first;
+    child.detach();
+    let bytes = stream.read_bytes(write buf);
+}
+
+function after_stop(move child: ChildProcess, read buf: Slice<u8>): void {
+    let input = child.stdin();
+    let status = child.force_stop();
+    let sent = input.write_bytes(buf);
+}
+
+function after_shutdown(write child: ChildProcess, write buf: Slice<u8>): void {
+    let output = child.stdout();
+    let status = child.shutdown(Shutdown.new());
+    let bytes = output.read_bytes(write buf);
+}
+
+async function pending_read(write child: ChildProcess, write buf: Slice<u8>): void {
+    let output = child.stdout();
+    let pending = output.read_async(write buf);
+    let status = child.try_wait();
+    let bytes = await pending;
+}
+
+function escape(move child: ChildProcess): ChildStdout {
+    return child.stdout();
+}
+
+function callback(write saved: ChildStdout?, write child: RunningChild): void {
+    saved = child.stdout();
+}
+
+function copied_across_try(move child: ChildProcess, write buf: Slice<u8>): void {
+    let first = child.stdout();
+    let copy = first;
+    let status = try child.wait() else { return; };
+    let bytes = copy.read_bytes(write buf);
+}
+
+async function after_async_wait(write child: ChildProcess, write buf: Slice<u8>): void {
+    let stream = child.stderr();
+    let status = await child.wait_async();
+    let bytes = stream.read_bytes(write buf);
+}
+
+function retain_child(write saved: RunningChild?, write child: RunningChild): void {
+    saved = child;
+}
+
+struct Wrapper { stream: ChildStdout }
+
+function wrapped(move child: ChildProcess): Wrapper {
+    return Wrapper(child.stdout());
+}
+
+function main(): void {}

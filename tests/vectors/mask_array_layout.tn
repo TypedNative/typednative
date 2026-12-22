@@ -1,0 +1,19 @@
+//@ run-pass
+// A31-12: an element of a fixed array of `mask<N>` is N bytes, alignment 1, so the stride
+// of `[mask<9>; 2]` is 9 (spec P31.2.12a): element 1 starts at byte 9, and `size_of` is 18.
+// The literal and an indexed store lay the elements out the same way.
+
+trusted function main(): i32 {
+    let full: mask<9> = simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let one: mask<9> = simd(1, 0, 0, 0, 0, 0, 0, 0, 0) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let a: [mask<9>; 2] = [full, one];
+    let base = address_of(a);
+    print(Ptr<u8>.from_address(base + 8).raw_read());
+    print(Ptr<u8>.from_address(base + 9).raw_read());
+    print(Ptr<u8>.from_address(base + 10).raw_read());
+    print(size_of(a));
+    a[1] = full;
+    print(Ptr<u8>.from_address(base + 17).raw_read());
+    print(Ptr<u8>.from_address(base + 10).raw_read());
+    return 0;
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 rev 12: all resolved targets must prove non-retention.
+interface Sink { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function put(write self, read data: Slice<u8>): void; }
+struct Safe {}
+Safe implements Sink { function put(write self, read data: Slice<u8>): void { println(data[0]); } }
+struct Retainer { data: Slice<u8> }
+Retainer implements Sink { function put(write self, read data: Slice<u8>): void { self.data = data; } }
+function call(write sink: Sink, read data: Slice<u8>): void { sink.put(data); } //~ ERROR E2005
+function main(): void { let input: [u8] = [7]; let write sink: Sink = Safe(); call(sink, input); } //~ ERROR E2005

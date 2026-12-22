@@ -1,0 +1,115 @@
+
+extern(native) function tn_crypto_stream_open(kind: i32, key: usize, header: usize, length: usize, dest: usize): i32;
+extern(native) function tn_crypto_stream_release(handle: usize): void;
+extern(native) function tn_crypto_stream_push(handle: usize, input: usize, n: usize, aad: usize, extra: usize,
+    last: i32, output: usize, capacity: usize): i32;
+extern(native) function tn_crypto_stream_pull(handle: usize, input: usize, n: usize, aad: usize, extra: usize,
+    output: usize, capacity: usize, final_out: usize): i32;
+extern(native) function tn_crypto_stream_finish(handle: usize): i32;
+
+// Process-local secretstream key. Moving an owner transfers its slot.
+// Do not clone or restore a process snapshot containing live stream state.
+@trusted_access
+export struct StreamKey {
+    handle: usize,
+
+    trusted function generate(): Result<StreamKey, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_stream_open(1, 0, 0, 0, address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(StreamKey(handle));
+    }
+}
+
+StreamKey implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_stream_release(self.handle); }
+}
+
+trusted function stream_seal(handle: usize, read data: Slice<u8>, read metadata: Slice<u8>,
+    last: i32): Result<array.Array<u8>, CryptoError> {
+    if (data.len() > 1048576 || metadata.len() > 1048576) { return Err(CryptoError.InvalidParameters); }
+    let bytes = array.Array<u8>.new();
+    match (bytes.try_resize(data.len() + 17, 0)) {
+        Err(_) => { return Err(CryptoError.ResourceLimit); },
+        Ok(_) => { },
+    }
+    let rc = tn_crypto_stream_push(handle, address(data), data.len(), address(metadata),
+        metadata.len(), last, address(bytes.slice_mut()), data.len() + 17);
+    if (rc != 0) { return Err(failure(rc)); }
+    return Ok(bytes);
+}
+
+// Transmit the 24-byte header once and preserve each message boundary.
+// finish emits the required last message. Its payload may be empty.
+@trusted_access
+export struct StreamPush {
+    handle: usize,
+
+    trusted function new(read key: StreamKey, write header: Slice<u8>): Result<StreamPush, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_stream_open(2, key.handle, address(header), header.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(StreamPush(handle));
+    }
+
+    function push(write self, read data: Slice<u8>, read metadata: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        return stream_seal(self.handle, data, metadata, 0);
+    }
+
+    function finish(write self, read data: Slice<u8>, read metadata: Slice<u8>): Result<array.Array<u8>, CryptoError> {
+        return stream_seal(self.handle, data, metadata, 1);
+    }
+}
+
+StreamPush implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_stream_release(self.handle); }
+}
+
+export struct StreamChunk {
+    bytes: array.Array<u8>,
+    is_final: bool,
+}
+
+// Each successful pull authenticates one message and its caller-supplied
+// metadata. Stop on any error. At EOF require finish() to succeed, even
+// after receiving an empty final message. Drop alone cannot report EOF.
+@trusted_access
+export struct StreamPull {
+    handle: usize,
+
+    trusted function new(read key: StreamKey, read header: Slice<u8>): Result<StreamPull, CryptoError> {
+        let handle: usize = 0;
+        let rc = tn_crypto_stream_open(3, key.handle, address(header), header.len(), address_of(handle));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(StreamPull(handle));
+    }
+
+    trusted function pull(write self, read message: Slice<u8>, read metadata: Slice<u8>): Result<StreamChunk, CryptoError> {
+        // Invalid lengths still reach the native state machine so a rejected
+        // record is terminal, including oversized data after a final tag.
+        let n: usize = 0;
+        if (message.len() >= 17 && message.len() <= 1048593 && metadata.len() <= 1048576) {
+            n = message.len() - 17;
+        }
+        let bytes = array.Array<u8>.new();
+        match (bytes.try_resize(n, 0)) {
+            Err(_) => { return Err(CryptoError.ResourceLimit); },
+            Ok(_) => { },
+        }
+        let last: i32 = 0;
+        let rc = tn_crypto_stream_pull(self.handle, address(message), message.len(), address(metadata),
+            metadata.len(), address(bytes.slice_mut()), n, address_of(last));
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(StreamChunk(bytes, last == 1));
+    }
+
+    trusted function finish(write self): Result<void, CryptoError> {
+        let rc = tn_crypto_stream_finish(self.handle);
+        if (rc != 0) { return Err(failure(rc)); }
+        return Ok(());
+    }
+}
+
+StreamPull implements ops.Drop {
+    trusted function drop(read self): void { tn_crypto_stream_release(self.handle); }
+}

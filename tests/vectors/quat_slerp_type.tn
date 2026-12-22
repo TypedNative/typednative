@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    let q = math.slerp(math.Quat.identity(), math.Quat64.identity(), 0.5);
+}

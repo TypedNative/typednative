@@ -1,0 +1,39 @@
+import std.text as text;
+import alloc.string as strings;
+
+function retained(): text.Word? {
+    let owned = strings.string_view("  Olá!").to_string();
+    let words = text.words_owned(move owned);
+    return words.next();
+}
+
+function main(): i32 {
+    let input = strings.string_view("É, d’água 1.234,56 e\u{301} 👩‍🔬");
+    let it = text.word_indices(input);
+    let a = try it.next() else { return 1; };
+    let b = try it.next() else { return 2; };
+    let c = try it.next() else { return 3; };
+    let d = try it.next() else { return 4; };
+    if (a.offset != 0 || !a.value.as_slice().equals(strings.string_view("É"))) { return 5; }
+    if (b.offset != 4 || !b.value.as_slice().equals(strings.string_view("d’água"))) { return 6; }
+    if (c.offset != 14 || !c.value.as_slice().equals(strings.string_view("1.234,56"))) { return 7; }
+    if (d.offset != 23 || !d.value.as_slice().equals(strings.string_view("e\u{301}"))) { return 8; }
+    match (it.next()) { none => {}, _ => { return 9; } }
+    if (text.word_count(input) != 4 || text.word_count("") != 0) { return 10; }
+    if (text.word_count("can't foo_bar 12.3 北京 カタカナ") != 6) { return 11; }
+    let saved = try retained() else { return 12; };
+    let all = text.word_segments("a!  👩‍🔬\r\n");
+    let letter = try all.next() else { return 13; };
+    let mark = try all.next() else { return 14; };
+    let spaces = try all.next() else { return 15; };
+    let emoji = try all.next() else { return 16; };
+    let line = try all.next() else { return 17; };
+    if (!letter.value.is_word() || mark.value.is_word() || emoji.value.is_word()) { return 18; }
+    if (!spaces.value.as_slice().equals(strings.string_view("  ")) || emoji.offset != 4) { return 19; }
+    if (!emoji.value.as_slice().equals(strings.string_view("👩‍🔬")) || line.offset != 15) { return 20; }
+    if (!saved.as_slice().equals(strings.string_view("Olá"))) { return 21; }
+    let plain = text.words("...123");
+    let number = try plain.next() else { return 22; };
+    if (!number.as_slice().equals(strings.string_view("123"))) { return 23; }
+    return 0;
+}

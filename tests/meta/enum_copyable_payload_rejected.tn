@@ -1,0 +1,28 @@
+//@ compile-fail
+//~ ERROR E4201
+// P36.2.16 / RC-22 (A36-02, CR-ty-02): `Copyable(enum)` is the conjunction of
+// every variant's payload, so an enum whose payload owns storage (here a struct
+// with a destructor) is not `Copyable` and cannot satisfy a `where T.Copyable`
+// bound. (S17: a `string` payload is `Copyable` now, so the owning payload is a
+// destructor-carrying struct.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+enum E {
+    A(Name),
+    B(i32),
+    N,
+}
+
+function store<T>(value: T) where T.Copyable {
+    let keep = value;
+}
+
+function main(): void {
+    store(E.A(Name("hi"))); //~ ERROR E4201
+}

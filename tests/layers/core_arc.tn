@@ -1,0 +1,59 @@
+//@ run-pass
+// Phase 50 I4 (§5.4): `Arc<T>`/`ArcWeak<T>` — the value drops when the strong
+// count reaches zero, the block frees when the weak count also reaches zero,
+// `ArcWeak::upgrade` yields `Arc<T>?`, `deref` reads the payload, and
+// `allocator` returns the capability that allocated the block. `get_mut` is
+// absent: its §5.4 signature is `-> write T?`, and without the §4.3
+// return-access spelling the payload binding is treated as an owned value whose
+// destructor would run on the borrowed view (Phase 41 rev 6 owns that form).
+import alloc.arc;
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+// Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code uses the
+// validated `Layout.new`, not the raw aggregate.
+function layout_of(size: usize, align: usize): alloc.allocator.Layout {
+    match (alloc.allocator.Layout.new(size, align)) {
+        Ok(l) => { return l; },
+        Err(_) => { return alloc.allocator.Layout.of<u8>(); },
+    }
+}
+
+function main(): void {
+    let write a = alloc.arc.Arc<Handle>.new(Handle(4));
+    print(a.strong_count());
+    print(a.is_unique());
+    print(a.deref().id);
+    let write b = a.clone();
+    print(a.is_unique());
+    let write w = a.downgrade();
+    print(w.weak_count());
+    match (w.upgrade()) {
+        some(arc) => {
+            print(arc.strong_count());
+            print(arc.deref().id);
+        },
+        none => { print(0); },
+    }
+    let write prov = a.allocator();
+    // Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code uses the
+    // validated `Layout.new`, not the raw aggregate.
+    let layout = layout_of(0, 1);
+    match (prov.allocate(layout)) {
+        Ok(p) => {
+            prov.deallocate(p, layout);
+            print(3);
+        },
+        Err(e) => { print(4); },
+    }
+    print(b.deref().id);
+}

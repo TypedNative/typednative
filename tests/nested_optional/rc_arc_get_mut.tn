@@ -1,0 +1,29 @@
+//@ run-pass
+// Nested optionals (A03-21): `Rc<T>.get_mut` / `Arc<T>.get_mut` return `write T?`
+// ("is the handle the unique owner?"). With `T = i32?` the outer layer is still the
+// uniqueness answer and the inner one is the stored value: a unique owner of a
+// `none` is `some(none)`, not `none`.
+import alloc.rc;
+import alloc.arc;
+
+function main(): void {
+    let hole: i32? = none;
+    let write r = alloc.rc.Rc<i32?>.new(hole);
+    // Unique: present, even though the stored value is none.
+    match (r.get_mut()) {
+        some(inner) => { print(1); },
+        none => { print(0); },
+    }
+    let write r2 = r.clone();
+    // Shared after the clone: absent.
+    match (r.get_mut()) {
+        some(inner) => { print(1); },
+        none => { print(0); },
+    }
+    let five: i32? = 5;
+    let write a = alloc.arc.Arc<i32?>.new(five);
+    match (a.get_mut()) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+}

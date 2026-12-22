@@ -1,0 +1,41 @@
+// `query_mut_position_velocity`, without places: the same query plan, the same
+// iterations, but each step reads the component out and stores the whole struct
+// back (what the language required before BLK-3).
+import ecs;
+
+import std.time;
+
+// Allocation counters (Phase 18 section 14): the build links the counting runtime only because
+// this file names them.
+import core.mem;
+
+const ENTITIES: usize = 100000;
+
+const ITERATIONS: usize = 300;
+
+function main(): void {
+    let t0 = time.Instant.now();
+    let w = ecs.build_world(ENTITIES);
+    let t1 = time.Instant.now();
+    let c1 = mem.alloc_count();
+    let expected_matches = ecs.count_velocities(w);
+    let q = w.query_pv_with_capacity(expected_matches);
+    let i = 0;
+    while (i < ITERATIONS) {
+        q.reset();
+        ecs.movement_copy(write q);
+        i = i + 1;
+    }
+    let t2 = time.Instant.now();
+    let c2 = mem.alloc_count();
+    print("query_mut_copy updates=");
+    print(q.len() * ITERATIONS);
+    print(" checksum=");
+    println(ecs.position_xy(w));
+    print("time setup_us=");
+    print(t1.since(t0).as_micros());
+    print(" work_us=");
+    print(t2.since(t1).as_micros());
+    print(" allocs=");
+    println(c2 - c1);
+}

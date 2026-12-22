@@ -1,0 +1,18 @@
+//@ run-pass
+//@ check-only: asserts the --explain-memory report, not program stdout
+//@ compile-flags: --explain-memory
+//@ expect-stdout: lifetime: traced
+// A19-01: an unbound class allocation (`return Counter(1)`) is classified
+// `Heap + Traced`; the allocation site is the storage obligation.
+
+class Counter {
+    n: i32,
+}
+
+function make(): Counter {
+    return Counter(1);
+}
+
+function main(): void {
+    print(make().n);
+}

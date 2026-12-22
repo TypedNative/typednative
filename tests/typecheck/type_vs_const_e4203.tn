@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 42 rev 26: a type against a const value is E4203.
+function f<T>(): void {
+    when (T == 3) { //~ ERROR E4203
+        print(1);
+    } else {
+        print(0);
+    }
+}
+
+function main(): void {
+    f<i32>();
+}

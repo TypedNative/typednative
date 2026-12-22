@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4011
+@fixed_after_pin
+struct Future {
+    v: i32,
+}
+
+function main(): void {
+    let f = pin(Future(3));
+    let x = unpin(f);
+    print(x.v);
+}

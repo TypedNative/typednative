@@ -1,0 +1,99 @@
+//@ run-pass
+// Phase 50 6.3 / Design 8.2: each shipped codec has a default constructor, so a
+// caller names one without spelling its private state. The adapter keeps the
+// codec *typed* here, which is the sound v1 route: a codec value returned as an
+// *erased* interface value is refused by the interface-value escape rule.
+import alloc.encoding;
+import alloc.encoding.Base64Decoder;
+import alloc.encoding.HexEncoder;
+import alloc.encoding.Utf8Decoder;
+import core.encoding.Bytes;
+import core.encoding.DecodeCodec;
+import core.encoding.DecodeError;
+import core.encoding.EncodeError;
+import core.encoding.Utf8Text;
+import core.encoding.decode_into;
+import core.io;
+
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+function main(): void {
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+
+    // the owning adapter with a default-constructed codec value
+    let __owner_b64: [u8] = [90, 109, 57, 118, 89, 109, 70, 121]; let b64: Slice<u8> = __owner_b64;
+    let write reader = try alloc.encoding.Decoder<Drip, Base64Decoder, DecodeError, Bytes>.new(Drip(b64, 0), Base64Decoder.new(), 4) else {
+        print(8);
+        return;
+    };
+    match (reader.decode(out)) {
+        Ok(step) => {
+            print(step.produced);
+            print(out[0]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    // an encoder used directly: "fo" -> "666f"
+    let __owner_payload: [u8] = [102, 111]; let payload: Slice<u8> = __owner_payload;
+    let write e = HexEncoder.new();
+    match (e.encode(payload, out, true)) {
+        Ok(step) => {
+            print(step.produced);
+            print(out[0]);
+        },
+        Err(err) => {
+            print(9);
+        },
+    }
+
+    // the step engine with a default-constructed decoder: "hi"
+    let __owner_text: [u8] = [104, 105]; let text: Slice<u8> = __owner_text;
+    let write d2 = Utf8Decoder.new();
+    match (decode_into<Utf8Decoder, DecodeError, Utf8Text>(d2, text, out)) {
+        Ok(step) => {
+            print(step.produced);
+            print(out[0]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

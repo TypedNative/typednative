@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E2506
+// Phase 50 I2 §3.5/§9.2: `Hashable` is **not** object-safe — through
+// `Hashable extends Equatable` it carries the `Self`-typed `equals` parameter —
+// so it cannot be used as a dynamic interface value; only `Hasher` is. It is
+// usable as a static generic bound only (Phase 27 §5.2).
+
+import core.hash;
+
+function main(): void {
+    let h: hash.Hashable = undefined;
+}

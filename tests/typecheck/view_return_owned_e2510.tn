@@ -1,0 +1,29 @@
+//@ compile-fail
+// Phase 41 rev 8 (P41.3.5) + P41.3.6 (no double drop): a call whose callee
+// declares `: read T` yields a view, which owns nothing. Returning it as an
+// owned `T` gives the caller a drop obligation for a value it does not own, so
+// the payload is destroyed twice - once by the view's owner, once by the copy.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+trusted function view(read p: Ptr<H>): read H {
+    return p.raw_read();
+}
+
+function peek(read p: Ptr<H>): H {
+    return view(p); //~ ERROR E2510
+}
+
+trusted function main(): void {
+    let h = H(7);
+    peek(Ptr<H>.from_address(address_of(h)));
+}

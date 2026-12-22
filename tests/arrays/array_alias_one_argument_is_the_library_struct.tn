@@ -1,0 +1,12 @@
+//@ run-pass
+// A54-02: the alias is decided by arity. `Array<T>` with one argument stays the owning
+// library struct `alloc.array.Array<T>`; only `Array<T, N>` is `[T; N]`.
+import alloc.array;
+import alloc.array.Array;
+
+function main(): void {
+    let owned: Array<i32> = Array<i32>.new();
+    let fixed: Array<i32, 2> = [4, 5];
+    print(owned.len());
+    print(fixed[1]);
+}

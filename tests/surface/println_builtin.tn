@@ -1,0 +1,8 @@
+//@ run-pass
+// Phase 00 rev: `println(x)` prints the textual form of `x` and a line break.
+function main(): void {
+    println("hello");
+    println(42);
+    println(true);
+    println(`x${1 + 1}`);
+}

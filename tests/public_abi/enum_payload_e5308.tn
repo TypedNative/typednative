@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a public enum is fieldless: its wire form is one integer.
+
+@repr(public, i32)
+enum E { A(i32), B }
+
+function main(): void { }

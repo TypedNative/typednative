@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+
+function main(): void {
+    let result = math.degrees(vec<f32, 5>(1.0, 2.0, 3.0, 4.0, 5.0));
+}

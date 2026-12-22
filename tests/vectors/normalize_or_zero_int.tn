@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E3001
+function main(): void {
+    print(normalize_or_zero(vec<i32, 2>(1, 2)).x);
+}

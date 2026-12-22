@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0313
+// Phase 50 P50.6.1.5 / Phase 07 §4.8-§4.9: `print` shares the frozen
+// textual-form surface with template interpolation. An enum has no textual
+// form, so `print` of it is E0313 at type check (checker owned), not a
+// codegen case; the backends' ICE codes (C E9002, LLVM E9003) stay only as a safety net.
+enum Color {
+    Red,
+    Green,
+}
+
+function main(): void {
+    print(Color.Red);
+}

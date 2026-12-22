@@ -1,0 +1,7 @@
+//@ run-pass
+import core.task.yield_now;
+extern(native) function tn_gc_collect(): void;
+class Payload { n: i32 }
+async function child(): i32 { await yield_now(); tn_gc_collect(); return 1; }
+async function work(): i32 { let p = Payload { n: 41 }; let x = await child(); tn_gc_collect(); return p.n + x; }
+function main(): void { println(await work()); }

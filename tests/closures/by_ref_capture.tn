@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 17: a non-escaping closure captures a mutated local by reference, so
+// mutations are visible in the enclosing frame.
+
+struct Big {
+    s: string,
+}
+
+function main(): void {
+    let count = 0;
+    let inc = () => {
+        count += 1;
+    };
+    inc();
+    inc();
+    print(count);
+
+    // A non-`Copy`, read-only capture is also by reference (non-escaping).
+    let big = Big("x");
+    let show = () => {
+        print(big.s);
+    };
+    show();
+}

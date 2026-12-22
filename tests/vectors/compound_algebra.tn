@@ -1,0 +1,29 @@
+//@ run-pass
+
+function transform(): mat2 {
+    print("T");
+    return mat2(vec2(1.0, 2.0), vec2(3.0, 4.0));
+}
+
+function main(): void {
+    let write v = vec3(1.0, 2.0, 3.0);
+    v += v;
+    v *= v;
+    print(v.y);
+    v -= vec3(2.0);
+    v /= vec3(2.0);
+    print(v.z);
+    let write m = transform();
+    m *= m;
+    let a = m * vec2(1.0, 0.0);
+    print(a.x);
+    print(a.y);
+    m += mat2(2.0);
+    m -= mat2(1.0);
+    let b = (-m) * vec2(0.0, 1.0);
+    print(b.x);
+    print(b.y);
+    print(((-transform()) * vec2(1.0, 0.0)).x);
+    m *= transform();
+    print((m * vec2(1.0, 0.0)).x);
+}

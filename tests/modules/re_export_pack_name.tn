@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): importing the **re-exported name** reaches the defining
+// module (`re_export_owner`), so the type's own pack is active even though the
+// consumer never imports that module. This is the recorded advice for a
+// re-export: import the name, not only the module that re-exports it.
+import re_export_mid.Shared;
+
+function main(): void {
+    let s = Shared(41);
+    print(s.doubled());
+}

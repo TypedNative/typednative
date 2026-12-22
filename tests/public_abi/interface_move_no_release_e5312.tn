@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E5312
+// Phase 53 section 2.24: a moved interface must declare `release`, the call that hands the object back.
+
+interface Peek {
+    function peek(read self): i32;
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function take(move p: Peek): i32 { return p.peek(); }
+
+function main(): void { }

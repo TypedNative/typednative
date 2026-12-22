@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4903
+// Phase 49 rev 19 (A49-17) §2.9: a bodyful definition and an import that share a
+// linker symbol collide in one link unit.
+@symbol("dup")
+extern(C) function bodyful(read x: i32): i32 { return x; }
+
+@symbol("dup")
+extern(C) function import_dup(read x: i32): i32;
+
+function main(): void { }

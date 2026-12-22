@@ -1,0 +1,22 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.PI > 3.141592653589792 && math.PI < 3.141592653589794);
+    println(math.TAU == math.PI * 2.0 && math.E > 2.71828 && math.E < 2.71829);
+    let one: f32 = 1.0;
+    println(math.PI_F32 == round_cast<f32>(math.PI) && math.TAU_F32 == math.PI_F32 * one * 2.0);
+    println(math.E_F32 == round_cast<f32>(math.E));
+    println(one + math.F32_EPSILON > one && 1.0 + math.EPSILON > 1.0);
+    println(math.F64_EPSILON == math.EPSILON && math.F64_MIN == -math.F64_MAX);
+    println(math.F32_MIN == -math.F32_MAX && math.F32_MIN_POSITIVE > 0.0);
+    println(math.is_finite(math.F64_MAX) && math.is_finite(math.F32_MAX));
+    println(math.is_finite(math.F64_MIN_POSITIVE / 2.0) && math.F64_MIN_POSITIVE > 0.0);
+    let inf = math.F64_MAX * 2.0;
+    let nan = inf - inf;
+    println(math.is_nan(nan) && !math.is_infinite(nan) && !math.is_finite(nan));
+    println(math.is_infinite(inf) && math.is_infinite(-inf) && !math.is_finite(-inf));
+    println(math.signbit(-0.0) && !math.signbit(0.0) && math.signbit(-inf));
+    let minus: f32 = -0.0;
+    println(math.signbit(minus) && math.is_finite(minus) && !math.is_nan(minus));
+}

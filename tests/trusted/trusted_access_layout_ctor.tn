@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 40 §7 rev 9 (A50-owning-storage-03): `Layout` is `@trusted_access`, so
+// constructing the raw aggregate outside `alloc.allocator` and outside
+// `trusted` code is E4009. `Layout.new`/`Layout.of` are the public route.
+import alloc.allocator;
+
+function main(): i32 {
+    let l = alloc.allocator.Layout(0, 3); //~ ERROR E4009
+    return 0;
+}

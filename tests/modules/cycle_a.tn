@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E4303
+// Import cycles are rejected in Phase 43; the diagnostic carries the chain.
+import cycle_b;

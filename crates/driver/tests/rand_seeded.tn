@@ -1,0 +1,43 @@
+import std.rand as rand;
+import core.mem;
+
+function main(): i32 {
+    let before = mem.alloc_count();
+    let a = rand.seeded(0);
+    if (a.next_u64() != 16294208416658607535) { return 1; }
+    if (a.next_u64() != 7960286522194355700) { return 2; }
+    if (a.next_u64() != 487617019471545679) { return 3; }
+    let fraction = rand.seeded(0);
+    if (fraction.next_f64() != 0.8833108082136426) { return 21; }
+    let edge = rand.seeded(18446744073709551615);
+    if (edge.next_u64() != 16490336266968443936) { return 4; }
+    let x = rand.seeded(1);
+    let y = rand.seeded(1);
+    for i of 0..512 {
+        if (x.next_u64() != y.next_u64()) { return 5; }
+        let f = x.next_f64();
+        if (f != y.next_f64() || f < 0.0 || f >= 1.0) { return 6; }
+        let n = try x.range(7, 19) else { return 7; };
+        let m = try y.below(12) else { return 8; };
+        if (n != m + 7 || n < 7 || n >= 19) { return 9; }
+    }
+    let b = rand.seeded(0);
+    match (b.below(0)) { some(_) => { return 10; }, none => {} }
+    match (b.range(7, 7)) { some(_) => { return 11; }, none => {} }
+    match (b.range(9, 1)) { some(_) => { return 12; }, none => {} }
+    if (b.next_u32() != 3793791033) { return 13; }
+    // The next two words are below 2^63 - 1. The fourth must be used.
+    let wide = try b.below(9223372036854775809) else { return 14; };
+    if (wide != 8686239339925766635) { return 15; }
+    let last = try b.range(18446744073709551614, 18446744073709551615) else { return 16; };
+    if (last != 18446744073709551614) { return 17; }
+    let bytes: [u8; 12] = [99; 12];
+    let c = rand.seeded(0);
+    c.fill(write bytes[0..0]);
+    c.fill(write bytes[1..11]);
+    let expected: [u8; 12] = [99,175,205,29,123,57,168,32,226,244,101,99];
+    for i of 0..12 { if (bytes[i] != expected[i]) { return 18; } }
+    if (c.next_u64() != 487617019471545679) { return 19; }
+    if (mem.alloc_count() != before) { return 20; }
+    return 0;
+}

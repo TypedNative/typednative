@@ -1,0 +1,13 @@
+// A47-15: `continue` directly in the body of a pooled `parallel for` was lowered to a `continue`
+// with no loop to target and the MIR dropped it, so the rest of the iteration ran (the total is 6,
+// not 5). The body is outlined as a unit function; `continue` must end the iteration.
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    parallel for i in 0..6 {
+        if (i == 2) {
+            continue;
+        }
+        total += 1;
+    }
+    print(total);
+}

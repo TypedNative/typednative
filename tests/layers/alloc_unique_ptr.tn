@@ -1,0 +1,77 @@
+//@ run-pass
+// Phase 50 I4 (§5.2, P50-07-R4): `UniquePtr<T>` — the unique-owning indirect
+// pointer, the first `alloc` owning type. It carries the P50-07-R1 untraced
+// allocator capability (`AllocatorHandle`) beside its `NonNull<T>`, exposes the
+// §4.3 `Deref`/`DerefWrite`/`AsPtr` protocols through trusted raw access, and
+// implements the compiler-known destructor protocol: on drop it runs `T`'s drop
+// glue exactly once on the pointee and deallocates through the originating
+// capability with the exact layout (`Layout.of<T>`). A second binding moves (the
+// value is not `Copyable`), so a moved-from value is never dropped. The value is
+// assembled in `trusted` code: the owning-type integration route (the
+// allocator-backed constructors are P50-07-R2, and the §4.3 return-access
+// spelling is Phase 41 rev 6).
+import alloc.unique;
+import alloc.allocator;
+
+// Rev118: allocator callbacks record; application output follows ownership cleanup.
+let released: [usize; 8] = [0; 8];
+let released_count: usize = 0;
+
+struct Bump {
+    used: usize,
+}
+
+Bump implements allocator.Allocator {
+    function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.used = self.used + layout.size;
+        return Err(allocator.AllocError.OutOfMemory);
+    }
+
+    function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        released[released_count] = layout.size;
+        released[released_count + 1] = layout.align;
+        released_count += 2;
+    }
+
+    function reallocate(write self, ptr: NonNull<u8>, old: allocator.Layout, new: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        return Err(allocator.AllocError.OutOfMemory);
+    }
+}
+
+trusted function work(): void {
+    let x = 41;
+    let p = NonNull<i32>.from_address(address_of(x));
+    // The capability must outlive the handle (P50-07-R5), so the allocator
+    // stays a live local for the whole block.
+    let write bump = Bump(0);
+    let capability: allocator.Allocator = bump;
+    let handle = allocator.erase_allocator(capability);
+    let u = alloc.unique.UniquePtr<i32>(p, handle);
+    // A move transfers the drop obligation; the moved-from binding is not
+    // dropped.
+    let v = u;
+    print(v.deref());
+    let write vw = v.deref_write();
+    print(vw);
+    print(p.address() - v.as_ptr().address());
+    // Phase 50 §5.2 (P50.5.2.1, A50-owning-storage-05): `allocator()` returns the
+    // capability that allocated the pointee. The reconstructed interface is the
+    // same `Bump`, so a call through it answers with its `Err` (8).
+    // A second instantiation lays out its own storage (u64: size 8, align 8).
+    let y: u64 = 7;
+    let q = NonNull<u64>.from_address(address_of(y));
+    let w = alloc.unique.UniquePtr<u64>(q, handle);
+    print(w.deref());
+    let write back = v.allocator();
+    match (back.allocate(allocator.Layout(4, 4))) {
+        Ok(_) => { print(9); },
+        Err(e) => { print(8); },
+    }
+}
+
+
+function main(): void {
+    work();
+    let i: usize = 0;
+    while (i < released_count) { print(released[i]); i += 1; }
+}

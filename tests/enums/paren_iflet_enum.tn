@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 46 rev 9: parenthesized `if (let …)` over a user-enum payload variant
+// and over `Result` (`Ok`/`Err`), including an `else if (let …)` chain. The
+// conditional pattern forms are the ones the `if (let …)` position accepts.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(t: Token): void {
+    if (let .Word(s) = t) {
+        print(s);
+    } else {
+        print("other");
+    }
+    if (let .Number(n) = t) {
+        print(n);
+    }
+}
+
+function load(ok: bool): Result<i32, string> {
+    if (ok) {
+        return Ok(7);
+    }
+    return Err("bad");
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+    show(Token.Number(42));
+    let r = load(true);
+    if (let Ok(v) = r) {
+        print(v);
+    } else if (let Err(e) = r) {
+        print(e);
+    }
+    let e = load(false);
+    if (let Err(msg) = e) {
+        print(msg);
+    }
+}

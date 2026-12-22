@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E3506
+// A22-09: `Result` takes 2 type arguments. The count used to come from the
+// user-declared generics table, which a built-in does not have, so the message
+// said "takes 0 type argument(s)". It now states the real count.
+
+function load(): Result<i32> {
+    return Ok(1);
+}
+
+function main(): void {
+    print(0);
+}

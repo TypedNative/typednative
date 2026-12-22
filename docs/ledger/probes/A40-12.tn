@@ -1,0 +1,22 @@
+// A40-12 (impl-defect, baixa; diagnostic quality): use-after-`move self` on a
+// non-Copyable type. The E0801 code and exit are right, but the diagnostic
+// points at the `let s = ...` declaration and names the MIR local (`%0`)
+// instead of the use (`s` in `print(s.v)`). Defect outcome, in the A20-04
+// format: `nospan:E0801` — the outcome cell records the defective rendering
+// (no real use span, compiler-local name) so that the fixed `rejects:E0801`
+// with a real use span reads as a fix, not a regression. The comment pins the
+// span/name shape the fix must change.
+struct S {
+    v: string,
+}
+
+extension S {
+    function take(move self): void {
+    }
+}
+
+function main(): void {
+    let s = S("x");
+    s.take();
+    print(s.v);
+}

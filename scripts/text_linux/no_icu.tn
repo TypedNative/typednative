@@ -1,0 +1,32 @@
+import std.locale as locale;
+import alloc.string as text;
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    match (br.compare("a", "b")) {
+        Err(.Unavailable) => {},
+        _ => { return 1; },
+    }
+    match (br.segments("hello", .Words)) {
+        Err(.Unavailable) => {},
+        _ => { return 3; },
+    }
+    let count: usize = 0;
+    for mode of [locale.Segmentation.Words, locale.Segmentation.Sentences] {
+        match (br.visit_segments("hello", mode, write count,
+            (write n: usize, span: locale.SegmentRange) => {
+                n = n + 1;
+                return locale.SegmentAction.Stop;
+            })) {
+            Err(.Unavailable) => {},
+            _ => { return 4; },
+        }
+    }
+    if (count != 0) { return 5; }
+    let es = locale.format(.EsES).collation(.Base);
+    match (es.compare_slice(text.string_view("ñ"), text.string_view("n"))) {
+        Err(.Unavailable) => {},
+        _ => { return 2; },
+    }
+    return 0;
+}

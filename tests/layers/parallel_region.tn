@@ -1,0 +1,44 @@
+//@ run-pass
+// Phase 47 §5/§6 (increment C.1): `parallel { … }` is a structured CPU region
+// whose closing brace is an implicit join. The frozen stage gate exposes the
+// language surface in sequential-observable-equivalence mode only, and a region
+// may legally run fully sequentially, so v1 lowers the region's statements in
+// source order — the canonical serial interpretation the DAG must preserve.
+//
+// The region is a scope: a `let` inside it is visible to the following nodes and
+// liveness ends at the join, exactly as the arena `region` construct behaves.
+let order: usize = 0;
+
+function step(tag: usize): void {
+    order = order * 10 + tag;
+}
+
+function main(): void {
+    // Source order is the schedule the canonical serial interpretation fixes.
+    parallel {
+        step(1);
+        step(2);
+        let doubled = 4;
+        step(doubled);
+    }
+    print(order);
+    // A nested region is part of its parent's statement list, in place.
+    parallel {
+        step(3);
+        parallel {
+            step(4);
+        }
+        step(5);
+    }
+    print(order);
+    // A region inside a loop keeps the same serial schedule per iteration.
+    let write i = 0;
+    while (i < 2) {
+        parallel {
+            step(6);
+        }
+        i = i + 1;
+    }
+    print(order);
+}
+

@@ -1,0 +1,75 @@
+//@ run-pass
+// Phase 38 P38.2.15 (rev 8): the retained attributes of a `@reflect` type are every
+// declaration attribute in source order except `@reflect`, with bool/int/string argument
+// values encoded (a symbol argument such as `storage = sparse` is not encoded).
+
+@reflect
+@tag(7, label = "x", ok = true, big = 42, storage = sparse)
+@note("ready")
+@last
+struct Entity {
+    id: i64,
+    name: i32,
+}
+
+trusted function rfi(p: Ptr<i64>, i: i64): i64 {
+    return Ptr<i64>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+trusted function rf(p: Ptr<i64>, i: i64): usize {
+    return Ptr<usize>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+// Word `i` (8 bytes each) of the record at `base`.
+trusted function word(base: usize, i: i64): usize {
+    return Ptr<usize>.from_address(base).raw_offset(i).raw_read();
+}
+
+trusted function wordi(base: usize, i: i64): i64 {
+    return Ptr<i64>.from_address(base).raw_offset(i).raw_read();
+}
+
+// Address of word `i` of the record array at `base`.
+trusted function elem(base: usize, i: i64): usize {
+    return Ptr<usize>.from_address(base).raw_offset(i).address();
+}
+
+trusted function str_at(addr: usize): string {
+    return string.raw_read(addr);
+}
+
+function main(): void {
+    let d = Entity.reflection();
+    let n = rfi(d, 3);
+    let attrs = rf(d, 4);
+    print(n);
+    // tn_attribute is 4 words (path, arg_count, args); tn_attr_arg is 5 words.
+    let k: i64 = 0;
+    while (k < n) {
+        print("[");
+        print(str_at(elem(attrs, k * 4)));
+        print("(");
+        let argc = wordi(attrs, k * 4 + 2);
+        print(argc);
+        print(")");
+        let args = word(attrs, k * 4 + 3);
+        let j: i64 = 0;
+        while (j < argc) {
+            print("{");
+            print(str_at(elem(args, j * 5)));
+            print(":");
+            let kind = wordi(args, j * 5 + 2);
+            print(kind);
+            print("=");
+            if (kind == 2) {
+                print(str_at(elem(args, j * 5 + 3)));
+            } else {
+                print(wordi(args, j * 5 + 3));
+            }
+            print("}");
+            j = j + 1;
+        }
+        print("]");
+        k = k + 1;
+    }
+}

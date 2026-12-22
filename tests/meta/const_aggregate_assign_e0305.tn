@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0305
+// A42-09: an element or field of an aggregate `const` is the constant's storage, so storing to it is
+// E0305 like assigning to the constant itself.
+const TABLE: [u32; 4] = [10, 20, 30, 40];
+
+function main(): void {
+    TABLE[0] = 1;
+}

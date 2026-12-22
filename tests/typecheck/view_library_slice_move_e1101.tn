@@ -1,0 +1,13 @@
+//@ compile-fail
+// P41.3.10 (rev 16): moving the owner while a view of it is live conflicts with the
+// view's loan.
+import alloc.array;
+
+function main(): void {
+    let a = array.Array<i32>.with_capacity(1);
+    a.push(7);
+    let v = a.slice(); //~ ERROR E1103
+    let b = a;
+    print(v[0]);
+    print(b.len());
+}

@@ -1,0 +1,29 @@
+//@ compile-fail
+// A method-level `where T.Implements(I)` is checked at the call site. Since
+// Phase 48 I1-B a method `where` failure reports the distinct **E4804**
+// (free-function `where` failures keep E4201).
+
+interface Show {
+    function show(read self): i32;
+}
+
+struct NoShow {
+    v: i32,
+}
+
+struct Box {
+    value: i32,
+}
+
+extension Box {
+    function pick<T>(read self, read x: T): T where T.Implements(Show) {
+        return x;
+    }
+}
+
+function main(): void {
+    let b = Box(1);
+    let r = b.pick(NoShow(2));
+    print(r);
+}
+//~ ERROR E4804

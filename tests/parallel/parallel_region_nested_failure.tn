@@ -1,0 +1,66 @@
+//@ run-pass
+// Phase 47 rev 70: a region nested in a node is a value of that node. A failure of the inner
+// region (`ParallelFailure<i32>`) reaches the outer region through the ordinary
+// `try ... else return` of the outer node, so the outer region is `Result<void,
+// ParallelFailure<ParallelFailure<i32>>>` and the failing outer node is the one that contains it.
+import std.parallel.ParallelFailure;
+
+function work(i: i32): Result<i32, i32> {
+    if (i == 2) {
+        return Err(77);
+    }
+    return Ok(i);
+}
+
+function inner(n: i32): Result<void, ParallelFailure<i32>> {
+    let r = parallel {
+        let a = try work(1) else return;
+        let b = try work(n) else return;
+    };
+    return r;
+}
+
+function outer(n: i32): Result<void, ParallelFailure<ParallelFailure<i32>>> {
+    let r = parallel {
+        let x = 1;
+        try inner(n) else return;
+    };
+    return r;
+}
+
+function outer_inline(n: i32): Result<void, ParallelFailure<ParallelFailure<i32>>> {
+    let r = parallel {
+        let x = 1;
+        try (parallel {
+            let a = try work(1) else return;
+            let b = try work(n) else return;
+        }) else return;
+    };
+    return r;
+}
+
+function main(): void {
+    match (outer(0)) {
+        Ok(_) => print("ok "),
+        Err(_) => print("err "),
+    }
+    match (outer(2)) {
+        Ok(_) => print("ok "),
+        Err(e) => {
+            print(e.primary.node.ordinal());
+            print(" ");
+            print(e.primary.error.primary.node.ordinal());
+            print(" ");
+            print(e.primary.error.primary.error);
+        },
+    }
+    match (outer_inline(2)) {
+        Ok(_) => print(" ok"),
+        Err(e) => {
+            print(" ");
+            print(e.primary.node.ordinal());
+            print(" ");
+            print(e.primary.error.primary.node.ordinal());
+        },
+    }
+}

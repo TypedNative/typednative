@@ -1,0 +1,39 @@
+// The query-plan step on its own: the reference's `primary_storage` + `matches`
+// walk (iterate the primary storage, keep the dense index of every entity that
+// also has the second component), REPEATS times.
+import ecs;
+
+import std.time;
+
+// Allocation counters (Phase 18 section 14): the build links the counting runtime only because
+// this file names them.
+import core.mem;
+
+const ENTITIES: usize = 100000;
+
+const REPEATS: usize = 50;
+
+function main(): void {
+    let t0 = time.Instant.now();
+    let w = ecs.build_world(ENTITIES);
+    let t1 = time.Instant.now();
+    let c1 = mem.alloc_count();
+    let total = 0;
+    let r = 0;
+    while (r < REPEATS) {
+        let expected_matches = ecs.count_velocities(w);
+        let q = w.query_pv_with_capacity(expected_matches);
+        total = total + q.len();
+        r = r + 1;
+    }
+    let t2 = time.Instant.now();
+    let c2 = mem.alloc_count();
+    print("build_plan matches=");
+    println(total);
+    print("time setup_us=");
+    print(t1.since(t0).as_micros());
+    print(" work_us=");
+    print(t2.since(t1).as_micros());
+    print(" allocs=");
+    println(c2 - c1);
+}

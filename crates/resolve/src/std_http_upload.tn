@@ -1,0 +1,246 @@
+import std.fs as upload_fs;
+
+@effect_ceiling("none")
+extern(native) function tn_http_boundary(dest: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_upload_open(handle: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_upload_next(handle: usize, n: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_upload_collect(handle: usize, dest: usize, cap: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_upload_close(handle: usize): void;
+
+internal struct FileWorker { handle: usize, }
+FileWorker implements ops.Drop {
+    trusted function drop(read self): void { tn_upload_close(self.handle); }
+}
+
+@trusted_access
+export struct UploadPart {
+    prefix: arrays.Array<u8>,
+    file: upload_fs.File?,
+    size: usize,
+}
+
+@trusted_access
+export struct Multipart {
+    boundary: arrays.Array<u8>,
+    parts: arrays.Array<UploadPart>,
+    invalid: bool,
+
+    trusted function new(): Multipart {
+        let boundary = arrays.Array<u8>.new();
+        boundary.resize(48, 0);
+        let valid: i64 = 0;
+        {
+            let dest = boundary.slice_mut();
+            valid = tn_http_boundary(address_of(dest[0]));
+        }
+        return Multipart(move boundary, arrays.Array<UploadPart>.new(), valid == 0);
+    }
+
+    function text(move self, name: string, value: string): Multipart {
+        let prefix = part_header(write self, name, "", "");
+        append_literal(write prefix, value);
+        self.parts.push(UploadPart(move prefix, none, 0));
+        return move self;
+    }
+
+    function file(move self, name: string, filename: string, media_type: string, move source: upload_fs.File): Multipart {
+        let prefix = part_header(write self, name, filename, media_type);
+        if (strings.string_view(filename).len() == 0 || strings.string_view(media_type).len() == 0) { self.invalid = true; }
+        add_file(write self, move prefix, move source);
+        return move self;
+    }
+}
+
+function empty_upload(): Multipart {
+    return Multipart(arrays.Array<u8>.new(), arrays.Array<UploadPart>.new(), false);
+}
+
+function add_file(write form: Multipart, move prefix: arrays.Array<u8>, move source: upload_fs.File): void {
+    let size = try source.len() else { form.invalid = true; return; };
+    let file: upload_fs.File? = move source;
+    form.parts.push(UploadPart(move prefix, move file, size));
+}
+
+function parameter(write out: arrays.Array<u8>, text: string): bool {
+    for b of strings.string_view(text).as_bytes() {
+        if (b < 32 || b == 127) { return false; }
+        if (b == 34 || b == 92) { out.push(92); }
+        out.push(b);
+    }
+    return true;
+}
+
+function part_header(write form: Multipart, name: string, filename: string, media: string): arrays.Array<u8> {
+    let out = arrays.Array<u8>.new();
+    if (form.parts.len() != 0) { append_literal(write out, "\r\n"); }
+    append_literal(write out, "--");
+    for b of form.boundary.slice() { out.push(b); }
+    append_literal(write out, "\r\nContent-Disposition: form-data; name=\"");
+    if (strings.string_view(name).len() == 0 || !parameter(write out, name)) { form.invalid = true; }
+    out.push(34);
+    if (strings.string_view(filename).len() != 0) {
+        append_literal(write out, "; filename=\"");
+        if (!parameter(write out, filename)) { form.invalid = true; }
+        append_literal(write out, "\"\r\nContent-Type: ");
+        for b of strings.string_view(media).as_bytes() {
+            if (b < 32 || b > 126) { form.invalid = true; }
+            out.push(b);
+        }
+    }
+    append_literal(write out, "\r\n\r\n");
+    return move out;
+}
+
+function set_upload(write request: RequestBuilder, move form: Multipart): void {
+    request.payload.clear();
+    request.json_body = false;
+    request.invalid_json = false;
+    request.has_body = true;
+    request.upload = move form;
+}
+
+function set_file(write request: RequestBuilder, move source: upload_fs.File): void {
+    let form = empty_upload();
+    add_file(write form, arrays.Array<u8>.new(), move source);
+    set_upload(write request, move form);
+}
+
+function set_multipart(write request: RequestBuilder, move form: Multipart): void {
+    if (form.parts.len() == 0 || form.boundary.len() != 48) { form.invalid = true; }
+    let tail = arrays.Array<u8>.new();
+    append_literal(write tail, "\r\n--");
+    for b of form.boundary.slice() { tail.push(b); }
+    append_literal(write tail, "--\r\n");
+    form.parts.push(UploadPart(move tail, none, 0));
+    set_upload(write request, move form);
+}
+
+function upload_length(read form: Multipart): Result<u64, HttpError<net.NetError>> {
+    let total: u64 = 0;
+    for part of form.parts.slice() {
+        let prefix = try try_cast<u64>(part.prefix.len()) else { return Err(HttpError.ResourceLimit); };
+        let size = try try_cast<u64>(part.size) else { return Err(HttpError.ResourceLimit); };
+        if (prefix > 9223372036854775807 - total || size > 9223372036854775807 - total - prefix) {
+            return Err(HttpError.ResourceLimit);
+        }
+        total = total + prefix + size;
+    }
+    return Ok(total);
+}
+
+internal trusted function send_parts<T: net.Transport<E>, E>(write lease: PoolLease<Response<T, E>>,
+        read form: Multipart, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    let write current = lease.storage.write_state();
+    if (!current.started || current.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return stream_parts<T, E>(write current.payload.slice_mut()[0], form, token, deadline);
+}
+
+internal trusted function open_upload<E>(read part: UploadPart): Result<FileWorker, HttpError<E>> {
+    let read file = try part.file else { return Err(HttpError.InvalidRequest); };
+    let worker = FileWorker(tn_upload_open(file.handle));
+    if (worker.handle == 0) { return Err(HttpError.FileRead); }
+    return Ok(move worker);
+}
+
+internal trusted function read_upload<E>(read worker: FileWorker, write buffer: arrays.Array<u8>,
+        left: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let wanted = buffer.len();
+    if (wanted > left) { wanted = left; }
+    let ticket = tn_upload_next(worker.handle, wanted);
+    if (ticket == 0) { return Err(HttpError.ResourceLimit); }
+    let ready = tn_pool_wait_sync(ticket, deadline.nanos, token.handle);
+    let live = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    if (ready == 0 - 10) { return Err(HttpError.Cancelled); }
+    if (ready == 0 - 9) { return Err(HttpError.TimedOut); }
+    if (ready != 1) { return Err(HttpError.FileRead); }
+    let n: i64 = 0;
+    {
+        let dest = buffer.slice_mut();
+        n = tn_upload_collect(worker.handle, address_of(dest[0]), wanted);
+    }
+    let count = try try_cast<usize>(n) else { return Err(HttpError.FileRead); };
+    if (count == 0 || count > wanted) { return Err(HttpError.BodyLengthMismatch); }
+    return Ok(count);
+}
+
+internal trusted async function read_upload_async<E>(read worker: FileWorker, write buffer: arrays.Array<u8>,
+        left: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let wanted = buffer.len();
+    if (wanted > left) { wanted = left; }
+    let ticket = tn_upload_next(worker.handle, wanted);
+    if (ticket == 0) { return Err(HttpError.ResourceLimit); }
+    let handle = tn_pool_wait_task(ticket, deadline.nanos, token.handle);
+    if (handle == 0) { return Err(HttpError.ResourceLimit); }
+    let pending = pool_task.Task<PoolWaitOutcome>(Ptr<u8>.from_address(handle));
+    let result = await pending;
+    let ready = result.value;
+    let live = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    if (ready == 0 - 10) { return Err(HttpError.Cancelled); }
+    if (ready == 0 - 9) { return Err(HttpError.TimedOut); }
+    if (ready != 1) { return Err(HttpError.FileRead); }
+    let n: i64 = 0;
+    {
+        let dest = buffer.slice_mut();
+        n = tn_upload_collect(worker.handle, address_of(dest[0]), wanted);
+    }
+    let count = try try_cast<usize>(n) else { return Err(HttpError.FileRead); };
+    if (count == 0 || count > wanted) { return Err(HttpError.BodyLengthMismatch); }
+    return Ok(count);
+}
+
+internal trusted function stream_parts<T: net.Transport<E>, E>(write response: Response<T, E>,
+        read form: Multipart, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    let buffer = arrays.Array<u8>.new();
+    for i of 0..form.parts.len() {
+        let read part = form.parts.slice()[i];
+        if (part.prefix.len() > 0) {
+            let prefix = try response.write_body(part.prefix.slice()) else (let err) { return Err(err); };
+        }
+        if (part.size == 0) { continue; }
+        let worker = try open_upload<E>(part) else (let err) { return Err(err); };
+        if (buffer.len() == 0) { buffer.resize(65536, 0); }
+        let left = part.size;
+        while (left > 0) {
+            let count = try read_upload<E>(worker, write buffer, left, token, deadline)
+                else (let err) { return Err(err); };
+            let sent = try response.write_body(buffer.slice()[0..count]) else (let err) { return Err(err); };
+            left = left - count;
+        }
+    }
+    return Ok(());
+}
+
+internal trusted async function send_parts_async<T: net.AsyncTransport<E>, E>(write lease: PoolLease<AsyncResponse<T, E>>,
+        read form: Multipart, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    let write current = lease.storage.write_state();
+    if (!current.started || current.payload.len() == 0) { return Err(HttpError.InvalidState); }
+    return await stream_parts_async<T, E>(write current.payload.slice_mut()[0], form, token, deadline);
+}
+
+internal trusted async function stream_parts_async<T: net.AsyncTransport<E>, E>(write response: AsyncResponse<T, E>,
+        read form: Multipart, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    let buffer = arrays.Array<u8>.new();
+    for i of 0..form.parts.len() {
+        let read part = form.parts.slice()[i];
+        if (part.prefix.len() > 0) {
+            let prefix = try await response.write_body(part.prefix.slice()) else (let err) { return Err(err); };
+        }
+        if (part.size == 0) { continue; }
+        let worker = try open_upload<E>(part) else (let err) { return Err(err); };
+        if (buffer.len() == 0) { buffer.resize(65536, 0); }
+        let left = part.size;
+        while (left > 0) {
+            let count = try await read_upload_async<E>(worker, write buffer, left, token, deadline)
+                else (let err) { return Err(err); };
+            let sent = try await response.write_body(buffer.slice()[0..count]) else (let err) { return Err(err); };
+            left = left - count;
+        }
+    }
+    return Ok(());
+}

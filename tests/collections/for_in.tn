@@ -1,0 +1,9 @@
+//@ run-pass
+// `for...in` over a slice yields the indices `0..len`.
+
+function main(): void {
+    let xs = [10, 20, 30];
+    for i in xs {
+        print(i);
+    }
+}

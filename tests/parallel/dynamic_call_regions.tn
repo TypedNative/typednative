@@ -1,0 +1,50 @@
+//@ run-pass
+// Phase 47 rev 77: the effects of the possible targets of a dynamic call, and of a callee's callees,
+// order the nodes of a region through the program storage they touch.
+let g: i32 = 0;
+
+interface Go {
+    @effect_ceiling("none")
+    function go(write self): void;
+}
+
+struct A {
+    n: i32,
+}
+
+A implements Go {
+    function go(write self): void {
+        g = g + 1;
+    }
+}
+
+function run(write s: Go): void {
+    s.go();
+}
+
+function w(): void {
+    g = g + 10;
+}
+
+function via(): void {
+    w();
+}
+
+function main(): void {
+    let a = A(0);
+    let s: Go = a;
+    let d = 0;
+    parallel {
+        run(write s);
+        g = 100;
+    }
+    parallel {
+        via();
+        g = g + 1000;
+    }
+    parallel {
+        s.go();
+        d = 5;
+    }
+    print(g + d);
+}

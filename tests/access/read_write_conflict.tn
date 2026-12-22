@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1101
+// A read that is still live conflicts with a write to the same state.
+
+struct User {
+    name: string,
+}
+
+function f(u: User): void {
+    let read a = u;
+    let write b = u;
+
+    print(a);
+    b.name = "Daniel";
+}

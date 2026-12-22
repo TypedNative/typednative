@@ -1,0 +1,7 @@
+//@ runtime-fail
+import std.math;
+
+function main(): void {
+    let a: u8 = 255;
+    println(math.lcm(a, 2));
+}

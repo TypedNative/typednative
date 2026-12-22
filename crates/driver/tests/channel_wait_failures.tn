@@ -1,0 +1,49 @@
+import std.sync;
+import std.time;
+import core.cancellation as cancel;
+import alloc.string as s;
+import core.mem;
+
+// Built with TN_TEST_OS_FAULTS. Each run fails one stage of the native wait.
+async function failures(read pair: sync.Endpoints<s.String>): void {
+    let token = cancel.CancelToken.new();
+    let limit = time.Deadline.after(time.Duration.from_secs(3));
+    // Even when registration fails, ready transfers must not need a watch.
+    let sent = await pair.sender.send_async(s.string_view("ready").to_string(), token, limit);
+    try sent else { print("ready-send"); return; };
+    let got = await pair.receiver.receive_async(token, limit);
+    let value = try got else { print("ready-receive"); return; };
+    if (!value.as_slice().equals(s.string_view("ready"))) { print("ready-value"); return; }
+    let empty = await pair.receiver.receive_async(token, limit);
+    match (empty) {
+        Err(.WaitUnavailable) => {},
+        _ => { print("receive"); return; },
+    }
+    try pair.sender.try_send(s.string_view("first").to_string()) else { print("fill"); return; };
+    let result = await pair.sender.send_async(s.string_view("pending").to_string(), token, limit);
+    try result else (let error) {
+        if (!(error.kind is .WaitUnavailable)) { print("kind"); return; }
+        let pending = error.into_value();
+        let first = try pair.receiver.try_receive() else { print("drain"); return; };
+        if (!first.as_slice().equals(s.string_view("first"))) { print("FIFO"); return; }
+        try pair.sender.try_send(move pending) else { print("retry"); return; };
+        pair.sender.close();
+        let second = try pair.receiver.try_receive() else { print("lost"); return; };
+        if (!second.as_slice().equals(s.string_view("pending"))) { print("value"); return; }
+        print("ok");
+        return;
+    };
+    print("unexpected send");
+}
+
+function exercise(): void {
+    let pair = sync.channel<s.String>(1);
+    concurrent { spawn failures(pair); }
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|"); print(mem.alloc_count() - a); print("/"); print(mem.free_count() - f);
+}

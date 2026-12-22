@@ -1,0 +1,44 @@
+//@ run-pass
+// Explicit SIMD: lane-wise arithmetic, comparisons producing mask<N>,
+// select, any/all/none, indexing, and reductions.
+
+function main(): void {
+    let a = simd(1.0, 2.0, 3.0, 4.0);
+    let b = simd(10.0, 20.0, 30.0, 40.0);
+
+    let c = a + b;
+    print(c[0]);
+    print(c[1]);
+    print(c[2]);
+    print(c[3]);
+
+    let m = a > b;
+    print(any(m));
+    print(all(m));
+    print(none(m));
+
+    let d = select(a > simd(2.0, 2.0, 2.0, 2.0), a, b);
+    print(d[0]);
+    print(d[1]);
+    print(d[2]);
+    print(d[3]);
+
+    print(reduce_add(a));
+    print(reduce_min(a));
+    print(reduce_max(a));
+
+    // Compile-time shuffle.
+    let r = shuffle(a, [3, 2, 1, 0]);
+    print(r[0]);
+    print(r[1]);
+    print(r[2]);
+    print(r[3]);
+
+    // Bounds-checked load/store.
+    let xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let v = simd_load(xs, 1, 4);
+    simd_store(xs, 0, v * simd(2.0, 2.0, 2.0, 2.0));
+    for i in 0..6 {
+        print(xs[i]);
+    }
+}

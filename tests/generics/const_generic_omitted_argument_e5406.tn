@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E5406
+// A54-06 (phase-54 §2.5 / §4): a const parameter is not structurally inferred, so
+// omitting it while supplying only the type argument is **E5406**.
+
+function pick<T, const N: usize>(read x: T): T {
+    return x;
+}
+
+function main(): void {
+    print(pick(1));
+}

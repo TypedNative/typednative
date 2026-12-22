@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E1101
+import std.net;
+
+import std.context;
+
+import alloc.array;
+
+async function bad(write stream: std.net.TcpStream, write buffer: Slice<u8>): void {
+    let pending = stream.read_async(write buffer);
+    println(buffer[0]);
+    let result = await pending;
+}
+
+function main(): void {}

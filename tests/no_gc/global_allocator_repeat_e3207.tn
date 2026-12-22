@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 32 §5.5: `@global_allocator` is not repeated.
+@global_allocator
+@global_allocator //~ ERROR E3207
+let A: i32 = 0;
+
+function main(): void {
+    print(A);
+}

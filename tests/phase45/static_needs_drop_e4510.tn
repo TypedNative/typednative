@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4510
+// Phase 45 increment 8 (G12): the §7 gate - local `static let` storage must be
+// `ConstEligible` (`!FixedAddress && !NeedsDrop`). (S17: a `string` local static
+// is legal now - `static_string_init.tn` - so the fixture pins the gate with a
+// destructor-carrying type.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): void {
+    static let s = Name("nope");
+    print(s.text);
+}

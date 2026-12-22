@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 §2.9 item 3: a fixed array as a struct field — the field's array
+// literal takes the field type, and both backends read the nested element.
+
+struct Row { cells: [i32; 3] }
+
+function main(): void {
+    let r = Row([1, 2, 3]);
+    print(r.cells[2]);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0303
+// Phase 46 P46.2.u2: a structured-variant construction must give every field, as a
+// struct literal must; `y` is missing.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function main(): void {
+    let s = Shape.Move { x: 1 };
+}

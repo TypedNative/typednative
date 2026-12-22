@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 42 Layer A: `for type F of T.Fields` structural field iteration, for a
+// concrete struct and through a generic parameter.
+
+struct Position {
+    x: i32,
+    y: i64,
+    z: u8,
+}
+
+function describe(): void {
+    print(Position.field_count());
+    for type F of Position.Fields {
+        print(F.type_name());
+        print(F.Size);
+    }
+}
+
+function describe_generic<T>(value: T): void {
+    let v = value;
+    for type F of T.Fields {
+        print(F.type_name());
+    }
+}
+
+function main(): void {
+    describe();
+    describe_generic(Position(1, 2, 3));
+}

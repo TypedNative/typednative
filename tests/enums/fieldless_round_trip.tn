@@ -1,0 +1,34 @@
+//@ run-pass
+// Fieldless enum round-trip: `Color.Red` construction, `match` over
+// fieldless patterns with a binding fallback, and a bare `if let` binding.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function tag(c: Color): i32 {
+    match (c) {
+        .Red() => { return 0; },
+        .Green() => { return 1; },
+        _ => { return 2; },
+    }
+}
+
+function tag_binding(c: Color): i32 {
+    match (c) {
+        .Red() => { return 0; },
+        other => { return tag(other) + 10; },
+    }
+}
+
+function main(): void {
+    print(tag(Color.Red));
+    print(tag(Color.Green));
+    print(tag(Color.Blue));
+    print(tag_binding(Color.Blue));
+    if (let c = Color.Green) {
+        print(tag(c));
+    }
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 45 increment 6: the contract states that were inert until E4509 are
+// decidable now — `take`'s body establishes `ensures g is moved` with a
+// real `move`, which discharges `observe`'s `requires g is moved` at the
+// call site, and both callees' reads are governed by their own contracts.
+
+let g: i32 = 0;
+
+function take(): i32 ensures g is moved {
+    let taken: i32 = move g;
+    return taken;
+}
+
+function observe(): void requires g is moved {
+    print(1);
+}
+
+function main(): void {
+    g = 1;
+    print(take());
+    observe();
+}

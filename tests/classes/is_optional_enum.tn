@@ -1,0 +1,64 @@
+//@ run-pass
+// A03-19 / Phase 03 §5.7 `refine`: an optional tested against its payload type is
+// the present/absent test, narrowed to a class by the held object's identity; an
+// enum tested against its own type is true and against another enum is false.
+
+enum Shape {
+    Circle(i32),
+    Square(i32),
+}
+
+enum Other {
+    A,
+    B,
+}
+
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+class Animal {
+    n: i32,
+}
+
+class Dog extends Animal {
+}
+
+class Cat extends Animal {
+}
+
+function flag(read b: bool): void {
+    if (b) { print(1); } else { print(0); }
+}
+
+function main(): void {
+    let has_dog: Dog? = Dog(1);
+    let no_dog: Dog? = none;
+    flag(has_dog is Dog);
+    flag(no_dog is Dog);
+
+    let dog: Animal = Dog(2);
+    let cat: Animal = Cat(3);
+    let held: Animal? = dog;
+    let other: Animal? = cat;
+    let empty: Animal? = none;
+    flag(held is Dog);
+    flag(held is Cat);
+    flag(other is Cat);
+    flag(held is Animal);
+    flag(empty is Animal);
+    flag(empty is Dog);
+
+    let number: i32? = 5;
+    let nothing: i32? = none;
+    flag(number is i32);
+    flag(nothing is i32);
+
+    let pair: Pair? = Pair(1, 2);
+    flag(pair is Pair);
+
+    let shape = Shape.Circle(1);
+    flag(shape is Shape);
+    flag(shape is Other);
+}

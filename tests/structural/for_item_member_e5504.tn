@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 55 §2.3 item 5: an item handle has `name`, `IsFunction`, `IsType` and
+// `Type`; any other member is E5504.
+build input parts = items_with_attribute(@part);
+
+@part
+struct Alpha { a: i32 }
+
+function main(): void {
+    for item c of parts {
+        println(c.nope); //~ ERROR E5504
+    }
+}

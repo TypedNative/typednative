@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 50 I4 (§5.6, **P50-07-R1/R2**): the **owning** `String` half. A byte
+// buffer whose stored, erased capability allocated it, the four §5.6
+// constructors (the infallible pair aborts on an allocation failure, the `try_*`
+// pair returns `Err`), growth through the byte-preserving route (§5.5:
+// allocate the new extent, preserve the live bytes, release the old block) with
+// the capability that allocated the buffer, the validated view `as_slice`, and
+// the destructor that releases the buffer through the originating capability
+// with the exact layout. The surface is declared through the nominal
+// `StringAccess` interface (a standard-library `extension` receiver call needs
+// extension activation, §2.5/E5004).
+import alloc.string;
+
+function main(): void {
+    let write s = alloc.string.String.new();
+    print(s.len());
+    print(s.is_empty());
+    print(s.capacity());
+    let hello: [u8] = [0x68, 0x69];
+    let v = try alloc.string.StringSlice.from_utf8(hello) else { print(9); return; };
+    s.push_str(v);
+    print(s.len());
+    print(s.as_slice().len());
+    print(s.as_slice().as_bytes()[0]);
+    print(s.as_slice().as_bytes()[1]);
+    s.clear();
+    print(s.is_empty());
+    // The growth step (capacity 0 -> 8 -> 16) preserves the live bytes.
+    let more: [u8] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    let w = try alloc.string.StringSlice.from_utf8(more) else { print(9); return; };
+    match (s.try_push_str(w)) {
+        Ok(n) => { print(n); },
+        Err(e) => { print(8); },
+    }
+    print(s.capacity());
+    print(s.as_slice().as_bytes()[0]);
+    print(s.as_slice().as_bytes()[8]);
+}

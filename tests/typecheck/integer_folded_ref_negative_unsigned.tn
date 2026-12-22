@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0314
+
+// A negative signed const reference folded into `u64` is rejected, not
+// retained as a `u64::MAX`-shaped bit pattern.
+const NEGATIVE: i64 = -1;
+const BAD: u64 = NEGATIVE;
+
+function main(): void {
+    print(`${BAD}`);
+}

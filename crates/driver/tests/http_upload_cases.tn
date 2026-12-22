@@ -1,0 +1,79 @@
+import alloc.array;
+import alloc.string;
+import core.cancellation as cancel;
+import std.context;
+import std.fs;
+import std.path;
+import std.net.http as http;
+import std.time as time;
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    let path = std.path.Path.from_text(args.slice()[1].as_slice());
+    let root = try ctx.filesystem.open_root(path.as_slice()) else { return 1; };
+    let jar = try http.CookieJar.new() else { return 2; };
+    let client = try http.Client.builder(ctx.net).cookie_jar(jar).pool_size(1)
+        .retry(1, time.Duration(1000000)).build() else { return 3; };
+    let token = cancel.CancelToken.new();
+    let stopped = cancel.CancelToken.new();
+    stopped.cancel();
+    {
+        let file = try root.open_read("data.bin") else { return 4; };
+        match (client.put("http://127.0.0.1:PORT/unused").file(move file).send(stopped)) {
+            Err(.Cancelled) => {}, _ => { return 5; },
+        }
+        let late = try root.open_read("data.bin") else { return 6; };
+        match (client.put("http://127.0.0.1:PORT/unused").file(move late).timeout(time.Duration(0)).send(token)) {
+            Err(.TimedOut) => {}, _ => { return 7; },
+        }
+        let bad = http.Multipart.new().text("bad\r\nX-Header", "x");
+        match (client.post("http://127.0.0.1:PORT/unused").multipart(move bad).send(token)) {
+            Err(.InvalidRequest) => {}, _ => { return 8; },
+        }
+        let upload = try root.open_read("data.bin") else { return 9; };
+        let reply = try client.put("http://127.0.0.1:PORT/start").file(move upload).send(token) else { return 10; };
+        if (reply.status() != 204) { return 11; }
+        let attachment = try root.open_read("data.bin") else { return 12; };
+        let form = http.Multipart.new().text("title", "TypedNative")
+            .file("attachment", "a\"b.bin", "application/octet-stream", move attachment)
+            .text("tail", "ok");
+        let result = try client.post("http://127.0.0.1:PORT/save/form").multipart(move form).send(token) else { return 13; };
+        if (result.status() != 204) { return 14; }
+        let other = try client.get("http://127.0.0.1:PORT/other").send(token) else { return 15; };
+        if (other.status() != 204) { return 16; }
+        jar.clear();
+        let empty = try root.open_read("empty.bin") else { return 17; };
+        let done = try client.put("http://127.0.0.1:PORT/save/empty").file(move empty).send(token) else { return 18; };
+        if (done.status() != 204) { return 19; }
+    }
+    {
+        let file = try root.open_read("data.bin") else { return 4; };
+        match (await client.put("http://127.0.0.1:PORT/unused").file(move file).send_async(stopped)) {
+            Err(.Cancelled) => {}, _ => { return 5; },
+        }
+        let late = try root.open_read("data.bin") else { return 6; };
+        match (await client.put("http://127.0.0.1:PORT/unused").file(move late).timeout(time.Duration(0)).send_async(token)) {
+            Err(.TimedOut) => {}, _ => { return 7; },
+        }
+        let bad = http.Multipart.new().text("bad\r\nX-Header", "x");
+        match (await client.post("http://127.0.0.1:PORT/unused").multipart(move bad).send_async(token)) {
+            Err(.InvalidRequest) => {}, _ => { return 8; },
+        }
+        let upload = try root.open_read("data.bin") else { return 9; };
+        let reply = try await client.put("http://127.0.0.1:PORT/start").file(move upload).send_async(token) else { return 10; };
+        if (reply.status() != 204) { return 11; }
+        let attachment = try root.open_read("data.bin") else { return 12; };
+        let form = http.Multipart.new().text("title", "TypedNative")
+            .file("attachment", "a\"b.bin", "application/octet-stream", move attachment)
+            .text("tail", "ok");
+        let result = try await client.post("http://127.0.0.1:PORT/save/form").multipart(move form).send_async(token) else { return 13; };
+        if (result.status() != 204) { return 14; }
+        let other = try await client.get("http://127.0.0.1:PORT/other").send_async(token) else { return 15; };
+        if (other.status() != 204) { return 16; }
+        jar.clear();
+        let empty = try root.open_read("empty.bin") else { return 17; };
+        let done = try await client.put("http://127.0.0.1:PORT/save/empty").file(move empty).send_async(token) else { return 18; };
+        if (done.status() != 204) { return 19; }
+    }
+    return 0;
+}

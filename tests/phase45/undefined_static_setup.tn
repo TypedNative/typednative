@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 45 increment 4: a local `static let` initialized with `undefined` is
+// `Uninitialized` program storage; it is set up before its first read in the
+// body (E4505 is intraprocedural).
+
+function setup(): i32 {
+    static let cached: i32 = undefined;
+    cached = 7;
+    return cached;
+}
+
+function main(): void {
+    print(setup());
+}

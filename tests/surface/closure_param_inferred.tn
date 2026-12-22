@@ -1,0 +1,10 @@
+//@ run-pass
+// Surface review A3: an unannotated closure parameter takes its type from the expected function
+// type of an annotated `let` or of a `return` (call arguments already did).
+function make(): function(i32) -> i32 { return (v) => v + 1; }
+
+function main(): void {
+    let f: function(i32) -> i32 = (v) => v * 2;
+    let g: function(i32, i32) -> i32 = (a, b) => a + b;
+    print(f(4)); print(" "); print(g(1, 2)); print(" "); print(make()(5));
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E4601
+// A46-03 (phase-46 invariant 7): variant selection requires the leading `.`.
+// The legacy bare `Variant(...)` spelling is rejected; `.Variant(...)` works.
+
+enum Slot {
+    Filled(i32),
+    Empty,
+}
+
+function probe(read s: Slot): void {
+    match (s) {
+        Filled(v) => { print(v); },
+        .Empty => { print(0); },
+    }
+}
+
+function main(): void {
+    probe(Slot.Empty);
+}

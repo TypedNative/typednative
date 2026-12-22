@@ -1,0 +1,4 @@
+//@ compile-fail
+//@ compile-flags: --target-feature=+
+//~ ERROR E3302
+function main(): void {}

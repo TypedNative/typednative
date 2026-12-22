@@ -1,0 +1,82 @@
+import std.json as j;
+import std.toml as t;
+import alloc.array as a;
+import alloc.string as s;
+import alloc.collections as c;
+import core.mem;
+
+let calls: i32 = 0;
+function make_name(): s.String {
+    calls = calls + 1;
+    let name: s.String = "local";
+    return name;
+}
+
+struct Code { id: i32 }
+function write_json(read x: Code): j.JsonValue { return j.to_value<i32>(x.id + 1); }
+function read_json(read x: j.JsonValue): Result<Code, j.JsonDecodeIssue> {
+    let v = try j.from_value_detailed<i32>(x) else (let e) { return Err(e); };
+    return Ok(Code(v - 1));
+}
+function write_toml(read x: Code): t.TomlValue { return t.to_value<i32>(x.id + 2); }
+function read_toml(read x: t.TomlValue): Result<Code, t.TomlDecodeIssue> {
+    let v = try t.from_value_detailed<i32>(x) else (let e) { return Err(e); };
+    return Ok(Code(v - 2));
+}
+
+@derive(Json, Toml)
+struct Config {
+    @serde(default_with=make_name, alias="old") name: s.String,
+    @serde(default) rows: a.Array<s.String>,
+    @serde(default) tags: c.Map<s.String, i32>,
+    @serde(json_serialize_with=write_json, json_deserialize_with=read_json,
+        toml_serialize_with=write_toml, toml_deserialize_with=read_toml) code: Code,
+}
+
+@derive(FromJson, ToToml)
+struct Transfer {
+    @serde(deserialize_with=read_json, serialize_with=write_toml) code: Code?,
+}
+
+function exercise(): i32 {
+    let x = try j.decode<Config>("{\"code\":4}") else { return 1; };
+    if (calls != 1 || x.name.len() != 5 || x.rows.len() != 0 || x.tags.len() != 0 || x.code.id != 3) { return 2; }
+    let text = try t.encode<Config>(x) else { return 3; };
+    let y = try t.decode_slice<Config>(text.as_slice()) else { return 4; };
+    if (calls != 1 || y.code.id != 3) { return 5; }
+    let z = try t.decode<Config>("old='abc'\ncode=7\nrows=['ok']") else { return 6; };
+    if (calls != 1 || z.code.id != 5 || z.rows.len() != 1) { return 7; }
+    let wire = try j.encode<Config>(z) else { return 8; };
+    let back = try j.decode_slice<Config>(wire.as_slice()) else { return 9; };
+    if (back.code.id != 5 || calls != 1) { return 10; }
+    match (t.decode<Config>("name=1\ncode=7")) { Err(_) => {}, _ => { return 11; } }
+    if (calls != 1) { return 12; }
+    match (j.decode<Config>("{\"rows\":[\"a\"],\"code\":true}")) {
+        Err(.Conversion(e)) => {
+            if (!e.path.as_slice().equals(s.string_view("code"))) { return 13; }
+            let pos = try e.position else { return 18; };
+            if (pos.line != 1 || pos.column != 22) { return 19; }
+        },
+        _ => { return 14; }
+    }
+    let transfer = try j.decode<Transfer>("{\"code\":4}") else { return 15; };
+    let out = try t.encode<Transfer>(transfer) else { return 16; };
+    if (out.len() == 0 || calls != 2) { return 17; }
+    match (t.decode<Config>("name='ok'\ncode=true")) {
+        Err(.Conversion(e)) => {
+            let pos = try e.position else { return 20; };
+            if (pos.line != 2 || pos.column != 6) { return 21; }
+        },
+        _ => { return 22; }
+    }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

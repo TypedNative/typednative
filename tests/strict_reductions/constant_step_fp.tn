@@ -1,0 +1,23 @@
+//@ run-pass
+//@ compile-flags: -O2
+// These invariant-step FP accumulators are syntactic induction candidates,
+// not controlling integer IVs. Every sequential +1 rounds back to the seed.
+import core.mem;
+
+trusted function main(): void {
+    let n: usize = mem.black_box<usize>(8);
+    let sum32: f32 = mem.black_box<f32>(16777216.0);
+    let i: usize = 0;
+    while (i < n) {
+        sum32 = sum32 + 1.0;
+        i = i + 1;
+    }
+    println(sum32 == 16777216.0);
+    let sum64: f64 = mem.black_box<f64>(9007199254740992.0);
+    i = 0;
+    while (i < n) {
+        sum64 = sum64 + 1.0;
+        i = i + 1;
+    }
+    println(sum64 == 9007199254740992.0);
+}

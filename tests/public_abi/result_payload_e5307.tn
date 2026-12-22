@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 §2.15: only scalar, bool and unit payloads have a wire form so far.
+
+@abi("demo.fallible", major = 1)
+extern(public) function f(read x: i32): Result<i32?, u8> { return Err(1); }
+
+function main(): void { }

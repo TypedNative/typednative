@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 45 rev 16 (A16-09 residue 1): a store into a global declared `undefined` drops
+// nothing, because the storage is `Uninitialized` at the store in `main`. The stored Handle 2
+// is moved to `y` and dropped at the end of main ("2"). Output "92".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = undefined;
+
+function main(): void {
+    g = Handle(2);
+    print(9);
+    let y = move(g);
+}

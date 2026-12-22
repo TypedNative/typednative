@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 12 §5.7: two `read` arguments of one call may name the same place.
+function rr(read a: i32, read b: i32): i32 {
+    return a + b;
+}
+
+function main(): void {
+    let write x: i32 = 21;
+    print(rr(x, x));
+}

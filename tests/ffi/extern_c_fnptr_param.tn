@@ -1,0 +1,10 @@
+//@ run-pass
+//@ check-only: acceptance-only: a bodyless extern(C) import takes a function-pointer parameter; no runtime effect (calling the import needs a native provider, E4904 at link)
+// Phase 49 §2.6: `extern(C) function(i32) -> void` is a distinct 8-byte C
+// function-pointer type. It is a valid direct C value in a callback-parameter
+// position, so the bodyless import validates and both backends emit a
+// function-pointer-typed prototype (the call/value remainder is tracked).
+
+extern(C) function register_cb(read cb: extern(C) function(i32) -> void): void;
+
+function main(): void {}

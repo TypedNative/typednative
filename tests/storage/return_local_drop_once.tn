@@ -1,0 +1,32 @@
+//@ run-pass
+// A16-15: `return <local with a destructor>` runs the destructor exactly once.
+// The move into the return operand clears the flag before its own scope drop,
+// including when older locals end later; the callee must not drop the
+// value it is returning. With a real `free` the old order released a live
+// block.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    trusted function drop(read self): void {
+        print(`d`);
+        print(self.id);
+        print(` `);
+    }
+}
+
+function via_local(): H {
+    let prior: i32 = 1;
+    let h = H(2);
+    return h;
+}
+
+function main(): void {
+    let x = via_local();
+    print(`live `);
+    print(x.id);
+    print(` `);
+}

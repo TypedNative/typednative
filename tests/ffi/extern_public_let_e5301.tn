@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5301
+// A53-05 (phase-53 §2.11): `extern(public)` is a **reserved** form — mutable
+// public globals are not admitted in v1 — so it is a dedicated diagnostic
+// (**E5301**) whose message says how to expose the state instead, not a generic
+// "unknown ABI" (that is `tests/ffi/extern_abi_unknown.tn`'s case).
+
+extern(public) let counter: i32 = 0;
+
+function main(): void { }

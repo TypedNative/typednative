@@ -1,0 +1,11 @@
+// RC-23 (crate-review mir P2, CR-mir-08): a value-producing `if` was
+// unrepresentable in MIR and both lowering paths silently dropped it (the same
+// defect as CR-hir-01, where the probe recorded `prints:0`). Recorded corrigido
+// (the branches assign the value to a temp and return it as the block tail).
+// While the gap was OPEN the value was dropped, so the output was 0; after the
+// fix it is 1.
+function main(): void {
+    let c = true;
+    let x = if (c) { 1 } else { 2 };
+    print(x);
+}

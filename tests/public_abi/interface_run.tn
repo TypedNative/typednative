@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 53 section 2.18 (I3a): a class-backed interface is returned by ownership as
+// the pair `{ context*, vtable* }`. The object is pinned until slot 0 of the vtable
+// (the drop thunk) runs; the other slots are boundary thunks of the methods in
+// declaration order. The C host in crates/driver/tests/public_abi.rs calls them.
+
+interface Counter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function bump(write self, read by: i32): i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function peek(read self): i32;
+}
+
+class Ctr implements Counter {
+    n: i32,
+    function bump(write self, read by: i32): i32 {
+        self.n = self.n + by;
+        return self.n;
+    }
+    function peek(read self): i32 { return self.n; }
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function make(read start: i32): Counter { return Ctr(start); }
+
+function main(): void {
+    let c: Counter = make(7);
+    print(c.bump(3));
+    print("\n");
+    print(c.peek());
+    print("\n");
+}

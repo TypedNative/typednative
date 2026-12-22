@@ -1,0 +1,19 @@
+//@ run-pass
+// Rev82: CPU work records values; output runs after the join, preserving the oracle.
+//@ compile-flags: --explain-parallel
+//@ check-only: the `--explain-parallel` lines are asserted by the UI test; a sidecar would also capture the explanation
+//@ expect-stdout: edges: 1
+//@ expect-stdout: write items
+//@ expect-stdout: read items
+//@ expect-stdout: depends: N0
+// A47-13: a direct indexed write then read of one base names the place and
+// orders the two nodes (the write/read pair).
+function main(): void {
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    let observed = 0;
+    parallel {
+        items[0] = 4;
+        observed = items[0];
+    }
+    print(observed);
+}

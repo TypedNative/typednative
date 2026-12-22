@@ -1,0 +1,89 @@
+// Concatenated into std.net after the DNS and shared async helper fragments.
+@effect_ceiling("none")
+extern(native) function tn_net_async_resolve_task(read name: usize, read len: i64, read port: i64, read deadline_ns: i64, read token: i64): usize;
+
+// The factory copies input bytes synchronously. No caller address is retained by
+// a native job; the canonical async frame keeps the source alive until that copy.
+@trusted_access
+trusted async function dns_resolve_async_with(name: string, port: u16, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+    return await dns_resolve_async_bytes(net_text.string_view(name).as_bytes(), port, deadline, token);
+}
+
+trusted async function dns_resolve_async_bytes(read name: Slice<u8>, port: u16, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+    if (name.len() == 0) { return Err(NetError.InvalidInput); }
+    let len = try try_cast<i64>(name.len()) else { return Err(NetError.InvalidInput); };
+    let task = native_async_result(tn_net_async_resolve_task(address_of(name[0]), len, port, deadline.nanos, token));
+    let outcome = await task;
+    if (outcome.value < 0) { return Err(async_error(outcome.value, outcome.code)); }
+    return dns_explicit_result(outcome.value);
+}
+
+internal trusted async function resolve_http_name_async(read authority: NetAuthority, read name: net_text.StringSlice,
+        port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+    let allowed = try check_resolve(authority.policy) else (let e) { return Err(e); };
+    return await dns_resolve_async_bytes(name.as_bytes(), port, deadline, token.handle);
+}
+
+export extension NetAuthorityAsyncResolveMethods for NetAuthority {
+    trusted async function resolve_async(read self, name: string, port: u16): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return await dns_resolve_async_with(name, port, time.Deadline.never(), 0);
+    }
+
+    trusted async function resolve_async_until(read self, name: string, port: u16, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return await dns_resolve_async_with(name, port, deadline, 0);
+    }
+
+    trusted async function resolve_async_cancellable(read self, name: string, port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return await dns_resolve_async_with(name, port, deadline, token.handle);
+    }
+}
+
+// Native leaf construction is inert; only polling admits a DNS job.
+@effect_ceiling("none")
+extern(native) function tn_net_async_resolve_dns_task(read name: usize, read len: i64, read port: i64, read deadline_ns: i64, read token: i64): usize;
+
+@trusted_access
+trusted async function dns_resolve_dns_async_with(name: string, port: u16, deadline: time.Deadline, token: i64): Result<array.Array<SocketAddr>, NetError> {
+    let words = Ptr<usize>.from_address(address_of(name));
+    let len = try try_cast<i64>(words.raw_offset(1).raw_read()) else { return Err(NetError.InvalidInput); };
+    let task = native_async_result(tn_net_async_resolve_dns_task(words.raw_read(), len, port, deadline.nanos, token));
+    let outcome = await task;
+    if (outcome.value < 0) { return Err(async_error(outcome.value, outcome.code)); }
+    // Reuse the synchronous conversion's sole-owner guard and address decoder.
+    let guard = DnsResultGuard(outcome.value);
+    let count = tn_net_resolve_len(guard.handle);
+    if (count < 0) { return Err(net_error(count)); }
+    let result = array.Array<SocketAddr>.new();
+    let bytes = array.Array<u8>.new();
+    let write byte: usize = 0;
+    while (byte < 24) { bytes.push(0); byte = byte + 1; }
+    let write index: i64 = 0;
+    while (index < count) {
+        let view = bytes.slice();
+        let family = tn_net_resolve_addr(guard.handle, index, address_of(view[0]));
+        if (family < 0) { return Err(net_error(family)); }
+        result.push(decode_addr(family, bytes));
+        index = index + 1;
+    }
+    return Ok(result);
+}
+
+export extension NetAuthorityDnsAsyncResolveMethods for NetAuthority {
+    trusted async function resolve_dns_async(read self, name: string, port: u16): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return await dns_resolve_dns_async_with(name, port, time.Deadline.never(), 0);
+    }
+
+    trusted async function resolve_dns_async_until(read self, name: string, port: u16, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return await dns_resolve_dns_async_with(name, port, deadline, 0);
+    }
+
+    trusted async function resolve_dns_async_cancellable(read self, name: string, port: u16, read token: cancel.CancelToken, deadline: time.Deadline): Result<array.Array<SocketAddr>, NetError> {
+        let allowed = try check_resolve(self.policy) else (let e) { return Err(e); };
+        return await dns_resolve_dns_async_with(name, port, deadline, token.handle);
+    }
+}

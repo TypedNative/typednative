@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4701
+// Phase 51 rev 20 section 2.10 item 5: the environment operations call runtime functions that
+// have no source body, so they carry the opaque I/O effect of Phase 47 and may not appear in a
+// `parallel` body.
+import std.context;
+import std.env;
+
+function main(ctx: std.context.ProcessContext): void {
+    let environment = ctx.environment;
+    parallel for i in 0..4 {
+        let a = environment.args();
+    }
+}

@@ -1,0 +1,19 @@
+// A10-02 probe (defect outcome: accepts). The handle `r` is defined in the entry block and
+// used by a statement in the join block; its last use is the `return r;` terminator, after
+// the write `s.x = 5`. The terminator must count as the last use, so the write is E1001.
+struct P { x: i32 }
+
+function f(c: bool): P {
+    let s = P(1);
+    let read r = s;
+    if (c) {
+        print(0);
+    }
+    print(r.x);
+    s.x = 5;
+    return r;
+}
+
+function main(): void {
+    print(f(true).x);
+}

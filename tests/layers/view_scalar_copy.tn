@@ -1,0 +1,37 @@
+//@ run-pass
+// C1 (Phase 41 §4.1): `Array.get` on a scalar yields `read T?`, a plain copy
+// (`Copyable` and pointer-free). It aliases nothing, so composing it into an
+// owning aggregate is legal. Before the fix the checker used the broad
+// "declared view" predicate and `return S { x, .. }` was a false E2510.
+import alloc.array;
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d\n");
+    }
+}
+
+struct S { x: i32?, h: H }
+
+function make(acc: alloc.array.ArrayAccess<i32>): S {
+    let x = acc.get(0);
+    return S { x: x, h: H(1) };
+}
+
+function main(): void {
+    let a = alloc.array.Array<i32>.new();
+    a.push(7);
+    let acc: alloc.array.ArrayAccess<i32> = a;
+    let s = make(acc);
+    match (s.x) {
+        some(v) => {
+            println(v);
+        }
+        none => {
+            println(-1);
+        }
+    }
+}

@@ -1,0 +1,16 @@
+// Mark is recursive (no worklist): a 1000000-node list overflows the stack in a collection; the built executable overflows the stack (tn run reports E0703, exit 127); it should print 1000000.
+class Node {
+    v: i32,
+    next: Node?,
+}
+
+function main(): i32 {
+    let head: Node? = none;
+    let i = 0;
+    while (i < 1000000) {
+        head = Node(i, head);
+        i = i + 1;
+    }
+    print(i);
+    return 0;
+}

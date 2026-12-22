@@ -1,0 +1,69 @@
+name: Linux math
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/math-linux.yml"
+      - "crates/resolve/src/std_math*.tn"
+      - "crates/resolve/src/stdlib/math.rs"
+      - "crates/resolve/src/stdlib.rs"
+      - "crates/runtime-c/src/std_math.c"
+      - "crates/runtime-c/src/lib.rs"
+      - "crates/codegen-llvm/src/**"
+      - "crates/ty/src/check/**"
+      - "crates/link/src/lib.rs"
+      - "tests/layers/math_*"
+      - "tests/vectors/**"
+      - "scripts/linux_matrix.py"
+      - "scripts/math_linux/**"
+      - "scripts/test_math_linux.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: math-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  math:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TN_TEST_TN: ${{ github.workspace }}/target/release/tn
+      TN_RUNTIME_CACHE_DIR: ${{ github.workspace }}/target/tn_incr-rt
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the compiler once
+        run: |
+          clang --version
+          cargo build --locked --release -p driver --bin tn
+      - name: Require native x86-64 FMA capability
+        run: |
+          test "$(uname -m)" = x86_64
+          grep -qw fma /proc/cpuinfo
+          lscpu | grep 'Model name'
+          getconf GNU_LIBC_VERSION
+          clang -O2 -mfma scripts/math_linux/fma_native.c -o "$RUNNER_TEMP/fma-native" -lm
+          "$RUNNER_TEMP/fma-native"
+      - name: Check scalar outputs and arithmetic traps
+        run: |
+          python3 scripts/test_math_linux.py --suite scalars --out "$RUNNER_TEMP/scalars"
+          for mode in O0-gc O0-no-gc O2-gc O2-no-gc; do
+            test -x "$RUNNER_TEMP/scalars/math_fma-$mode"
+          done
+          sh "$RUNNER_TEMP/scalars/run.sh"
+          {
+            echo "FMA on $(uname -m) with $(getconf GNU_LIBC_VERSION)"
+            echo "Native FMA probe and math_fma passed O0/O2 with GC and no-GC."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Check vectors, matrices, rotations and cameras
+        run: |
+          python3 scripts/test_math_linux.py --suite vectors --out "$RUNNER_TEMP/vectors"
+          sh "$RUNNER_TEMP/vectors/run.sh"
+      - name: Check expected compiler diagnostics in all four modes
+        run: python3 scripts/test_math_linux.py --suite diagnostics --out "$RUNNER_TEMP/diagnostics"

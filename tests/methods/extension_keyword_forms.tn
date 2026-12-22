@@ -1,0 +1,38 @@
+//@ run-pass
+// S02 (2026-10-24): the extension block keyword is `extension`. The anonymous,
+// generic and named forms all use it, and the same block works on both backends.
+// The inheritance clause `extends` is a different construct and is unchanged.
+struct Box<T> {
+    value: T,
+}
+
+struct Counter {
+    id: i32,
+}
+
+extension Counter {
+    function next(read self): i32 {
+        return self.id + 1;
+    }
+}
+
+extension<T> Box<T> {
+    function get(read self): T {
+        return self.value;
+    }
+}
+
+extension CounterMath for Counter {
+    function doubled(read self): i32 {
+        return self.id * 2;
+    }
+}
+
+function main(): void {
+    let c = Counter(20);
+    print(c.next());
+    print(":");
+    print(Box(7).get());
+    print(":");
+    print(CounterMath.doubled(c));
+}

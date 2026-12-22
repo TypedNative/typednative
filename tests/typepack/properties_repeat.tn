@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3604
+@fixed_address@fixed_address
+struct A { v: i32 }
+
+function main(): void {}

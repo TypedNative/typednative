@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 30 rev 6 (A30-08, D2/RC-11): the exact lane limits are accepted —
+// `vec<f32,64>`, `vec3` (any N), `mat<f32,4,4>` (16 lanes) and `mat<f64,8,8>`
+// (64 lanes, 512 B). Both backends agree on `size_of`/`align_of`.
+
+function main(): void {
+    print(size_of<vec<f32, 64>>());
+    print(size_of<vec3>());
+    print(size_of<mat<f32, 4, 4>>());
+    print(size_of<mat<f64, 8, 8>>());
+    print(align_of<mat<f64, 8, 8>>());
+}

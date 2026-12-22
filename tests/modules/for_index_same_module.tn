@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 rev 15 (S20): `Row` and `RowLen` are both declared by
+// `for_index_owner`, so importing that module activates the `for...in` hook with
+// no separate pack import.
+import for_index_owner;
+import for_index_owner.Row;
+
+function main(): void {
+    let r = Row(3);
+    for i in r {
+        print(i);
+    }
+}

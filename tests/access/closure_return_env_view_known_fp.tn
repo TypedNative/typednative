@@ -1,0 +1,14 @@
+//@ compile-fail
+// KNOWN FALSE POSITIVE (Phase 54 rev 9, condition 7 (d)), fail-closed. The closure returns a view it loaded from its
+// environment; its roots are unknown, so the return is refused although the caller uses the view inside `main`. When
+// the closure body's returned roots are precise, this fixture flips to `//@ run-pass` with a `.expected` sidecar.
+//~ ERROR E5410
+function main(): void {
+    let write base: Slice<i32> = [4, 5, 6, 7];
+    let read v = base[0..4];
+    let g = () => {
+        return v;
+    };
+    let r = g();
+    print(r[0]);
+}

@@ -1,0 +1,48 @@
+// `query_position_velocity_player`: the reference's three-component bench,
+// REPEATS times, iterating the smallest storage (players).
+import ecs;
+
+import std.time;
+
+// Allocation counters (Phase 18 section 14): the build links the counting runtime only because
+// this file names them.
+import core.mem;
+
+// `pvp_sum(write w)` reads the same world every iteration, so the optimizer computes it once
+// and sums the result 50 times. Handing the world's address to the opaque `tn_black_box`
+// before each call (what `core.mem.black_box` does for a value) says the world may have
+// changed, so each iteration does its work.
+
+trusted function opaque(write w: ecs.World): void {
+    mem.black_box(address_of(w));
+}
+
+const ENTITIES: usize = 100000;
+
+const REPEATS: usize = 50;
+
+function main(): void {
+    let t0 = time.Instant.now();
+    let w = ecs.build_world(ENTITIES);
+    let t1 = time.Instant.now();
+    let c1 = mem.alloc_count();
+    let sum = 0.0;
+    let r = 0;
+    while (r < REPEATS) {
+        opaque(write w);
+        sum = sum + ecs.pvp_sum(write w);
+        r = r + 1;
+    }
+    let t2 = time.Instant.now();
+    let c2 = mem.alloc_count();
+    print("query_position_velocity_player hits=");
+    print(ecs.count_players(w) * REPEATS);
+    print(" sum=");
+    println(sum);
+    print("time setup_us=");
+    print(t1.since(t0).as_micros());
+    print(" work_us=");
+    print(t2.since(t1).as_micros());
+    print(" allocs=");
+    println(c2 - c1);
+}

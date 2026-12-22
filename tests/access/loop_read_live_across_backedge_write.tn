@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E1001
+// A11-04 (true positive, loop): `r` is read on the next iteration, after the write, so it is
+// live at the write across the back edge and the write is a mutation through a live `read`.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    let i = 0;
+    while (i < 2) {
+        if (i == 1) {
+            print(r.x);
+        }
+        s.x = 5;
+        i = i + 1;
+    }
+}

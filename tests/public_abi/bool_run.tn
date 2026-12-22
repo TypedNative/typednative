@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 53 §2.15: `bool` crosses the boundary as one byte; the exported thunk
+// validates it (the IR test in crates/driver/tests/public_abi.rs) and the body
+// keeps the internal representation, so an internal call is unaffected.
+
+@abi("demo.logic", major = 1)
+extern(public) function both(read a: bool, read b: bool): bool {
+    return a && b;
+}
+
+function main(): void {
+    print(both(true, true));
+    print("\n");
+    print(both(true, false));
+}

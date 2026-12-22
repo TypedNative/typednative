@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 55 §2.3 item 2: `caps.count` counts this module's declarations plus the
+// exported ones of the same package - not a private declaration (C27: not a
+// private function) of another module.
+import lib.Exported;
+
+build input caps = items_with_attribute(@component);
+
+@component
+struct Local {
+    c: i32,
+}
+
+function main(): void {
+    print(Exported(1).a);
+    println(caps.count);
+}

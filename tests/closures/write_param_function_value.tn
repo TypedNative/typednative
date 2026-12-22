@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 47 increment F.2 (function type half): a function *type* carries its
+// parameters access, so a by-reference parameter is passed as a place through a
+// function *value* — the shape `Shared<T, Policy>::write((write value) => …)` needs.
+// A function value has no declaration to consult, so the access has to be part of
+// its type: `function(write T) -> R` and `function(read T) -> R` are distinct, and
+// an unqualified parameter is `read`. The closure parameter may be annotated or
+// inferred from the expected function type (the second call below), which is the
+// spelling the shared-memory surface uses.
+function apply(f: function(write i32) -> void, write v: i32): void {
+    f(v);
+}
+
+function twice(f: function(write i32) -> void, write v: i32): void {
+    f(v);
+    f(v);
+}
+
+function main(): void {
+    let write n: i32 = 1;
+    apply((write x) => { x += 1; }, n);
+    print(n);
+    twice((write x: i32) => { x += 10; }, n);
+    print(n);
+}

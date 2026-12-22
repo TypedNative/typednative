@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 52 52B §50–§51: the nominal → representation direction. §51 makes it explicit and
+// infallible — the representation *is* the value — and its spelling is the `underlying()`
+// the language already uses for the same ABI-equal retag on a `distinct` type, which §51
+// lists among its candidates (`status.repr()`/`status.underlying()`). §50 is the reason it
+// must be explicit at all: a matching numeric representation does not make the enum
+// interchangeable with its representation, so the direction is written out — while
+// `try_cast` remains the *checked* opposite direction.
+@repr(u8)
+enum Status { Idle, Pending, Failed }
+
+@repr(i32)
+enum Code { Fine, Broken }
+
+function main(): void {
+    print(Status.Idle.underlying());
+    print(Status.Failed.underlying());
+    print(Code.Fine.underlying());
+    print(Code.Broken.underlying());
+
+    // and the checked direction's result reads back through it
+    let raw: u8 = 1;
+    match (try_cast<Status>(raw)) {
+        some(s) => { print(s.underlying() + 10); },
+        none => { print(0); },
+    }
+}

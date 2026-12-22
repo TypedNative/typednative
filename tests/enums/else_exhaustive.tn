@@ -1,0 +1,25 @@
+//@ run-pass
+// G07 rev 8: a trailing `else` after every variant is already covered is
+// permitted (invariant 1: an unreachable `else` arm is permitted) and is not
+// reported as E4602. It is the lowering fallback and is never selected.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function name(read c: Color): i32 {
+    match (c) {
+        .Red() => { return 1; },
+        .Green() => { return 2; },
+        .Blue() => { return 3; },
+        else => { return 0; },
+    }
+}
+
+function main(): void {
+    print(name(Color.Red));
+    print(name(Color.Green));
+    print(name(Color.Blue));
+}

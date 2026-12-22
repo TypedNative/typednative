@@ -1,0 +1,11 @@
+//@ run-pass
+// D2/A49-13 (P49.3.4.9 rev 15): a narrow `extern(native)` function-pointer type
+// is accepted in an ordinary position (an ordinary function parameter) and the
+// program executes.
+function takes(read cb: extern(native) function(i32) -> i32): i32 {
+    return 7;
+}
+
+function main(): void {
+    print(takes(undefined));
+}

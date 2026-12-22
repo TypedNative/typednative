@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 54 §2.7 item 2 / rev 5: a `Copyable` element is unaffected by the
+// element-move rejection, and a whole-array read/move still works.
+
+function f(a: [i32; 2]): i32 {
+    let s = a[0];
+    return s + a[1];
+}
+
+function main(): void {
+    print(f([1, 2]));
+}

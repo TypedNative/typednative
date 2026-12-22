@@ -1,0 +1,9 @@
+//@ compile-fail
+// BLK-3 slice 3 (Phase 01 rev 22): only `self` takes a field path after its access.
+struct Vel {
+    x: i32,
+}
+
+function f(write p.x: Vel): void {} //~ ERROR E0002
+
+function main(): void {}

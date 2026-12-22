@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 17 rev 4 (A47-07): a `Copy` local that is never assigned after its
+// initialization keeps by-value capture; the read-only closure prints its value.
+
+function main(): void {
+    let k: i32 = 7;
+    let h = () => {
+        print(k);
+    };
+    h();
+}

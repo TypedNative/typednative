@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 55 §2.2: the two item-level forms coexist. `for type` is a syntactic
+// repetition (expanded before resolution) and `when` is decided from the written
+// declarations, so one crate can use both.
+when (usize.Size == 8) {
+    function word_bits(): i32 {
+        return 64;
+    }
+} else {
+    function word_bits(): i32 {
+        return 32;
+    }
+}
+
+for type T of [i32] {
+    function one(): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    println(word_bits());
+    println(one());
+}

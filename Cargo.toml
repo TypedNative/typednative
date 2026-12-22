@@ -1,0 +1,67 @@
+[workspace]
+resolver = "2"
+exclude = ["tools"]
+members = [
+    "crates/span",
+    "crates/symbol",
+    "crates/target-facts",
+    "crates/diag",
+    "crates/lexer",
+    "crates/ast",
+    "crates/parser",
+    "crates/pretty",
+    "crates/resolve",
+    "crates/ty",
+    "crates/hir",
+    "crates/mir",
+    "crates/analyses",
+    "crates/analysis",
+    "crates/codegen-c",
+    "crates/codegen-llvm",
+    "crates/runtime-c",
+    "crates/pkg",
+    "crates/build",
+    "crates/link",
+    "crates/ffi-c",
+    "crates/ffi-gen",
+    "crates/driver",
+    "crates/test-support",
+]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+span = { path = "crates/span" }
+symbol = { path = "crates/symbol" }
+target-facts = { path = "crates/target-facts" }
+diag = { path = "crates/diag" }
+lexer = { path = "crates/lexer" }
+ast = { path = "crates/ast" }
+parser = { path = "crates/parser" }
+pretty = { path = "crates/pretty" }
+resolve = { path = "crates/resolve" }
+ty = { path = "crates/ty" }
+hir = { path = "crates/hir" }
+mir = { path = "crates/mir" }
+analyses = { path = "crates/analyses" }
+analysis = { path = "crates/analysis" }
+codegen-c = { path = "crates/codegen-c" }
+codegen-llvm = { path = "crates/codegen-llvm" }
+runtime-c = { path = "crates/runtime-c" }
+pkg = { path = "crates/pkg" }
+build = { path = "crates/build" }
+link = { path = "crates/link" }
+ffi-c = { path = "crates/ffi-c" }
+ffi-gen = { path = "crates/ffi-gen" }
+test-support = { path = "crates/test-support" }
+
+[profile.release]
+opt-level = 3
+
+[profile.dev]
+# Line tables keep panic and backtrace locations; full variable debuginfo cost
+# ~30% of build time and ~40% of target size and no test uses a debugger.
+debug = "line-tables-only"

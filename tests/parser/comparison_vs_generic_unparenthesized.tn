@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0202
+// CR-parser-01: without parentheses `a < limit, b > (4)` is a generic call whose
+// receiver `a` is not a type; the error carries a note pointing at the comparison.
+function check(x: bool, y: bool): i32 { return 1; }
+function main(): i32 {
+    let a = 1;
+    let b = 5;
+    let limit = 3;
+    print(check(a < limit, b > (4)));
+    return 0;
+}

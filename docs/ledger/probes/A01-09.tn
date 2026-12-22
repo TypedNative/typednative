@@ -1,0 +1,7 @@
+// A01-09 (impl-defect, media): `move 5` is accepted (moving a non-place).
+// Defect outcome: `accepts`.
+function main(): i32 {
+    let x = move 5;
+    print(x);
+    return 0;
+}

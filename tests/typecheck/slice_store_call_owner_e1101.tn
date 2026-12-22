@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 54 rev 17 (54-B1): the owner may come from a call; replacing the whole
+// aggregate still drops the `[i64]` block the field view reads.
+struct H { xs: [i64] }
+
+function make(n: i64): H { return H { xs: [n, n + 1] }; }
+
+function main(): void {
+    let h = make(1);
+    let v: Slice<i64> = h.xs;
+    h = make(9);
+    println(v[0]);
+}

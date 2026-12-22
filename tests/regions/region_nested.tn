@@ -1,0 +1,15 @@
+//@ run-pass
+// A21-06: nested regions are dropped inner-to-outer (phase-21 §6.5); the outer
+// arena stays valid after the inner one is freed.
+
+function main(): void {
+    region {
+        let outer = `o${"1"}`;
+        region {
+            let inner = `i${"1"}`;
+            print(inner);
+        }
+        print(outer);
+    }
+    print("done");
+}

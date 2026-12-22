@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 47 increment D.3: an element store is the disjoint primary path only when
+// its index belongs to the iteration; a constant index makes two iterations write
+// the same element, so it is E4701 like any other carried write.
+//~ ERROR E4701
+function main(): void {
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    let __owner_out: [i32] = [0, 0, 0]; let write out: Slice<i32> = __owner_out;
+    parallel for item of items {
+        out[0] = item;
+    }
+}
+

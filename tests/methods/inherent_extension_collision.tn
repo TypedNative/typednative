@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4805
+// A48-02: an inherent class method and a homogeneous active extension are
+// distinct candidates in the same tier (P48.5.3.e / P48.5.1.6); they do not
+// outrank each other, so the call is ambiguous. Before the fix the inherent
+// method won silently (the registration's `insert`/`or_insert` race).
+class C {
+    x: i32,
+    function foo(read self): i32 { return self.x + 1; }
+}
+
+extension C {
+    function foo(read self): i32 { return self.x + 100; }
+}
+
+function main(): void {
+    let c = C(10);
+    print(c.foo());
+}

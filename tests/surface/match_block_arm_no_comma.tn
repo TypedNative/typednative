@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 04 rev: the comma after a match arm whose body is a block is optional.
+function name(x: i32): string {
+    match (x) {
+        0 => { return "zero"; }
+        1 => { return "one"; }
+        _ => { return "many"; }
+    }
+}
+
+function main(): void {
+    print(name(0)); print(name(1)); print(name(7));
+}

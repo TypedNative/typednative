@@ -1,0 +1,11 @@
+// `length(f())` evaluates the operand call twice: f's side effect prints twice (expected once).
+function f(): vec3 {
+    print(7);
+    return vec3(3.0, 4.0, 0.0);
+}
+
+function main(): i32 {
+    let r = length(f());
+    print(r);
+    return 0;
+}

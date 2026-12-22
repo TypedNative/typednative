@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 is part of the deferred `Copyable` view model (G12-G14):
+// with the move-only view of 54-B1, aliasing the write view is a move/alias conflict
+// (E1103). The fixture pins that conservative rule.
+function f(write buffer: Slice<u8>, write other: Slice<u8>): void {
+    let write c = buffer; //~ ERROR E1103
+    c = other;
+    buffer[0] = 1;
+    c[0] = 2;
+    print(c[0]);
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    let __owner_y: [u8] = [3, 4]; let write y: Slice<u8> = __owner_y;
+    f(x, y);
+}

@@ -1,0 +1,221 @@
+//@ run-pass
+// Phase 50 §6.3.3 (the built-in codec pair): `Utf8Decoder` turns the `Bytes` domain
+// into `Utf8Text`, validating incrementally across window refills — a multi-byte
+// character split over reads is accepted, a malformed sequence is `InvalidInput`,
+// and an unterminated final sequence is `IncompleteInput`. `Utf8Encoder` is the
+// byte-identical counterpart. The lookahead codec additionally proves the window
+// *shift*: it consumes one byte per step but needs two in view, so the unread byte
+// has to be carried into the next window.
+import core.encoding;
+import core.io;
+import alloc.encoding.Utf8Decoder;
+import alloc.encoding.Utf8Encoder;
+import core.encoding.Bytes;
+import core.encoding.Utf8Text;
+
+// One byte per call.
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<encoding.DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, encoding.DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, encoding.DecodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+// Consumes one byte per step but needs two in view, so the unread byte must be
+// shifted into the next window.
+struct Lag {
+    pad: usize,
+}
+
+Lag implements encoding.DecodeCodec<encoding.DecodeError, encoding.Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<encoding.DecodeStep, encoding.DecodeError> {
+        if (input.len() == 0) {
+            if (final) {
+                return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.Finished));
+            }
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedOutput));
+        }
+        if (input.len() < 2 && !final) {
+            return Ok(encoding.DecodeStep(0, 0, encoding.DecodeStatus.NeedInput));
+        }
+        output[0] = input[0];
+        return Ok(encoding.DecodeStep(1, 1, encoding.DecodeStatus.Continue));
+    }
+}
+
+// The encoder's sink is moved into the wrapper, so it is observed through globals.
+let enc_total: usize = 0;
+let enc_last: u8 = 0;
+
+struct Sink {
+    pad: usize,
+}
+
+Sink implements io.Writer<encoding.EncodeError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, encoding.EncodeError> {
+        let write n = 0;
+        while (n < data.len()) {
+            enc_total = enc_total + 1;
+            enc_last = data[n];
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, encoding.EncodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.write_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+function status_code(read status: encoding.DecodeStatus): i32 {
+    match (status) {
+        .Finished => {
+            return 1;
+        },
+        .Continue => {
+            return 2;
+        },
+        .NeedInput => {
+            return 3;
+        },
+        .NeedOutput => {
+            return 4;
+        },
+    }
+}
+
+function error_code(read e: encoding.DecodeError): i32 {
+    match (e) {
+        .InvalidInput => {
+            return 2;
+        },
+        .IncompleteInput => {
+            return 3;
+        },
+        .OutputTooSmall => {
+            return 4;
+        },
+        .Unsupported => {
+            return 5;
+        },
+    }
+}
+
+// Decode `data` through a one-byte reader and a `cap`-byte window, printing the
+// step's progress and its first `show` output bytes; a codec failure prints its
+// own code instead.
+function run_decode<C: encoding.DecodeCodec<encoding.DecodeError, D>, D>(read data: Slice<u8>, read codec: C, cap: usize, show: usize): void {
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+    match (alloc.encoding.Decoder<Drip, C, encoding.DecodeError, D>.new(Drip(data, 0), codec, cap)) {
+        Ok(d) => {
+            let write dec = d;
+            match (dec.decode(out)) {
+                Ok(step) => {
+                    print(step.consumed);
+                    print(step.produced);
+                    let write i = 0;
+                    while (i < show) {
+                        print(out[i]);
+                        i = i + 1;
+                    }
+                    print(status_code(step.status));
+                },
+                Err(e) => {
+                    print(error_code(e));
+                },
+            }
+        },
+        Err(e) => {
+            print(99);
+        },
+    }
+}
+
+function main(): void {
+    // A two-byte and a four-byte character, split over one-byte reads.
+    let __owner_text: [u8] = [195, 169, 240, 159, 152, 128]; let text: Slice<u8> = __owner_text;
+    run_decode<Utf8Decoder, Utf8Text>(text, Utf8Decoder(0), 5, 1);
+    let __owner_bad: [u8] = [195, 40]; let bad: Slice<u8> = __owner_bad;
+    run_decode<Utf8Decoder, Utf8Text>(bad, Utf8Decoder(0), 5, 0);
+    let __owner_cut: [u8] = [195]; let cut: Slice<u8> = __owner_cut;
+    run_decode<Utf8Decoder, Utf8Text>(cut, Utf8Decoder(0), 5, 0);
+    // Three bytes through a three-byte window, one at a time.
+    let __owner_lagged: [u8] = [7, 8, 9]; let lagged: Slice<u8> = __owner_lagged;
+    run_decode<Lag, Bytes>(lagged, Lag(0), 3, 3);
+
+    // The encoder is the byte-identical counterpart over the same contract.
+    let __owner_payload: [u8] = [7, 8, 9]; let payload: Slice<u8> = __owner_payload;
+    match (alloc.encoding.Encoder<Sink, Utf8Encoder, encoding.EncodeError, encoding.Utf8Text>.new(Sink(0), Utf8Encoder(0), 2)) {
+        Ok(e2) => {
+            let write enc = e2;
+            match (enc.encode(payload, false)) {
+                Ok(step) => {
+                    print(step.consumed);
+                },
+                Err(e) => {
+                    print(8);
+                },
+            }
+            match (enc.finish()) {
+                Ok(fin) => {
+                    print(fin.produced);
+                },
+                Err(e) => {
+                    print(7);
+                },
+            }
+        },
+        Err(e) => {
+            print(98);
+        },
+    }
+    print(enc_total);
+    print(enc_last);
+}

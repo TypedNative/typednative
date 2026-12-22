@@ -1,0 +1,8 @@
+//@ run-pass
+//@ check-only: a bodyless import needs the library at link time (--link); the call path is covered by the loader test
+// Phase 53 section 2.28: a declaration-only public function is an import; it needs no body and no owned family.
+
+@abi("demo.math", major = 1)
+extern(public) function f(read x: i32): i32;
+
+function main(): void { print(f(1)); }

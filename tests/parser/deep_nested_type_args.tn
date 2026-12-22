@@ -1,0 +1,11 @@
+//@ run-pass
+// A type-argument list nested deeper than the old 64-token receiver window
+// (about 30 levels of `Box<...>`) used to fail to parse in expression position
+// (`E0002`), while the same nesting in a type annotation was fine.
+struct Box<T> { v: T }
+
+function main(): void {
+    print(size_of<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<i32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>());
+    let x: Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<i32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = undefined;
+    print(1);
+}

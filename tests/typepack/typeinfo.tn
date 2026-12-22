@@ -1,0 +1,41 @@
+//@ run-pass
+// Phase 38: pointer-based runtime `TypeInfo<T>` descriptors (on demand) and
+// `@reflect`-gated reflection data.
+
+@reflect
+struct Entity {
+    id: i64,
+    name: i32,
+}
+
+struct Plain {
+    v: i32,
+}
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function ti_field(p: Ptr<i64>, i: i64): i64 {
+    return p.raw_offset(i).raw_read();
+}
+
+function main(): void {
+    let info = Entity.typeinfo();
+    print(ti_field(info, 0) > 0);
+    print(ti_field(info, 1) == Entity.Size);
+    print(ti_field(info, 2) == Entity.Align);
+    print(ti_field(info, 3) == Entity.typeinfo_flags());
+
+    print(Plain.typeinfo_flags());
+    print(PinnedValue.typeinfo_flags());
+    print(Fixed.typeinfo_flags());
+
+    print(Entity.reflection_field_count());
+    print(Entity.reflection_field_name(1));
+    print(Entity.reflection_field_type_name(0));
+}

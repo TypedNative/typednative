@@ -1,0 +1,1659 @@
+
+TypedNative — Final Design: Async, Concurrency and Parallelism
+Status
+
+Revision: 2
+Scope: final design alignment for async execution, structured concurrency, CPU parallelism, data sharing, cancellation, scheduling, placement, and compiler/runtime responsibilities.
+
+Changes since Revision 1: closed spawn resolution semantics (§4, §11), replaced cooperative cancellation with a mandatory-safepoint model instead of implicit per-iteration checks (§35, §53), refined reduce determinism with explicit purity/associativity requirements and a canonical combine tree under --parallel=deterministic (§21, §22, §40), narrowed ParallelFailure<E> to a deterministic core with cancellation/skip counts moved to diagnostics (§36), and forbade task_scope nesting inside parallel regions in v1 (§4).
+1. Core principle
+
+TypedNative keeps these concepts separate:
+
+async
+    execution may suspend
+
+concurrency
+    tasks may progress independently
+
+parallelism
+    work may execute simultaneously
+
+scheduling
+    runtime decides when/where work runs
+
+placement
+    optional hardware constraints/preferences
+
+memory sharing
+    defines how workers communicate safely
+
+The global language principle remains:
+
+    The programmer expresses semantic intent and constraints; the compiler/runtime chooses strategies only when they are observably equivalent.
+
+2. Recommended language surface
+
+Language-level:
+
+async
+await
+
+task_scope
+spawn
+
+parallel
+parallel for
+
+sync
+
+let local
+let reduce
+
+Existing access model:
+
+read
+write
+move
+
+Compiler-derived type properties:
+
+ThreadTransferable
+ThreadShareable
+
+Library/runtime:
+
+Executor
+CoreGroup
+SystemTopology
+
+Atomic<T>
+Shared<T, Policy>
+Mutex
+RwLock
+Barrier
+Semaphore
+Channel<T>
+
+Existing TypedNative properties remain orthogonal:
+
+Copyable
+Movable
+TriviallyRelocatable
+FixedAddress
+NeedsDrop
+
+Pinned<T>
+pin()
+unpin()
+
+trusted
+raw_*
+*_unchecked
+
+3. Async
+
+async means:
+
+    the function may suspend and later resume.
+
+Example:
+
+async function fetch_user(id: UserId): User {
+    let response = await http.get(`/users/${id}`);
+    return parse(response);
+}
+
+async does not mean:
+
+create an OS thread
+run on another core
+execute in parallel
+
+The compiler may lower an async function to a stackless state machine, heap-backed coroutine frame, or another coroutine representation as long as semantics are preserved.
+
+Async frame pinning/stable-address requirements should normally remain internal compiler/runtime details.
+4. Structured async concurrency
+
+Child tasks use structured lifetime:
+
+task_scope {
+    spawn fetch_a();
+    spawn fetch_b();
+}
+
+Invariant:
+
+    task_scope cannot complete while a child task created within it is still active.
+
+Detached tasks are not part of the initial design.
+4.1 spawn resolution
+
+spawn is a single surface keyword whose meaning is resolved by the nearest enclosing structured execution scope — the same principle as break resolving to the nearest enclosing loop:
+
+spawn inside task_scope  -> AsyncSpawn  (suspensible child task)
+spawn inside parallel    -> ParallelSpawn (CPU DAG work item, non-suspensible)
+
+This is one keyword at the surface, but two distinct constructs from HIR onward:
+
+HirAsyncSpawn
+HirParallelSpawn
+
+Resolution follows the lexically nearest structured scope:
+
+task_scope {
+    parallel {
+        spawn work();   // ParallelSpawn — `parallel` is nearer
+    }
+}
+
+spawn outside both task_scope and parallel is a compile error — there is no unscoped spawn.
+4.2 task_scope nesting inside parallel is forbidden (v1)
+
+parallel {
+    task_scope {          // compile error in v1
+        spawn request();
+    }
+}
+
+Reason: await remains forbidden inside a CPU parallel region (§27), so a nested task_scope here could never actually suspend — it would be a construct that exists syntactically but does nothing a parallel region did not already provide. Rather than allow a functionally inert form, v1 rejects it outright with a diagnostic:
+
+error: `task_scope` cannot be nested inside a `parallel` region
+
+suspension is not permitted inside CPU parallel work (see §27)
+
+Revisiting this is possible in a future revision if a concrete use case requires suspension-aware scheduling inside CPU regions — not assumed here.
+5. parallel as control flow
+
+parallel is a language construct, not a thread-pool API.
+
+parallel {
+    update_physics();
+    update_animation();
+    update_particles();
+}
+
+Meaning:
+
+    Statements in this region form structured CPU work that may overlap whenever their dependencies permit.
+
+The closing } is an implicit join.
+
+parallel grants scheduling freedom. It does not guarantee simultaneous execution.
+
+The runtime may execute a legal region:
+
+fully parallel
+partially parallel
+fully sequential
+
+depending on workload and resources.
+6. Parallel options
+
+Baseline:
+
+parallel {
+    a();
+    b();
+}
+
+Configured:
+
+parallel (
+    workers: 8,
+    on: compute,
+    require: true,
+) {
+    a();
+    b();
+}
+
+Recommended options:
+
+workers
+on
+require
+
+For parallel for:
+
+grainsize
+
+Example:
+
+parallel (
+    workers: 8,
+    grainsize: 500,
+) for (item of items) {
+    process(item);
+}
+
+workers is a desired maximum number of participating execution slots, not an instruction to create N OS threads.
+
+on chooses an Executor.
+
+require: true prohibits deliberate degradation to an executor that cannot provide the requested parallel capability. It does not promise simultaneous access to a fixed number of physical CPUs.
+7. Static DAG semantics
+
+A parallel block forms a logical DAG.
+
+Example:
+
+parallel {
+    update_input(
+        read input,
+        write frame_input
+    );
+
+    simulate(
+        read frame_input,
+        write world
+    );
+
+    animate(
+        read frame_input,
+        write poses
+    );
+
+    cull(
+        read world,
+        read poses,
+        write visible
+    );
+}
+
+Conceptually:
+
+update_input
+    ├── simulate ──┐
+    └── animate ───┼── cull
+                   │
+
+Edges derive from:
+
+read/write/move
+def-use
+alias analysis
+function effect summaries
+explicit phase boundaries
+
+8. Node access summaries
+
+Each logical node receives a summary similar to:
+
+ParallelAccessSummary {
+    reads: RegionSet
+    writes: RegionSet
+    moves: RegionSet
+    effects: EffectSet
+}
+
+A function signature already exposes much of this:
+
+function simulate(
+    read input: Input,
+    write world: World
+) {
+    ...
+}
+
+The compiler adds relevant global, capture, FFI, and opaque effects.
+
+CancellationObservable is one such effect: any function containing cancellation.check() (§35.2), directly or transitively, carries it. The compiler must not reorder side effects across a CancellationObservable point in a way that would change what is observable if the node terminates as Cancelled at that point.
+9. Dependency rules
+
+For overlapping storage:
+Earlier 	Later 	Result
+read 	read 	no edge
+read 	write 	earlier → later
+read 	move 	earlier → later
+write 	read 	earlier → later
+write 	write 	earlier → later
+write 	move 	earlier → later
+move 	later ordinary access 	ownership error or ordering before consumption
+proven disjoint 	any 	no edge
+
+Thus:
+
+parallel {
+    inspect(read state);
+    mutate(write state);
+}
+
+is valid and serialized:
+
+inspect → mutate
+
+The DAG preserves the observable semantics of the canonical serial interpretation.
+10. Opaque and trusted effects
+
+Unknown FFI/raw code may be summarized conservatively as:
+
+OpaqueMemory
+OpaqueIO
+OpaqueGlobal
+
+A trusted function may provide a more precise effect summary.
+
+trusted never means:
+
+ignore access analysis
+ignore parallel safety
+
+11. Dynamic work
+
+Static DAG nodes do not require spawn.
+
+Preferred:
+
+parallel {
+    physics();
+    animation();
+}
+
+spawn is for dynamically created work:
+
+parallel {
+    for (root of roots) {
+        spawn traverse(move root);
+    }
+}
+
+Here spawn resolves to ParallelSpawn per §4.1 — it creates a CPU DAG work item, not a suspensible task. Spawned descendants are owned by the enclosing region and cannot outlive its closing }.
+12. parallel for
+
+Natural syntax:
+
+parallel for (item of items) {
+    process(item);
+}
+
+or:
+
+parallel (
+    workers: 8,
+    grainsize: 256,
+) for (item of items) {
+    process(item);
+}
+
+Semantics:
+
+iterable evaluated exactly once
+logical iteration identity exists
+physical execution order unspecified
+worker identity unspecified
+implicit join at loop end
+
+13. Cross-iteration conflicts
+
+Unlike a normal parallel block, the compiler does not silently serialize conflicting loop iterations.
+
+Invalid:
+
+let total = 0;
+
+parallel for (item of items) {
+    total += item.value;
+}
+
+Reason:
+
+different iterations may perform conflicting writes
+
+The programmer must choose one of:
+
+reduction
+Atomic<T>
+Shared<T, Lock>
+disjoint partitioning
+message passing
+
+14. Disjoint write
+
+Preferred mutable parallelism:
+
+let parts = output.split_write(8);
+
+parallel for (part of parts) {
+    fill(write part);
+}
+
+If alias analysis proves:
+
+part_i ∩ part_j = ∅
+
+no synchronization is required.
+
+This should be a primary optimization path for ECS, SoA, SIMD, image processing, and data-oriented workloads.
+15. move in parallel iteration
+
+This:
+
+parallel for (move item of items) {
+    consume(move item);
+}
+
+is legal only when iteration decomposes ownership safely.
+
+Required guarantees:
+
+parent container ownership is consumed
+each iteration receives exclusive ownership of its element
+no duplicate ownership exists
+parent container is not exposed as an ordinary partially-moved aggregate
+
+Prefer using the general consuming iterator protocol rather than inventing a parallel-only ownership trait.
+16. Adaptive granularity
+
+Small loops should automatically fall back to sequential execution when scheduling overhead would dominate.
+
+Conceptually:
+
+estimated work below threshold
+    -> serial
+
+otherwise
+    -> split/chunk/schedule
+
+This is an implementation strategy, not a semantic difference.
+17. grainsize
+
+Explicit scheduling hint:
+
+parallel (grainsize: 500) for (item of items) {
+    process(item);
+}
+
+Meaning:
+
+    target approximately 500 logical iterations per scheduled work unit.
+
+It is a hint, not an exact partition guarantee.
+
+The scheduler may adjust for:
+
+remainders
+nested parallelism
+work stealing
+worker pressure
+target characteristics
+
+18. Shared read
+
+Normal read remains the natural shared-read syntax:
+
+parallel for (chunk of chunks) {
+    process(
+        read world,
+        write chunk
+    );
+}
+
+Cross-thread read requires:
+
+ThreadShareable(T)
+
+19. Shared mutable state
+
+Do not add shared as a fourth access qualifier.
+
+Use synchronization types:
+
+let stats = Shared<Stats, Mutex>(Stats());
+
+Then:
+
+stats.write((write value) => {
+    value.processed += 1;
+});
+
+The protected reference must not escape the critical section.
+20. Atomics
+
+For simple counters/flags:
+
+let processed = Atomic<u64>(0);
+
+parallel for (item of items) {
+    process(read item);
+    processed.fetch_add(1);
+}
+
+Default ordering:
+
+SeqCst
+
+Advanced explicit ordering:
+
+Relaxed
+Acquire
+Release
+AcqRel
+SeqCst
+
+Atomic<T> is valid only when backend atomic operations support the type's size/alignment/representation.
+21. Reductions
+
+Reduction is sufficiently fundamental to justify language integration.
+
+let reduce total: u64 = 0 with wrapping_add;
+
+parallel for (item of items) {
+    total += item.value;
+}
+
+Conceptually:
+
+private accumulator views
+    ↓
+tree combine
+    ↓
+final materialized value
+
+A reduction requires a combine operator that is:
+
+pure          — no observable side effect beyond the accumulator
+associative   — under the operator's REAL runtime semantics,
+                not just its abstract algebraic definition
+
+Reduction views cannot escape the region.
+21.1 Trapping/checked arithmetic is not associative
+
+A checked or trapping + is not necessarily associative, because overflow can occur at different points depending on grouping:
+
+(100 + 100) - 100   may trap on the intermediate 100 + 100
+100 + (100 - 100)   never traps
+
+Therefore with + on a checked/trapping integer type is rejected — reduce requires an explicitly associative operator:
+
+wrapping_add, wrapping_mul, saturating variants explicitly documented
+as associative, bitwise and/or/xor, min, max
+
+or a widened accumulator that cannot overflow within the proven value range.
+21.2 Determinism is a property of reduce itself, not only of debug mode
+
+A `reduce` with a pure, associative combine operator produces a
+value that is bit-for-bit deterministic, independent of worker count,
+grainsize, or physical completion order — in ANY build mode, not only
+under `--parallel=deterministic`.
+
+This holds because associativity guarantees the combine tree's shape cannot change the result — the scheduler is free to combine partial results in any grouping it likes (worker-order, work-stealing order, whatever is fastest) without affecting the outcome:
+
+worker 0 ─┐
+worker 1 ─┴─┐
+worker 2 ───┼─ result   (any grouping — same result)
+worker 3 ───┘
+
+For a non-commutative combine operator, logical order among segments must still be preserved (combine(left logical range, right logical range), never combine(whichever worker finished first)), even though grouping is free.
+22. Floating-point reductions
+
+Strict IEEE floating-point mode must not silently permit arbitrary reassociation.
+
+Therefore a parallel floating-point reduction requires an explicitly permitted relaxed/fast policy before the compiler may reassociate operations.
+
+For example:
+
+@fast_math
+let reduce sum: f64 = 0.0 with +;
+
+or an equivalent explicit relaxed reducer.
+
+Without relaxed permission, an FP reduce using + is not parallelized (runs sequentially) rather than silently reassociating — consistent with §21.2, since ordinary + on f32/f64 is not associative and therefore does not qualify as a valid reduce operator under §21.
+
+A relaxed/fast-math FP reducer is, by construction, not covered by the always-on determinism guarantee of §21.2 — its result may legally depend on the combine tree's shape. Under --parallel=deterministic (§40), the runtime uses a canonical partition and combine tree (fixed by logical iteration index, independent of worker count and completion order), which makes even a relaxed FP reduction reproducible bit-for-bit — but only for a fixed execution configuration. Changing grainsize between two runs may legally change the canonical tree's shape and therefore the result for a non-associative reducer, even both runs being run under --parallel=deterministic. This is not a determinism bug; --parallel=deterministic guarantees reproducibility for a fixed configuration (same grainsize, same declared workers), not invariance across configurations, for non-associative reducers. Pure associative reducers are unaffected by this caveat (§21.2 already guarantees invariance).
+
+Exact syntax may be finalized with the FP design.
+23. Region-local execution state
+
+Recommended syntax:
+
+parallel (workers: 8) {
+    let local scratch = ScratchBuffer();
+
+    parallel for (chunk of chunks) {
+        scratch.clear();
+        process(read chunk, write scratch);
+    }
+}
+
+Normative meaning of local:
+
+    one private instance per participating execution slot of the enclosing parallel region.
+
+It is not OS thread-local storage.
+
+Its lifetime ends at the parallel join, and references to it cannot escape.
+24. sync
+
+sync; is a lexical DAG phase boundary:
+
+parallel {
+    phase_a();
+    phase_b();
+
+    sync;
+
+    phase_c();
+    phase_d();
+}
+
+Meaning:
+
+all pre-sync nodes
+    happens-before
+all post-sync nodes
+
+It is not a generic dynamic thread barrier.
+
+MVP restriction:
+
+sync must be a statically unambiguous lexical statement
+directly associated with the parallel region
+
+Do not allow divergent conditional barrier behavior.
+25. Persistent algorithms
+
+Dynamic repeated rendezvous should use library Barrier.
+
+let barrier = Barrier(workers);
+
+parallel (
+    workers: workers,
+    require: true,
+) {
+    for (slot of 0..workers) {
+        spawn {
+            while (running.load()) {
+                phase_one(slot);
+                barrier.wait();
+
+                phase_two(slot);
+                barrier.wait();
+            }
+        };
+    }
+}
+
+No spawn_workers keyword is needed.
+26. Channels
+
+Channels remain library/runtime communication primitives.
+
+Prefer bounded channels:
+
+let jobs = Channel.bounded<Job>(64);
+
+Ownership transfer is explicit:
+
+jobs.send(move job);
+
+Channels are the preferred mechanism for producer/consumer pipelines and message passing.
+27. Async and parallel together
+
+An async task may enter a CPU-parallel region:
+
+async function build_frame() {
+    let data = await load_frame_data();
+
+    parallel {
+        simulate(read data);
+        animate(read data);
+    }
+
+    await present();
+}
+
+Initial rule:
+
+await is not permitted directly inside a CPU parallel region
+
+This avoids mixing suspension with execution-slot-local state, reduction views, and CPU-executor semantics.
+28. Thread properties
+
+Ownership alone does not prove cross-thread validity.
+
+TypedNative should derive:
+
+ThreadTransferable(T)
+    ownership of T may cross a thread/execution-worker boundary
+
+ThreadShareable(T)
+    read/shared reference to T may be used concurrently
+    across thread boundaries
+
+These are compiler properties, not initially ordinary user-implemented interfaces.
+29. Why move is insufficient
+
+A value may be exclusively owned and still be thread-bound:
+
+UI handle
+COM apartment object
+OpenGL context
+thread-bound FFI handle
+TLS-dependent runtime object
+
+Therefore:
+
+Movable != ThreadTransferable
+
+A direct annotation may exist:
+
+@thread_bound
+struct UiContext {
+    ...
+}
+
+which derives non-transferable/non-shareable behavior unless wrapped safely.
+30. Pinning and threading
+
+Pinned<T> / FixedAddress are orthogonal to thread transfer.
+
+A pinned handle may move from worker A to worker B while the pointee remains at a stable address, provided the storage and thread properties allow it.
+
+The scheduler may never relocate the pointee merely to move work.
+31. Lifetime strategy is not thread safety
+
+These:
+
+Owned
+Region
+non-atomic ARC
+atomic ARC
+Traced
+
+solve lifetime/storage concerns.
+
+They do not automatically solve:
+
+data races
+thread affinity
+cross-thread mutation
+memory ordering
+
+Storage Analysis must satisfy lifetime and concurrency constraints independently.
+32. Memory model
+
+Normative rule:
+
+    Ordinary TypedNative memory is data-race-free.
+
+Unsynchronized conflicting accesses to ordinary memory are rejected unless ordering or disjointness is proven.
+
+Minimum happens-before rules:
+
+DAG edge:
+    predecessor completion
+        happens-before successor start
+
+parallel join:
+    all child completion
+        happens-before code after region
+
+sync:
+    all pre-sync completion
+        happens-before all post-sync start
+
+Mutex:
+    unlock
+        happens-before later successful lock
+        according to lock contract
+
+Channel:
+    successful send
+        happens-before corresponding receive
+
+Barrier:
+    according to phase contract
+
+Atomic:
+    according to explicit AtomicOrdering
+
+33. Recoverable errors
+
+Recoverable failures remain Result<T,E>.
+
+panic remains:
+
+fatal invariant violation
+abort
+
+and is not aggregated as a recoverable parallel error.
+
+Parallel node terminal states:
+
+Succeeded(T)
+Failed(E)
+Cancelled
+SkippedDependency
+
+34. Failure propagation
+
+When a node returns Err(E):
+
+failing node
+    -> Failed(E)
+
+dependent nodes not started
+    -> SkippedDependency
+
+independent nodes not started
+    -> Cancelled
+
+independent nodes already running
+    -> CancelRequested
+
+CancelRequested is a transitional state, not a terminal one. A running node observes cancellation only at a safepoint (§35); until it reaches one, execution continues normally. Consequently, a node that entered CancelRequested may still terminate as Succeeded if it finishes before reaching a safepoint:
+
+Running
+   ↓ cancellation requested
+CancelRequested
+   ├── reaches a safepoint  → Cancelled
+   └── finishes first       → Succeeded
+
+This is intentional: TypedNative offers cooperative cancellation, not preemption. See §35 for exactly where safepoints occur.
+
+The region enters failure/cancellation mode but still performs a structured join.
+35. Cooperative cancellation
+
+Cancellation does not forcibly terminate arbitrary code:
+
+cancellation request != immediate termination
+
+A running CPU node may continue until it reaches a mandatory safepoint, an explicit safepoint, or its natural completion.
+35.1 Mandatory safepoints
+
+Inserted automatically by the compiler/runtime, at low fixed cost (never per ordinary loop backedge — that would tax hot loops for no benefit):
+
+before a DAG node begins scheduling
+before a `parallel for` worker takes a new chunk
+after a `parallel for` worker completes a chunk
+blocking runtime operations (Channel send/receive, Barrier/rendezvous)
+dynamic work dequeue (`spawn`-created items)
+
+35.2 Explicit safepoints
+
+For long-running CPU work with no natural chunk boundary (e.g. a tight simulation loop inside a single DAG node), the programmer inserts an explicit checkpoint:
+
+function solve(write world: World) {
+    while (not_done) {
+        step(write world);
+        cancellation.check();
+    }
+}
+
+cancellation.check() is a compiler/runtime intrinsic, not a library function with ordinary call semantics. It lowers to:
+
+if cancellation requested:
+    branch to cancellation cleanup block
+    run required Drop glue for all live values
+    terminate node as Cancelled
+
+It carries the CancellationObservable effect (§8/§10): a function containing cancellation.check(), directly or transitively, is marked with this effect, and the compiler must not reorder side effects across it in a way that would change what is observable in a partially cancelled state. Loops without an explicit checkpoint are simply not interruptible mid-loop — they run to natural completion or the next mandatory safepoint.
+35.3 Cancellation is not rollback
+
+Cancellation stops future work where possible; it does not provide
+transactional rollback of already-completed side effects.
+
+Example:
+
+parallel for (item of items) {
+    process(write item)?;
+}
+
+If iteration 20 fails, iterations 0–19 remain completed, and iterations 21–27 may also have already completed on other workers before cancellation was observed — none of this is undone. A program that requires atomicity must express it itself (e.g. compute into temporary state, commit only at a successful join) — the runtime does not infer or provide this automatically.
+36. Multiple simultaneous failures
+
+If multiple already-running independent nodes fail, all observed failures are retained.
+
+Do not select the primary error by completion time.
+
+Use canonical DAG order.
+
+Conceptually:
+
+struct ParallelFailure<E> {
+    primary: NodeFailure<E>;
+    others: Vec<NodeFailure<E>>;
+}
+
+struct NodeFailure<E> {
+    node: ParallelNodeId;
+    error: E;
+}
+
+cancelled/skipped counts are intentionally not part of this struct. With cooperative cancellation (§35), how many nodes reach a safepoint before observing a cancellation request — and therefore how many end up Cancelled vs. Succeeded vs. never-started SkippedDependency — can legally vary run to run under ordinary (non-deterministic-mode) scheduling. Promising a fixed count here would either be a lie or would force preemption the language does not offer.
+
+Only primary/others, ordered canonically by DAG position (§37), are part of the deterministic semantic contract. Counts of cancelled/skipped nodes remain available as diagnostics/profiling information:
+
+struct ParallelExecutionStats {
+    cancelled: usize;
+    skipped: usize;
+    succeeded: usize;
+    ...
+}
+
+which is not part of Result<T, ParallelFailure<E>> and carries no determinism guarantee outside --parallel=deterministic.
+37. Canonical error ordering
+
+Each logical node has a stable canonical identity:
+
+N0
+N1
+N2
+...
+
+Nested nodes may conceptually use:
+
+N2.N0
+N2.N1
+
+Source order acts as a deterministic tie-breaker among equivalent topological positions.
+
+If N3 physically fails before N0, the canonical result may still be:
+
+primary = N0
+others = [N3]
+
+38. parallel for failure order
+
+For indexed logical iterations:
+
+parallel for (item of items) {
+    process(item)?;
+}
+
+if iterations 15, 19, and 42 fail, aggregate ordering is:
+
+15
+19
+42
+
+regardless of physical completion order.
+
+Iterators without stable logical identity cannot automatically promise this form of deterministic ordering.
+39. Parallel result model
+
+Do not introduce exception-style:
+
+AggregateError
+
+as the fundamental mechanism.
+
+A failing parallel expression integrates with ordinary error handling:
+
+Result<T, ParallelFailure<E>>
+
+This preserves:
+
+recoverable -> Result
+panic -> abort
+
+40. Deterministic debugging
+
+Recommended mode:
+
+--parallel=deterministic
+
+or equivalent.
+
+It executes the DAG under a canonical deterministic schedule, typically sequential/topological.
+
+Useful for:
+
+reproducible results
+finding schedule-sensitive behavior
+comparing parallel vs serial behavior
+debugging deterministic reductions
+
+It does not reproduce a real race because serial execution removes many interleavings.
+41. Trace/replay
+
+Future tooling should distinguish canonical deterministic execution from actual scheduler replay.
+
+Potential:
+
+--parallel-trace trace.bin
+--parallel-replay trace.bin
+
+This can reproduce real scheduling choices more accurately.
+42. Nested parallelism
+
+Nested parallel regions inherit the current executor by default.
+
+They must not create private worker pools automatically.
+
+Semantics:
+
+nested lifetime belongs to parent
+parent waits for nested region
+executor inherited unless explicitly overridden
+
+Optimizations may include:
+
+DAG flattening
+region fusion
+join elimination
+frame reuse
+node fusion
+
+These are optimization decisions, not source semantics.
+43. Executor runtime
+
+Default runtime shape:
+
+Process
+└── ParallelRuntime
+    ├── default Executor
+    ├── shared worker pool
+    ├── scheduler
+    ├── topology
+    └── optional custom Executors
+
+Default scheduler recommendation:
+
+work stealing
+
+Static scheduling may be an explicit policy for predictable workloads.
+44. Runtime topology
+
+Physical topology is runtime information.
+
+Use a library abstraction such as:
+
+let topology = SystemTopology.current();
+
+It may describe:
+
+logical CPUs
+physical cores
+NUMA nodes
+allowed CPU sets
+performance/efficiency classes
+SMT topology
+process/container restrictions
+
+Compile-time target information remains separate:
+
+architecture
+ABI
+target OS
+CPU feature baseline
+threading availability
+
+45. CoreGroup and placement
+
+CoreGroup remains library/runtime:
+
+let performance = CoreGroup.select({
+    kind: .Performance,
+    max_threads_per_core: 1,
+});
+
+Executor example:
+
+let compute = Executor.try_create({
+    workers: 8,
+    cores: performance,
+    placement: .Prefer,
+    scheduling: .WorkStealing,
+})?;
+
+Usage:
+
+parallel (on: compute) {
+    physics();
+    animation();
+}
+
+Placement policies:
+
+Prefer
+    best effort, fallback allowed
+
+Require
+    executor creation fails if constraints cannot be met
+
+Avoid a generic exclusive: true promise because real CPU exclusivity depends on OS-level policy and privileges.
+46. Single-thread fallback
+
+Normal code must remain valid on one worker:
+
+parallel {
+    a();
+    b();
+}
+
+becomes a legal sequential topological schedule.
+
+parallel for (item of items) {
+    process(item);
+}
+
+becomes a sequential loop.
+
+On one slot:
+
+local -> one instance
+reduce -> one accumulation view
+
+require: true may fail when the requested parallel capacity cannot exist.
+47. ECS integration
+
+ECS remains a library.
+
+Compiler provides:
+
+read/write/move
+alias/disjointness
+thread properties
+layout metadata
+move/drop/relocate operations
+access summaries
+
+The ECS provides:
+
+queries
+archetype storage
+system scheduling
+component metadata
+
+Example:
+
+parallel for (
+    (read position, write velocity)
+    of query
+) {
+    velocity.value += position.value * delta;
+}
+
+If the query iterator guarantees disjoint rows/components, it exposes that through ordinary iterator/generic metadata rather than compiler-specific ECS magic.
+48. SIMD integration
+
+Parallel partitioning and SIMD compose naturally:
+
+parallel chunking across workers
+    ↓
+vectorization within each chunk
+
+Reductions may lower to:
+
+SIMD partial reductions
+worker-local partials
+tree combine
+
+subject to FP rules.
+49. HIR
+
+Suggested high-level IR nodes:
+
+HirParallelRegion
+HirParallelFor
+HirSpawn
+HirSync
+HirLocalBinding
+HirReductionBinding
+
+Keep parallel intent explicit long enough for analysis and optimization.
+50. MIR
+
+Possible concepts:
+
+ParallelRegionBegin
+ParallelNode
+ParallelEdge
+ParallelSpawn
+ParallelJoin
+ParallelPhase
+ParallelFor
+ParallelLocal
+ParallelReduction
+CancelCheck
+
+A node may carry:
+
+canonical_id
+access_summary
+effect_summary
+capture_set
+thread requirements
+cancellation points
+result slot
+
+Do not lower immediately to opaque runtime calls.
+51. Analysis pipeline
+
+Recommended order:
+
+type resolution
+    ↓
+access resolution
+    ↓
+alias analysis
+    ↓
+effect summaries
+    ↓
+thread-property derivation
+    ↓
+parallel capture validation
+    ↓
+DAG construction
+    ↓
+task/parallel lifetime analysis
+    ↓
+storage analysis
+    ↓
+drop/cancellation glue
+    ↓
+parallel MIR verifier
+    ↓
+optimizer
+    ↓
+runtime/backend lowering
+
+52. MIR verifier
+
+Reject at least:
+
+overlapping cross-iteration ordinary writes
+illegal cross-thread capture
+structured task escape
+local/reduction view escape
+move-after-consume
+invalid ownership decomposition
+missing drop on cancellation
+Pinned/FixedAddress relocation
+await inside CPU parallel region
+invalid sync placement
+successor before predecessor completion
+dependent node after failed prerequisite
+incorrect failure aggregation
+
+53. Node lifecycle
+
+Conceptual states:
+
+Created
+Queued
+Running
+CancelRequested   -- transitional: may still resolve to Succeeded (§34)
+Succeeded
+Failed
+Cancelled         -- terminal: reached only at a safepoint (§35)
+SkippedDependency
+
+CancelRequested is not terminal — see §34 for the full transition table and §35 for where a node actually observes it.
+
+Region states:
+
+Running
+Failing
+Cancelling
+Joining
+Succeeded
+Failed
+
+54. Diagnostics
+
+Example:
+
+parallel iteration may overlap mutable access
+
+different iterations may write `total`
+
+consider:
+  - `let reduce total = ...`
+  - `Atomic<T>`
+  - destination partitioning
+  - `Shared<T, Mutex>`
+
+Example:
+
+`UiContext` cannot cross a parallel worker boundary
+
+reason:
+  UiContext is @thread_bound
+  ThreadTransferable(UiContext) = false
+
+Example:
+
+parallel region has static width 1
+
+all nodes are serialized by dependencies
+
+critical chain:
+  load -> update -> consume -> render
+
+55. Explain tooling
+
+Recommended:
+
+--explain-parallel
+
+Example:
+
+parallel region @ world.tn:42
+
+nodes: 4
+edges: 4
+maximum static width: 2
+
+N0 update_input
+    write frame_input
+
+N1 simulate
+    read frame_input
+    write world
+    depends: N0
+
+N2 animate
+    read frame_input
+    write poses
+    depends: N0
+
+N3 cull
+    read world
+    read poses
+    depends:
+      N1
+      N2
+
+Future tooling:
+
+DAG dump
+work/span metrics
+worker utilization
+steal count
+chunk-size report
+NUMA placement report
+scheduler trace/replay
+
+56. Ideas rejected or modified
+Rejected: parallel_scope
+
+Use:
+
+parallel {
+}
+
+parallel itself is the structured region.
+Rejected: parallel_for(...)
+
+Use:
+
+parallel for (...) {
+}
+
+Rejected: spawn_workers
+
+Express work rather than physical workers.
+
+Use workers: as a region option and spawn only for dynamic work.
+Rejected: generic barrier() for ordinary phases
+
+Use lexical:
+
+sync;
+
+For persistent dynamic rendezvous, use library Barrier.
+Rejected: async silently becoming a thread
+
+Async is suspension only.
+Rejected: move implies thread safety
+
+Use derived ThreadTransferable.
+Rejected: GC as thread-safety fallback
+
+GC solves lifetime, not data races.
+Rejected: topology as compile-time machine fact
+
+Physical topology is runtime information.
+Rejected: shared as a fourth Access qualifier
+
+Keep read/write/move; use synchronization types.
+Modified: grainsize
+
+Scheduling hint, not exact chunk-size guarantee.
+Modified: deterministic mode
+
+Canonical deterministic execution is useful, but real race reproduction requires trace/replay.
+Modified: nested DAG flattening
+
+Strong optimization target, not normative allocation semantics.
+57. Final static DAG example
+
+parallel {
+    update_physics(
+        read input,
+        write world.physics
+    );
+
+    update_animation(
+        read input,
+        write world.animation
+    );
+
+    update_particles(
+        read world.physics,
+        write world.particles
+    );
+
+    build_render_data(
+        read world.animation,
+        read world.particles,
+        write render_data
+    );
+}
+
+Graph:
+
+update_physics ──→ update_particles ──┐
+                                      ├──→ build_render_data
+update_animation ──────────────────────┘
+
+58. Final data-parallel example
+
+let output_parts = output.split_write_for(input);
+
+parallel (
+    workers: 8,
+    grainsize: 256,
+) for ((read src, write dst) of zip(
+    input,
+    output_parts
+)) {
+    dst = transform(src);
+}
+
+Properties:
+
+shared read input
+disjoint output writes
+adaptive chunking
+implicit join
+no lock required
+
+59. Final reduction example
+
+let reduce visible_count: usize = 0 with wrapping_add;
+
+parallel for (chunk of scene.chunks()) {
+    visible_count += count_visible(read chunk);
+}
+
+print(visible_count);
+
+60. Final local-state example
+
+parallel (workers: 8) {
+    let local scratch = ScratchBuffer(
+        capacity: 4096
+    );
+
+    parallel for (chunk of scene.chunks()) {
+        scratch.clear();
+
+        process(
+            read chunk,
+            write scratch
+        );
+    }
+}
+
+61. Final synchronized-shared-state example
+
+let stats = Shared<Stats, Mutex>(Stats());
+
+parallel for (item of items) {
+    let result = process(read item);
+
+    stats.write((write value) => {
+        value.processed += 1;
+
+        if (!result.ok) {
+            value.failed += 1;
+        }
+    });
+}
+
+62. Final failure example
+
+let result = parallel {
+    let geometry = build_geometry(read source)?;
+    let physics = build_physics(read source)?;
+
+    combine(
+        move geometry,
+        move physics,
+    )
+};
+
+match (result) {
+    Ok(scene) => use(scene),
+
+    Err(failure) => {
+        log(failure.primary);
+
+        for (error of failure.others) {
+            log(error);
+        }
+    },
+}
+
+Error order is canonical rather than timing-dependent.
+63. Recommended implementation order
+
+A. Concurrency Foundations
+   - ThreadTransferable
+   - ThreadShareable
+   - memory model
+   - access/effect summaries
+
+B. Parallel Runtime
+   - shared default executor
+   - work stealing
+   - one-worker backend
+
+C. Parallel Control Flow
+   - parser/HIR/MIR for parallel
+   - static DAG
+   - implicit join
+   - canonical node IDs
+
+D. Parallel Iteration
+   - parallel for
+   - conflict analysis
+   - chunking
+   - adaptive fallback
+   - grainsize
+   - consuming ownership decomposition
+
+E. Parallel Storage
+   - let local
+   - let reduce
+   - escape/drop rules
+   - integer reducers
+   - FP restrictions
+
+F. Shared Communication
+   - Atomic
+   - Shared<Mutex/RwLock>
+   - Channel
+
+G. Dynamic Parallelism
+   - spawn
+   - sync
+   - Barrier integration
+
+H. Failure and Cancellation
+   - ParallelFailure<E>
+   - canonical aggregation
+   - cooperative cancellation
+   - cancellation drop glue
+   - SkippedDependency
+
+I. Placement and Integration
+   - on
+   - workers
+   - require
+   - SystemTopology
+   - CoreGroup
+   - async/task_scope integration
+   - Pinned/GC/FFI rules
+
+J. Tooling and Optimization
+   - --explain-parallel
+   - --parallel=deterministic
+   - DAG dump
+   - nested DAG fusion
+   - node/region fusion
+   - scheduler tracing
+   - future replay
+
+64. Core invariants
+
+    async means suspension, not threading.
+    parallel is structured CPU/dataflow parallelism.
+    Every normal parallel region has an implicit join.
+    parallel may legally run sequentially.
+    Static DAG edges derive from semantic accesses and effects.
+    parallel for rejects ordinary cross-iteration conflicts.
+    Disjoint writes are preferred to shared mutable state.
+    move does not imply cross-thread portability.
+    Thread transfer and thread sharing are separate properties.
+    GC/ARC/Owned/Region do not imply thread safety.
+    Ordinary memory is data-race-free.
+    Shared<T> is a synchronization type, not an Access qualifier.
+    Reductions require a pure, associative combine operator under real (not abstract) semantics, and are bit-for-bit deterministic in any build mode as a consequence — never only under debug mode.
+    local is execution-slot-local, not physical TLS.
+    sync is a lexical DAG phase boundary.
+    Dynamic barriers remain library primitives.
+    await is initially forbidden inside CPU parallel regions.
+    Cancellation is cooperative, observed only at mandatory or explicit safepoints — never preemptive, never an implicit check on every loop backedge. 18a. CancelRequested is transitional; a node may still complete as Succeeded if it finishes before reaching a safepoint. 18b. Cancellation is not rollback: already-completed side effects from other iterations/nodes are not undone.
+    Cancellation performs required Drop cleanup at the safepoint where it is observed. 19a. spawn is one surface keyword resolved by the nearest enclosing structured scope (task_scope → async child; parallel → CPU DAG child) — distinct constructs from HIR onward. 19b. task_scope cannot be nested inside a parallel region (v1).
+    Recoverable failures use Result.
+    panic remains abort.
+    Multiple failures are retained.
+    Failure ordering is canonical, not completion-time-based.
+    grainsize is a hint.
+    Consuming parallel iteration must prove ownership decomposition.
+    Nested parallelism inherits the current executor.
+    Nested regions do not create private pools by default.
+    DAG flattening/fusion is an optimization.
+    Physical topology is runtime information.
+    Placement is explicit and optional.
+    One-worker execution must remain correct.
+    Parallel structure remains in HIR/MIR for optimization.
+    Pinned<T> and FixedAddress survive scheduling decisions.
+    trusted does not disable concurrency safety.
+
+65. Final design statement
+
+    parallel does not mean "run this on multiple threads". It means "this region defines structured work whose independent parts may execute concurrently according to dependencies derived from read, write, move, ownership, alias analysis, and declared effects."
+
+    parallel for means that logical iterations are eligible for concurrent execution only when their interactions are proven independent or explicitly synchronized.
+
+    async remains a suspension model, not an execution-placement policy.
+
+    Executors decide resource policy. The type system decides what is safe. The runtime decides scheduling. The programmer specifies placement, synchronization, or deterministic behavior only when those choices are semantically relevant.
+
+This gives TypedNative a parallel model that is structured, analyzable, data-oriented, deterministic where possible, explicit where synchronization matters, and compatible with low-level systems control without making runtime machinery the default user-facing programming model.

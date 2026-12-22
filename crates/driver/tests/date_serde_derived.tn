@@ -1,0 +1,76 @@
+import alloc.array as arrays;
+import alloc.string as s;
+import core.mem;
+import std.date as dt;
+import std.json as json;
+import std.toml as toml;
+
+@derive(Json, Toml)
+struct Event {
+    start: dt.Date,
+    local: dt.DateTime,
+    @serde(rename = "observed-at", alias = "at") observed: dt.OffsetDateTime,
+    instant: dt.Timestamp,
+    until: dt.OffsetDateTime?,
+}
+
+@derive(Json, Toml)
+struct Series {
+    events: arrays.Array<Event>,
+    checkpoints: [dt.Timestamp; 2],
+}
+
+function verify(read v: Series): bool {
+    if (v.events.len() != 1 || v.checkpoints[0].seconds != -1 || v.checkpoints[0].nanos != 1
+        || v.checkpoints[1].seconds != 0 || v.checkpoints[1].nanos != 0) { return false; }
+    let e = v.events.slice();
+    if (e[0].start.year != 2024 || e[0].start.month != 2 || e[0].start.day != 29
+        || e[0].local.nanos != 120000000 || e[0].observed.local.nanos != 123456789
+        || e[0].observed.offset_minutes != -210 || e[0].observed.local.hour != 23) { return false; }
+    let z = dt.to_utc(e[0].instant);
+    if (z.date.month != 3 || z.date.day != 1 || z.hour != 3 || z.minute != 15
+        || z.nanos != 123456789) { return false; }
+    match (e[0].until) {
+        some(v) => { return v.offset_minutes == 1439 && v.local.nanos == 1; },
+        none => { return false; },
+    }
+}
+
+function exercise(): i32 {
+    let config = "events=[{start=2024-02-29, local=2024-02-29T08:00:00.12, at=2024-02-29T23:45:00.123456789-03:30, instant=2024-02-29T23:45:00.123456789-03:30, until=2024-03-05T23:59:59.000000001+23:59}]\ncheckpoints=[1969-12-31T23:59:59.000000001Z,1970-01-01T00:00:00Z]";
+    let source = try toml.decode<Series>(config) else { return 1; };
+    if (!verify(source)) { return 2; }
+    let wire = try json.encode<Series>(source) else { return 3; };
+    let back = try json.decode_slice<Series>(wire.as_slice()) else { return 4; };
+    if (!verify(back)) { return 5; }
+    let encoded = try toml.encode<Series>(back) else { return 6; };
+    let again = try toml.decode_slice<Series>(encoded.as_slice()) else { return 7; };
+    if (!verify(again)) { return 8; }
+    let second = try json.encode<Series>(again) else { return 9; };
+    if (!wire.as_slice().equals(second.as_slice())) { return 10; }
+
+    let minimal = try json.decode<Event>("{\"start\":\"2024-02-29\",\"local\":\"2024-03-01T12:00:00\",\"at\":\"2024-03-01T00:00:00-23:59\",\"instant\":\"1970-01-01T00:00:00Z\"}") else { return 11; };
+    let saved = try toml.encode<Event>(minimal) else { return 12; };
+    let small = try toml.decode_slice<Event>(saved.as_slice()) else { return 13; };
+    if (small.observed.offset_minutes != -1439) { return 14; }
+    match (small.until) { none => {}, _ => { return 15; } }
+    match (json.decode<Series>("{\"events\":[{\"start\":\"2024-02-29\",\"local\":\"2024-02-29T00:00:00Z\"}]}")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("events[0].local"))) { return 16; } },
+        _ => { return 17; },
+    }
+    match (toml.decode<Series>("events=[]\ncheckpoints=[1970-01-01T00:00:00Z,1970-01-01T00:00:00]")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("checkpoints[1]"))) { return 18; } },
+        _ => { return 19; },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let result = exercise();
+    let allocated = mem.alloc_count() - a;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return result;
+}

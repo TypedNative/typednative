@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4502
+// Phase 45 increment 8 (G12): a `string` global folds, but a *type-mismatched*
+// initializer (`i32` storage from a `string` value) does not conform to the
+// declared storage type and stays E4502, like scalar mismatches before it.
+
+let wrong: i32 = "not a number";
+
+function main(): void {}

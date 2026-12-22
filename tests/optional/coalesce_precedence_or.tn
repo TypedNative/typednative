@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 01 §5.2.3: `??` is weaker than `||`, so `a || b ?? c` is
+// `(a || b) ?? c`. The `||` result is `bool`, which is not an optional left
+// operand, so this is E0301. Under the alternative `a || (b ?? c)` the
+// expression would type-check, so the rejection pins the grouping.
+function main(): void {
+    let a: bool = false;
+    let b: bool = false;
+    let c: bool? = false;
+    print(a || b ?? c); //~ ERROR E0301
+}

@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 54 rev 9, condition 7 (b): a view of a loop-body owner that survives the iteration and is used after the loop is E5410 (the owner's scope ends at the end of each iteration).
+function main(): void {
+    let write v: Slice<u8> = [0, 0]; //~ ERROR E5410
+    let write i = 0;
+    while (i < 2) {
+        let write owner: Slice<u8> = [1, 2];
+        v = owner[0..2];
+        i = i + 1;
+    }
+    print(v[0]);
+}

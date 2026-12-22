@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0301
+// Enum payload types are checked against the variant declaration.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function main(): void {
+    let n = Token.Number("not a number");
+}

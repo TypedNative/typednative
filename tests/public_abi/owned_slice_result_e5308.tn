@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 54 rev 17 (54-B1): an owned `[T]` result is outside the public boundary
+// set; only a `read Slice<scalar>` parameter has a public slice form.
+
+@abi("demo.data", major = 1)
+extern(public) function make(): [i32] {
+    return [0];
+}
+
+function main(): void { }

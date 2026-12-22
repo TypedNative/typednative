@@ -1,0 +1,8 @@
+//@ compile-fail
+enum Color { Red, Blue }
+extension Color {
+    function replace(write self): void { self = Color.Blue; }
+}
+function test(read c: Color): void {
+    c.replace(); //~ ERROR E2803
+}

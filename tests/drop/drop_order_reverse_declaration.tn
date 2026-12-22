@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 16: "Drop order is reverse declaration order." Two live locals of a
+// `NeedsDrop` type drop in reverse declaration order (`b` then `a`). The
+// differential asserts byte-identical stdout on both backends.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let a = Handle(1);
+    let b = Handle(2);
+    print(0);
+}

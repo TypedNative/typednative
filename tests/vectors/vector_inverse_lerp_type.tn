@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+function main(): void {
+    let result = math.inverse_lerp(vec2(0.0), vec<f64, 2>(1.0, 2.0), 0.0);
+}

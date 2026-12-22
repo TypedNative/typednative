@@ -1,0 +1,31 @@
+//@ run-pass
+// BLK-3 slice 1b (Phase 41 rev 13): a **dynamic** call of a `-> write T` slot. `d` is an
+// interface value, so `d.target()` goes through the itable; the thunk returns the pointer, the
+// call result is a `Ptr<T>`, and `let write v` binds the pointee of the interface value's own
+// storage (5 -> 15). The same at -O2.
+interface Slot {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function target(write self): write i32;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): i32;
+}
+
+struct Cell {
+    value: i32,
+}
+
+Cell implements Slot {
+    trusted function target(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+
+    function get(read self): i32 {
+        return self.value;
+    }
+}
+
+function main(): void {
+    let write c = Cell(5);
+    let write d: Slot = c;
+    let write v = d.target();
+    v = v + 10;
+    print(d.get());
+}

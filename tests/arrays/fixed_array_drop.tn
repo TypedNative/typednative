@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 §2.7: a fixed array of a `NeedsDrop` element (`string`) is moved as a
+// whole aggregate, indexed, and dropped (both elements, in reverse index order,
+// exactly once). The differential asserts byte-identical stdout on both backends.
+
+function main(): void {
+    let a: [string; 2] = ["x", "y"];
+    let b = a;
+    print(b[0]);
+}

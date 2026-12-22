@@ -1,0 +1,106 @@
+import std.process.Command;
+import std.process.Pipeline;
+import std.process.PipelineError;
+import std.path.Path;
+import std.time.Duration;
+import core.cancellation.CancelToken;
+import alloc.array;
+import alloc.string as text;
+import std.time;
+import std.process;
+import std.env;
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    let helper = Path.from_text(args.slice()[1].as_slice());
+    let done = CancelToken.new();
+    concurrent { spawn sequential(ctx, helper, done); }
+    if (!done.is_cancelled()) { return 1; }
+    println("1000 children reaped");
+    let data = array.Array<u8>.new();
+    data.resize(131072, 65);
+    let checks = array.Array<CancelToken>.with_capacity(32);
+    let i: usize = 0;
+    while (i < 32) {
+        checks.push(CancelToken.new());
+        i = i + 1;
+    }
+    concurrent {
+        let index: usize = 0;
+        while (index < checks.len()) {
+            spawn pressure(ctx, helper, data.slice(), checks.slice(), index);
+            index = index + 1;
+        }
+    }
+    for check of checks.slice() {
+        if (!check.is_cancelled()) { return 2; }
+    }
+    println("32 pipelines verified");
+    let stopped = CancelToken.signaled();
+    let partial = CancelToken.new();
+    concurrent {
+        spawn interrupted(ctx, helper, data.slice(), stopped, partial);
+        spawn interrupt(ctx, stopped);
+    }
+    if (!partial.is_cancelled()) { return 3; }
+    println("cancellation and partial output verified");
+    return 0;
+}
+
+async function sequential(read ctx: std.context.ProcessContext, read helper: Path, read done: CancelToken): void {
+    let cmd = Command.from_path(helper.as_slice());
+    cmd.arg("exit");
+    cmd.arg("0");
+    let i: usize = 0;
+    while (i < 1000) {
+        let child = try await cmd.spawn_async(ctx.processes) else { return; };
+        let status = try await child.wait_async() else { return; };
+        if (!status.success() || child.id() != -1) { return; }
+        i = i + 1;
+    }
+    done.cancel();
+}
+
+async function pressure(read ctx: std.context.ProcessContext, read helper: Path,
+        read data: Slice<u8>, read checks: Slice<CancelToken>, index: usize): void {
+    let batch = Pipeline.new().command(helper, ["pressure"]).command(helper, ["slow-cat"])
+        .input(data).timeout(Duration(30000000000));
+    let reply = try await batch.output_async(ctx.processes) else { return; };
+    if (!reply.success() || reply.statuses.len() != 2 ||
+        reply.stdout.len() != 262144 || reply.stderr.len() != 131072) { return; }
+    let i: usize = 0;
+    while (i < 131072) {
+        if (reply.stdout.slice()[i] != 66 || reply.stdout.slice()[i+131072] != 65 ||
+            reply.stderr.slice()[i] != 67) { return; }
+        i = i + 1;
+    }
+    let early = Command.builder_path(helper.as_slice()).args(["exit", "0"])
+        .input(data).timeout(Duration(10000000000));
+    let closed = try await early.output_async(ctx.processes) else { return; };
+    if (!closed.success() || closed.stdout.len() != 0) { return; }
+    checks[index].cancel();
+}
+
+async function interrupted(read ctx: std.context.ProcessContext, read helper: Path,
+        read data: Slice<u8>, read stopped: CancelToken, read checked: CancelToken): void {
+    let chain = Pipeline.new().command(helper, ["pressure"]).command(helper, ["stall"])
+        .input(data).cancellation(stopped).timeout(Duration(20000000000));
+    match (await chain.output_async(ctx.processes)) {
+        Err(.Cancelled(part)) => {
+            if (part.statuses.len() == 2 && part.stdout.len() == 7 && part.stdout.slice()[0] == 112 &&
+                part.stderr.len() > 0) { checked.cancel(); }
+        },
+        _ => {},
+    }
+}
+
+async function interrupt(read ctx: std.context.ProcessContext, read stopped: CancelToken): void {
+    let pipe = try ctx.processes.pipe() else { return; };
+    let reader = try pipe.take_reader() else { return; };
+    let buf = array.Array<u8>.new();
+    buf.resize(1, 0);
+    match (await reader.read_async_until(write buf.slice_mut(), std.time.Deadline.after(Duration(1000000000)))) {
+        Err(.TimedOut) => { stopped.cancel(); },
+        _ => {},
+    }
+}

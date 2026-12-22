@@ -1,0 +1,29 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// A15-02: an escaping `Heap + Owned` aggregate is materialized even while a
+// `read` borrow of it is live across the churn; the borrowed view and the
+// returned value both read the same block.
+struct Named {
+    s: string,
+}
+
+function use(read n: Named): i32 {
+    let i = 0;
+    while (i < 500) {
+        let junk = `${n.s}${i}`;
+        i = i + 1;
+    }
+    print(n.s);
+    return 1;
+}
+
+function make(): Named {
+    let n = Named(`w${1}`);
+    let r = use(n);
+    return n;
+}
+
+function main(): void {
+    let q = make();
+    print(q.s);
+}

@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: helper module has no main
+// Phase 50 I1: helper file that shadows the reserved `core` root for this
+// directory's `main.tn`. Checked standalone its logical root is `mem`, so it is
+// an ordinary module; it is never reachable as `core.mem` because discovery
+// rejects a user source file under a reserved root (**E4313**).
+export function tag(): i32 {
+    return 7;
+}

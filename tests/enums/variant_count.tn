@@ -1,0 +1,26 @@
+//@ run-pass
+// Compile-time enum introspection (phase-46 rev 14): the lexical variant count
+// and index queries. The index is the zero-based declaration order, distinct
+// from the runtime representation tag; an unknown name returns -1.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+enum Shape {
+    Dot,
+    Line(i32),
+    Pair(i32, i32),
+}
+
+function main(): void {
+    print(Color.variant_count());
+    print(Shape.variant_count());
+    print(Color.variant_index_of("Red"));
+    print(Color.variant_index_of("Green"));
+    print(Color.variant_index_of("Blue"));
+    print(Shape.variant_index_of("Pair"));
+    print(Color.variant_index_of("missing"));
+}

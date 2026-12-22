@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 48: a user-level `extension<T,E> Result<T,E>` extension over the builtin
+// `Result` registers and dispatches like any struct/class receiver. The method
+// has a generic method parameter `F` (inferred from its argument) and a
+// `read self` receiver. Runtime output is locked by the C/LLVM differential in
+// `crates/driver/tests/codegen.rs`.
+
+extension<T, E> Result<T, E> {
+    function ok_marker<F>(read self, read marker: F): i32 {
+        match (self) {
+            Ok(_) => { return 1; },
+            Err(_) => { return 0; },
+        }
+    }
+}
+
+function main(): void {
+    let a: Result<i32, i32> = Ok(9);
+    print(a.ok_marker("ignored"));
+    let b: Result<i32, i32> = Err(3);
+    print(b.ok_marker(0));
+}

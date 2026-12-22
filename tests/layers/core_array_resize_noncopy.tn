@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E4804
+// Array.resize may copy its fill value only when T.Copyable.
+import alloc.array;
+import core.ops;
+
+struct Handle { id: i32 }
+Handle implements ops.Drop {
+    function drop(read self): void {}
+}
+
+function main(): void {
+    let write a = alloc.array.Array<Handle>.new();
+    a.resize(2, Handle(1));
+}

@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4716
+// Phase 47 rev 68 (increment H4): once a node of a `parallel` region has recorded its failure, no
+// other node of that region may start (fail-fast, D9). The compiler's own rewrite leaves the region
+// right after the record; a hand-written record followed by another node is E4716.
+import alloc.array;
+import std.parallel.record_node_failure;
+import std.parallel.begin_failures;
+
+function main(): void {
+    let failures = begin_failures<i32>();
+    parallel {
+        record_node_failure(failures, 0, 7);
+        print(1);
+    }
+}

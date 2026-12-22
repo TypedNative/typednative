@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 47 §55 (A47-12): `--explain-parallel` reports the outlined body of a pooled
+// `parallel for` in its node, so the node owns the captured places the body writes (`picked`)
+// and reads (`src`). The run is the serial one: the body stores `src[i]` at each index.
+function main(): void {
+    let __owner_src: [i32] = [5, 6]; let read src: Slice<i32> = __owner_src;
+    let __owner_picked: [i32] = [0, 0]; let write picked: Slice<i32> = __owner_picked;
+    let write two: i64 = 2;
+    parallel for i in 0..two {
+        picked[i] = src[i];
+    }
+    print(picked[0]);
+    print(picked[1]);
+}

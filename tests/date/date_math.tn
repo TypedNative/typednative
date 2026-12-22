@@ -1,0 +1,80 @@
+//@ run-pass
+// Phase 58 sections 2.3-2.4: Date arithmetic, differences and boundaries follow date-fns.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateError;
+
+function must(move r: Result<Date, DateError>): Date {
+    let d = try r else {
+        println("unexpected error");
+        return must(dt.date(1970, 1, 1));
+    };
+    return d;
+}
+
+function pad(n: i64): void {
+    if (n < 10) {
+        print("0");
+    }
+    print(n);
+}
+
+function show(read d: Date): void {
+    print(dt.year(d));
+    print("-");
+    pad(dt.month(d));
+    print("-");
+    pad(dt.day(d));
+    println("");
+}
+
+function show_r(move r: Result<Date, DateError>): void {
+    let d = try r else (let e) {
+        match (e) {
+            .OutOfRange => { println("OutOfRange"); },
+            _ => { println("other"); },
+        }
+        return;
+    };
+    show(d);
+}
+
+function d(y: i32, m: u8, day: u8): Date {
+    return must(dt.date(y, m, day));
+}
+
+function main(): void {
+    show_r(dt.add_years(d(2024, 2, 29), 1));
+    show_r(dt.add_months(d(2026, 1, 31), 1));
+    show_r(dt.add_months(d(2026, 3, 31), -1));
+    show_r(dt.add_days(d(2026, 12, 31), 1));
+    show_r(dt.add_days(d(-1, 12, 31), 1));
+    show_r(dt.add_weeks(d(2026, 12, 4), 2));
+    show_r(dt.sub_days(d(2026, 3, 1), 1));
+    show_r(dt.add_days(d(999999, 12, 31), 1));
+    show_r(dt.add_days(d(2026, 1, 1), 9223372036854775807));
+    println(dt.difference_in_days(d(2026, 3, 1), d(2026, 2, 1)));
+    println(dt.difference_in_weeks(d(2026, 3, 1), d(2026, 2, 1)));
+    println(dt.difference_in_months(d(2026, 1, 31), d(2026, 2, 28)));
+    println(dt.difference_in_months(d(2026, 3, 31), d(2026, 2, 28)));
+    println(dt.difference_in_months(d(2026, 1, 15), d(2026, 4, 14)));
+    println(dt.difference_in_years(d(2026, 2, 28), d(2024, 2, 29)));
+    println(dt.difference_in_years(d(2024, 2, 29), d(2026, 3, 1)));
+    show_r(dt.start_of_week(d(2026, 12, 4)));
+    show_r(dt.start_of_week_on(d(2026, 12, 4), .Monday));
+    show_r(dt.end_of_week(d(2026, 12, 4)));
+    show(dt.start_of_month(d(2024, 2, 10)));
+    show(dt.end_of_month(d(2024, 2, 10)));
+    show(dt.start_of_year(d(2024, 2, 10)));
+    show(dt.end_of_year(d(2024, 2, 10)));
+    show(dt.clamp_between(d(2027, 1, 1), d(2026, 1, 1), d(2026, 12, 31)));
+    show(dt.earliest(d(2026, 5, 1), d(2025, 5, 1)));
+    show(dt.latest(d(2026, 5, 1), d(2025, 5, 1)));
+    println(dt.is_before(d(2026, 5, 1), d(2026, 5, 2)));
+    println(dt.is_after(d(2026, 5, 1), d(2026, 5, 2)));
+    println(dt.is_equal(d(2026, 5, 1), d(2026, 5, 1)));
+    println(dt.is_same_month(d(2026, 5, 1), d(2026, 5, 31)));
+    println(dt.is_same_year(d(2026, 5, 1), d(2025, 5, 1)));
+    println(dt.is_weekend(d(2026, 12, 5)));
+    println(dt.is_weekend(d(2026, 12, 4)));
+}

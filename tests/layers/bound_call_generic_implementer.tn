@@ -1,0 +1,21 @@
+//@ run-pass
+// A50-owning-storage-12: a method called through a generic bound, on a **generic** library
+// implementer. `UniquePtr<Pt>` implements `ops.Deref<Pt>`, and `get<P: ops.Deref<Pt>>` calls
+// `p.deref()`; the method instance is keyed by the receiver's arguments, so it is generated
+// (before, clang reported an undefined `@tn_f...`).
+import core.ops;
+import alloc.unique;
+
+struct Pt {
+    id: i32,
+}
+
+function get<P: ops.Deref<Pt>>(read p: P): i32 {
+    let v = p.deref();
+    return v.id;
+}
+
+function main(): void {
+    let write u = alloc.unique.UniquePtr<Pt>.new(Pt(7));
+    print(get(u));
+}

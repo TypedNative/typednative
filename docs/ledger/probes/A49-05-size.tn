@@ -1,0 +1,15 @@
+// A49-05 (remaining defect, parcial): `size_of<T>` of a generic `T` instantiated with an `@opaque` record
+// is accepted. Spec P49.3.7.2 requires E4908 for a layout query on an opaque record; the concrete case is
+// covered by tests/ffi/opaque_size_of.tn, but the per-instance check for a generic `T` is not implemented.
+@opaque
+@repr(C)
+struct Opaque { }
+
+function layout<T>(): u64 {
+    return size_of<T>();
+}
+
+function main(): i32 {
+    print(layout<Opaque>());
+    return 0;
+}

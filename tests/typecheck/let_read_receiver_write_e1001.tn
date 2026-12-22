@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E1001
+// D7: a `write self` method cannot be called on a `let read` binding.
+import alloc.array;
+
+function main(): void {
+    let read xs = alloc.array.Array<i32>.new();
+    xs.push(3);
+}

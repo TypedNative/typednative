@@ -1,0 +1,30 @@
+//@ run-pass
+// Type packs, methods (Phase 35 §5.2 rev 8): a method's own type pack with no
+// determining argument defaults to the empty pack. `n<...Us>` counts `Us`, which is
+// empty here, so the output is `0`.
+struct Query<...Ts> {}
+
+extension<...Ts> Query<Ts> {
+    function n<...Us>(read self): i32 {
+        let c = 0;
+        for type U of Us {
+            c = c + 1;
+        }
+        return c;
+    }
+    function count(read self): i32 {
+        let c = 0;
+        for type T of Ts {
+            c = c + 1;
+        }
+        return c;
+    }
+    function me<...Us>(read self): Query<Us> {
+        return Query();
+    }
+}
+
+function main(): void {
+    let q: Query<i32> = Query();
+    print(q.n());
+}

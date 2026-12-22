@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): the literal `[H]` temporary in a `while` condition is
+// per condition evaluation; it drops before the body runs.
+
+import core.ops;
+
+function head(read s: Slice<H>): Slice<H> {
+    return s;
+}
+
+function count(read s: Slice<H>): usize {
+    return s.len();
+}
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+    }
+}
+
+function main(): void {
+    let n = 0;
+    while (count(head([H(1)])) > 0) {
+        n = n + 1;
+        if (n == 3) {
+            break;
+        }
+    }
+    print("n=");
+    print(n);
+}

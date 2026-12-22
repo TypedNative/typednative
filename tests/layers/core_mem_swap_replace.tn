@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 50 P50-I3-R2 (§4.1): `core.mem` `swap`/`replace` — the ordinary memory
+// helpers, frozen as `swap<T>(write a: T, write b: T)` and
+// `replace<T>(write dest: T, move value: T) -> T`, both `where T.Movable`.
+// Values move through ordinary places (never raw bytes); `replace` returns the
+// previous value, transferring its drop obligation to the caller.
+
+struct Pair {
+    a: i32,
+    b: i32,
+}
+
+function main(): void {
+    let write p = Pair(1, 2);
+    let write q = Pair(3, 4);
+    core.mem.swap(p, q);
+    print(p.a);
+    print(q.a);
+    let old = core.mem.replace(p, Pair(9, 9));
+    print(old.a);
+    print(p.b);
+    let write n = 1;
+    let write m = 2;
+    core.mem.swap(n, m);
+    print(n);
+}

@@ -1,0 +1,7 @@
+//@ run-pass
+// A15-03 / P15.5.1b: the static size is consulted. A local above the 64 KiB
+// frame bound is Heap + Owned, so a 16 MB array must not become a stack slot.
+function main(): void {
+    let a: [u8; 16000000];
+    print(1);
+}

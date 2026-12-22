@@ -1,0 +1,10 @@
+// CLOSED 2026-12-02 (was OPEN): a structured-variant literal spelled through a module qualifier, `fs.Mode.Write { ... }`,
+// does not parse (E0002 "expected `;` after `let`"): the parser only takes a `{` literal after a
+// one- or two-segment path. The same literal after `import std.fs.Mode;` as `Mode.Write { ... }`
+// parses and runs. Found while migrating the Phase 51 rev 52 driver tests (2026-12-02).
+import std.fs;
+
+function main(): void {
+    let m = fs.Mode.Write { writes: .AtCursor, existing: .Truncate, absent: .Create };
+    print(m is fs.Mode.Write);
+}

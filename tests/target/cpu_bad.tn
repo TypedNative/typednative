@@ -1,0 +1,4 @@
+//@ compile-fail
+//@ compile-flags: --target-cpu=haswell!!
+//~ ERROR E3301
+function main(): void {}

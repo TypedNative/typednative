@@ -1,0 +1,55 @@
+//@ run-pass
+// Phase 58 section 2.5 item 3: parsing ISO 8601 and LDML patterns.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateTime;
+import std.date.Timestamp;
+import std.date.DateError;
+
+function err(read e: DateError): void {
+    match (e) {
+        .Parse(i) => { println(`Parse(${i})`); },
+        .InvalidDate => { println("InvalidDate"); },
+        .InvalidTime => { println("InvalidTime"); },
+        .OutOfRange => { println("OutOfRange"); },
+        _ => { println("other"); },
+    }
+}
+
+function show_d(move r: Result<Date, DateError>): void {
+    let d = try r else (let e) { err(e); return; };
+    println(`${dt.year(d)}-${dt.month(d)}-${dt.day(d)}`);
+}
+
+function show_dt(move r: Result<DateTime, DateError>): void {
+    let v = try r else (let e) { err(e); return; };
+    let d = dt.date_of(v);
+    println(`${dt.year(d)}-${dt.month(d)}-${dt.day(d)} ${dt.hour(v)}:${dt.minute(v)}:${dt.second(v)}.${dt.nanosecond(v)}`);
+}
+
+function show_t(move r: Result<Timestamp, DateError>): void {
+    let t = try r else (let e) { err(e); return; };
+    println(`${dt.unix_seconds(t)} ${dt.nanosecond(t)}`);
+}
+
+function main(): void {
+    show_d(dt.parse_iso_date("2026-12-04"));
+    show_d(dt.parse_iso_date("2026-02-30"));
+    show_d(dt.parse_iso_date("2026-2-03"));
+    show_d(dt.parse_iso_date("-0001-12-31"));
+    show_d(dt.parse_iso_date("2026-12-04x"));
+    show_dt(dt.parse_iso_date_time("2026-12-04T09:05"));
+    show_dt(dt.parse_iso_date_time("2026-12-04T09:05:07.25"));
+    show_dt(dt.parse_iso_date_time("2026-01-01T24:00"));
+    show_t(dt.parse_iso_timestamp("2026-01-01T00:00"));
+    show_t(dt.parse_iso_timestamp("2026-12-04T12:00:00-03:00"));
+    show_t(dt.parse_iso_timestamp("1969-12-31T23:59:59.999Z"));
+    show_t(dt.parse_iso_timestamp("2026-12-04T12:00:00+0530"));
+    show_d(dt.parse_date("04/12/2026", "dd/MM/yyyy"));
+    show_d(dt.parse_date("4 December 2026", "d MMMM yyyy"));
+    show_d(dt.parse_date("Dec 4, 26", "MMM d, yy"));
+    show_d(dt.parse_date("31/04/2026", "dd/MM/yyyy"));
+    show_d(dt.parse_date("04-12-2026", "dd/MM/yyyy"));
+    show_dt(dt.parse_date_time("2026-12-04 9:05 PM", "yyyy-MM-dd h:mm a"));
+    show_dt(dt.parse_date_time("2026-12-04 12:30:15.5", "yyyy-MM-dd HH:mm:ss.S"));
+}

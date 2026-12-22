@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 52 52B (§30–§32): `saturating_cast` takes a *float source* now (the composition
+// `saturating_cast<i32>(value.trunc())` §30 spells, with §31's clamping), but a float
+// **target** is §32's `round_cast` — a different policy with a rounding mode to choose —
+// so it stays E0302, as it does for `wrapping_cast`. This fixture locks that rejection.
+function main(): void {
+    let whole: i32 = 3;
+    let near = saturating_cast<f32>(whole);
+}

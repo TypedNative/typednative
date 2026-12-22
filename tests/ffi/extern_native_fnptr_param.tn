@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: acceptance-only: a bodyless extern(native) import takes a function-pointer parameter; no runtime effect (calling the import needs a native provider, E4904 at link)
+// Phase 49 §2.6/§5.4: an `extern(native)` function pointer is a direct value in
+// the narrow v1 native set. (The native import is still emitted with the C
+// calling convention per the recorded SPEC-GAP.)
+
+extern(native) function f(read cb: extern(native) function(i32) -> void): void;
+
+function main(): void {}

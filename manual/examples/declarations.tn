@@ -1,0 +1,68 @@
+// struct, class, interface, extension, UFCS, enum, local const.
+struct Point { x: i32, y: i32, }
+
+class Animal {
+    name: string,
+     @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function speak(read self): string { return "animal"; }
+}
+class Dog extends Animal {
+    breed: string,
+    override function speak(read self): string { return "dog"; }
+}
+
+interface Zero { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")  function zero(): Self; }
+Point implements Zero {
+    function zero(): Point { return Point(0, 0); }
+}
+
+interface Display { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function display(read self): string; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function show(read self): void { print(self.display()); }
+}
+Point implements Display {
+    function display(read self): string { return `(${self.x}, ${self.y})`; }
+}
+
+extension Point {
+    function manhattan(read self): i32 { return self.x + self.y; }
+}
+
+function twice(read x: i32): i32 { return x * 2; }
+
+enum Slot { Filled(i32), Empty, }
+
+function label(read s: Slot): string {
+    return match (s) {
+        .Filled(0) => { "zero" },
+        .Filled(n) if n > 10 => { "big" },
+        .Filled(n) => { "small" },
+        .Empty => { "empty" },
+    };
+}
+
+function scaled(read x: i32): i32 {
+    const FACTOR: i32 = 10;                   // a block-scope const
+    return x * FACTOR;
+}
+
+function main(): void {
+    let p = Point { y: 2, x: 1 };             // named literal, any order
+    p.show();                                 // default method: (1, 2)
+    print(" ");
+    print(p.manhattan());                     // extension method: 3
+    print(" ");
+    print(Point.zero().x);                    // associated function: 0
+    print(" ");
+    let a: Animal = Dog("rex", "lab");
+    print(a.speak());                         // virtual dispatch: dog
+    print(" ");
+    print(21.twice());                        // UFCS: twice(21) = 42
+    print("\n");
+    print(label(Slot.Filled(0)));
+    print(label(Slot.Filled(50)));
+    print(label(Slot.Filled(3)));
+    print(label(Slot.Empty));
+    print(" ");
+    print(scaled(4));
+    print("\n");
+}

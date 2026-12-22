@@ -1,0 +1,28 @@
+//@ run-pass
+// A31-06: a `mask<4>` struct field round-trips through a store and a reload. The
+// reloaded mask must keep its 0/1 lanes, so select/any/all/none/~ agree after the
+// load (the field is stored as bytes and converted back to i1 lanes on read).
+
+struct Holder {
+    k: mask<4>,
+    tag: i32,
+}
+
+function main(): void {
+    let s = simd(1, 2, 3, 4);
+    let write h = Holder(s > simd(2, 2, 2, 2), 7);
+    print(any(h.k));
+    print(all(h.k));
+    print(none(h.k));
+    h.k = s < simd(2, 2, 2, 2);
+    let m = h.k;
+    let t = simd(10, 20, 30, 40);
+    let u = simd(-1, -2, -3, -4);
+    let r = select(m, t, u);
+    print(r[0]);
+    print(r[3]);
+    let inv = m ^ (s >= simd(0, 0, 0, 0));
+    print(reduce_add(select(inv, t, u)));
+    print(all(inv));
+    print(h.tag);
+}

@@ -1,0 +1,10 @@
+//@ run-pass
+// Underscore digit separators are accepted in compile-time constant folding.
+
+const N: i64 = 1_000;
+const HEX: i64 = 0xFF_FF;
+
+function main(): void {
+    print(N);
+    print(HEX);
+}

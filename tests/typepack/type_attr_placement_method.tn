@@ -1,0 +1,14 @@
+//@ compile-fail
+struct Counter { v: i32 }
+
+extension Counter {
+    //~ ERROR E3606
+    @type_guid("c0ffee00-0000-4000-8000-000000000001")
+    function get(read self): i32 {
+        return self.v;
+    }
+}
+
+function main(): i32 {
+    return 0;
+}

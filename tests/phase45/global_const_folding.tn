@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 45 increment 2: a global initialized by a compile-time folded value.
+
+const BASE: i64 = 10;
+
+let scaled: i64 = BASE * 3;
+let flag: bool = true;
+
+function main(): void {
+    print(scaled);
+    print(flag);
+    scaled = scaled + BASE;
+    print(scaled);
+}

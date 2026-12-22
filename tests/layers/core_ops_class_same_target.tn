@@ -1,0 +1,13 @@
+//@ run-pass
+import core.ops;
+
+class Base implements ops.Deref<i32> {
+    value: i32,
+    function deref(read self): i32 { return self.value; }
+}
+
+class Derived extends Base implements ops.Deref<i32> {
+    function deref(read self): i32 { return self.value; }
+}
+
+function main(): void { print(Derived(3).deref()); }

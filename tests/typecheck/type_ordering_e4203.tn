@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 42 rev 26: an ordering operator between two types is E4203.
+function f<A, B>(): void {
+    when (A >= B) { //~ ERROR E4203
+        print(1);
+    } else {
+        print(0);
+    }
+}
+
+function main(): void {
+    f<i32, i64>();
+}

@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E2604
+// `override` must match an inherited virtual method.
+
+class Animal {
+    name: string,
+}
+
+class Dog extends Animal {
+    override function speak(read self): string {
+        return "dog";
+    }
+}
+
+function main(): void {
+}

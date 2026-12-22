@@ -1,0 +1,13 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 rev 15 (S20): the defining module of the type and of its pack, in the
+// re-export fixture trio.
+export struct Shared {
+    value: i32,
+}
+
+export extension OwnerMethods for Shared {
+    function doubled(read self): i32 {
+        return self.value * 2;
+    }
+}

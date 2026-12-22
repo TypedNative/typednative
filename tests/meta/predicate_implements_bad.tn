@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4201
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Plain {
+    n: i32,
+}
+
+type predicate Renderable<T> = T.Implements(Drawable);
+
+function render<T>(value: T) where Renderable<T> {
+    let keep = value;
+}
+
+function main(): void {
+    render(Plain(1));
+}

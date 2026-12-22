@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 46 rev 6 / rev 21: an or-pattern over structured-variant alternatives. Each alternative names
+// the fields in its own order; the shared binding `b` has one type. Both backends agree.
+
+enum Shape {
+    Circle(i32),
+    Move { x: i32, y: i32 },
+}
+
+function pick(read s: Shape): i32 {
+    match (s) {
+        .Move { x: 0, y: let b } | .Move { y: 0, x: let b } => { return b; },
+        .Move { x: let a, y: let c } => { return a + c; },
+        .Circle(r) => { return r; },
+    }
+}
+
+function main(): void {
+    print(pick(Shape.Move { x: 0, y: 7 }));
+    print(pick(Shape.Move { x: 9, y: 0 }));
+    print(pick(Shape.Move { x: 2, y: 3 }));
+    print(pick(Shape.Circle(4)));
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E2406
+// A50-owning-storage-11: the bound is checked wherever a generic type is written, not only
+// where it is constructed: a parameter annotated `Set<Plain>` is E2406 too.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+
+struct Plain {
+    id: i32,
+}
+
+function takes(read s: alloc.collections.Set<Plain>): void {
+}
+
+function main(): void {
+}

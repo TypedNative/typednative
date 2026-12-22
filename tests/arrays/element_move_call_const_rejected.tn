@@ -1,0 +1,17 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+//~ ERROR E5408
+// Phase 54 §2.7 item 2 (rev 7): `move(a[K])` consumes a non-`Copyable` element
+// through an index. The `move(...)` wrapper does not exempt it, so it is refused
+// with E5408. (S17: the element is non-`Copy` because of its destructor.)
+import core.ops;
+
+struct C { s: string }
+
+C implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function f(a: [C; 2]): void {
+    let x = move(a[0]); //~ ERROR E5408
+}

@@ -1,0 +1,137 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+import alloc.string as strings;
+
+function spans(read pattern: string, read input: string, start: usize, end: usize): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(input) else { return false; };
+    let hit = try found else { return false; };
+    return hit.span.start == start && hit.span.end == end;
+}
+
+function misses(read pattern: string, read input: string): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(input) else { return false; };
+    match (found) { some(_) => { return false; }, none => { return true; } }
+}
+
+function captures(): bool {
+    let rx = try re.compile("(?<=(?<left>é))x(?=(?<right>💡+))") else { return false; };
+    let found = try rx.find("éx💡💡!") else { return false; };
+    let hit = try found else { return false; };
+    let left = try hit.capture_named("left") else { return false; };
+    let right = try hit.capture_named("right") else { return false; };
+    if (hit.span.start != 2 || hit.span.end != 3 || left.start != 0 || left.end != 2 ||
+        right.start != 3 || right.end != 11) { return false; }
+    let negative = try re.compile("x(?!(y))") else { return false; };
+    let accepted = try negative.find("xz") else { return false; };
+    let other = try accepted else { return false; };
+    match (other.capture(1)) { some(_) => { return false; }, none => {} }
+    let replaced = try rx.replace("éx💡💡!", "<$left/$right>") else { return false; };
+    return replaced.as_slice().equals(strings.string_view("é<é/💡💡>💡💡!"));
+}
+
+function capture_priority(): bool {
+    let rx = try re.compile("(?=(a|ab))ab") else { return false; };
+    let found = try rx.find("ab") else { return false; };
+    let hit = try found else { return false; };
+    let group = try hit.capture(1) else { return false; };
+    if (group.start != 0 || group.end != 1 || hit.span.end != 2) { return false; }
+
+    let branch = try re.compile("(?=(a))b|a") else { return false; };
+    let found_branch = try branch.find("a") else { return false; };
+    let fallback = try found_branch else { return false; };
+    match (fallback.capture(1)) { some(_) => { return false; }, none => {} }
+    return spans("(?<=a\\b)!", "a!", 1, 2) && misses("(?<=a\\b)b", "ab");
+}
+
+function errors(): bool {
+    match (re.compile("é\n(?<=a{4096}a)b")) {
+        Err(e) => {
+            if (e.offset != 3 || e.line != 2 || e.column != 1) { return false; }
+            match (e.kind) { .LimitExceeded => {}, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+    match (re.compile("(?=(?=a)")) {
+        Err(e) => {
+            if (e.offset != 0) { return false; }
+            match (e.kind) { .UnclosedGroup => {}, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+    match (re.compile("(?=x)*")) {
+        Err(e) => { if (e.offset != 5) { return false; } },
+        _ => { return false; },
+    }
+    return true;
+}
+
+function advanced(): bool {
+    if (!spans("(?<=a+)b", "zaaab", 4, 5) ||
+        !spans("(?<=é{1,3}|💡)x", "aééx", 5, 6) ||
+        !spans("(?<!a{1,3})b", "aabb", 3, 4) ||
+        !misses("(?<!a{2,})b", "aab") ||
+        !spans("(?<=a*?)b", "b", 0, 1) ||
+        !spans("(?<=\\R)b", "\r\nb", 2, 3) ||
+        !spans("(?<=\\X)b", "éb", 3, 4)) { return false; }
+    if (!spans("x(?=(?<=x)y)", "xy", 0, 1) ||
+        !spans("(?<=a(?=b))b", "ab", 1, 2) ||
+        !spans("(?<=(?<=(?=a))a)b", "ab", 1, 2) ||
+        !spans("a(?!(?=b)b)", "abac", 2, 3) ||
+        !misses("(?<=(?<=x)y)z", "ayz") ||
+        !spans("(?i:(?<=é(?=(?-i:X)))X)", "ÉX", 2, 3) ||
+        !misses("(?i:(?<=é(?=(?-i:X)))X)", "Éx")) { return false; }
+
+    let rx = try re.compile("(?<=(?<left>a+))(?=(?=(?<right>b+)))\\k<right>") else { return false; };
+    let found = try rx.find("zaaabb!") else { return false; };
+    let hit = try found else { return false; };
+    let left = try hit.capture_named("left") else { return false; };
+    let right = try hit.capture_named("right") else { return false; };
+    if (left.start != 1 || left.end != 4 || right.start != 4 || right.end != 6 ||
+        hit.span.start != 4 || hit.span.end != 6) { return false; }
+    if (!spans("^(?<v>é+):\\k<v>(?<=\\k<v>)$", "éé:éé", 0, 9) ||
+        !misses("^(a+)b(?<=\\1)$", "ab")) { return false; }
+
+    let rollback = try re.compile("(?=(?=(?<discard>a)))b|a") else { return false; };
+    let fallback = try rollback.find("a") else { return false; };
+    let kept = try fallback else { return false; };
+    match (kept.capture_named("discard")) { some(_) => { return false; }, none => {} }
+    let negative = try re.compile("(?!(?=(a))b)a") else { return false; };
+    let accepted = try negative.find("a") else { return false; };
+    let excluded = try accepted else { return false; };
+    match (excluded.capture(1)) { some(_) => { return false; }, none => {} }
+    return true;
+}
+
+function variable_limit(): bool {
+    let rx = try re.compile("(?<!(a|aa)+b)c") else { return false; };
+    let input = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac";
+    match (rx.find(input)) {
+        Err(e) => { match (e) { .MatchLimit => { return true; }, _ => { return false; } } },
+        _ => { return false; },
+    }
+}
+
+function main(): i32 {
+    if (!spans("a(?=b+c)", "zaabbc", 2, 3) || !misses("a(?=b+c)", "aabbd")) { return 1; }
+    if (!spans("a(?!b)", "abac", 2, 3) || !misses("a(?!b)", "ab")) { return 2; }
+    if (!spans("(?<=é|💡)x", "💡x", 4, 5) || !spans("(?<=a{2})b", "aaaab", 4, 5)) { return 3; }
+    if (!spans("(?<!é)x", "éx-x", 4, 5) || !spans("(?<!a)b", "b", 0, 1)) { return 4; }
+    if (!spans("(?m)(?<=^a)b(?=$)", "z\nab\nq", 3, 4) || !misses("(?<=a$)b", "ab")) { return 5; }
+    if (!spans("(?<=(?i:é))x", "Éx", 2, 3) || !spans("(?=\\p{L})", "💡é", 4, 4)) { return 6; }
+    if (!spans("(?<!)|(?=\\z)", "é", 2, 2) || !misses("(?!)", "")) { return 7; }
+    if (!captures()) { return 8; }
+    let rx = try re.compile("(?<=a)(?=b)") else { return 10; };
+    let hits = try rx.find_all("abab") else { return 11; };
+    if (hits.len() != 2 || hits.slice()[0].span.start != 1 || hits.slice()[1].span.start != 3) { return 12; }
+    let pieces = try rx.split("abab") else { return 13; };
+    if (pieces.len() != 3 || !pieces.slice()[1].as_slice().equals(strings.string_view("ba"))) { return 14; }
+    if (!capture_priority()) { return 15; }
+    if (!advanced()) { return 16; }
+    if (!errors()) { return 9; }
+    if (!variable_limit()) { return 17; }
+    print(1);
+    return 0;
+}

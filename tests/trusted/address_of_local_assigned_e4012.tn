@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4012
+// A40-05 / Phase 40 §7 (rev 13): a local that is assigned the address of a frame local carries
+// it to the `return`.
+function leak(): usize {
+    let x: i32 = 7;
+    let b: usize = 0;
+    b = address_of(x) - 4;
+    return b;
+}
+
+function main(): void {
+    print(leak());
+}

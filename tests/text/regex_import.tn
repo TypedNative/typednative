@@ -1,0 +1,4 @@
+//@ run-pass
+import std.regex as regex;
+
+function main(): void { print(1); }

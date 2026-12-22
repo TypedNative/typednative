@@ -1,0 +1,16 @@
+//@ run-pass
+//@ check-only: the IR/C block shape is asserted by managed_storage.rs
+// A15-02: an explicit `managed` local is Heap + Traced. Its type reaches a class
+// handle, so the block gets a descriptor that traces the handle.
+class Box {
+    n: i32,
+}
+
+struct State {
+    b: Box,
+}
+
+function main(): void {
+    let managed s = State(Box(7));
+    print(s.b.n);
+}

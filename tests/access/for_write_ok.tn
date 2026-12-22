@@ -1,0 +1,22 @@
+//@ run-pass
+// `for write ... of` takes a mutable access on the collection. A13-05: the
+// fixture was a helper function with no entry point (check-only); `main` now
+// builds the collection, calls `f` and prints the two ages, so the store-back is
+// **executed**: an implementation that only mutated a copy would print 9 9.
+
+struct User {
+    age: i32,
+}
+
+function f(write users: [User]): void {
+    for write user of users {
+        user.age = 1;
+    }
+}
+
+function main(): void {
+    let users = [User(9), User(9)];
+    f(users);
+    print(users[0].age);
+    print(users[1].age);
+}

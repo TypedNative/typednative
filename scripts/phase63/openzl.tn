@@ -1,0 +1,54 @@
+// Experimental OpenZL adapter for trusted data. Linked explicitly by
+// scripts/phase63/openzl.py. The stable archive API has no dependency on it.
+import alloc.array;
+import core.result;
+
+extern(native) function tn_zl_bound(n: usize): usize;
+extern(native) function tn_zl_encode(mode: i32, src: usize, n: usize, dst: usize, cap: usize): usize;
+extern(native) function tn_zl_decode(src: usize, n: usize, dst: usize, cap: usize): usize;
+
+enum Graph { Zstd, PivCoHuffman, Fse }
+
+trusted function encode(read data: Slice<u8>, graph: Graph): Result<array.Array<u8>, i32> {
+    if (data.len() == 0 || data.len() > 1048576) { return Err(1); }
+    let mode: i32 = match (graph) { .Zstd => 0, .PivCoHuffman => 1, .Fse => 2, };
+    let capacity = tn_zl_bound(data.len());
+    let buffer = array.Array<u8>.new();
+    buffer.resize(capacity, 0);
+    let write dst = buffer.slice_mut();
+    let n = tn_zl_encode(mode, address_of(data[0]), data.len(), address_of(dst[0]), capacity);
+    if (n == 0 || n > capacity) { return Err(2); }
+    buffer.truncate(n);
+    return Ok(buffer);
+}
+
+trusted function decode(read frame: Slice<u8>, expected: usize): Result<array.Array<u8>, i32> {
+    if (expected == 0 || expected > 1048576 || frame.len() == 0) { return Err(3); }
+    let buffer = array.Array<u8>.new();
+    buffer.resize(expected, 0);
+    let write dst = buffer.slice_mut();
+    let n = tn_zl_decode(address_of(frame[0]), frame.len(), address_of(dst[0]), expected);
+    if (n != expected) { return Err(4); }
+    return Ok(buffer);
+}
+
+function main(): i32 {
+    let bytes = array.Array<u8>.new();
+    for i of 0..32768 { bytes.push(wrapping_cast<u8>((i*i + 17*i) % 23)); }
+    let graphs: [Graph; 3] = [Graph.Zstd, Graph.PivCoHuffman, Graph.Fse];
+    let previous: usize = 0;
+    for i of 0..3 {
+        let frame = try encode(bytes.slice(), graphs[i]) else (let e) { return e; };
+        if (frame.len() >= bytes.len() || frame.len() == previous) { return 5; }
+        previous = frame.len();
+        let out = try decode(frame.slice(), bytes.len()) else (let e) { return e; };
+        for j of 0..bytes.len() {
+            if (bytes.slice()[j] != out.slice()[j]) { return 6; }
+        }
+        match (decode(frame.slice()[..frame.len()-1], bytes.len())) {
+            Ok(_) => { return 7; }, Err(_) => {},
+        }
+    }
+    print("ok");
+    return 0;
+}

@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0202
+// Phase 50 I2 §3.5/§9.2: `Hashable`/`Hasher`/`DefaultHasher` are
+// always-importable but **not** prelude-active. Naming one without
+// `import core.hash;` is an unknown type (Phase 50 §2.5).
+
+function main(): void {
+    let h: Hasher = undefined;
+}

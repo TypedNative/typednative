@@ -1,0 +1,29 @@
+//@ run-pass
+// G20: a nested generic instantiation used only as a field type
+// (`Outer<T> { inner: Pair<Box<T>, i32> }`) must be registered for both
+// backends. Lowering the generic declaration's field type used to register the
+// un-substituted `Pair<Box<T>, i32>`; the C backend then reported E0701 for the
+// missing nested `Box<T>` while LLVM compiled it silently.
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+struct Outer<T> {
+    inner: Pair<Box<T>, i32>,
+}
+
+function main(): void {
+    let o: Outer<i32> = Outer(Pair(Box.Full(7), 42));
+    match (o.inner.a) {
+        .Full(n) => { print(n); },
+        _ => { print(-1); },
+    }
+    print(o.inner.b);
+}

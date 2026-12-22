@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E0301
+// A25-04 / Phase 25 §5.5: `==` is not defined on class operands. A class has
+// identity, not value, so the diagnostic points at the identity comparison
+// (`address_of`) instead of suggesting a value comparison.
+
+class Dog {
+    n: i32,
+}
+
+function same(read a: Dog, read b: Dog): bool {
+    return a == b;
+}
+
+function main(): void {
+    let x = Dog(1);
+    print(same(x, x));
+}

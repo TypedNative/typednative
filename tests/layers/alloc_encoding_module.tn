@@ -1,0 +1,63 @@
+//@ run-pass
+// Phase 50 §6.3.1: `alloc.encoding` is the owning codec-adapter module of the
+// `core` → `alloc` → `std` graph. The module resolves and its placement keeps the
+// adapter surface in `alloc`, so a `std` provider reaches the same adapters while
+// `core.encoding` stays allocation-free. The adapter surface itself
+// (`Decoder<R, C>`/`Encoder<W, C>`, the built-in codecs, the fluent
+// `.decode`/`.encode` extensions) is Phase 51 51C work (residual P50-09-R2), so
+// this fixture locks the module path and the codec protocol it will drive.
+import alloc.encoding;
+import core.encoding.Bytes;
+import core.encoding.DecodeCodec;
+import core.encoding.DecodeError;
+import core.encoding.DecodeStatus;
+import core.encoding.DecodeStep;
+import core.encoding.decode_into;
+
+// A minimal byte-domain codec: one byte in, one byte out, never finishing on its
+// own, so the engine reports the accumulated progress with the final status.
+struct PassThrough { }
+
+PassThrough implements DecodeCodec<DecodeError, Bytes> {
+    function decode(write self, read input: Slice<u8>, write output: Slice<u8>, final: bool): Result<DecodeStep, DecodeError> {
+        if (input.len() == 0) {
+            return Ok(DecodeStep(0, 0, DecodeStatus.NeedInput));
+        }
+        if (output.len() == 0) {
+            return Ok(DecodeStep(0, 0, DecodeStatus.NeedOutput));
+        }
+        output[0] = input[0];
+        return Ok(DecodeStep(1, 1, DecodeStatus.Continue));
+    }
+}
+
+function main(): void {
+    let __owner_out: [u8] = [0, 0, 0]; let write out: Slice<u8> = __owner_out;
+    let write codec = PassThrough();
+    match (decode_into<PassThrough, DecodeError, Bytes>(codec, [104, 105, 33], out)) {
+        Ok(step) => {
+            print(step.consumed);
+            print(step.produced);
+            match (step.status) {
+                .Finished => {
+                    print(1);
+                },
+                .NeedInput => {
+                    print(2);
+                },
+                .NeedOutput => {
+                    print(3);
+                },
+                .Continue => {
+                    print(4);
+                },
+            }
+            print(out[0]);
+            print(out[2]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}
+

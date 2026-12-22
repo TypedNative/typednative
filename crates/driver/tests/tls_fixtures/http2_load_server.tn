@@ -1,0 +1,100 @@
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.env as env;
+import core.task as task;
+import std.net.http.tls.Http2Streaming;
+
+function guard(read ctx: http.RouteContext): http.RouteReply? {
+    if (let some(index) = ctx.fields.find_from("X-Block", 0)) { return http.RouteReply.text(403, "blocked"); }
+    return none;
+}
+
+function answer(read ctx: http.RouteContext): http.RouteReply {
+    let id = try ctx.param("id") else { return http.RouteReply.text(500, "missing"); };
+    if (id.equals(alloc.string.string_view("cancel"))) { ctx.token.cancel(); }
+    if (id.equals(alloc.string.string_view("big"))) {
+        let reply = http.RouteReply.text(200, "");
+        reply.body.resize(100000, 65);
+        return move reply;
+    }
+    if (id.equals(alloc.string.string_view("42"))) { return http.RouteReply.text(201, "ok"); }
+    return http.RouteReply.text(400, "bad");
+}
+
+async function answer_async(read ctx: http.RouteContext): http.RouteReply {
+    await task.yield_now();
+    return answer(ctx);
+}
+
+function echo(read ctx: http.RouteContext): http.RouteReply {
+    let head = http.RouteReply.head(200);
+    head.headers.push(http.Header("Content-Type", "text/plain"));
+    let started = try ctx.begin_response(head) else { return http.RouteReply.text(500, "head"); };
+    let buffer = alloc.array.Array<u8>.new();
+    buffer.resize(8192, 0);
+    while (true) {
+        let n = try ctx.read_body(write buffer.slice_mut()) else { return http.RouteReply.text(500, "read"); };
+        if (n == 0) { break; }
+        let sent = try ctx.write_body(buffer.slice()[0..n]) else { return http.RouteReply.text(500, "write"); };
+    }
+    return http.RouteReply.streamed();
+}
+
+async function echo_async(read ctx: http.RouteContext): http.RouteReply {
+    let head = http.RouteReply.head(200);
+    head.headers.push(http.Header("Content-Type", "text/plain"));
+    let started = try ctx.begin_response(head) else { return http.RouteReply.text(500, "head"); };
+    let buffer = alloc.array.Array<u8>.new();
+    buffer.resize(8192, 0);
+    while (true) {
+        let n = try await ctx.read_body_async(write buffer.slice_mut()) else { return http.RouteReply.text(500, "read"); };
+        if (n == 0) { break; }
+        let sent = try await ctx.write_body_async(buffer.slice()[0..n]) else { return http.RouteReply.text(500, "write"); };
+    }
+    return http.RouteReply.streamed();
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let role = try env.var_as<u16>(ctx.environment, "ROLE") else { return 1; };
+    let chain = engine_ip_pem();
+    let key = engine_key_pem();
+    let identity = try tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes()) else { return 2; };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return 3; };
+    let alpn: [Slice<u8>] = [alloc.string.string_view("h2").as_bytes()];
+    let config = try tls.TlsServerConfig.new(move identity, at, alpn) else { return 4; };
+    let blocking = (role % 2 == 0 && role != 14) || role == 15;
+    let router = http.Router.new();
+    router.middleware((ctx) => guard(ctx));
+    if (blocking) {
+        if (!router.route("POST", "/users/:id", (ctx) => answer(ctx))) { return 5; }
+    } else {
+        if (!router.route_async("POST", "/users/:id", (ctx) => answer_async(ctx))) { return 6; }
+    }
+    if (blocking) {
+        if (!router.route_stream("POST", "/echo", (ctx) => echo(ctx))) { return 21; }
+    } else {
+        if (!router.route_stream_async("POST", "/echo", (ctx) => echo_async(ctx))) { return 22; }
+    }
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 4) else { return 7; };
+    let address = try listener.local_addr() else { return 8; };
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return 9; };
+    let token = core.cancellation.CancelToken.new();
+    let maximum = try env.var_as<usize>(ctx.environment, "TOTAL") else { return 10; };
+    let server = https.Http2Server.new(move config, move router)
+        .header_limit(8192)
+        .max_requests_per_connection(maximum)
+        .cancellation(token)
+        .deadline(std.time.Deadline.after(std.time.Duration(120000000000)));
+    let before = core.mem.alloc_count();
+    if (blocking) {
+        let n = try server.serve_once(write listener) else { return 11; };
+        if (n != maximum) { return 12; }
+    } else {
+        let n = try await server.serve_once_async(write listener) else { return 13; };
+        if (n != maximum) { return 14; }
+    }
+    let allocations = core.mem.alloc_count() - before;
+    println(allocations);
+    return 0;
+}

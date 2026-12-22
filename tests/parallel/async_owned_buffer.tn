@@ -1,0 +1,6 @@
+//@ run-pass
+import alloc.array;
+import core.task.yield_now;
+async function make(): array.Array<u8> { let b = array.Array<u8>.new(); b.push(42); await yield_now(); return b; }
+async function work(): u8 { let b = await make(); await yield_now(); return b.slice()[0]; }
+function main(): void { println(await work()); }

@@ -1,0 +1,28 @@
+//@ compile-fail
+//~ ERROR E1501
+// Phase 15 §5.3 (E1501) via P14.5.1g (A14-02): the managed `H(v)` value is
+// embedded in the returned `Box`, so once the escape analysis propagates
+// escape through a constructed aggregate the embedded managed value is seen
+// escaping. It retains the frame-backed slice `v`, so the returned aggregate
+// would dangle for the caller. Before the P14.5.1g propagation the embedded
+// managed value was not seen escaping, E1501 was not emitted, and only the
+// phase-54 view rule (E5410) rejected the program.
+
+struct H {
+    s: Slice<i32>,
+}
+
+struct Box {
+    h: H,
+}
+
+function f(): Box {
+    let a = [1, 2, 3];
+    let v = a[0..2];
+    let managed m = H(v);
+    return Box(m);
+}
+
+function main(): void {
+    print(f().h.s[0]);
+}

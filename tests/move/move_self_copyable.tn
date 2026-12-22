@@ -1,0 +1,20 @@
+//@ run-pass
+// A40-12 (correct behaviour, not a gap): `move self` on a `Copyable` type is a
+// copy, so the receiver stays usable after the call. Only a non-`Copyable`
+// receiver is consumed (see `move_self_use_after_move.tn`).
+
+struct P {
+    v: i32,
+}
+
+extension P {
+    function take(move self): i32 {
+        return self.v;
+    }
+}
+
+function main(): void {
+    let p = P(7);
+    print(p.take());
+    print(p.v);
+}

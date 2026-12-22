@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 section 2.19 (rev 31): only a `@repr(public)` struct crosses; a plain struct has no boundary representation.
+
+struct Plain { a: i32 }
+
+@abi("demo.callbacks", major = 1)
+extern(public) function f(read g: extern(public) function(Plain) -> i32): i32 { return 0; }
+
+function main(): void { }

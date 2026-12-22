@@ -1,0 +1,37 @@
+//@ compile-fail
+//~ ERROR E0301
+//~ ERROR E2801
+// A03-13 (phase-03 §5.7/§6.7, P03.5.7b): narrowing is **reset by a write**. Inside
+// `if (a is Dog)` the place `a` has the narrowed type `Dog`, so:
+//
+//   - writing an `Animal` into it is a type mismatch (**E0301**, `expected Dog,
+//     found Animal`) — the write is checked against the narrowed type, never
+//     silently widening it; and
+//   - the failed write clears the refinement, so the next `a.fetch()` is no longer
+//     the narrowed `Dog` and the method is unknown (**E2801**).
+//
+// The first `a.fetch()` inside the branch is accepted, which is what makes the
+// pair meaningful: the refinement is real, and it is dropped by the write.
+
+class Animal {
+    name: i32,
+}
+
+class Dog extends Animal {
+    function fetch(read self): i32 {
+        return 1;
+    }
+}
+
+function f(a: Animal): i32 {
+    if (a is Dog) {
+        print(a.fetch());
+        a = Animal(0);
+        return a.fetch();
+    }
+    return 0;
+}
+
+function main(): void {
+    print(f(Dog(0)));
+}

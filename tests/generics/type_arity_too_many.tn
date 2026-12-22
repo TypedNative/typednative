@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E3506
+// Phase 22 rev 13: a generic type application supplies exactly the declared
+// arity. `P` declares one type parameter, so `P<i32, u8>` is too many.
+
+struct P<T> {
+    x: T,
+}
+
+function take(p: P<i32, u8>): void {
+}
+
+function main(): void {
+}

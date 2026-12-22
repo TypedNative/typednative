@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E0303
+// Phase 48 rev 9: an associated function takes ordinary arguments only (no
+// receiver), so an arity mismatch is the usual argument-count error.
+
+struct Pt {
+    x: i32,
+    y: i32,
+}
+
+extension Pt {
+    function make(x: i32, y: i32): Pt {
+        return Pt(x, y);
+    }
+}
+
+function main(): void {
+    let p = Pt.make(1);
+}

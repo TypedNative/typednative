@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0205
+// A09-10: a bare type name as an assignment target is already `E0205` ("a type, not a value");
+// the place check must not add an E0305 cascade on top of it.
+struct P {
+    x: i32,
+}
+
+function main(): void {
+    P = 1;
+}

@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 55 §2.1 item 11: a handle may shadow another, as any binding does, and
+// the inner loop's body sees the inner handle.
+struct P { a: i32, b: i32 }
+
+function main(): void {
+    let p = P(1, 2);
+    for field f of P.Fields {
+        for field f of P.Fields {
+            print(p.(f));
+        }
+        print("-");
+    }
+    println("");
+}

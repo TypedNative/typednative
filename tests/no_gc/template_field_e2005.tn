@@ -1,0 +1,14 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (rev 9, level 1): a template passed to a struct
+// constructor is stored in the aggregate, so the temporary escapes the
+// statement and has no deterministic owner.
+struct S {
+    s: string,
+}
+
+function main(): void {
+    let n = 3;
+    let x = S(`x${n}y`); //~ ERROR E2005
+    print(x.s);
+}

@@ -1,0 +1,344 @@
+export enum Format { Text, JsonLines }
+
+// A structured consumer sees the final, protected object only. The adapter
+// also works with sinks supplied by a library without changing Sink.
+export interface StructuredSink {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function accept(write self, read event: json.JsonValue): Result<void, LogError>;
+}
+
+export struct Structured<S: StructuredSink> { target: S }
+
+Structured<S> implements Sink {
+    function emit(write self, read line: strings.StringSlice): Result<void, LogError> {
+        let event = try json.parse_slice(line) else { return Err(LogError.Rejected); };
+        return self.target.accept(event);
+    }
+}
+
+export function structured<S: StructuredSink>(move target: S): Logger<Structured<S>> {
+    return to(Structured<S>(move target)).json_lines();
+}
+
+export struct TypedWriter<W: io.Writer<E>, E> {
+    writer: W,
+    last: Result<void, io.WriteAllError<E>>,
+}
+
+TypedWriter<W, E> implements Sink {
+    function emit(write self, read line: strings.StringSlice): Result<void, LogError> {
+        self.last = io.write_all<W, E>(write self.writer, line.as_bytes());
+        match (self.last) {
+            Ok(_) => { return Ok(()); },
+            Err(.WriteZero) => { return Err(LogError.WriteZero); },
+            Err(.Source(_)) => { return Err(LogError.Rejected); },
+        }
+    }
+}
+
+export function typed_writer<W: io.Writer<E>, E>(move dest: W): Logger<TypedWriter<W, E>> {
+    return to(TypedWriter<W, E>(move dest, Ok(())));
+}
+
+export struct Counts {
+    written: usize,
+    filtered: usize,
+    failed: usize,
+
+    function observe(write self, read result: Result<Delivery, RecordError>): void {
+        match (result) {
+            Ok(.Written) => { self.written += 1; },
+            Ok(.Filtered) => { self.filtered += 1; },
+            Err(_) => { self.failed += 1; },
+        }
+    }
+}
+
+export struct Target<S: Sink> {
+    logger: Logger<S>,
+    config: Filter,
+    counts: Counts,
+
+    function enabled(read self, read ctx: Context, level: Level): bool {
+        let minimum = self.config.threshold(ctx, self.logger.minimum);
+        return rank(level) < rank(Level.Off) && rank(level) >= rank(minimum);
+    }
+
+    function emit(write self, read ctx: Context, level: Level, read entry: LogRecord): Result<Delivery, RecordError> {
+        if (!self.enabled(ctx, level)) {
+            self.counts.filtered += 1;
+            return Ok(Delivery.Filtered);
+        }
+        let result = emit_record(write self.logger, ctx, level, entry);
+        self.counts.observe(result);
+        return result;
+    }
+
+    function lazy(write self, read ctx: Context, level: Level, read build: function() -> LogRecord): Result<Delivery, RecordError> {
+        if (!self.enabled(ctx, level)) {
+            self.counts.filtered += 1;
+            return Ok(Delivery.Filtered);
+        }
+        let entry = build();
+        return self.emit(ctx, level, entry);
+    }
+}
+
+export function target<S: Sink>(move logger: Logger<S>): Target<S> {
+    return Target<S>(move logger, filter(), Counts(0, 0, 0));
+}
+
+export struct Report {
+    first: Result<Delivery, RecordError>,
+    second: Result<Delivery, RecordError>,
+}
+
+// Both results are observable, even after a partial write on the first sink.
+export struct Fanout<A: Sink, B: Sink> {
+    first: Target<A>,
+    second: Target<B>,
+
+    function emit(write self, read ctx: Context, level: Level, read entry: LogRecord): Report {
+        let left = self.first.emit(ctx, level, entry);
+        let right = self.second.emit(ctx, level, entry);
+        return Report(left, right);
+    }
+
+    function lazy(write self, read ctx: Context, level: Level, read build: function() -> LogRecord): Report {
+        if (!self.first.enabled(ctx, level) && !self.second.enabled(ctx, level)) {
+            self.first.counts.filtered += 1;
+            self.second.counts.filtered += 1;
+            return Report(Ok(Delivery.Filtered), Ok(Delivery.Filtered));
+        }
+        let entry = build();
+        return self.emit(ctx, level, entry);
+    }
+}
+
+export function fanout<A: Sink, B: Sink>(move first: Logger<A>, move second: Logger<B>): Fanout<A, B> {
+    return Fanout<A, B>(target(move first), target(move second));
+}
+
+export enum ConfigError { InvalidLevel(usize), InvalidCategory(usize), EmptyRule(usize) }
+
+export struct FilterRule {
+    prefix: strings.String,
+    minimum: Level,
+}
+
+function parse_level(read name: strings.StringSlice, start: usize): Result<Level, ConfigError> {
+    if (name.equals(strings.string_view("trace"))) { return Ok(Level.Trace); }
+    if (name.equals(strings.string_view("debug"))) { return Ok(Level.Debug); }
+    if (name.equals(strings.string_view("info"))) { return Ok(Level.Info); }
+    if (name.equals(strings.string_view("warn"))) { return Ok(Level.Warn); }
+    if (name.equals(strings.string_view("error"))) { return Ok(Level.Error); }
+    if (name.equals(strings.string_view("off"))) { return Ok(Level.Off); }
+    return Err(ConfigError.InvalidLevel(start));
+}
+
+export struct Filter {
+    minimum: Level?,
+    rules: arrays.Array<FilterRule>,
+
+    function reload(write self, spec: string): Result<void, ConfigError> {
+        return self.reload_slice(strings.string_view(spec));
+    }
+
+    // A caller can pass a borrowed environment or TOML string. Replace the
+    // live state only after the complete specification has been validated.
+    function reload_slice(write self, read spec: strings.StringSlice): Result<void, ConfigError> {
+        let rules = arrays.Array<FilterRule>.new();
+        let minimum: Level? = none;
+        let bytes = spec.as_bytes();
+        let start: usize = 0;
+        while (true) {
+            let end = start;
+            while (end < bytes.len() && bytes[end] != 44) { end += 1; }
+            if (start == end) { return Err(ConfigError.EmptyRule(start)); }
+            let split = start;
+            while (split < end && bytes[split] != 61) { split += 1; }
+            let pos = start;
+            if (split < end) { pos = split + 1; }
+            let name = try spec.slice(pos, end) else { return Err(ConfigError.InvalidLevel(pos)); };
+            let level = try parse_level(name, pos) else return;
+            if (split == end) {
+                minimum = level;
+            } else {
+                if (start == split) { return Err(ConfigError.InvalidCategory(start)); }
+                for i of start..split {
+                    let c = bytes[i];
+                    if (c <= 32 || c == 127 || (c == 46 && (i == start || i + 1 == split || bytes[i - 1] == 46))) {
+                        return Err(ConfigError.InvalidCategory(i));
+                    }
+                }
+                let key = try spec.slice(start, split) else { return Err(ConfigError.InvalidCategory(start)); };
+                rules.push(FilterRule(key.to_string(), level));
+            }
+            if (end == bytes.len()) { break; }
+            start = end + 1;
+        }
+        self.minimum = minimum;
+        self.rules = rules;
+        return Ok(());
+    }
+
+    function threshold(read self, read ctx: Context, fallback: Level): Level {
+        let minimum = fallback;
+        match (self.minimum) { some(level) => { minimum = level; }, none => {}, }
+        minimum = ctx.threshold(minimum);
+        let best: usize = 0;
+        for rule of self.rules.slice() {
+            if (rule.prefix.len() >= best && category_prefix(ctx.category.as_slice(), rule.prefix.as_slice())) {
+                minimum = rule.minimum;
+                best = rule.prefix.len();
+            }
+        }
+        return minimum;
+    }
+}
+
+export function filter(): Filter {
+    return Filter(none, arrays.Array<FilterRule>.new());
+}
+
+@trusted_access
+export struct History {
+    lines: collections.Deque<strings.String>,
+    max_records: usize,
+    max_bytes: usize,
+    bytes: usize,
+    evicted: usize,
+    rejected: usize,
+
+    trusted function pop(write self): strings.String? {
+        let oldest = try self.lines.pop_front() else { return none; };
+        self.bytes -= oldest.len();
+        return oldest;
+    }
+}
+
+History implements Sink {
+    trusted function emit(write self, read line: strings.StringSlice): Result<void, LogError> {
+        if (self.max_records == 0 || line.len() > self.max_bytes) {
+            self.rejected += 1;
+            return Err(LogError.Rejected);
+        }
+        while (self.lines.len() >= self.max_records || self.bytes > self.max_bytes - line.len()) {
+            let old = try self.pop() else { return Err(LogError.Rejected); };
+            self.evicted += 1;
+        }
+        self.lines.push_back(line.to_string());
+        self.bytes += line.len();
+        return Ok(());
+    }
+}
+
+export function history(records: usize, bytes: usize): Logger<History> {
+    return to(History(collections.Deque<strings.String>.new(), records, bytes, 0, 0, 0));
+}
+
+export enum VolumeKey { Category, Event(string) }
+export enum Outcome { Written, Filtered, Suppressed }
+export struct Summary {
+    written: usize, filtered: usize, failed: usize,
+    limited: usize, sampled_out: usize, untracked: usize,
+}
+
+export struct Window {
+    key: strings.String,
+    by_event: bool,
+    start: time.Instant,
+    used: usize,
+    skip: usize,
+}
+
+// Deterministic sampling per key. The number of keys and the size of
+// each copied key are bounded. Saturation never creates a bypass.
+export struct Volume {
+    max_keys: usize,
+    key_bytes: usize,
+    quota: Bound,
+    interval: time.Duration,
+    stride: usize,
+    windows: arrays.Array<Window>,
+    summary: Summary,
+
+    function max_key_bytes(move self, n: usize): Volume { self.key_bytes = n; return move self; }
+    function per_window(move self, count: usize, span: time.Duration): Volume {
+        self.quota = Bound.AtMost(count);
+        self.interval = span;
+        return move self;
+    }
+    function sample_every(move self, n: usize): Volume { self.stride = n; return move self; }
+
+    function take_summary(write self): Summary {
+        let read s = self.summary;
+        let result = Summary(s.written, s.filtered, s.failed, s.limited, s.sampled_out, s.untracked);
+        self.summary = Summary(0, 0, 0, 0, 0, 0);
+        return result;
+    }
+
+    function allow_at(write self, key: VolumeKey, read ctx: Context, now: time.Instant): bool {
+        match (key) {
+            .Category => { return allow_key(write self, ctx.category.as_slice(), false, now); },
+            .Event(name) => { return allow_key(write self, strings.string_view(name), true, now); },
+        }
+    }
+
+    function lazy<S: Sink>(write self, write logger: Logger<S>, read ctx: Context, level: Level,
+        key: VolumeKey, read build: function() -> LogRecord): Result<Outcome, RecordError> {
+        if (!logger.enabled_for(ctx, level)) {
+            self.summary.filtered += 1;
+            return Ok(Outcome.Filtered);
+        }
+        if (!self.allow_at(key, ctx, time.Instant.now())) { return Ok(Outcome.Suppressed); }
+        let entry = build();
+        try emit_record(write logger, ctx, level, entry) else (let e) {
+            self.summary.failed += 1;
+            return Err(e);
+        };
+        self.summary.written += 1;
+        return Ok(Outcome.Written);
+    }
+}
+
+export function volume(max_keys: usize): Volume {
+    return Volume(max_keys, 256, Bound.Unlimited, time.Duration.zero(), 1,
+        arrays.Array<Window>.new(), Summary(0, 0, 0, 0, 0, 0));
+}
+
+function allow_key(write policy: Volume, read key: strings.StringSlice, event: bool, now: time.Instant): bool {
+    if (key.len() > policy.key_bytes) { policy.summary.untracked += 1; return false; }
+    let index: usize = 0;
+    while (index < policy.windows.len()) {
+        let read slot = policy.windows.slice()[index];
+        if (slot.by_event == event && slot.key.as_slice().equals(key)) { break; }
+        index += 1;
+    }
+    if (index == policy.windows.len()) {
+        if (index >= policy.max_keys) { policy.summary.untracked += 1; return false; }
+        policy.windows.push(Window(key.to_string(), event, now, 0, 0));
+    }
+    let slots = policy.windows.slice_mut();
+    return allow_window(write slots[index], write policy.summary, policy.quota, policy.interval, policy.stride, now);
+}
+
+function allow_window(write slot: Window, write summary: Summary, quota: Bound,
+    interval: time.Duration, stride: usize, now: time.Instant): bool {
+    if (now.since(slot.start).as_nanos() >= interval.as_nanos()) {
+        slot.start = now;
+        slot.used = 0;
+    }
+    if (stride == 0 || slot.skip != 0) {
+        if (slot.skip != 0) { slot.skip -= 1; }
+        summary.sampled_out += 1;
+        return false;
+    }
+    slot.skip = stride - 1;
+    if (exceeds(quota, slot.used + 1)) {
+        summary.limited += 1;
+        return false;
+    }
+    slot.used += 1;
+    return true;
+}

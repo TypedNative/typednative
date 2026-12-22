@@ -1,0 +1,83 @@
+import core.encoding as encoding;
+import core.io;
+import core.result;
+
+// The optional failure boundary is disabled when it lies beyond the input.
+struct Scripted {
+    data: [u8; 5],
+    length: usize,
+    chunks: [usize; 4],
+    fail_at: usize,
+    cursor: usize,
+    calls: usize,
+}
+
+Scripted implements io.Reader<i32> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, i32> {
+        let step = self.calls;
+        self.calls = step + 1;
+        if (self.cursor == self.fail_at) { return Err(73); }
+        if (step >= 4) { return Err(99); }
+        let limit = self.chunks[step];
+        let n: usize = 0;
+        while (n < buffer.len() && n < limit && self.cursor < self.length && self.cursor < self.fail_at) {
+            buffer[n] = self.data[self.cursor];
+            self.cursor = self.cursor + 1;
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(98);
+    }
+}
+
+function main(): i32 {
+    let bytes: [u8; 4] = [1, 2, 3, 4];
+    if (encoding.decode_u32(bytes, encoding.ByteOrder.Big) != 16909060) { return 1; }
+
+    let write partial = Scripted([1, 2, 3, 4, 5], 5, [1, 2, 1, 5], 6, 0, 0);
+    match (io.read_u32<Scripted, i32>(write partial, encoding.ByteOrder.Little)) {
+        Ok(value) => { if (value != 67305985) { return 2; } },
+        Err(e) => { return 3; },
+    }
+    if (partial.cursor != 4 || partial.calls != 3) { return 4; }
+
+    let write full = Scripted([255, 255, 255, 255, 5], 5, [5, 5, 5, 5], 6, 0, 0);
+    match (io.read_u32<Scripted, i32>(write full, encoding.ByteOrder.Big)) {
+        Ok(value) => { if (value != 4294967295) { return 5; } },
+        Err(e) => { return 6; },
+    }
+    if (full.cursor != 4 || full.calls != 1 || full.data[4] != 5) { return 7; }
+
+    let size: usize = 0;
+    while (size < 4) {
+        let write short = Scripted([1, 2, 3, 4, 5], size, [1, 1, 1, 1], 6, 0, 0);
+        match (io.read_u32<Scripted, i32>(write short, encoding.ByteOrder.Big)) {
+            Ok(value) => { return 8; },
+            Err(e) => {
+                match (e) {
+                    .UnexpectedEof => {},
+                    .Source(code) => { return 9; },
+                }
+            },
+        }
+        if (short.cursor != size || short.calls != size + 1) { return 10; }
+        size = size + 1;
+    }
+
+    let write failing = Scripted([1, 2, 3, 4, 5], 5, [4, 4, 4, 4], 2, 0, 0);
+    match (io.read_u32<Scripted, i32>(write failing, encoding.ByteOrder.Big)) {
+        Ok(value) => { return 11; },
+        Err(e) => {
+            match (e) {
+                .UnexpectedEof => { return 12; },
+                .Source(code) => { if (code != 73) { return 13; } },
+            }
+        },
+    }
+    if (failing.cursor != 2 || failing.calls != 2) { return 14; }
+    print("ok");
+    return 0;
+}

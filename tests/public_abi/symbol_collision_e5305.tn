@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5305
+// Phase 53 §2.14 item 4: a @symbol override that collides with another public symbol of the same family and major.
+
+@abi("demo.math", major = 1)
+@symbol("shared")
+extern(public) function f(): i32 { return 1; }
+
+@abi("demo.math", major = 1)
+@symbol("shared")
+extern(public) function g(): i32 { return 2; }
+
+function main(): void { }

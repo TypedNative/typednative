@@ -1,0 +1,16 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 03 section 5.11 item 6 under `--no-gc`: the converted `String` is an ordinary owner that
+// releases its buffer through the capability that allocated it; a named or literal source is a
+// drop-free handle and is never released.
+import alloc.string;
+import alloc.string.String;
+
+function main(): void {
+    let named: string = "héllo";
+    let s: String = named;
+    let t: String = "abc";
+    println(s.len());
+    println(t.len());
+    println(named);
+}

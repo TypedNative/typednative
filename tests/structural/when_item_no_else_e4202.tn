@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 55 §2.2 item 1: the final `else` is mandatory (E4202).
+when (true) { //~ ERROR E4202
+    function f(): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    println(f());
+}

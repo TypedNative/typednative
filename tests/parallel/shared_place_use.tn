@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 47 §19 (increment F.2, rev 23): E4715 rejects only the *escape* — a place that
+// dereferences the protected reference is exactly what the closure is for, so a field
+// read and a field write through the reference stay legal, and the mutation is visible
+// after the unlock.
+import std.sync;
+
+struct Stats {
+    processed: i32,
+    total: i32,
+}
+
+function main(): void {
+    let write stats = std.sync.Shared<Stats, std.sync.Mutex>.new(Stats(0, 0));
+    stats.write((write value) => {
+        value.processed += 1;
+        value.total += 7;
+    });
+    stats.read((value) => {
+        print(value.processed);
+        print(value.total);
+    });
+
+    // §19 binds the *protected* reference, so the guard is scoped to the closure:
+    // taking an unrelated local's address here is ordinary code. (The comparison
+    // keeps the fixture's output deterministic.)
+    let outer: i32 = 41;
+    if (address_of(outer) == 0) {
+        print(-1);
+    }
+}

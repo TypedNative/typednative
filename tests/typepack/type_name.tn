@@ -1,0 +1,19 @@
+//@ run-pass
+// `T.type_name()` yields the user-facing name of the type.
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Wrapper<T> {
+    v: T,
+}
+
+function main(): void {
+    print(Position.type_name());
+    print(i32.type_name());
+    print(f64.type_name());
+    print(bool.type_name());
+    print(Wrapper<i32>.type_name());
+}

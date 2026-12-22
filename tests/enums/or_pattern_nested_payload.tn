@@ -1,0 +1,44 @@
+//@ run-pass
+// Phase 46 rev 12: or-patterns at nested pattern positions. `.A() | .B()` is a
+// nested alternative inside `.Foo`'s payload; the nested or does not change
+// top-level variant coverage, so the match stays exhaustive with no spurious
+// E0311/E4602, and each nested binding shares one `DefId` with the arm body.
+
+enum Inner {
+    A,
+    B,
+}
+
+enum Outer {
+    Foo(Inner),
+    Bar,
+}
+
+function tag(read o: Outer): i32 {
+    match (o) {
+        .Foo(.A() | .B()) => { return 1; },
+        .Bar() => { return 2; },
+    }
+}
+
+enum Number {
+    One(i32),
+    Two(i32),
+    Other,
+}
+
+function value(read n: Number): i32 {
+    match (n) {
+        .One(v) | .Two(v) => { return v + 10; },
+        .Other() => { return 0; },
+    }
+}
+
+function main(): void {
+    print(tag(Outer.Foo(Inner.A)));
+    print(tag(Outer.Foo(Inner.B)));
+    print(tag(Outer.Bar));
+    print(value(Number.One(1)));
+    print(value(Number.Two(2)));
+    print(value(Number.Other));
+}

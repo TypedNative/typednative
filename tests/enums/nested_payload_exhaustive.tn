@@ -1,0 +1,75 @@
+//@ run-pass
+// Phase 46 A46-11: nested payload patterns that together cover every value are
+// exhaustive and select the right arm (both backends print the same bytes): a
+// literal arm with a binding arm, a nested or-pattern payload, a second arm for a
+// nested variant, a bool literal payload, and a guarded arm with a fallback.
+
+enum Dir {
+    Up,
+    Down,
+}
+
+enum Shape {
+    Pair(i32, i32),
+    Circle,
+}
+
+enum Cmd {
+    Move(Dir, i32),
+    Stop,
+}
+
+enum Flag {
+    On(bool),
+    Off,
+}
+
+function pair(read s: Shape): i32 {
+    match (s) {
+        .Pair(a, 0) => { return a; },
+        .Pair(a, b) => { return a + b; },
+        .Circle => { return 0; },
+    }
+}
+
+function step(read c: Cmd): i32 {
+    match (c) {
+        .Move(.Up | .Down, let n) => { return n; },
+        .Stop => { return 0; },
+    }
+}
+
+function split(read c: Cmd): i32 {
+    match (c) {
+        .Move(.Up, let n) => { return n; },
+        .Move(.Down, let n) => { return n + 1; },
+        .Stop => { return 0; },
+    }
+}
+
+function flag(read f: Flag): i32 {
+    match (f) {
+        .On(true) => { return 1; },
+        .On(false) => { return 2; },
+        .Off => { return 0; },
+    }
+}
+
+function guarded(read s: Shape): i32 {
+    match (s) {
+        .Pair(a, b) if a > 0 => { return a; },
+        .Pair(a, b) => { return b; },
+        .Circle => { return 9; },
+    }
+}
+
+function main(): void {
+    print(pair(Shape.Pair(3, 0)));
+    print(pair(Shape.Pair(3, 4)));
+    print(pair(Shape.Circle));
+    print(step(Cmd.Move(Dir.Down, 4)));
+    print(split(Cmd.Move(Dir.Down, 4)));
+    print(flag(Flag.On(false)));
+    print(guarded(Shape.Pair(0, 5)));
+    print(guarded(Shape.Circle));
+}

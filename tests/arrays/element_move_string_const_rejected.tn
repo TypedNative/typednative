@@ -1,0 +1,13 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 54 §2.7 item 2 (rev 5, decided by drop glue in rev 7), re-decided by S17
+// (2026-11-12): a `string` element no longer owns storage the drop elaboration
+// releases, so the constant-index `let move` is a copy of the handle, not a move,
+// and the array keeps its element. The refused form is a non-`Copyable` element
+// (`element_move_let_move_const_rejected.tn`).
+function main(): void {
+    let a: [string; 2] = ["alpha", "beta"];
+    let move s = a[0];
+    print(s);
+    print(a[0]);
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E2605
+// S21 (Phase 24 §5.5): a struct body takes methods, but a struct has no
+// dispatch, so `virtual`/`override` there is the same **E2605** an `extension`
+// method reports - never a silently inert modifier.
+struct Point {
+    x: i32,
+
+    virtual function sum(read self): i32 {
+        return self.x;
+    }
+}
+
+function main(): void {
+    let p = Point { x: 1 };
+    print(p.sum());
+}

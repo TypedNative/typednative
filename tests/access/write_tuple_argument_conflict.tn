@@ -1,0 +1,9 @@
+//@ compile-fail
+function two(write a: i32, write b: i32): void { a = 1; b = 2; }
+struct Cell { value: i32 }
+function main(): void {
+    let pair = (0, 0);
+    two(write pair.1, write pair.1); //~ ERROR E1102
+    let cells = (Cell(0), 0);
+    two(write cells.0.value, write cells.0.value); //~ ERROR E1102
+}

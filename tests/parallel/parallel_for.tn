@@ -1,0 +1,31 @@
+//@ run-pass
+// Rev82: CPU work records values; output runs after the join, preserving the oracle.
+// Phase 47 §5 (increment D.1/D.2): `parallel for` — the data-parallel form.
+//
+// The frozen language spells the header as the ordinary `for` header
+// (`parallel for item of items { … }`); the design's parenthesized
+// `parallel for (item of items)` maps onto it. v1 lowers the form to the
+// canonical serial schedule: the region's one node is the loop, and the
+// iterations run in logical order, which is what a region may legally do.
+//
+// D.2 accepts only a body that writes per-iteration places, so this fixture uses
+// the disjoint primary path (an element store) and a read-only body; the rejected
+// shape is `parallel_for_conflict.tn`.
+function main(): void {
+    let __owner_items: [i32] = [0, 0, 0]; let write items: Slice<i32> = __owner_items;
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    parallel for i in lo..hi {
+        items[i] = i + 1;
+    }
+    print(items[0]);
+    print(items[1]);
+    print(items[2]);
+    // A read-only body over an outer place is iteration-safe.
+    let __owner_src: [i32] = [7, 8]; let read src: Slice<i32> = __owner_src;
+    parallel for x of src {
+        let observed = x;
+    }
+    print(src[0]); print(src[1]);
+}
+

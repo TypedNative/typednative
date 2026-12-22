@@ -1,0 +1,29 @@
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.env as env;
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let role = try env.var_as<u16>(ctx.environment, "ROLE") else { return 1; };
+    let chain = engine_ip_pem();
+    let key = engine_key_pem();
+    let identity = try tls.ServerIdentity.from_pem(chain.as_slice().as_bytes(), key.as_slice().as_bytes()) else { return 2; };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return 3; };
+    let alpn: [Slice<u8>] = [alloc.string.string_view("h2").as_bytes()];
+    let config = try tls.TlsServerConfig.new(move identity, at, alpn) else { return 4; };
+    let router = http.Router.new();
+    if (!router.route("GET", "/", (ctx) => http.RouteReply.text(200, "hello world"))) { return 5; }
+    if (!router.route("POST", "/", (ctx) => http.RouteReply.text(200, "hello world"))) { return 6; }
+    let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 4) else { return 7; };
+    let address = try listener.local_addr() else { return 8; };
+    println(address.port);
+    let flushed = try ctx.stdio.stdout().flush() else { return 9; };
+    let server = https.Http2Server.new(move config, move router)
+        .timeout(std.time.Duration(5000000000));
+    // A peer may intentionally disconnect or send a protocol error.
+    if (role == 0) {
+        match (server.serve_once(write listener)) { Ok(_) => {}, Err(_) => {} }
+    } else {
+        match (await server.serve_once_async(write listener)) { Ok(_) => {}, Err(_) => {} }
+    }
+    return 0;
+}

@@ -1,0 +1,10 @@
+// `@align` on a struct field is accepted (spec: `@align` only on types/items/locals) and silently dropped.
+struct S {
+    @align(16) v: i32,
+}
+
+function main(): i32 {
+    let s = S(3);
+    print(s.v);
+    return 0;
+}

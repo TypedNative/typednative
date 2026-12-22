@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 46 §2 / design §7: explicit numeric discriminants (`A = 3`) on a
+// fieldless `@repr` enum. They used to be a parse error (A52-03). A
+// discriminant is not the lexical ordinal: `underlying()`, `match` and the
+// checked `try_cast<Enum>(integer)` all use the declared value, and a
+// discriminant may be negative under a signed representation.
+@repr(u8)
+enum Packet { Data = 1, Ack = 2, Close = 3 }
+
+@repr(i32)
+enum Signed { Neg = -1, Zero = 0, Pos = 5 }
+
+function label(p: Packet): i32 {
+    return match (p) {
+        .Data => 1,
+        .Ack => 2,
+        .Close => 3,
+    };
+}
+
+function main(): void {
+    print(Packet.Data.underlying());
+    print(Packet.Close.underlying());
+    print(label(Packet.Ack));
+    print(Signed.Neg.underlying());
+
+    // A discriminant is a member of the representation; a gap is `none`.
+    let raw: u8 = 2;
+    match (try_cast<Packet>(raw)) {
+        some(p) => { print(p.underlying() + 10); },
+        none => { print(0); },
+    }
+    let unmapped: u8 = 4;
+    match (try_cast<Packet>(unmapped)) {
+        some(p) => { print(p.underlying()); },
+        none => { print(0); },
+    }
+}

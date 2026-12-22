@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0305
+// A09-11 / Phase 03 §5.5b (rev 27): a parameter is `read` by default, so it is not a mutable place.
+function f(x: i32): void {
+    x = 2;
+}
+
+function main(): void {
+    f(1);
+}

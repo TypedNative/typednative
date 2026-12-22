@@ -1,0 +1,28 @@
+//@ run-pass
+// The arrow form's expression **is** the closure's result: `(v) => v * 2`
+// lowers as a return, so it composes with a `function(i32) -> i32` parameter.
+// It was previously lowered as an expression statement, which discarded the
+// value and left a value-typed body without a return (the backends emitted a
+// fall-through terminator, or invalid IR for the void case).
+
+function apply(read f: function(i32) -> i32, v: i32): i32 {
+    return f(v);
+}
+
+function side(): void {
+    print(9);
+}
+
+function via_return(): void {
+    return side();
+}
+
+function main(): void {
+    print(apply((v: i32) => v * 2, 21));
+    let k = 5;
+    let scale: function(i32) -> i32 = (v: i32) => v * k;
+    print(scale(4));
+    let announce: function() -> void = () => print(7);
+    announce();
+    via_return();
+}

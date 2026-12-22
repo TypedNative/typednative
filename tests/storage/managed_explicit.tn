@@ -1,0 +1,13 @@
+//@ run-pass
+//@ check-only: no main entry point
+//@ compile-flags: --strict-memory
+// An explicit `managed` binding is allowed even under strict memory.
+
+struct State {
+    n: i32,
+}
+
+function f(): void {
+    let managed s = State(0);
+    print(s.n);
+}

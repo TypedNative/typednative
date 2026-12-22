@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4613
+// Phase 46 rev 15: a `string` literal pattern has no constant-equality
+// lowering (the language's `==` is an integer/float compare), so it is
+// rejected rather than emitted as an invalid comparison.
+
+function probe(read s: string): void {
+    match (s) {
+        "a" => { print(1); },
+        _ => { print(0); },
+    }
+}
+
+function main(): void {
+    probe("a");
+}

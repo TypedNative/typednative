@@ -1,0 +1,23 @@
+// Borrowed interface arguments preserve the concrete owner and projected place.
+
+import core.ops;
+interface Counter { function increment(write self): void; }
+struct C { value: i32, }
+C implements Counter, ops.Drop {
+    function increment(write self): void { self.value = self.value + 1; }
+    function drop(read self): void { println(self.value); }
+}
+struct W { c: C, }
+function increment(write c: Counter): void { c.increment(); }
+function main(): void {
+    let c = C(40);
+    increment(write c);
+    increment(write c);
+    println(c.value);
+    {
+        let w = W(C(10));
+        increment(write w.c);
+        increment(write w.c);
+        println(w.c.value);
+    }
+}

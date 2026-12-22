@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 03 §5.4: the branches of a value `if` must agree on a unified type, and
+// a value `if` needs an `else` (without one the false path has no value). Both
+// are **E0301**; the `if`-value lowering used to drop the `unify` result, so a
+// branch of a different type was accepted silently.
+function main(): void {
+    let c = true;
+    let x: i32 = if (c) { 1 } else { "a" }; //~ ERROR E0301
+    let y: i32 = if (c) { 1 }; //~ ERROR E0301
+    print(x);
+    print(y);
+}

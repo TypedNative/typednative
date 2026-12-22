@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4509
+// Phase 45 increment 9 (G12): `address_of(storage)` is a storage read —
+// taking the address of `Moved` program storage reports E4509 with the
+// lifecycle state, like any other read (increment 6).
+
+let registry: i32 = 7;
+
+function main(): void {
+    let taken: i32 = move registry;
+    let a: usize = address_of(registry);
+    print(a);
+    print(taken);
+}

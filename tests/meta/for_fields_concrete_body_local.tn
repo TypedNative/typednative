@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 55 (rev 8): a concrete `for type F of T.Fields` is unrolled in HIR, and
+// each expansion is now its own scope, so a local declared in the body drops at
+// the end of its own iteration. Before, the two expansions shared one scope and
+// both values dropped after the body, in reverse (`4.4.` then `21`).
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+struct Pair { left: i32, right: i32 }
+
+function visit(): void {
+    for type F of Pair.Fields {
+        let h = Handle(next());
+        print(size_of<F>());
+        print(".");
+    }
+    println("");
+}
+
+function main(): void {
+    visit();
+}

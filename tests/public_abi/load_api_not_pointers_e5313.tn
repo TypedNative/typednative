@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E5313
+// Phase 53 section 2.27 (rev 33): a typed API struct holds only `extern(public)` function pointers.
+
+import std.dynlib;
+import std.dynlib.load;
+
+struct Bad { count: i32, }
+
+trusted function f(): void {
+    match (load<Bad>("lib", "demo.logic", 1)) {
+        Ok(a) => { print(1); },
+        Err(e) => { print(2); },
+    }
+}
+
+function main(): void { f(); }

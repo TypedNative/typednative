@@ -1,0 +1,19 @@
+// Run with --no-gc: the collecting runtime's system-free counter is not its sweep counter.
+import ecs;
+
+import core.mem;
+
+import core.testing;
+
+@test function owners_release_after_capacity_and_query_growth(): void {
+    let allocated = mem.alloc_count();
+    let freed = mem.free_count();
+    {
+        let w = ecs.build_world(33);
+        let q = w.query_pv_with_capacity(1);
+        ecs.movement_copy(write q);
+        ecs.transform_copy(write w);
+        testing.assert_eq(ecs.position_xy(w), 1.0);
+    }
+    testing.assert_eq(mem.alloc_count() - allocated, mem.free_count() - freed);
+}

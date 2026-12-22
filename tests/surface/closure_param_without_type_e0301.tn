@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E0301
+// With no expected type the parameter has no type to take.
+function main(): void { let h = (v) => v; }

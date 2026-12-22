@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 51 section 2.9 item 3: the clock is read-only, so `Instant.now()` may be called inside a
+// `parallel for` without E4701. (A `read self` method call on a captured local is a separate,
+// pre-existing E4701 limitation of the region analysis; this fixture reads the fields.)
+import std.time;
+import core.atomic.Atomic;
+
+function main(): void {
+    let start = time.Instant.now();
+    let backwards = Atomic<i32>(0);
+    parallel for i in 0..4 {
+        let t = time.Instant.now();
+        if (t.nanos < start.nanos) {
+            backwards.fetch_add(1);
+        }
+    }
+    if (backwards.load() != 0) { print(`backwards`); }
+    print(`done`);
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 49 §2.6: an `extern(C)` function item whose signature does not match
+// the expected function-pointer type is the normal type mismatch (E0301), not
+// E4924. The item is materializable; only its type is wrong.
+
+extern(C) function target(read x: i32): void {}
+
+function main(): void {
+    let cb: extern(C) function(i64) -> void = target;
+}

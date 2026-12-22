@@ -1,0 +1,31 @@
+//@ run-pass
+// Phase 55 (rev 8): the same rule for `for type A of T.GenericArguments`.
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+struct Wrap<T> { v: T }
+
+function visit(): void {
+    for type A of Wrap<i32>.GenericArguments {
+        let h = Handle(next());
+        print(size_of<A>());
+        print(".");
+    }
+    println("");
+}
+
+function main(): void {
+    visit();
+}

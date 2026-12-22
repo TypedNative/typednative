@@ -1,0 +1,57 @@
+//@ run-pass
+// Exercise a nonzero starting cursor and an error exactly at the next word.
+import core.encoding as encoding;
+import core.io;
+import core.result;
+
+// The optional failure boundary is disabled when it lies beyond the input.
+struct Scripted {
+    data: [u8; 5],
+    length: usize,
+    chunks: [usize; 4],
+    fail_at: usize,
+    cursor: usize,
+    calls: usize,
+}
+
+Scripted implements io.Reader<i32> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, i32> {
+        let step = self.calls;
+        self.calls = step + 1;
+        if (self.cursor == self.fail_at) { return Err(73); }
+        if (step >= 4) { return Err(99); }
+        let limit = self.chunks[step];
+        let n: usize = 0;
+        while (n < buffer.len() && n < limit && self.cursor < self.length && self.cursor < self.fail_at) {
+            buffer[n] = self.data[self.cursor];
+            self.cursor = self.cursor + 1;
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, i32> {
+        return Err(98);
+    }
+}
+
+function main(): void {
+    let write reader = Scripted([42, 128, 0, 0, 1], 5, [1, 2, 5, 1], 5, 1, 0);
+    match (io.read_u32<Scripted, i32>(write reader, encoding.ByteOrder.Big)) {
+        Ok(value) => { print(value); },
+        Err(e) => { print(0); },
+    }
+    print(reader.cursor);
+    print(reader.calls);
+    match (io.read_u32<Scripted, i32>(write reader, encoding.ByteOrder.Little)) {
+        Ok(value) => { print(0); },
+        Err(e) => {
+            match (e) {
+                .UnexpectedEof => { print(0); },
+                .Source(code) => { print(code); },
+            }
+        },
+    }
+    print(reader.cursor);
+    print(reader.calls);
+}

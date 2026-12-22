@@ -1,0 +1,21 @@
+//@ compile-fail
+//~ ERROR E1501
+// Phase 15 §5.3 (E1501): a whole-value `read` borrow of a frame slice is
+// still the frame address. Moving it into an escaping managed aggregate
+// dangles exactly like the direct form.
+
+struct H {
+    s: Slice<i32>,
+}
+
+function f(): H {
+    let a = [1, 2, 3]; //~ ERROR E5410
+    let v = a[0..2];
+    let read r = v;
+    let managed m = H(r);
+    return m;
+}
+
+function main(): void {
+    print(f().s[0]);
+}

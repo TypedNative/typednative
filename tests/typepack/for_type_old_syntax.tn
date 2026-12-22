@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3511
+function main(): void {
+    comptime for T in [i32] {
+        print(T.type_name());
+    }
+}

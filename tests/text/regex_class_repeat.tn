@@ -1,0 +1,48 @@
+//@ run-pass
+import std.regex as re;
+import alloc.array;
+
+function span(read pattern: string, read text: string, start: usize, end: usize): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(text) else { return false; };
+    let hit = try found else { return false; };
+    return hit.span.start == start && hit.span.end == end;
+}
+
+function miss(read pattern: string, read text: string): bool {
+    let rx = try re.compile(pattern) else { return false; };
+    let found = try rx.find(text) else { return false; };
+    match (found) { some(_) => { return false; }, none => { return true; } }
+}
+
+function main(): i32 {
+    if (!span("\\A[a-z]+\\z", "abcdefghijklmnopqrstuvwxyzabcdef", 0, 32) ||
+        !miss("\\A[a-z]+\\z", "abcdefghijklmnop🙃xyz") ||
+        !span("^[a-z]*$", "", 0, 0) || !miss("^[a-z]+$", "")) { return 1; }
+    if (!span("[a-z]{3,4}", "ab💡cdefg", 6, 10) ||
+        !span("[a-z]{2,4}?", "💡abcde", 4, 6) ||
+        !span("[a-z]{2,4}?\\z", "x💡abcde", 6, 10) ||
+        !miss("\\A[a-z]{2,4}?\\z", "abcde") ||
+        !span("\\A[a-z]{2,4}?\\z", "abcd", 0, 4)) { return 2; }
+    if (!span("\\A[\\p{L}\\p{M}]+\\z", "éá漢𐐀", 0, 12) ||
+        !miss("\\A[\\p{L}\\p{M}]+\\z", "a̧😀") ||
+        !span("\\A[^\\p{L}\\p{M}]+\\z", "١😀", 0, 6) ||
+        !span("\\P{L}+", "𐐀😀١é", 4, 10)) { return 3; }
+    if (!span("(?i)[a-z]+", "😀KA", 4, 8) ||
+        !span("(?m)^[a-z]+$", "💡\nabc\n💡", 5, 8) ||
+        !span("\\w+", "😀abc", 4, 7) ||
+        !span("[a-z--[aeiou]]+", "abce", 1, 3)) { return 4; }
+    let rx = try re.compile("[a-z]{2,3}") else { return 5; };
+    let hits = try rx.find_all("💡abcdefg!") else { return 6; };
+    if (hits.len() != 2 || hits.slice()[0].span.start != 4 || hits.slice()[1].span.end != 10) { return 7; }
+    let empty = try re.compile("[a-z]*?") else { return 8; };
+    let empties = try empty.find_all("💡é") else { return 9; };
+    if (empties.len() != 3 || empties.slice()[1].span.start != 4 || empties.slice()[2].span.end != 6) { return 10; }
+    let unicode = try re.compile("[\\p{L}\\p{M}]+") else { return 11; };
+    let runs = try unicode.find_all("💡áβé漢𐐀😀z") else { return 12; };
+    if (runs.len() != 2 || runs.slice()[0].span.start != 4 ||
+        runs.slice()[0].span.end != 18 || runs.slice()[1].span.start != 22 ||
+        runs.slice()[1].span.end != 23) { return 13; }
+    print(1);
+    return 0;
+}

@@ -1,0 +1,8 @@
+//@ run-pass
+// `let _ = expr;` evaluates the expression and binds nothing; the value of a non-`Result` call can
+// be dropped the same way.
+function g(): i32 { return 1; }
+function main(): void {
+    let _ = g();
+    print(3);
+}

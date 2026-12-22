@@ -1,0 +1,17 @@
+// raw_copy of a @fixed_address value is accepted; only move_range gives E3701.
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+trusted function copy_fixed(src: usize, dst: usize): void {
+    Fixed.raw_copy(dst, src, 1);
+}
+
+function main(): i32 {
+    let write a = Fixed(1);
+    let write b = Fixed(2);
+    copy_fixed(address_of(a), address_of(b));
+    print(b.v);
+    return 0;
+}

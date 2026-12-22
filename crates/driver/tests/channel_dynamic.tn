@@ -1,0 +1,49 @@
+import std.sync;
+import alloc.string as strs;
+import core.mem;
+import core.ops;
+
+struct Large {
+    padding: [i64; 64],
+    text: strs.String,
+}
+
+Large implements ops.Drop {
+    trusted function drop(read self): void {
+        print(self.padding[63]);
+        if (self.text.as_slice().equals(strs.string_view("alive"))) { print("ok"); }
+    }
+}
+
+function exercise(): void {
+    let q = sync.Channel<usize>.bounded(1024);
+    print(q.capacity());
+    let i: usize = 0;
+    while (i < 4096) {
+        q.send(i);
+        if (i >= 1023 && q.receive() != i - 1023) { print("order"); }
+        i = i + 1;
+    }
+    print("FIFO");
+    let large = sync.Channel<Large>.bounded(2);
+    large.send(Large([17; 64], strs.string_view("alive").to_string()));
+    match (large.try_send(Large([23; 64], strs.string_view("alive").to_string()))) {
+        Ok(_) => {},
+        Err(_) => { print("unexpected"); },
+    }
+    match (large.try_receive()) {
+        some(item) => {},
+        none => { print("missing"); },
+    }
+    // The second value is dropped with the channel.
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    exercise();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

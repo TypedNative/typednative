@@ -1,0 +1,57 @@
+// A Public ABI library. Build it with:  tn build --shared calc_lib.tn -o calc_lib.dll
+// Every `extern(public)` function carries the same `@abi("family", major = N)`.
+
+@repr(public, i32)
+enum Mode { Off = 0, On = 1, Auto = 2 }
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+@abi("demo.calc", major = 1)
+extern(public) function add(read a: i32, read b: i32): i32 {
+    return a + b;
+}
+
+@abi("demo.calc", major = 1)
+extern(public) function is_even(read n: i32): bool {
+    return n % 2 == 0;
+}
+
+@abi("demo.calc", major = 1)
+extern(public) function halve(read x: f64): f64 {
+    return x / 2.0;
+}
+
+// Composite members: a record, an optional, a Result and a slice.
+@abi("demo.calc", major = 1)
+extern(public) function pair_sum(read p: Pair): i64 {
+    return p.b + p.a;
+}
+
+@abi("demo.calc", major = 1)
+extern(public) function positive(read x: i32): i32? {
+    if (x > 0) { return x; }
+    return none;
+}
+
+@abi("demo.calc", major = 1)
+extern(public) function half(read x: i32): Result<i32, u8> {
+    if (x % 2 == 0) { return Ok(x / 2); }
+    return Err(1);
+}
+
+@abi("demo.calc", major = 1)
+extern(public) function total(read xs: Slice<i32>): i32 {
+    let sum = 0;
+    for v of xs { sum = sum + v; }
+    return sum;
+}
+
+@abi("demo.calc", major = 1)
+extern(public) function mode_code(read m: Mode): i32 {
+    match (m) {
+        .Off() => { return 0; },
+        .On() => { return 1; },
+        _ => { return 2; },
+    }
+}

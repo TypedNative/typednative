@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4701
+// Phase 51 rev 21 section 2.11 item 5: the standard-stream operations call runtime functions that
+// have no source body, so they carry the opaque I/O effect of Phase 47 and may not appear in a
+// `parallel` body.
+import std.context;
+import std.stdio;
+import core.io;
+import alloc.array;
+
+function main(ctx: std.context.ProcessContext): void {
+    let authority = ctx.stdio;
+    parallel for i in 0..4 {
+        let write output = authority.stdout();
+        let write line = alloc.array.Array<u8>.with_capacity(2);
+        line.push(10);
+        let r = output.write_bytes(line.slice());
+    }
+}

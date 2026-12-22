@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 55 \u00a72.1 item 4 (rev 9): `f.Type` over a type parameter is the field's
+// type at that instantiation, usable as an explicit type argument.
+struct Row { id: i32, name: string }
+
+function sizes<T>(read v: T): void {
+    for field f of T.Fields {
+        print(f.name);
+        print("=");
+        print(size_of<f.Type>());
+        print(" ");
+    }
+    println("");
+}
+
+function main(): void {
+    sizes(Row(1, "hi"));
+}

@@ -1,0 +1,27 @@
+name: Feature proposal
+description: Describe a use case and how you would like to express it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For design questions, start a [discussion](https://github.com/TypedNative/typednative/discussions).
+        Keep private data out of examples.
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Explain what is difficult with the current language or API.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Proposed example
+      description: Show a small program or command, its expected result and relevant error cases.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and compatibility
+      description: Describe workarounds and any effects on existing programs.

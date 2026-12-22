@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E3205
+// Phase 32 rev 3 (D2/RC-11): `@align(2^32)` used to truncate `as u32` to an
+// alignment of 0; it is now the over-page diagnostic.
+
+@align(4294967296)
+struct Huge {
+    v: i32,
+}
+
+function main(): void {
+    print(size_of<Huge>());
+}

@@ -1,0 +1,72 @@
+//@ run-pass
+// Phase 50 6.3.1: the owning Decoder adapter with a *codec value* as its type
+// argument (the type-erased spelling the fluent decode(codec) surface names).
+// The adapter's own dispatch to the codec is the same by-reference dynamic call
+// the minimal fixture covers.
+import alloc.encoding;
+import alloc.encoding.Base64Decoder;
+import core.encoding.Bytes;
+import core.encoding.DecodeCodec;
+import core.encoding.DecodeError;
+import core.io;
+
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        let write total = 0;
+        for part of buffers {
+            match (self.read_bytes(part)) {
+                Ok(n) => {
+                    total = total + n;
+                    if (n < part.len()) {
+                        return Ok(total);
+                    }
+                },
+                Err(e) => {
+                    if (total == 0) {
+                        return Err(e);
+                    }
+                    return Ok(total);
+                },
+            }
+        }
+        return Ok(total);
+    }
+}
+
+function main(): void {
+    let __owner_text: [u8] = [90, 109, 57, 118, 89, 109, 70, 121]; let text: Slice<u8> = __owner_text;
+    let write codec: DecodeCodec<DecodeError, Bytes> = Base64Decoder(0, 0, 0, 0, 0, 0, false);
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+    match (alloc.encoding.Decoder<Drip, DecodeCodec<DecodeError, Bytes>, DecodeError, Bytes>.new(Drip(text, 0), codec, 4)) {
+        Ok(d) => {
+            let write reader = d;
+            match (reader.decode(out)) {
+                Ok(step) => {
+                    print(step.produced);
+                    print(out[0]);
+                    print(out[5]);
+                },
+                Err(e) => {
+                    print(9);
+                },
+            }
+        },
+        Err(e) => {
+            print(8);
+        },
+    }
+}

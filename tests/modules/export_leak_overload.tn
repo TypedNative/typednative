@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4307
+// An exported overload group exposes its members, so a private member of the
+// same module is a leak (Phase 43 §33).
+function choose_i32(value: i32): i32 {
+    return value;
+}
+
+export function choose = overload {
+    choose_i32
+};

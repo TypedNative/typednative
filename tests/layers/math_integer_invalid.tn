@@ -1,0 +1,11 @@
+//@ compile-fail
+import std.math;
+
+function main(): void {
+    let f: f64 = 1.0;
+    let x: u16 = 2;
+    let y: u32 = 3;
+    println(math.checked_abs(f)); //~ ERROR E2701
+    println(math.wrapping_sub(x, y)); //~ ERROR E2701
+    println(math.count_ones(false)); //~ ERROR E2701
+}

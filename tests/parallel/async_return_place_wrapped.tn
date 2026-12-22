@@ -1,0 +1,16 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+import core.task.Task;
+import core.task.yield_now;
+struct Value { n:i32 }
+struct Wrapped<T> { value:T }
+function identity<T>(move x:T):T { return x; }
+trusted async function borrow(write v:Value):write Value { await yield_now(); return place(Ptr<Value>.from_address(address_of(v))); }
+trusted function main():void {
+ let v=Value(41);
+ let w=Wrapped<Task<write Value>>(identity(borrow(write v)));
+ let move t=w.value;
+ let write r=await t;
+ r.n+=1;
+ println(v.n);
+}

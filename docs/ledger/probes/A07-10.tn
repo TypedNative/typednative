@@ -1,0 +1,12 @@
+// A07-10: the C backend's `aggregate_init_expr` falls back to a zero initializer for a folded
+// aggregate whose type is a fixed array (`globals.rs`, the `_ => zero_init_expr(ty)` arm). That
+// arm is not reachable from source: every global with a fixed-array initializer is refused
+// before codegen (E4502 for `let`, E4213 for `const`, the same for a struct field or a tuple
+// element). If it ever were reached it would print `00` here instead of `13`
+// (`prints:00` is the defect; the rejection below is the closed state).
+let G: [i32; 3] = [1, 2, 3];
+
+function main(): void {
+    print(G[0]);
+    print(G[2]);
+}

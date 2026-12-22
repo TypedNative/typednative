@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E2510
+import core.task;
+async function value():i32 {return 42;}
+async function borrow(read t:task.Task<i32>):read task.Task<i32> {await task.yield_now(); return t;}
+function main():void {let t=value(); let read r=await borrow(t); println(await r);}

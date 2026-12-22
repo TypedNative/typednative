@@ -1,0 +1,40 @@
+//@ run-pass
+import core.ops;
+let global_pair: (i32, i32) = (100, 110);
+struct Cell { value: i32 }
+struct Holder { pair: (i32, i32) }
+struct Mark { value: i32 }
+Mark implements ops.Drop {
+    function drop(read self): void { println(self.value); }
+}
+function increment(write value: i32): void { value = value + 1; }
+function forward(write pair: (i32, i32)): void { increment(write pair.1); }
+function captured(write pair: (i32, i32)): void {
+    let change = () => { increment(write pair.1); };
+    change();
+}
+function two(write a: i32, write b: i32): void { a += 1; b += 2; }
+function main(): void {
+    let pair = (1, 2);
+    increment(write pair.1); println(pair.0); println(pair.1);
+    forward(write pair); println(pair.1);
+    captured(write pair); println(pair.1);
+    two(write pair.0, write pair.1); println(pair.0); println(pair.1);
+    let disjoint = (Cell(1), Cell(2));
+    two(write disjoint.0.value, write disjoint.1.value);
+    println(disjoint.0.value); println(disjoint.1.value);
+    let nested = (0, (10, 20));
+    increment(write nested.1 .0); println((nested.1).0);
+    let holder = Holder((30, 40));
+    increment(write holder.pair.1); println(holder.pair.1);
+    let cells = (0, Cell(50));
+    increment(write cells.1.value); println(cells.1.value);
+    let items: [(i32, i32); 1] = [(60, 70)];
+    increment(write items[0].1); println(items[0].1);
+    let rows: ([i32; 2], i32) = ([120, 130], 0);
+    increment(write rows.0[0]); println(rows.0[0]);
+    let owned = (Mark(80), 90);
+    increment(write owned.1); println(owned.1);
+    increment(write owned.0.value);
+    increment(write global_pair.1); println(global_pair.1);
+}

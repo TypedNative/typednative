@@ -1,0 +1,151 @@
+import alloc.collections as c;
+import alloc.array;
+import core.cmp;
+import core.mem;
+import alloc.string as strs;
+
+function ordered<T: cmp.Comparable>(write a: array.Array<T>, read key: T): Result<usize, usize> {
+    a.sort();
+    return a.binary_search(key);
+}
+
+function literal_views(): bool {
+    let write views = array.Array<strs.StringSlice>.new();
+    try views.insert(0, strs.string_view("stored")) else { return false; };
+    match (views.insert(2, strs.string_view("returned"))) {
+        Ok(_) => { return false; },
+        Err(v) => { if (!v.equals(strs.string_view("returned"))) { return false; } },
+    }
+    return views.len() == 1 && views.slice()[0].equals(strs.string_view("stored"));
+}
+
+function edges(): bool {
+    if (!literal_views()) { return false; }
+    let write a = array.Array<i32>.new();
+    a.sort();
+    a.reverse();
+    a.truncate(10);
+    if (a.swap(0, 0)) { return false; }
+    match (a.remove(0)) { some(_) => { return false; }, none => {} }
+    match (a.swap_remove(0)) { some(_) => { return false; }, none => {} }
+    match (a.binary_search(1)) { Ok(_) => { return false; }, Err(i) => { if (i != 0) { return false; } } }
+    match (a.insert(1, 77)) {
+        Ok(_) => { return false; },
+        Err(v) => { if (v != 77 || a.capacity() != 0) { return false; } },
+    }
+    try a.insert(0, 4) else { return false; };
+    try a.insert(0, -2) else { return false; };
+    try a.insert(2, 9) else { return false; };
+    try a.insert(1, 7) else { return false; };
+    if (!a.swap(2, 2) || a.swap(4, 0) || a.swap(1, 4)) { return false; }
+    if (a.slice()[0] != -2 || a.slice()[1] != 7 || a.slice()[2] != 4 || a.slice()[3] != 9) { return false; }
+    if (!a.swap(1, 3)) { return false; }
+    a.reverse();
+    let view = a.slice();
+    if (view[0] != 7 || view[1] != 4 || view[2] != 9 || view[3] != -2) { return false; }
+    let index = try ordered<i32>(write a, 4) else { return false; };
+    if (index != 1) { return false; }
+    match (a.remove(4)) { some(_) => { return false; }, none => {} }
+    match (a.swap_remove(4)) { some(_) => { return false; }, none => {} }
+    let first = try a.remove(0) else { return false; };
+    let last = try a.remove(2) else { return false; };
+    let tail = try a.swap_remove(1) else { return false; };
+    if (first != -2 || last != 9 || tail != 7 || a.slice()[0] != 4) { return false; }
+    a.reverse();
+    a.truncate(1);
+    a.truncate(100);
+    let only = try a.swap_remove(0) else { return false; };
+    return only == 4 && a.is_empty();
+}
+
+// Verify both the multiset and lower bounds independently of the sort.
+function sequences(): bool {
+    let write a = array.Array<usize>.with_capacity(128);
+    let n: usize = 0;
+    while (n <= 128) {
+        a.clear();
+        let i: usize = 0;
+        while (i < n) {
+            a.push(((i * 17 + n) % 23) * 2 + 1);
+            i = i + 1;
+        }
+        let start = mem.alloc_count();
+        a.sort();
+        a.sort();
+        a.reverse();
+        a.sort();
+        let sorted = a.slice();
+        let key: usize = 0;
+        let pos: usize = 0;
+        while (key <= 48) {
+            let first = pos;
+            i = 0;
+            while (i < n) {
+                if (((i * 17 + n) % 23) * 2 + 1 == key) {
+                    if (sorted[pos] != key) { return false; }
+                    pos = pos + 1;
+                }
+                i = i + 1;
+            }
+            match (a.binary_search(key)) {
+                Ok(at) => { if (pos == first || at != first) { return false; } },
+                Err(at) => { if (pos != first || at != first) { return false; } },
+            }
+            key = key + 1;
+        }
+        if (pos != n || mem.alloc_count() != start) { return false; }
+        n = n + 1;
+    }
+    return true;
+}
+
+function ordered_collections(): bool {
+    let m = c.OrderedMap<i32, strs.String>.new();
+    let keys = c.OrderedSet<i32>.new();
+    let a = array.Array<i32>.new();
+    if (m.lower_bound(1) != 0 || keys.upper_bound(1) != 0) { return false; }
+    for x of m.iter() { return false; }
+    for k of keys.range(0, 2) { return false; }
+    for i of 0..12 {
+        let key: i32 = 11 - wrapping_cast<i32>(i);
+        if (!keys.insert(key) || !m.insert(key, strs.string_view("a").to_string())) { return false; }
+        a.push(key);
+    }
+    if (keys.insert(4) || m.insert(4, strs.string_view("b").to_string())) { return false; }
+    a.stable_sort();
+    for j of 0..12 {
+        let i = wrapping_cast<usize>(j);
+        let key = try keys.get(i) else { return false; };
+        let item = try m.entry(i) else { return false; };
+        if (key != a.slice()[i] || item.key != key) { return false; }
+    }
+    {
+        let read found = try m.get(4) else { return false; };
+        if (!found.as_slice().equals(strs.string_view("b"))) { return false; }
+    }
+    let before = mem.alloc_count();
+    if (m.lower_bound(-1) != 0 || m.upper_bound(11) != 12 || keys.upper_bound(50) != 12) { return false; }
+    if (m.lower_bound(4) != 4 || m.upper_bound(4) != 5 || keys.lower_bound(4) != 4) { return false; }
+    let sum = 0;
+    for x of m.range(3, 6) {
+        if (x.key != sum + 3 || x.value.len() != 1) { return false; }
+        sum += 1;
+    }
+    if (sum != 3) { return false; }
+    for x of m.range(5, 3) { return false; }
+    for k of keys.range(4, 4) { return false; }
+    for k of keys.range(10, 20) { sum += k; }
+    if (sum != 24 || before != mem.alloc_count()) { return false; }
+    if (!m.remove(4) || m.remove(4) || !keys.remove(4) || keys.contains(4)) { return false; }
+    if (m.lower_bound(4) != 4 || m.upper_bound(4) != 4 || keys.lower_bound(4) != keys.upper_bound(4)) { return false; }
+    let total = 0;
+    for x of m.iter() { total += x.key; }
+    for k of keys.iter() { total += k; }
+    return total == 124 && m.len() == 11;
+}
+
+function main(): void {
+    if (!ordered_collections()) { return; }
+    if (edges()) { print("edges"); }
+    if (sequences()) { print(" sorted"); }
+}

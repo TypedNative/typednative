@@ -1,0 +1,4 @@
+import std.crypto;
+function main(): void {
+    let key = crypto.Key(1); //~ ERROR E4009
+}

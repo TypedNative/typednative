@@ -1,0 +1,17 @@
+//@ run-pass
+// A49-08 (phase-49 §2 / §12): a fixed array is a valid `@repr(C)` field — it has a
+// stable C layout (`N` elements, no padding inside), so the record keeps it. The
+// program reads the last element and the record's size: `[i32; 3]` after an `i32`
+// is 16 bytes, and `xs[2]` is 3.
+
+@repr(C)
+struct Record {
+    tag: i32,
+    xs: [i32; 3],
+}
+
+function main(): void {
+    let r = Record(7, [1, 2, 3]);
+    print(r.xs[2]);
+    print(size_of<Record>());
+}

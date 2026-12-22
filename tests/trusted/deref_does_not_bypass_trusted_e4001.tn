@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E4001
+// A50-memory-05 (phase-50 §9.5 #8): implementing `Deref` does **not** make a raw
+// pointer safe. A `Deref` body is ordinary code, so a raw read inside it still needs
+// a `trusted` boundary — the implementation only names the protocol, it does not
+// grant the capability. `raw_read` here is **E4001**.
+import core.ops;
+import core.ptr;
+
+struct Wrapper {
+    p: Ptr<i32>,
+}
+
+Wrapper implements ops.Deref<i32> {
+    function deref(read self): i32 {
+        return self.p.raw_read();
+    }
+}
+
+function main(): void { }

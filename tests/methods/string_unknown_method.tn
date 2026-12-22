@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0302
+// A03-15: `string` declares no `to_upper`. One diagnostic names the method and the
+// type; it used to be E0302 plus a cascading E0304 ("value is not callable").
+
+function main(): void {
+    let name: string = "typednative";
+    let shout = name.to_upper();
+    print(shout);
+}

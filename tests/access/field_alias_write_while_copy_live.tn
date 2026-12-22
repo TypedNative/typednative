@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 54 rev 10 (field alias, resolved): a copy of a field of a `write` parameter is an alias of that field, so a write through the field while the copy is live is E1102 (write-write conflict on the same field path).
+struct Box {
+    v: [u8],
+}
+
+function f(write b: Box): void {
+    let write c = b.v; //~ ERROR E1102
+    b.v[0] = 1;
+    c[0] = 2;
+}
+
+function main(): void {
+    let write b = Box([1, 2]);
+    f(b);
+}

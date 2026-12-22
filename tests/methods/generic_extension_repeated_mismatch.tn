@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 48 §5.5: a repeated-generic receiver pattern does not match an unequal
+// pair, and there is no other `same` candidate, so the call is unknown (E2801).
+
+struct Pair<A, B> {
+    first: A,
+    second: B,
+}
+
+extension<T> Pair<T, T> {
+    function same(read self): T {
+        return self.first;
+    }
+}
+
+function main(): void {
+    let p = Pair(1, "x");
+    print(p.same());
+}
+//~ ERROR E2801

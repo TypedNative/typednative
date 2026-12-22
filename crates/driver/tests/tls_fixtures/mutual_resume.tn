@@ -1,0 +1,105 @@
+function mutual_roots(): Result<tls.TrustStore, tls.TlsConfigError> {
+    let pem = engine_ca_pem();
+    return tls.TrustStore.from_pem(pem.as_slice().as_bytes());
+}
+
+function mutual_server(at: tls.VerificationTime): Result<tls.TlsServerConfig, tls.TlsConfigError> {
+    let pem = engine_leaf_pem();
+    let key = engine_key_pem();
+    let identity = try tls.ServerIdentity.from_pem(pem.as_slice().as_bytes(), key.as_slice().as_bytes())
+        else (let error) { return Err(error); };
+    let trust = try mutual_roots() else (let error) { return Err(error); };
+    let roots: tls.TrustStore? = trust;
+    let alpn = protocols();
+    return tls.TlsServerConfig.new_with_options(identity, at, alpn.slice(), roots, true);
+}
+
+function mutual_client(at: tls.VerificationTime): Result<tls.TlsClientConfig, tls.TlsConfigError> {
+    let pem = engine_client_pem();
+    let key = engine_key_pem();
+    let identity = try tls.ClientIdentity.from_pem(pem.as_slice().as_bytes(), key.as_slice().as_bytes())
+        else (let error) { return Err(error); };
+    let roots = try mutual_roots() else (let error) { return Err(error); };
+    let client: tls.ClientIdentity? = identity;
+    let alpn = protocols();
+    return tls.TlsClientConfig.new_with_options(roots, "localhost", at, alpn.slice(), client, true);
+}
+
+@ASYNC@function mutual_exchange(write stream: tls.@STREAM@<std.net.TcpStream, std.net.NetError>,
+                                 server: bool, deadline: std.time.Deadline): bool {
+    let input = alloc.array.Array<u8>.new(); input.push(0);
+    let output = alloc.array.Array<u8>.new(); output.push(41);
+    if (server) {
+        let got = try @AWAIT@stream.@READ@(write input.slice_mut(), deadline) else { return false; };
+        if (got != 1 || input.slice()[0] != 41) { return false; }
+    }
+    let sent = try @AWAIT@stream.@WRITE@(output.slice(), deadline) else { return false; };
+    if (sent != 1) { return false; }
+    if (!server) {
+        // Reading application data processes the server's post-handshake ticket.
+        let got = try @AWAIT@stream.@READ@(write input.slice_mut(), deadline) else { return false; };
+        if (got != 1 || input.slice()[0] != 41) { return false; }
+    }
+    let closed = try @AWAIT@stream.@SHUTDOWN@(deadline) else { return false; };
+    let end = try @AWAIT@stream.@READ@(write input.slice_mut(), deadline) else { return false; };
+    return end == 0;
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return; };
+    let args = ctx.environment.args();
+    let deadline = std.time.Deadline.after(std.time.Duration(15000000000));
+    if (args.len() == 1) {
+        let server = try mutual_server(at) else { return; };
+        let fresh = try mutual_server(at) else { return; };
+        let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 4) else { return; };
+        let bound = try listener.local_addr() else { return; };
+        println(bound.port);
+        let flushed = try ctx.stdio.stdout().flush() else { return; };
+        let missing = try @AWAIT@listener.@ACCEPT@(deadline) else { return; };
+        match (@AWAIT@tls.@SERVER@<std.net.TcpStream, std.net.NetError>(missing, server, deadline)) {
+            Err(.CertificateInvalid) => { println("client-required"); },
+            _ => { println("wrong-auth-result"); return; },
+        }
+        let index: i32 = 0;
+        while (index < 3) {
+            let raw = try @AWAIT@listener.@ACCEPT@(deadline) else { return; };
+            let config = try server.clone() else { return; };
+            if (index == 2) { config = try fresh.clone() else { return; }; }
+            let stream = try @AWAIT@tls.@SERVER@<std.net.TcpStream, std.net.NetError>(raw, config, deadline) else { return; };
+            println(stream.session_reused());
+            println(@AWAIT@mutual_exchange(write stream, true, deadline));
+            index = index + 1;
+        }
+    } else {
+        let port: u16 = 0;
+        for byte of args.slice()[1].as_slice().as_bytes() {
+            let digit: u16 = byte - 48;
+            port = port * 10 + digit;
+        }
+        let endpoint = std.net.SocketAddr.loopback_v4(port);
+        let roots = try mutual_roots() else { return; };
+        let alpn = protocols();
+        let plain = try tls.TlsClientConfig.new(roots, "localhost", at, alpn.slice()) else { return; };
+        let raw = try @AWAIT@ctx.net.@CONNECT@(endpoint, deadline) else { return; };
+        match (@AWAIT@tls.@CLIENT@<std.net.TcpStream, std.net.NetError>(raw, plain, deadline)) {
+            Ok(stream) => {
+                let input = alloc.array.Array<u8>.new(); input.push(0);
+                match (@AWAIT@stream.@READ@(write input.slice_mut(), deadline)) {
+                    Err(_) => { println("rejected"); },
+                    _ => { println("unexpected-data"); return; },
+                }
+            },
+            Err(_) => { println("rejected"); },
+        }
+        let config = try mutual_client(at) else { return; };
+        let index: i32 = 0;
+        while (index < 3) {
+            let raw = try @AWAIT@ctx.net.@CONNECT@(endpoint, deadline) else { return; };
+            let stream = try @AWAIT@tls.@CLIENT@<std.net.TcpStream, std.net.NetError>(raw, config, deadline) else { return; };
+            println(stream.session_reused());
+            println(@AWAIT@mutual_exchange(write stream, false, deadline));
+            index = index + 1;
+        }
+    }
+}

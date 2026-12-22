@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 28 §5.2 (rev 11 / A28-08): the same value-position rule for an owning
+// `Array<i32>` field; with `--partial-moves` off it is E0012.
+import alloc.array;
+
+struct O {
+    a: alloc.array.Array<i32>,
+}
+
+function main(): void {
+    let o = O(alloc.array.Array<i32>.new());
+    //~ ERROR E0012
+    let b = o.a;
+    print(b.len());
+}

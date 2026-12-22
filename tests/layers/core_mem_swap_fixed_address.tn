@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4201
+// Phase 50 P50-I3-R2 (§4.1): the helpers may not bypass `FixedAddress`; the
+// `where T.Movable` bound rejects an instantiation whose `T` is
+// `@fixed_address` (Phase 37's move rule).
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function main(): void {
+    let write f = Fixed(1);
+    let write g = Fixed(2);
+    core.mem.swap(f, g);
+    print(f.v);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4503
+// Phase 45 increment 1: a `@fixed_address` type has stable address identity
+// and is not `ConstEligible`, even when it carries no destruction obligation.
+
+@fixed_address
+struct Handle {
+    id: i64,
+}
+
+const DEFAULT: Handle = Handle(1);
+
+function main(): void {}

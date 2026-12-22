@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 54 rev 17 (54-B1): the owned array `[T]` is outside the public boundary
+// set; `Slice<scalar>` stays the only public slice form.
+
+@abi("demo.data", major = 1)
+extern(public) function total(read xs: [i32]): i32 {
+    return 0;
+}
+
+function main(): void { }

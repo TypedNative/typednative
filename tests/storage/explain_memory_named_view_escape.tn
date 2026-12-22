@@ -1,0 +1,26 @@
+//@ compile-fail
+//@ compile-flags: --explain-memory
+//~ ERROR E5410
+// P14.5.1h: `named_view` is a named copy of the view temporary
+// (`let named_view = view_source[0..2]`). Passing it, embedded in H, to a
+// parameter that escapes must propagate through that plain MIR copy back to the
+// view source; before the copy edge `view_source` was silently `Stack + Local`.
+// The report still rejects the escaping view (E5410), but the storage decision
+// asserted by the driver test below is `Heap + Owned`.
+struct H {
+    s: Slice<i32>,
+}
+
+function keep(h: H): H {
+    return h;
+}
+
+function f(): H {
+    let view_source = [1, 2, 3];
+    let named_view = view_source[0..2];
+    return keep(H(named_view));
+}
+
+function main(): void {
+    print(f().s[0]);
+}

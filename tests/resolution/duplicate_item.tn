@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0203
+struct A {
+    x: i32,
+}
+
+struct A {
+    y: i32,
+}

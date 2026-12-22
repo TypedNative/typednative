@@ -1,0 +1,41 @@
+//@ run-pass
+// Compile-time `TypeMeta<T>` layout/property fields: `T.Size`/`T.Align` resolve
+// through the same structural-property path as `T.Copyable`/`T.FixedAddress`/
+// `T.FixedAfterPin`.
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+@fixed_after_pin
+struct PinnedValue {
+    v: i32,
+}
+
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+enum Color {
+    Red,
+    Green,
+}
+
+function main(): void {
+    print(Position.Size);
+    print(Position.Align);
+    print(Position.Copyable);
+    print(Position.Movable);
+    print(Position.TriviallyRelocatable);
+    print(Position.NeedsDrop);
+    print(Position.FixedAddress);
+    print(Position.FixedAfterPin);
+    print(PinnedValue.FixedAfterPin);
+    print(Fixed.FixedAddress);
+    // Enums have a concrete tag+payload layout (G07 core, Phase 46 rev 2):
+    // fieldless `Color` is `{ i32 tag }` (size 4, align 4).
+    print(Color.Size);
+    print(Color.Align);
+}

@@ -1,0 +1,23 @@
+//@ compile-fail
+// Phase 48 I1-B (critical fix): with a generic extension over a generic class,
+// the block generic must be inferred from the class's type arguments. `get`
+// returns `T = i32`, so binding it to `string` is a mismatch (E0301). If the
+// class receiver fell through the subst-agnostic upcast with an unbound `T`,
+// no mismatch would be reported.
+
+class Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    function get(read self): T {
+        return self.value;
+    }
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    let s: string = b.get();
+    print(s);
+}
+//~ ERROR E0301

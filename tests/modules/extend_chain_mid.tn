@@ -1,0 +1,10 @@
+//@ run-pass
+//@ check-only: no main; helper module (call only)
+// Imports `extend_owner`'s named exported extension explicitly, so `bumped`
+// is active here; this is the middle link of the non-transitivity fixture.
+import extend_owner;
+import extend_owner.CounterExt;
+
+export function call(read c: extend_owner.Counter): i32 {
+    return c.bumped();
+}

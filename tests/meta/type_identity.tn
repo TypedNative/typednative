@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 42 rev 26: `A == B` between two types is type identity; `!=` negates it.
+struct Unit {}
+struct Other {}
+
+function same<A, B>(): void {
+    when (A == B) {
+        print(1);
+    } else {
+        print(0);
+    }
+}
+
+function differ<A, B>(): void {
+    when (A != B) {
+        print(1);
+    } else {
+        print(0);
+    }
+}
+
+function main(): void {
+    same<i32, i32>();
+    same<i32, i64>();
+    same<Unit, Other>();
+    same<Unit, Unit>();
+    differ<i32, i64>();
+    differ<Unit, Unit>();
+    when (Unit == Unit) {
+        print(7);
+    } else {
+        print(8);
+    }
+}

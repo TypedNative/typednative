@@ -1,0 +1,24 @@
+//@ run-pass
+// A15-08: `[value; N]` is one counted fill. The value is evaluated exactly
+// once, including at N == 0, and a small repeat still fills every element.
+let calls: i32 = 0;
+
+function next(): i32 {
+    calls = calls + 1;
+    return 5;
+}
+
+function main(): void {
+    let a: [i32; 4] = [7; 4];
+    print(a[0]);
+    print("|");
+    print(a[3]);
+    print("|");
+    let z: [i32; 0] = [9; 0];
+    print(z.len());
+    print("|");
+    let b: [i32; 3] = [next(); 3];
+    print(calls);
+    print("|");
+    print(b[2]);
+}

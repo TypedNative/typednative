@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 31 §2.9 (A31-03): a float `simd != simd` lane is **unordered** or not
+// equal, so a NaN lane compares unequal (IEEE). The LLVM backend used `one`
+// (ordered), so a NaN lane compared *equal* to the other operand and disagreed
+// with the C backend's `une`.
+function main(): void {
+    let z = 0.0;
+    let n = z / z;
+    let a = simd(1.0, n, 3.0, 4.0);
+    let b = simd(1.0, 2.0, 3.0, 4.0);
+    let m = a != b;
+    print(any(m)); print(all(m)); print(none(m));
+}

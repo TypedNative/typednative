@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a view of a literal `[T]` temporary stored into a
+// field outlives the statement that owns the array. A named owner's view
+// (`S { v: xs }`) is a legal loan.
+struct S { v: Slice<i32> }
+
+function main(): void {
+    let xs = [1, 2, 3];
+    let s = S { v: xs };
+    s.v = [4, 5, 6];
+    println(s.v[0]);
+}

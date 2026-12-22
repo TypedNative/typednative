@@ -1,0 +1,27 @@
+// One native declaration per link unit, shared by HTTP and logging.
+internal trusted function mutex_lock(read word: Ptr<i32>): void { tn_mutex_lock(word); }
+// One atomic try-lock and a GC safepoint on contention. No wait or task drive.
+@effect_ceiling("none")
+extern(native) function tn_mutex_try_lock_step(read word: Ptr<i32>): i64;
+internal trusted function mutex_try_lock_step(read word: Ptr<i32>): i64 { return tn_mutex_try_lock_step(word); }
+internal trusted function mutex_unlock(read word: Ptr<i32>): void { tn_mutex_unlock(word); }
+@effect_ceiling("none")
+extern(native) function tn_pool_wait_queue_new(limit: usize): usize;
+internal trusted function wait_queue_new(limit: usize): usize { return tn_pool_wait_queue_new(limit); }
+@effect_ceiling("none")
+extern(native) function tn_pool_wait_queue_free(handle: usize): void;
+internal trusted function wait_queue_free(handle: usize): void { tn_pool_wait_queue_free(handle); }
+@effect_ceiling("none")
+extern(native) function tn_pool_wait_notify(handle: usize): void;
+internal trusted function wait_notify(handle: usize): void { tn_pool_wait_notify(handle); }
+extern(native) function tn_pool_wait_join(handle: usize, out: Ptr<usize>): i64;
+internal trusted function wait_join(handle: usize, out: Ptr<usize>): i64 { return tn_pool_wait_join(handle, out); }
+extern(native) function tn_pool_wait_leave(handle: usize): void;
+internal trusted function wait_leave(handle: usize): void { tn_pool_wait_leave(handle); }
+extern(native) function tn_pool_wait_sync(handle: usize, deadline: i64, token: i64): i64;
+internal trusted function wait_sync(handle: usize, deadline: i64, token: i64): i64 { return tn_pool_wait_sync(handle, deadline, token); }
+extern(native) function tn_pool_wait_task(handle: usize, deadline: i64, token: i64): usize;
+
+internal trusted function wait_task(handle: usize, deadline: i64, token: i64): usize {
+    return tn_pool_wait_task(handle, deadline, token);
+}

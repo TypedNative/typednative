@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4010
+// Phase 40 P40.4.10 / design §13: the generic method form of the same rule.
+// `take<U>` still consumes its `@fixed_address` receiver, so the call is E4010.
+@fixed_address
+struct Node {
+    v: i32,
+}
+
+extension Node {
+    function take<U>(move self, e: U): U {
+        return e;
+    }
+}
+
+function main(): void {
+    let n = Node(1);
+    print(n.take(5));
+}

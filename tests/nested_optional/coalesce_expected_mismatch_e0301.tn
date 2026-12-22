@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0301
+// A03-22 / Phase 03 rev 25: the expected type decides `lhs ?? none` only between the
+// two §5.4n rules (`T?` or `T??`). An expected type that fits neither is the ordinary
+// mismatch.
+function main(): void {
+    let empty: i32? = none;
+    let x: i32?? = empty;
+    let a: i32 = x ?? none;
+}

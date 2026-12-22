@@ -1,0 +1,27 @@
+//@ compile-fail
+// A method-level header bound `<T: Show>` is checked at the call site.
+
+interface Show {
+    function show(read self): i32;
+}
+
+struct NoShow {
+    v: i32,
+}
+
+struct Box {
+    value: i32,
+}
+
+extension Box {
+    function need<T: Show>(read self, read x: T): i32 {
+        return x.show();
+    }
+}
+
+function main(): void {
+    let b = Box(1);
+    let r = b.need(NoShow(2));
+    print(r);
+}
+//~ ERROR E2406

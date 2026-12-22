@@ -1,0 +1,44 @@
+import std.locale as locale;
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let pt = locale.format(.PtPT);
+    let us = locale.format(.EnUS);
+    let es = locale.format(.EsES);
+    let fr = locale.format(.FrFR);
+    let de = locale.format(.DeDE);
+    let ord = us.plural_rules().kind(.Ordinal);
+    match (br.plural(0.0)) { .One => {}, _ => { return 1; } }
+    match (pt.plural(0.0)) { .Other => {}, _ => { return 2; } }
+    match (br.plural(1.5)) { .One => {}, _ => { return 3; } }
+    match (pt.plural(1.5)) { .Other => {}, _ => { return 4; } }
+    match (us.plural(-1.0)) { .One => {}, _ => { return 5; } }
+    match (us.plural(1.001)) { .Other => {}, _ => { return 6; } }
+    match (us.plural(1.0001)) { .One => {}, _ => { return 7; } }
+    match (br.plural(1000000.0)) { .Many => {}, _ => { return 8; } }
+    match (es.plural(2000000.0)) { .Many => {}, _ => { return 9; } }
+    match (fr.plural(0.25)) { .One => {}, _ => { return 10; } }
+    match (de.plural(1000000.0)) { .Other => {}, _ => { return 11; } }
+    match (ord.select(1.0)) { .One => {}, _ => { return 12; } }
+    match (ord.select(2.0)) { .Two => {}, _ => { return 13; } }
+    match (ord.select(3.0)) { .Few => {}, _ => { return 14; } }
+    match (ord.select(11.0)) { .Other => {}, _ => { return 15; } }
+    match (ord.select(12.0)) { .Other => {}, _ => { return 16; } }
+    match (ord.select(113.0)) { .Other => {}, _ => { return 17; } }
+    match (ord.select(21.0)) { .One => {}, _ => { return 18; } }
+    match (ord.select(-22.0)) { .Two => {}, _ => { return 19; } }
+    match (ord.select(23.5)) { .Other => {}, _ => { return 20; } }
+    match (ord.select_unsigned(18446744073709551613)) { .Other => {}, _ => { return 21; } }
+    match (ord.select_unsigned(9007199254740993)) { .Few => {}, _ => { return 22; } }
+    match (ord.select_integer(-9223372036854775807 - 1)) { .Other => {}, _ => { return 23; } }
+    match (fr.plural_rules().kind(.Ordinal).select(1.0)) { .One => {}, _ => { return 24; } }
+    match (br.plural_rules().select_range(0.0, 1.0)) { .One => {}, _ => { return 25; } }
+    match (de.plural_rules().select_range(0.0, 1.0)) { .One => {}, _ => { return 26; } }
+    match (us.plural_rules().select_range(1.0, 1.0)) { .Other => {}, _ => { return 27; } }
+    match (locale.format(.EnGB).plural_rules().kind(.Ordinal).select(23.0)) { .Few => {}, _ => { return 28; } }
+    match (us.plural(0.0 / 0.0)) { .Other => {}, _ => { return 29; } }
+    match (br.plural(1.0 / 0.0)) { .Other => {}, _ => { return 30; } }
+    match (br.plural(1000000.01)) { .Other => {}, _ => { return 31; } }
+    match (us.plural(1000001.0)) { .Other => {}, _ => { return 32; } }
+    return 0;
+}

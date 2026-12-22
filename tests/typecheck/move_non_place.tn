@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 01 §3.4 (P01.3.4.3, A01-09): `move` consumes a place expression;
+// `move 5` has no place to move and is E0002.
+function main(): i32 {
+    let x = move 5; //~ ERROR E0002
+    print(x);
+    return 0;
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// Nested optionals (A03-21): sending `none` over a `Channel<i32?>` sends a
+// message, and `try_receive` (`T?`, here `i32??`) tells it apart from an empty
+// channel. The v1 channel has no close operation, so "empty" is the only other
+// state `try_receive` can report.
+import std.sync;
+
+function main(): void {
+    let ch = std.sync.Channel<i32?>.bounded(3);
+    let first: i32? = 1;
+    let hole: i32? = none;
+    ch.send(first);
+    ch.send(hole);
+    let i = 0;
+    while (i < 3) {
+        match (ch.try_receive()) {
+            some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+            none => { print(-9); },
+        }
+        i = i + 1;
+    }
+}

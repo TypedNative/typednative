@@ -1,0 +1,39 @@
+//@ run-pass
+// Phase 46 rev 15: literal patterns are explicit constant tests in `match`
+// arms (integer, `bool`), or-pattern alternatives of literals, and a `_`
+// fallback. No bare-identifier constant comparison is involved.
+
+function classify(read x: i32): i32 {
+    match (x) {
+        0 => { return 100; },
+        1 => { return 200; },
+        2 | 3 => { return 300; },
+        _ => { return 400; },
+    }
+}
+
+function flag(read b: bool): i32 {
+    match (b) {
+        true => { return 1; },
+        false => { return 0; },
+    }
+}
+
+function grade(read c: char): i32 {
+    match (c) {
+        'a' => { return 1; },
+        _ => { return 0; },
+    }
+}
+
+function main(): void {
+    print(classify(0));
+    print(classify(1));
+    print(classify(2));
+    print(classify(3));
+    print(classify(9));
+    print(flag(true));
+    print(flag(false));
+    print(grade('a'));
+    print(grade('z'));
+}

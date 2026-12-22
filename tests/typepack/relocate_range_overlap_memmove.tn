@@ -1,0 +1,15 @@
+//@ run-pass
+// A37-03 (phase-37 rev 5, P37.2.8): `relocate_range` is **memmove** semantics, so
+// two overlapping ranges on one array slide correctly. Moving `xs[0..3]` to
+// `xs[1..4]` on `[1, 2, 3, 4, 5]` gives `[1, 1, 2, 3, 5]` -> 1123; a forward
+// byte-wise copy (memcpy) would smear the first element and give 1111.
+
+trusted function slide(): i32 {
+    let xs = [1, 2, 3, 4, 5];
+    i32.relocate_range(address_of(xs[1]), address_of(xs[0]), 3);
+    return xs[0] * 1000 + xs[1] * 100 + xs[2] * 10 + xs[3];
+}
+
+function main(): void {
+    print(slide());
+}

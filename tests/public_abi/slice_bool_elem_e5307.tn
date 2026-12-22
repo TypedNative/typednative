@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 §2.15: Slice<bool> needs per-element validation; not implemented.
+
+@abi("demo.data", major = 1)
+extern(public) function anybool(read xs: Slice<bool>): i32 { return 0; }
+
+function main(): void { }

@@ -1,0 +1,15 @@
+//@ compile-fail
+// BLK-3 slice 3 (Phase 41 rev 15): a use of `self` outside the declared path is not covered by
+// the declared access.
+struct Row {
+    pos: i32,
+    other: i32,
+}
+
+extension Row {
+    function bad(read self.pos): i32 {
+        return self.other; //~ ERROR E1001
+    }
+}
+
+function main(): void {}

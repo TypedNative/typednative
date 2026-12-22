@@ -1,0 +1,14 @@
+// An integer literal passed to a parameter bounded by an interface the integer types do not
+// implement must be refused at the call with E2406. While open it reaches monomorphization and
+// is reported as E9002 "unresolved bound method call" inside the callee.
+interface Named {
+    function name(read self): i32;
+}
+
+function free<P: Named>(read p: P): i32 {
+    return p.name();
+}
+
+function main() {
+    print(free(7));
+}

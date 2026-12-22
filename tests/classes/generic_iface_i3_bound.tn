@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I3): a static bound over a
+// generic class instance. The bound call resolves to the instance's own method.
+
+interface Getter<T> {
+    function get(read self): T;
+}
+
+class Box<T> {
+    v: T,
+}
+
+Box<T> implements Getter<T> {
+    function get(read self): T {
+        return self.v;
+    }
+}
+
+function show<G: Getter<i32>>(read g: G): i32 {
+    return g.get();
+}
+
+function main(): void {
+    print(show(Box<i32>(5)));
+    print(show(Box<i32>(6)));
+}

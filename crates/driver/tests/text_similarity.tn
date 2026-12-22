@@ -1,0 +1,39 @@
+import std.text as text;
+import alloc.string as strings;
+
+function near(x: f64, y: f64): bool {
+    return x > y - 0.0000001 && x < y + 0.0000001;
+}
+
+function main(): i32 {
+    if (text.similarity("gato", "rato") != 0.25) { return 1; }
+    if (text.similarity("gato", "rato", .Levenshtein) != 0.75) { return 2; }
+    if (!near(text.similarity("gato", "gata", .Trigram), 3.0 / 7.0)) { return 3; }
+    if (text.similarity("Ação", "ação!") != 1.0) { return 4; }
+    if (text.similarity("foo bar", "bar|FOO foo") != 1.0) { return 5; }
+    if (text.similarity("", "") != 0.0 || text.similarity("...", "!") != 0.0) { return 6; }
+    if (text.similarity("", "", .Levenshtein) != 1.0) { return 7; }
+    if (text.similarity("é💙", "éx", .Levenshtein) != 0.5) { return 8; }
+    if (!near(text.similarity("CA", "ABC", .DamerauLevenshtein), 1.0 / 3.0)) { return 9; }
+    if (text.similarity("ab", "ba", .DamerauLevenshtein) != 0.5) { return 10; }
+    if (!near(text.similarity("MARTHA", "MARHTA", .JaroWinkler), 0.961111111)) { return 11; }
+    if (!near(text.word_similarity("word", "two words"), 0.8)) { return 12; }
+    if (!near(text.strict_word_similarity("word", "two words"), 4.0 / 7.0)) { return 13; }
+    if (!text.fuzzy_match("word", "two words", 0.79)) { return 14; }
+    if (text.similarity(strings.string_view("x"), strings.string_view("x"), .Trigram) != 1.0) { return 15; }
+    if (text.similarity("gato", "casa") != 0.0) { return 16; }
+    // Edits on both sides of the 64-scalar word boundary. Neither end
+    // can be trimmed. A multibyte scalar counts once.
+    let a = strings.String.new();
+    let b = strings.String.new();
+    for i of 0..129 {
+        a.push_str(strings.string_view("é"));
+        if (i == 0 || i == 63 || i == 64 || i == 128) {
+            b.push_str(strings.string_view("Ω"));
+        } else {
+            b.push_str(strings.string_view("é"));
+        }
+    }
+    if (!near(text.similarity(a.as_slice(), b.as_slice(), .Levenshtein), 125.0 / 129.0)) { return 17; }
+    return 0;
+}

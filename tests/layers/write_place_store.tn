@@ -1,0 +1,17 @@
+//@ run-pass
+// BLK-3 slice 1 (Phase 41 rev 13, P41.3.8): `UniquePtr<T>.deref_write` returns a **place**.
+// `let write v = u.deref_write()` binds the pointee, so the store through `v` reaches the
+// owner and `u.deref()` reads 9 back (before rev 13 the call yielded a copy and the store
+// was refused as E4110).
+import alloc.unique;
+
+struct Pt {
+    id: i32,
+}
+
+function main(): void {
+    let write u = alloc.unique.UniquePtr<Pt>.new(Pt(1));
+    let write v = u.deref_write();
+    v.id = 9;
+    print(u.deref().id);
+}

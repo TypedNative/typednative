@@ -1,0 +1,61 @@
+//@ run-pass
+// Phase 50 I4 (§5.3/§5.4) with the Phase 41 rev 8 view form: the
+// uniqueness-gated `get_mut` yields `some` only while the handle is the unique
+// owner, and the yielded payload is a *view* — the binding owns nothing, so the
+// droppable pointee drops exactly once through the container. Each handle also
+// exposes its allocating capability through `allocator()`.
+import alloc.rc;
+import alloc.arc;
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+// Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code uses the
+// validated `Layout.new`, not the raw aggregate.
+function layout_of(size: usize, align: usize): alloc.allocator.Layout {
+    match (alloc.allocator.Layout.new(size, align)) {
+        Ok(l) => { return l; },
+        Err(_) => { return alloc.allocator.Layout.of<u8>(); },
+    }
+}
+
+function main(): void {
+    let write r = alloc.rc.Rc<Handle>.new(Handle(4));
+    print(r.deref().id);
+    match (r.get_mut()) {
+        some(v) => { print(v.id); },
+        none => { print(0); },
+    }
+    let write r2 = r.clone();
+    match (r.get_mut()) {
+        some(v) => { print(9); },
+        none => { print(1); },
+    }
+    let write a = alloc.arc.Arc<Handle>.new(Handle(5));
+    match (a.get_mut()) {
+        some(v) => { print(v.id); },
+        none => { print(0); },
+    }
+    let write rc_alloc = r.allocator();
+    // Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code uses the
+    // validated `Layout.new`, not the raw aggregate.
+    let layout = layout_of(0, 1);
+    match (rc_alloc.allocate(layout)) {
+        Ok(p) => {
+            rc_alloc.deallocate(p, layout);
+            print(3);
+        },
+        Err(e) => { print(4); },
+    }
+    let write weak = r2.downgrade();
+    let write weak_alloc = weak.allocator();
+    print(r2.strong_count());
+}

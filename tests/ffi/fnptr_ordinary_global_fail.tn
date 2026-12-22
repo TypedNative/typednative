@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 P49.3.4.9 (rev 13, A49-12): an `extern(C)` function-pointer type written as the type
+// of a non-extern global is checked; a `bool` return is not a direct C value (E4905).
+
+let g: extern(C) function(i32) -> bool;
+
+function main(): void {}

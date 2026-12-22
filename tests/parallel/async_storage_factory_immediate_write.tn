@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4506
+import core.task;
+let counter: i32 = 0;
+async function change(): void { counter = 7; }
+function make(): task.Task<void> { counter = 9; return change(); }
+function main(): void {
+    let read h = counter;
+    let t = make();
+    println(h);
+}

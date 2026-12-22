@@ -1,0 +1,20 @@
+import alloc.encoding.Decoder;
+import alloc.encoding.Utf8Decoder;
+import core.encoding as enc;
+import core.io;
+struct Borrowing { data: Slice<u8> }
+Borrowing implements io.Reader<enc.DecodeError> {
+ function read_bytes(write self, write out: Slice<u8>): Result<usize,enc.DecodeError> { if (out.len() > 0) { out[0] = self.data[0]; return Ok(1); } return Ok(0); }
+ function read_vectored(write self, write out: Slice<Slice<u8>>): Result<usize,enc.DecodeError> { return Ok(0); }
+}
+function wrap(read data: Slice<u8>): Result<alloc.encoding.Decoder<Borrowing,Utf8Decoder,enc.DecodeError,enc.Utf8Text>, alloc.allocator.AllocError> {
+ return alloc.encoding.Decoder<Borrowing,Utf8Decoder,enc.DecodeError,enc.Utf8Text>.new(Borrowing(data),Utf8Decoder.new(),8);
+}
+function main(): void {
+ let owner: [u8] = [65];
+ let adapter = try wrap(owner) else { return; };
+ let moved = owner;
+ println(moved[0]);
+ let output: [u8] = [0]; let write out: Slice<u8> = output;
+ adapter.decode(write out);
+}

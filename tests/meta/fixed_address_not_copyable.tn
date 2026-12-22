@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4201
+// Design §37 / CR-ty-07: a `@fixed_address` type is not `Copyable` (the
+// "permanently stable-address" matrix row), so a `where T.Copyable` bound
+// rejects it. `meta::type_copyable_of` already refused it; the fixture pins the
+// structural answer that `tables::is_copy` now shares.
+function store<T>(value: T) where T.Copyable {
+    let keep = value;
+}
+
+@fixed_address
+struct Pin {
+    x: i32,
+}
+
+function main(): void {
+    store(Pin(1));
+}

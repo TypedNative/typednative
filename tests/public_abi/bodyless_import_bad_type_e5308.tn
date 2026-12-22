@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 section 2.28: an import is checked against the boundary set like a definition.
+
+@abi("demo.math", major = 1)
+extern(public) function f(read s: string): i32;
+
+function main(): void { }

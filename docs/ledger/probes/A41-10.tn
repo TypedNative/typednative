@@ -1,0 +1,28 @@
+// A41-10: a dynamically dispatched call of a `read`/`write` slot yielded an owned value.
+// The view result was dropped together with the owner, so `H`'s destructor ran twice
+// (`edd` instead of `ed`); with a real free (--no-gc) that is a double free.
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+    }
+}
+
+struct Boxed { p: NonNull<H> }
+
+Boxed implements ops.Deref<H> {
+    trusted function deref(read self): read H {
+        return self.p.raw_read();
+    }
+}
+
+trusted function main(): void {
+    let h = H(7);
+    let b = Boxed(NonNull<H>.from_address(address_of(h)));
+    let d: ops.Deref<H> = b;
+    let t = d.deref();
+    print("e");
+}

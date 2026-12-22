@@ -1,0 +1,36 @@
+import core.mem;
+import std.rand as rand;
+import alloc.array as arrays;
+
+function main(): i32 {
+    let short: [u8; 3] = [71; 3];
+    try rand.system_fill(write short[0..0]) else { return 1; };
+    try rand.system_fill(write short[1..2]) else { return 2; };
+    if (short[0] != 71 || short[2] != 71) { return 3; }
+
+    // Cross the provider's chunk boundary and cover a non-aligned tail.
+    let bytes = arrays.Array<u8>.new();
+    bytes.resize(65667, 91);
+    let before = mem.alloc_count();
+    try rand.system_fill(write bytes.slice_mut()) else { return 4; };
+    if (mem.alloc_count() != before) { return 11; }
+    let data = bytes.slice();
+    let head = false;
+    let tail = false;
+    for i of 0..128 {
+        if (data[i] != 91) { head = true; }
+        if (data[65536 + i] != 91) { tail = true; }
+    }
+    if (!head || !tail) { return 5; }
+    let seed = try rand.system_u64() else { return 6; };
+    let other = try rand.system_u64() else { return 12; };
+    let third = try rand.system_u64() else { return 13; };
+    if (seed == other && seed == third) { return 14; }
+    let one = rand.seeded(seed);
+    let two = rand.seeded(seed);
+    if (one.next_u64() != two.next_u64()) { return 7; }
+    let rng = try rand.from_system() else { return 8; };
+    let sample = try rng.below(10) else { return 9; };
+    if (sample >= 10) { return 10; }
+    return 0;
+}

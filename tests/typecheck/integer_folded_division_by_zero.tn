@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4213
+
+const BAD: i64 = 1 / 0;
+
+function main(): void {
+    print(BAD);
+}

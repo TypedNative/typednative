@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0012
+// Phase 28 §13.2: the `move(obj.f)` expression form is gated like the
+// `let move` binding form and stays rejected without `--partial-moves`.
+function f(user: User) {
+    let name = move(user.name);
+}

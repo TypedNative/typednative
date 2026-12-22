@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E0301
+// A03-19 / Phase 03 §5.4: `is` takes an unknown, enum or optional scrutinee, and
+// a class, interface or struct one; a `Result` is not in that set, and the
+// payload/error types can coincide, so it is taken apart with `match` or
+// `if (let ...)`.
+
+function main(): void {
+    let r: Result<i32, string> = Ok(1);
+    if (r is i32) { print(1); }
+}

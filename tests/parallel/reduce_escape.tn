@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4707
+// Phase 47 §21 (increment E, rev 24): "Reduction views cannot escape the region."
+// Inside the region the accumulator is a per-slot view (v1 has one slot), and that
+// view's lifetime ends at the join, so an address taken of it inside the region
+// outlives it. Outside the region the same binding is the materialized value, where
+// an address is ordinary code — `region_address_outside.tn` is that control.
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    let write items: Slice<i32> = [1, 2, 3];
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    parallel for i in lo..hi {
+        total += items[i];
+        print(address_of(total));
+    }
+}

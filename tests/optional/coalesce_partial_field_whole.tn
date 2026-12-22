@@ -1,0 +1,29 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+// Phase 03 §5.4n (rev 21): `??` consumes `user.nickname` as a partial move and
+// the non-`Copy` field follows the `--partial-moves` gate, so using the whole
+// aggregate afterwards is the existing E2508 ("use of a partially moved
+// aggregate"). The diagnostic names the binding and points at the use
+// (Phase 28, A40-12 extension). (S17: the field is `Name?`; `string?` is
+// `Copyable` now.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct User {
+    nickname: Name?,
+    age: i32,
+}
+
+function main(): void {
+    let u = User(Name("bob"), 42);
+    let name = u.nickname ?? Name("Anonymous");
+    //~ ERROR E2508
+    let v = u;
+    print(name.text);
+    print(v.age);
+}

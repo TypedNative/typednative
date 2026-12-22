@@ -1,0 +1,13 @@
+// G7: a closure capturing a by-reference (`write`) parameter reads a copy taken at creation; the later write `n = 5` is not seen (prints 1, expected 5).
+function f(write n: i32): void {
+    let g = () => {
+        print(n);
+    };
+    n = 5;
+    g();
+}
+
+function main(): void {
+    let write c: i32 = 1;
+    f(c);
+}

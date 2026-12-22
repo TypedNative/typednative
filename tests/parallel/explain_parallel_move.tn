@@ -1,0 +1,25 @@
+//@ run-pass
+// Rev82: CPU work records values; output runs after the join, preserving the oracle.
+// Phase 47 H2b (limit 1): a move of a non-`Copy` local consumes it, so the node that moves `w`
+// is ordered after the node that read it first. The same shape with a `Copy` scalar stays
+// independent (the lowering spells a copy as a move too).
+import core.ops;
+struct W { n: i32 }
+W implements ops.Drop { trusted function drop(read self): void { } }
+function take(move w: W): void { }
+function pass(v: i32): void { }
+function main(): void {
+    let w = W(1);
+    let n = 0;
+    parallel {
+        n = w.n;
+        take(w);
+    }
+    let x = 3;
+    let m = 0;
+    parallel {
+        m = x;
+        pass(x);
+    }
+    print(n + m);
+}

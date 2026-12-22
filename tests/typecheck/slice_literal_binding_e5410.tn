@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): an annotated `let v: Slice<T> = [..]` would bind a
+// view of a literal temporary that dies at the end of the statement.
+
+function main(): void {
+    let v: Slice<i32> = [1, 2, 3];
+    print(v[0]);
+}

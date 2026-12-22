@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E3514
+// S02: `extend` was renamed to `extension`. The old spelling still parses as the
+// block, so the only diagnostic is E3514: the method used below must not cascade.
+struct Counter {
+    id: i32,
+}
+
+extend Counter {
+    function next(read self): i32 {
+        return self.id + 1;
+    }
+}
+
+function main(): void {
+    let c = Counter(20);
+    print(c.next());
+}

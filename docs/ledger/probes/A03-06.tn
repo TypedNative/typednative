@@ -1,0 +1,7 @@
+// `unify` ignored the length of a fixed array: [i32; 3] was accepted as [i32; 4].
+function main(): i32 {
+    let a: [i32; 3] = [1, 2, 3];
+    let b: [i32; 4] = a;
+    print(b[0]);
+    return 0;
+}

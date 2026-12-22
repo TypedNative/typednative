@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 30 §2.18/§2.20 (rev 4): `abs`, `min`/`max`, `clamp`, `dot`, `cross` and
+// `length_squared` accept an integer element; the float-only group (`sqrt`,
+// `sin`, …, `length`, `normalize`) does not. `abs` on an integer element used to
+// emit `llvm.fabs.f32(i32)` (invalid IR on LLVM, a `tn_abs_f32(int)` call in C);
+// it now uses `llvm.abs.iN`.
+
+function main(): void {
+    let a = vec<i32, 2>(3, -4);
+    print(abs(a)[0]);
+    print(abs(a)[1]);
+
+    let b = vec<i32, 2>(3, 4);
+    print(length_squared(b));
+    print(dot(a, b));
+    print(min(b, a)[0]);
+    print(clamp(a, b, b)[0]);
+}

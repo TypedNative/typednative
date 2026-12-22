@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0314
+
+let BAD: [u8] = [255 + 1];
+
+function main(): void {
+    print(BAD[0]);
+}

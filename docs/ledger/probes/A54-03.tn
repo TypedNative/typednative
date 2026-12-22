@@ -1,0 +1,12 @@
+// A54-03 (impl-defect, media): the `[value; N]` repeat literal is not implemented
+// (parse error). Defect outcome: `rejects:E0002`.
+// CLOSED 2026-10-18 (ast/parser/ty/hir): `[value; N]` is parsed
+// (`ExprKind::ArrayRepeat`), typed as `Array<T, N>`, and lowered by evaluating
+// `value` once into a temp and reading it `N` times, so this probe is `accepts`
+// (and `tn run` prints `0`). The probes.tsv cell keeps the defect-time
+// `rejects:E0002`.
+function main(): i32 {
+    let x = [0; 3];
+    print(x[0]);
+    return 0;
+}

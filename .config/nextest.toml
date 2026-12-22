@@ -1,0 +1,19 @@
+# This suite samples cancellation latency against millisecond thresholds.
+# Reserve the complete runner pool so compiler/crypto stress cannot distort it.
+[[profile.default.overrides]]
+filter = 'package(runtime-c) and test(the_bridge_passes_the_loopback_conformance_suite)'
+threads-required = "num-test-threads"
+
+# These DNS wire tests require the helper threads to run within short application
+# deadlines and measure signaled cancellation latency. Do not run compiler-heavy
+# corpus sweeps concurrently with those observations in the same runner pool.
+[[profile.default.overrides]]
+filter = '(package(driver) and binary(net_dns_cancel) and test(explicit_dns_wire_cancel_recovers_four_channels_and_tcp_fallback)) or (package(runtime-c) and binary(net_dns_cancel))'
+threads-required = "num-test-threads"
+
+# The native sharing oracle needs readers to execute concurrently during its
+# bounded first-round rendezvous; compiler stress must not serialize startup.
+# Its eight readers, two writers, limits and assertions remain unchanged.
+[[profile.default.overrides]]
+filter = 'package(runtime-c) and binary(rwlock)'
+threads-required = "num-test-threads"

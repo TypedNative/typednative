@@ -1,0 +1,16 @@
+//@ run-pass
+//@ check-only: no main entry point
+//@ compile-flags: --explain-memory
+//@ expect-stdout: lifetime: traced
+//@ expect-stdout: lifetime: owned
+//@ expect-stdout: reason: captured by an escaping closure
+// An escaping closure owns its captured local (heap/owned) and the closure
+// value itself falls back to traced storage; both are explained.
+
+function makeCounter(): function() -> i32 {
+    let count = 0;
+    return () => {
+        count += 1;
+        return count;
+    };
+}

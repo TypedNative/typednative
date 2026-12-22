@@ -1,0 +1,13 @@
+//@ compile-fail
+// P41.3.10 (rev 16): a view returned by a library function (`Array.slice`) carries a
+// loan on its receiver while the view is live, so an operation that may reallocate the
+// owner (`push`) conflicts with it.
+import alloc.array;
+
+function main(): void {
+    let a = array.Array<i32>.with_capacity(1);
+    a.push(7);
+    let v = a.slice();
+    a.push(8); //~ ERROR E1101
+    print(v[0]);
+}

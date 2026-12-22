@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3502
+struct Wrapper<T> {
+    v: T,
+}
+
+function main(): void {
+    let w = Wrapper<read i32>(1);
+    print(w.v);
+}

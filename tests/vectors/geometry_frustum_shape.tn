@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0301
+import std.math;
+function main(): void {
+    let f = math.Frustum.from_matrix(math.camera(math.GraphicsApi.DirectX), mat3(1.0));
+}

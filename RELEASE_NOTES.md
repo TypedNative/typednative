@@ -1,0 +1,134 @@
+# TypedNative v0.0.1 Developer Preview
+
+Create a package with `tn init`, run it with the default garbage collector
+and compile a standalone executable with LLVM. The walkthrough ends with
+a native test. You can try it without building the compiler from source.
+
+**Preview limits.** Some programs require the collector. The language,
+standard library, ABI and project formats can change between preview
+versions. Pin the SDK version and rebuild native dependencies on upgrade.
+
+## Choose your SDK
+
+Find the packages on [GitHub Releases for v0.0.1](https://github.com/TypedNative/typednative/releases/tag/v0.0.1).
+Download the SDK for your machine, `SHA256SUMS`, `SHA256SUMS.minisig` and
+`verified.json`. The automatically generated source archives contain no SDK.
+The signed candidate comes from commit `b24eb4bd062955dea7548ab09c2b14c671141179`.
+
+| Host | Archive | Native build prerequisites |
+| --- | --- | --- |
+| Windows x64 | `tn-0.0.1-x86_64-pc-windows-msvc.tar` | LLVM with Clang, Visual Studio C++ tools and Windows SDK in x64 developer PowerShell |
+| Linux x86-64 with glibc | `tn-0.0.1-x86_64-unknown-linux-gnu.tar` | Clang, native linker and glibc development headers. On Ubuntu install `clang` and `build-essential` |
+
+These examples require no checkout, Rust or Cargo. Keep the SDK directory
+intact so the compiler can find its bundled sources. Building TLS providers
+on first use can take several minutes. Have Perl and Make available on Linux, or Perl,
+NMake and NASM on Windows.
+See the [provider prerequisites](scripts/phase63/README.md) before using TLS.
+This preview has no native macOS, ARM64 or musl SDK. The Windows executable
+has no embedded Authenticode signature.
+
+## Verify before extracting
+
+Use a trusted copy of this guide. From the download directory verify the
+checksum file with Minisign using the release public key below. Obtain the
+key through a trusted channel independent of downloaded files.
+
+```sh
+minisign -V -H -P RWSYgwgQdy+SgqLTDNKNcG7Vb0jjK+2w+peYeb+6sNrTev9CjVIhoa2A -m SHA256SUMS -x SHA256SUMS.minisig
+```
+
+Stop on failure. Check that the SHA-256 below matches your archive's line
+in the verified file. These hashes are specific to v0.0.1. For both packages,
+the report and the SSH tag together, see [full verification](docs/status/phase-65.md#i5--local-signing-and-public-verification).
+
+## Windows
+
+Start in the download directory. Use an absent destination on a local drive.
+
+```powershell
+$archive = "tn-0.0.1-x86_64-pc-windows-msvc.tar"
+if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "73ab0483126cffd2ba429f1aabf4810f3fdb11e7906034039d69cfafe1e5d98b") { throw "SDK checksum mismatch" }
+$sdk = Join-Path $HOME "TypedNative SDK 0.0.1"
+New-Item -ItemType Directory -Path $sdk -ErrorAction Stop | Out-Null
+tar.exe -xf $archive -C $sdk
+if ($LASTEXITCODE) { throw "Extraction failed" }
+$env:PATH = "$sdk/bin;$env:PATH"
+```
+
+## Linux
+
+Use a shell with Python 3.12+ for tar extraction. Start in the download directory.
+
+```sh
+archive=tn-0.0.1-x86_64-unknown-linux-gnu.tar
+sdk="$HOME/TypedNative SDK 0.0.1"
+python3 -c 'import hashlib, pathlib, sys, tarfile
+p, dest = map(pathlib.Path, sys.argv[1:])
+if hashlib.sha256(p.read_bytes()).hexdigest() != "19932be2ce44cbe4125fb550d5c6ab7dff94d1316f2bd16be302447035d3d8e4":
+    sys.exit("SDK checksum mismatch")
+dest.mkdir()
+with tarfile.open(p) as t:
+    t.extractall(dest, filter="data")' "$archive" "$sdk" && export PATH="$sdk/bin:$PATH"
+```
+
+## First project
+
+Stop if extraction failed. In the same shell, from a writable workspace
+without an existing `hello` directory, run the following commands.
+
+```sh
+tn --version
+clang --version
+tn init --name hello hello
+cd hello
+tn check src/main.tn
+tn run src/main.tn
+tn build -O2 --no-gc src/main.tn -o hello.exe
+./hello.exe
+```
+
+Look for `tn 0.0.1` and two lines of `Hello, TypedNative`. The output
+filename works on both platforms. To run a native test, save this as
+`tests.tn` beside `package.tn.json`.
+
+```tn
+import core.testing.assert;
+
+@test
+function addition(): void {
+    assert(1 + 1 == 2);
+}
+```
+
+```sh
+tn test tests.tn
+```
+
+Expect one passing test. If `tn` is missing, check the session PATH and
+the extracted bin directory. For `E0803: failed to run clang: program not found`,
+install Clang or add its bin directory to PATH. Confirm `clang --version`
+in the same shell before retrying. Use a fresh directory if initialization
+refuses to overwrite an existing project.
+
+## Update or remove
+
+For projects migrating from TypeNative, keep the `tn` command, `.tn` files
+and `TN_*` environment variables. Update hardcoded SDK paths to
+`share/typednative`. For VS Code, see the [extension guide](editors/vscode/README.md)
+and migrate `typenative.*` settings to `typednative.*`.
+
+These PATH changes last for this shell only. For a new release, verify its
+own signatures and hashes, install alongside the old version and test from a
+fresh shell with the new bin directory first. Close tools using the old SDK
+and remove only its dedicated directory after saving any local changes.
+Keep projects outside the SDK. External caches are separate. For managed
+upgrades with a trusted checkout, see [offline lifecycle](scripts/phase64/README.md#phase-64-i5--offline-lifecycle).
+
+Ask installation questions in [Discussions](https://github.com/TypedNative/typednative/discussions).
+For reproducible non-security bugs, [open an issue](https://github.com/TypedNative/typednative/issues/new/choose)
+with the command, OS and compiler version.
+
+Read the [manual](manual/README.md), [known limitations](manual/10-status.md)
+and [security policy](SECURITY.md). Original code is licensed under
+MIT OR Apache-2.0. Bundled notices are under `share/typednative/licenses`.

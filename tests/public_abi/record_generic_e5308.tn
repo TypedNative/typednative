@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a generic record has no concrete boundary layout.
+
+@repr(public)
+struct R<T> { a: T }
+
+function main(): void { }

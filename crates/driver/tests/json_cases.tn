@@ -1,0 +1,262 @@
+import std.json as json;
+import alloc.array as arrays;
+import alloc.string as strings;
+
+function round_trip(): i32 {
+    let source = " { \"x\" : [true,false,null,{},[],\"hé🚀\"], \"\\u0078\" : -0, \"n\": 900719925474099312345e+300, \"esc\": \"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u0000\\u001F\\uD83D\\uDE80\" } ";
+    let expected: strings.String = "{\"x\":[true,false,null,{},[],\"hé🚀\"],\"x\":-0,\"n\":900719925474099312345e+300,\"esc\":\"\\\"\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f🚀\"}";
+    let value = try json.parse(source) else { return 1; };
+    match (value) {
+        .Object(members) => {
+            if (members.len() != 4) { return 2; }
+            let entries = members.slice();
+            if (!entries[0].key.equals(entries[1].key)) { return 3; }
+            match (entries[2].value) {
+                .Number(n) => {
+                    let number: strings.String = "900719925474099312345e+300";
+                    if (!json.number_text(n).equals(number.as_slice())) { return 4; }
+                },
+                _ => { return 5; },
+            }
+        },
+        _ => { return 6; },
+    }
+    let encoded = try json.stringify(value) else { return 7; };
+    if (!encoded.equals(expected)) { return 8; }
+    let parsed = try json.parse_slice(encoded.as_slice()) else { return 9; };
+    let encoded_again = try json.stringify(parsed) else { return 10; };
+    if (!encoded.equals(encoded_again)) { return 11; }
+
+    let malformed: strings.String = "1 ";
+    match (json.parse_number(malformed.as_slice())) {
+        Err(e) => { if (e.offset != 1) { return 15; } },
+        _ => { return 16; },
+    }
+    let lexeme: strings.String = "-12.34E-567";
+    let number = try json.parse_number(lexeme.as_slice()) else { return 12; };
+    let elements = arrays.Array<json.JsonValue>.new();
+    elements.push(json.JsonValue.Number(number));
+    let members = arrays.Array<json.JsonMember>.new();
+    let key: strings.String = "made";
+    members.push(json.JsonMember(key, json.JsonValue.Array(elements)));
+    let built = json.JsonValue.Object(members);
+    let printed = try json.stringify(built) else { return 13; };
+    let wanted: strings.String = "{\"made\":[-12.34E-567]}";
+    if (!printed.equals(wanted)) { return 14; }
+    return 0;
+}
+
+function invalid(source: string, offset: usize, line: usize, column: usize): bool {
+    match (json.parse(source)) {
+        Err(e) => { return e.offset == offset && e.line == line && e.column == column; },
+        _ => { return false; },
+    }
+}
+
+function errors(): i32 {
+    if (!invalid("", 0, 1, 1)) { return 20; }
+    if (!invalid("trux", 3, 1, 4)) { return 21; }
+    if (!invalid("true false", 5, 1, 6)) { return 22; }
+    if (!invalid("[0,]", 3, 1, 4)) { return 23; }
+    if (!invalid("{\"a\":0,}", 7, 1, 8)) { return 24; }
+    if (!invalid("{\r\n  \"é\" 1}", 10, 2, 8)) { return 25; }
+    if (!invalid("[1 2]", 3, 1, 4)) { return 26; }
+    if (!invalid("01", 1, 1, 2)) { return 27; }
+    if (!invalid("-", 1, 1, 2)) { return 28; }
+    if (!invalid("1.", 2, 1, 3)) { return 29; }
+    if (!invalid("1e+", 3, 1, 4)) { return 30; }
+    if (!invalid("\"abc", 4, 1, 5)) { return 31; }
+    if (!invalid("\"a\n\"", 2, 1, 3)) { return 32; }
+    if (!invalid("\"\\x\"", 2, 1, 3)) { return 33; }
+    if (!invalid("\"\\u00G0\"", 5, 1, 6)) { return 34; }
+    if (!invalid("\"\\uDC00\"", 1, 1, 2)) { return 35; }
+    if (!invalid("\"\\uD800!\"", 7, 1, 8)) { return 36; }
+    if (!invalid("\"\\uD800\\u0041\"", 7, 1, 8)) { return 37; }
+    if (!invalid("\rfalse!", 6, 2, 6)) { return 38; }
+    let utf8 = arrays.Array<u8>.new();
+    utf8.push(34);
+    utf8.push(255);
+    utf8.push(34);
+    match (json.parse_bytes(utf8)) {
+        Err(e) => {
+            match (e.kind) {
+                .InvalidUtf8 => { if (e.offset != 1 || e.column != 2) { return 39; } },
+                _ => { return 40; },
+            }
+        },
+        _ => { return 41; },
+    }
+    let bytes = arrays.Array<u8>.new();
+    bytes.push(110);
+    bytes.push(117);
+    bytes.push(108);
+    bytes.push(108);
+    match (json.parse_bytes(bytes)) {
+        Ok(.Null) => {},
+        _ => { return 42; },
+    }
+    return 0;
+}
+
+function depth_limits(): i32 {
+    let open: strings.String = "[";
+    let close: strings.String = "]";
+    let source = strings.String.new();
+    let tree = json.JsonValue.Null;
+    let i: usize = 0;
+    while (i < 128) {
+        source.push_str(open.as_slice());
+        let level = arrays.Array<json.JsonValue>.new();
+        level.push(tree);
+        tree = json.JsonValue.Array(level);
+        i = i + 1;
+    }
+    let valid = strings.String.new();
+    valid.push_str(source.as_slice());
+    source.push_str(open.as_slice());
+    while (i > 0) {
+        valid.push_str(close.as_slice());
+        i = i - 1;
+    }
+    let parsed = try json.parse_slice(valid.as_slice()) else { return 50; };
+    let encoded = try json.stringify(parsed) else { return 51; };
+    if (!encoded.equals(valid)) { return 52; }
+    let allowed = try json.stringify(tree) else { return 53; };
+    if (allowed.is_empty()) { return 54; }
+    match (json.parse_slice(source.as_slice())) {
+        Err(e) => {
+            match (e.kind) {
+                .DepthLimit => { if (e.offset != 128) { return 55; } },
+                _ => { return 56; },
+            }
+        },
+        _ => { return 57; },
+    }
+    let level = arrays.Array<json.JsonValue>.new();
+    level.push(tree);
+    let too_deep = json.JsonValue.Array(level);
+    match (json.stringify(too_deep)) {
+        Err(.DepthLimit) => {},
+        _ => { return 58; },
+    }
+    return 0;
+}
+
+function skipped_error(source: string, offset: usize): bool {
+    let reader = json.token_reader(source);
+    let root = try json.next_token(write reader) else { return false; };
+    match (json.skip_token_value(write reader, root)) {
+        Err(e) => { return e.offset == offset; },
+        _ => { return false; },
+    }
+}
+
+function token_checks(): i32 {
+    let reader = json.token_reader("{\"c\\u006funt\":-9223372036854775808,\"skip\":[null,{\"nested\":\"\\uD83D\\uDE80\"}],\"rate\":1.25}");
+    try json.expect_token(write reader, 123, json.JsonErrorKind.ExpectedValue) else { return 60; };
+    let key = try json.expect_token(write reader, 34, json.JsonErrorKind.ExpectedKey) else { return 61; };
+    if (!json.token_key_is(reader, key, "count") || json.token_key_is(reader, key, "skip")
+        || json.token_key_is(reader, key, "counts") || json.token_key_is(reader, key, "counT")) { return 62; }
+    let hash = try json.token_key_hash(reader, key) else { return 63; };
+    let plain = json.token_reader("\"count\"");
+    let plain_key = try json.next_token(write plain) else { return 64; };
+    let plain_hash = try json.token_key_hash(plain, plain_key) else { return 65; };
+    if (hash != plain_hash) { return 66; }
+    if (!json.token_key_is(plain, plain_key, "count") || json.token_key_is(plain, plain_key, "counT")
+        || json.token_key_is(plain, plain_key, "counts")) { return 112; }
+    let n = try json.next_member_value(write reader) else { return 68; };
+    let i = try json.token_integer(reader, n) else { return 69; };
+    if (i != -9223372036854775807 - 1) { return 70; }
+    let more = try json.token_container_more(write reader, 125) else { return 71; };
+    if (!more) { return 67; }
+    try json.expect_token(write reader, 34, json.JsonErrorKind.ExpectedKey) else { return 72; };
+    try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else { return 73; };
+    let discarded = try json.next_token(write reader) else { return 74; };
+    try json.skip_token_value(write reader, discarded) else { return 75; };
+    try json.expect_token(write reader, 44, json.JsonErrorKind.ExpectedSeparator) else { return 76; };
+    try json.expect_token(write reader, 34, json.JsonErrorKind.ExpectedKey) else { return 77; };
+    try json.expect_token(write reader, 58, json.JsonErrorKind.ExpectedColon) else { return 78; };
+    let rate = try json.next_token(write reader) else { return 79; };
+    let f = try json.token_float(reader, rate) else { return 80; };
+    if (f != 1.25) { return 81; }
+    let last = try json.token_container_more(write reader, 125) else { return 82; };
+    if (last) { return 108; }
+    try json.finish_tokens(write reader) else { return 83; };
+
+    if (!skipped_error("{\"skip\":[1,]}", 11)) { return 84; }
+    if (!skipped_error("[{\"bad\":\"\\uDC00\"}]", 9)) { return 85; }
+    if (!skipped_error("[01]", 2)) { return 86; }
+    if (!skipped_error("[truX]", 4)) { return 87; }
+    if (!skipped_error("{\"a\" 1}", 5)) { return 109; }
+    if (!skipped_error("[1 2]", 3)) { return 110; }
+    if (!skipped_error("{\"a\":1,\"b\":2,}", 13)) { return 111; }
+    let trailing = json.token_reader("[1] null");
+    let first = try json.next_token(write trailing) else { return 88; };
+    try json.skip_token_value(write trailing, first) else { return 89; };
+    match (json.finish_tokens(write trailing)) {
+        Err(e) => { if (e.offset != 4) { return 90; } },
+        _ => { return 91; },
+    }
+
+    let open: strings.String = "[";
+    let depth = strings.String.new();
+    for j of 0..129 { depth.push_str(open.as_slice()); }
+    // Use the same string representation as program inputs, with static test
+    // strings for cursor creation and owned StringSlice for the depth case.
+    let deep = json.token_reader_slice(depth.as_slice());
+    let deep_root = try json.next_token(write deep) else { return 92; };
+    match (json.skip_token_value(write deep, deep_root)) {
+        Err(e) => {
+            match (e.kind) {
+                .DepthLimit => { if (e.offset != 128) { return 93; } },
+                _ => { return 94; },
+            }
+        },
+        _ => { return 95; },
+    }
+    return 0;
+}
+
+struct Projection { id: i64 }
+
+Projection implements json.FromTokens {
+    function from_tokens(write reader: json.TokenReader, read root: json.Token): Result<Projection, json.JsonError> {
+        if (json.token_tag(root) != 123) { return Err(json.token_error(reader, root, .ExpectedValue)); }
+        let id: i64? = none;
+        let more = true;
+        while (more) {
+            let key = try json.expect_token(write reader, 34, .ExpectedKey) else return;
+            let colon = try json.expect_token(write reader, 58, .ExpectedColon) else return;
+            let item = try json.next_token(write reader) else return;
+            if (json.token_key_is(reader, key, "id")) {
+                let number = try json.token_integer(reader, item) else return;
+                id = number;
+            } else {
+                try json.skip_token_value(write reader, item) else return;
+            }
+            more = try json.token_container_more(write reader, 125) else return;
+        }
+        let n = try id else { return Err(json.token_error(reader, root, .ExpectedKey)); };
+        return Ok(Projection(n));
+    }
+}
+
+function main(): i32 {
+    let record = try json.decode_direct<Projection>("{\"skip\":[1,{}],\"id\":42}") else { return 96; };
+    if (record.id != 42) { return 97; }
+    for malformed of ["{\"id\":1,\"ignored\":[2,]}", "{\"id\":1,\"x\":{\"n\":01}}",
+        "{\"id\":1,\"x\":{\"a\":true,}}", "{\"id\":1,\"x\":{\"a\":\"\\uD800\"}}",
+        "{\"id\":1,\"x\":{\"a\" 2}}", "{\"id\":1,\"x\":[1 2]}"] {
+        match (json.decode_direct<Projection>(malformed)) { Err(_) => {}, _ => { return 101; } }
+    }
+    let escaped = try json.decode_direct<Projection>("{\"id\":3,\"skip\":{\"a\\nb\":\"c\\td\"}}") else { return 102; };
+    if (escaped.id != 3) { return 103; }
+    match (json.decode_direct<Projection>("{\"id\":1} []")) { Err(_) => {}, _ => { return 98; } }
+    let round = round_trip();
+    if (round != 0) { return round; }
+    let bad = errors();
+    if (bad != 0) { return bad; }
+    let depth = depth_limits();
+    if (depth != 0) { return depth; }
+    return token_checks();
+}

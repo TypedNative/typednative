@@ -1,0 +1,35 @@
+//@ run-pass
+// A `string` value keeps its contents in each position where it is used: a local, a
+// struct field read by value of the field's place, a by-value argument, and a read of an
+// array element. Only a consuming `let` of an element is refused (E5408); a string is
+// duplicated with the explicit `clone` of Phase 03 §5.10 once that operation lands.
+// Output: `x|yy|zzz|x`.
+
+struct Box {
+    s: string,
+}
+
+function take(v: string): void {
+    print(v);
+}
+
+function show(read v: string): void {
+    print(v);
+}
+
+function main(): void {
+    let local: string = "x";
+    print(local);
+    print("|");
+
+    let b = Box("yy");
+    print(b.s);
+    print("|");
+
+    take("zzz");
+    print("|");
+
+    let a: [string] = ["q", "x"];
+    let i: usize = 1;
+    show(a[i]);
+}

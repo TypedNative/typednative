@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0301
+// A39-02 / P39.2.4: comparison needs the *same* distinct type on both sides;
+// `Meters == Feet` is a type mismatch even though both are `i32` underneath.
+
+distinct Meters = i32;
+distinct Feet = i32;
+
+function main(): void {
+    let a = Meters.distinct(3);
+    let b = Feet.distinct(3);
+    if (a == b) { print(1); }
+}

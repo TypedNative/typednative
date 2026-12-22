@@ -1,0 +1,43 @@
+//@ run-pass
+// Phase 46 rev 5: reachable arms still check cleanly. A trailing `_` after a
+// partial match is the coverage fallback and is reachable; a bare binding
+// fallback is likewise; a fully explicit match keeps the rev-4 behavior.
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+function partial(c: Color): i32 {
+    match (c) {
+        .Red() => { return 0; },
+        .Green() => { return 1; },
+        _ => { return 2; },
+    }
+}
+
+function full(c: Color): i32 {
+    match (c) {
+        .Red() => { return 10; },
+        .Green() => { return 11; },
+        .Blue() => { return 12; },
+    }
+    return -1;
+}
+
+function binding(c: Color): i32 {
+    match (c) {
+        .Red() => { return 20; },
+        other => { return partial(other) + 100; },
+    }
+}
+
+function main(): void {
+    print(partial(Color.Red));
+    print(partial(Color.Green));
+    print(partial(Color.Blue));
+    print(full(Color.Blue));
+    print(binding(Color.Green));
+    print(binding(Color.Blue));
+}

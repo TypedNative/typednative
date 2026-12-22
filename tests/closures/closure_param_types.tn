@@ -1,0 +1,78 @@
+//@ run-pass
+// A closure's annotated parameters take the checked type of the annotation. The HIR
+// used to re-derive them structurally, which dropped the `?` of an optional (an
+// `i32?` parameter read as `i32`, so the value printed was the presence flag), and
+// failed on `string`, tuples and some optionals. Each parameter kind below prints its
+// own value; the output is `7|hi|hi|7|Ada|7|17|`.
+
+struct User {
+    name: string,
+}
+
+enum E {
+    A(i32),
+    B,
+}
+
+function main(): void {
+    let g_opt = (x: i32?) => {
+        if (let y = x) {
+            print(y);
+        }
+    };
+    let opt: i32? = 7;
+    g_opt(opt);
+    print("|");
+
+    let g_str = (x: string) => {
+        print(x);
+    };
+    g_str("hi");
+    print("|");
+
+    let g_str_opt = (x: string?) => {
+        if (let y = x) {
+            print(y);
+        }
+    };
+    let s: string? = "hi";
+    g_str_opt(s);
+    print("|");
+
+    let g_tuple = (x: (i32, i32)?) => {
+        if (let t = x) {
+            print(t.0);
+        }
+    };
+    let t: (i32, i32)? = (7, 8);
+    g_tuple(t);
+    print("|");
+
+    let g_user = (x: User?) => {
+        if (let y = x) {
+            print(y.name);
+        }
+    };
+    let u: User? = User("Ada");
+    g_user(u);
+    print("|");
+
+    let g_enum = (x: E) => {
+        match (x) {
+            .A(v) => { print(v); },
+            .B => { print(0); },
+        }
+    };
+    g_enum(E.A(7));
+    print("|");
+
+    let g_mixed = (a: i32, b: i32?) => {
+        print(a);
+        if (let y = b) {
+            print(y);
+        }
+    };
+    let m: i32? = 7;
+    g_mixed(1, m);
+    print("|");
+}

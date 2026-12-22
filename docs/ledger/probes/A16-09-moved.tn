@@ -1,0 +1,5 @@
+import core.ops;
+struct Handle { id: i32 }
+Handle implements ops.Drop { function drop(read self): void { print(self.id); } }
+struct W { h: Handle }
+function main(): void { let w = W(Handle(1)); w.h = Handle(2); let x = move(w.h); print(9); }

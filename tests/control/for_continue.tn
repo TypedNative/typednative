@@ -1,0 +1,33 @@
+//@ run-pass
+// `continue` inside `for ... of` / `for ... in` must reach the next element.
+// Regression: the index increment used to sit at the end of the body, so a
+// `continue` jumped to the loop header with an unchanged index and the loop
+// never terminated.
+
+function main(): i32 {
+    let xs = [1, 2, 3, 4, 5];
+
+    // `for of`: skip the even elements.
+    for x of xs {
+        if (x % 2 == 0) { continue; }
+        print(x);
+    }
+    print(0);
+
+    // `for in`: skip the middle iteration.
+    for i in 0..4 {
+        if (i == 2) { continue; }
+        print(i);
+    }
+    print(0);
+
+    // `break` after a `continue` in the same loop still exits normally.
+    for x of xs {
+        if (x == 2) { continue; }
+        if (x == 4) { break; }
+        print(x);
+    }
+    print(0);
+
+    return 0;
+}

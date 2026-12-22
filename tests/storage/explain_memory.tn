@@ -1,0 +1,21 @@
+//@ run-pass
+//@ check-only: no main entry point
+//@ compile-flags: --explain-memory
+//@ expect-stdout: location: heap
+//@ expect-stdout: location: stack
+//@ expect-stdout: reason: escapes its frame (returned)
+// A resource-owning dynamic array stays outside P15.5.1h; the returned
+// owner is heap-owned while the local used only in this frame is on the stack.
+struct User {
+    xs: [i32],
+}
+
+function make(): User {
+    let u = User([1, 2]);
+    return u;
+}
+
+function use(): void {
+    let v = User([3, 4]);
+    print(v);
+}

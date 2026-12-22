@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4925
+// Phase 49 rev 19 addendum (E4925): `tn_` names are reserved for the compiler and
+// runtime, so a bodyful definition may not take one as its declaration name.
+extern(C) function tn_helper(): i32 { return 1; }
+
+function main(): void { }

@@ -1,0 +1,14 @@
+//@ run-pass
+// C2 (phase 55 §2.1 items 4 and 8): `f.has_attr` is a compile-time constant, and
+// a body that must skip a field uses `if` - `continue` is E3504.
+struct Row { id: i32, @skip cache: i32, name: string }
+
+function main(): void {
+    let r = Row(1, 2, "hi");
+    for field f of Row.Fields {
+        if (!f.has_attr("skip")) {
+            print(f.name);
+            println(r.(f));
+        }
+    }
+}

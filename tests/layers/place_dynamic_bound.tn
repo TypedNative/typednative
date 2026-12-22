@@ -1,0 +1,46 @@
+//@ run-pass
+// BLK-3 slice 1 (Phase 41 rev 13): a generic helper calls `deref_write` **through a bound**
+// (`P: ops.DerefWrite<..>`) and writes through the place. The slot, the implementation and the
+// call site agree on a `Ptr<T>` result, so the owner's storage changes: a concrete implementer
+// (`Cell`, 5 -> 15) and a *generic* library implementer (`UniquePtr<Pt>`, 1 -> 2; the bound call
+// names the receiver's instance, A50-owning-storage-12).
+import core.ops;
+import alloc.unique;
+
+struct Pt {
+    id: i32,
+}
+
+struct Cell {
+    value: i32,
+}
+
+Cell implements ops.DerefWrite<i32> {
+    function deref(read self): i32 {
+        return self.value;
+    }
+
+    trusted function deref_write(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.value)));
+    }
+}
+
+function bump<P: ops.DerefWrite<i32>>(write p: P): void {
+    let write v = p.deref_write();
+    v = v + 10;
+}
+
+function bump_pt<P: ops.DerefWrite<Pt>>(write p: P): void {
+    let write v = p.deref_write();
+    v.id = v.id + 1;
+}
+
+function main(): void {
+    let write c = Cell(5);
+    bump(write c);
+    print(c.value);
+    print(" ");
+    let write u = alloc.unique.UniquePtr<Pt>.new(Pt(1));
+    bump_pt(write u);
+    print(u.deref().id);
+}

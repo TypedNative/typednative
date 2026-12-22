@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2506
+// Phase 48 §5.10 (Phase 27 §5.2): an interface declaring any generic method is
+// not object-safe and cannot be used to form a dynamic interface value, even
+// when only a non-generic method would be called. It remains usable as a
+// generic constraint.
+
+interface Mapper {
+    function map<U>(read self, read x: U): U;
+
+    function name(read self): i32;
+}
+
+function use(read m: Mapper): void {
+}
+
+function main(): void {
+}

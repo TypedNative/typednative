@@ -1,0 +1,33 @@
+//@ run-pass
+// A41-14 (the other side): the loan an aggregate-returned view registers does not refuse what
+// is safe. The owner is used (read) while the aggregate lives; an aggregate that holds no view
+// (scalar fields, a `string`) borrows nothing; a `move` parameter lends nothing.
+struct V { s: Slice<i64> }
+struct P { x: i64, y: i64 }
+struct N { name: string }
+
+function makev(read a: [i64]): V {
+    return V { s: a };
+}
+
+function point(read a: [i64]): P {
+    return P { x: a[0], y: a[1] };
+}
+
+function named(read name: string): N {
+    return N { name: name };
+}
+
+function main(): void {
+    let a: [i64] = [7, 8];
+    let h = makev(a);
+    println(a[1]);
+    println(h.s[0]);
+    let p = point(a);
+    let b = a;
+    println(p.x);
+    println(b[0]);
+    let n = named("seven");
+    let m = n.name;
+    println(m);
+}

@@ -1,0 +1,36 @@
+//@ run-pass
+// Destructuring bindings in `for ... of`, over both collections of tuples and
+// the custom `next()` iteration protocol.
+
+struct Zipper {
+    i: i32,
+}
+
+extension Zipper {
+    function next(write self): (i32, i32)? {
+        if (self.i >= 2) {
+            return none;
+        }
+        let v = self.i;
+        self.i = self.i + 1;
+        return (v, v * 10);
+    }
+}
+
+function main(): void {
+    let xs = [(1, 2), (3, 4), (5, 6)];
+    for (a, b) of xs {
+        print(a);
+        print(b);
+    }
+
+    let z = Zipper(0);
+    for (a, b) of z {
+        print(a);
+        print(b);
+    }
+
+    for (_, last) of xs {
+        print(last);
+    }
+}

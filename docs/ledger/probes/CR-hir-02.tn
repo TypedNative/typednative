@@ -1,0 +1,9 @@
+// RC-23 (crate-review hir P2, CR-hir-02): tuple element assignment (`t.0 = v`)
+// was silently dropped by HIR lowering, so the store was refused with E9002 (the
+// element place was missing). Recorded corrigido (StoreTupleField). While the gap
+// was OPEN the program was rejected as E9002; after the fix it prints 9.
+function main(): void {
+    let t = (1, 2);
+    t.0 = 7;
+    print(t.0 + t.1);
+}

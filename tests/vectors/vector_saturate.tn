@@ -1,0 +1,15 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    println(math.saturate(-4.0) == 0.0 && math.saturate(2.0) == 1.0);
+    let d: f64 = 0.125;
+    println(math.saturate(d) == d && !math.signbit(math.saturate(-0.0)));
+    println(math.saturate(vec4(-0.1, 0.0, 0.75, 1.5)) == vec4(0.0, 0.0, 0.75, 1.0));
+    let inf = math.F64_MAX * 2.0;
+    let wide = math.saturate(vec<f64, 3>(-inf, inf, inf - inf));
+    println(wide.x == 0.0 && wide.y == 1.0 && math.is_nan(wide.z));
+    let tiny = math.F32_MIN_POSITIVE / 2.0;
+    println(math.saturate(vec2(tiny, -tiny)) == vec2(tiny, 0.0));
+}

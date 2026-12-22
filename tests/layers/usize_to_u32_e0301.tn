@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0301
+// D5: usize is 64 bits on this target, so usize -> u32 is a narrowing and stays a mismatch (it used to pass check and fail in codegen).
+function main(): void {
+    let a: usize = 1;
+    let c: u32 = a;
+    print(c);
+}

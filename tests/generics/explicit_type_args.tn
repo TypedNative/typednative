@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 22 rev N: an explicit-type-argument call `f<T>(args)` in expression
+// position is a *call*, not a type constructor. Builtin type-ops take the same
+// spelling (`size_of<T>()`), and the value/type-receiver forms are unchanged.
+
+function ident<T>(x: T): T {
+    return x;
+}
+
+function main(): void {
+    print(ident<i32>(5));
+    print(ident<bool>(true));
+    print(size_of<i32>());
+    print(align_of<u64>());
+    let v: i32 = 9;
+    print(size_of(v));
+    print(i32.size_of());
+}

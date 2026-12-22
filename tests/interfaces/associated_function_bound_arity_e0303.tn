@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E0303
+// Phase 52 rev 2: `T.zero(...)` through a bound is checked against the contract's parameters.
+interface Zero {
+    function zero(): Self;
+}
+
+struct C {
+    n: i32,
+}
+
+C implements Zero {
+    function zero(): C {
+        return C(0);
+    }
+}
+
+function f<T: Zero>(): T {
+    return T.zero(1);
+}
+
+function main(): void {
+}

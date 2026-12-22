@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5404
+// A54-06 (phase-54 §2.6.1 / §4): an array literal must supply exactly the
+// declared count, so a two-element literal for `[i32; 3]` is **E5404** (the
+// positive form is `tests/generics/fixed_array_literal.tn`).
+
+function main(): void {
+    let xs: [i32; 3] = [1, 2];
+    print(xs[0]);
+}

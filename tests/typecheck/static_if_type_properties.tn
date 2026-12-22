@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 03 §5.12 item 1 / Phase 42 §3: the properties of a concrete type (`Size`, `Align`, `Copyable`, ...) are
+// compile-time operands of a static `if` and of a `const` initializer, so the arm they select is the only one
+// lowered (an `extern(C)` used only in an unselected arm needs no definition). Inside a generic body the
+// condition names a type parameter, does not fold in the body as written (item 5), and is decided per instance.
+extern(C) function tn_never_defined(x: i32): i32;
+struct Pair { a: i32, b: i32 }
+struct Wide { a: i64, b: i64, c: i64 }
+struct Holder<T> { value: T }
+const PAIR_SIZE: usize = Pair.Size;
+
+function show<T>(): void {
+    if (T.Size == 4) { println("four"); } else { println("not four"); }
+}
+
+function main(): void {
+    if (Pair.Size == 8) { println("pair 8"); } else { println(tn_never_defined(1)); }
+    if (Wide.Size > 16 && Wide.Align == 8) { println("wide"); } else { println(tn_never_defined(2)); }
+    if (i32.Size == 4 && i64.Size == 8) { println("prims"); } else { println(tn_never_defined(3)); }
+    if (Pair.Copyable) { println("copyable"); } else { println(tn_never_defined(4)); }
+    if (Holder<i64>.Size == 8) { println("holder"); } else { println(tn_never_defined(5)); }
+    println(PAIR_SIZE);
+    show<i32>();
+    show<i64>();
+}

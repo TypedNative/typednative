@@ -1,0 +1,8 @@
+import std.sync;
+import alloc.string as strings;
+
+function main(): void {
+    let m = sync.ConcurrentMap<i32, strings.String>.new();
+    let v = m.get(3); // E4804
+    let parts = m.parts; // E4009
+}

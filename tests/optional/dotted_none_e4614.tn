@@ -1,0 +1,10 @@
+//@ compile-fail
+// E4614 (phase 46 rev 27): `.none` is not the absent arm of `T?`; it used to
+// compile and cover nothing (E0311 said `none` was not covered). Write `none`.
+function main(): void {
+    let o: i32? = 5;
+    match (o) {
+        .none => { print(0); }, //~ ERROR E4614
+        some(v) => { print(v); },
+    }
+}

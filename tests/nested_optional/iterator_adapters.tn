@@ -1,0 +1,27 @@
+//@ run-pass
+// Nested optionals (A03-21): the iterator adapters are generic over the element
+// type, so `take`/`skip` over `Iterator<i32?>` count a `none` element as an item.
+import core.iter_adapters.IteratorMethods;
+import core.iter;
+import alloc.array;
+
+function count(write it: Iterator<i32?>): i32 {
+    let write n = 0;
+    while (let v = it.next()) {
+        n = n + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    let write a = alloc.array.Array<i32?>.new();
+    let first: i32? = 1;
+    let hole: i32? = none;
+    let last: i32? = 3;
+    a.push(first);
+    a.push(hole);
+    a.push(last);
+    print(count(a.iter()));
+    print(count(a.iter().take(2)));
+    print(count(a.iter().skip(1)));
+}

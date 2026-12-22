@@ -1,0 +1,8 @@
+// A03-10 (impl-defect, media): `for j of 5` (a non-iterable) is accepted.
+// Defect outcome: `accepts`.
+function main(): i32 {
+    for j of 5 {
+        print(j);
+    }
+    return 0;
+}

@@ -1,0 +1,18 @@
+function sum(read values: Slice<i32>): i32 {
+    let total: i32 = 0;
+    for value of values {
+        total = total + value;
+    }
+    return total;
+}
+
+function main(): void {
+    let fixed: [i32; 3] = [2, 4, 6];
+    let owned: [i32] = [3, 6, 9, 12];
+    let missing: i32? = none;
+    let present: i32? = 7;
+    print(`fixed=${sum(fixed[..])}\n`);
+    print(`owned=${sum(owned[..])}\n`);
+    print(`first=${fixed[0]} length=${fixed.len()}\n`);
+    print(`fallback=${missing ?? 10} present=${present ?? 10}\n`);
+}

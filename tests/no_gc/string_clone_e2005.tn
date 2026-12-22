@@ -1,0 +1,8 @@
+//@ compile-fail
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 4 (level 0): `string.clone` allocates a new buffer.
+function main(): void {
+    let s = "abc";
+    let t = s.clone(); //~ ERROR E2005
+    print(t);
+}

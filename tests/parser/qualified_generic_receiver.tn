@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 01 rev 5: a *qualified* generic type may be used as an expression
+// receiver — `mod.Type<Args>(…)` (constructor) and `mod.Type<Args>.member` —
+// instead of being parsed as a chain of comparisons. A leading `mod.` prefix
+// no longer hides the generic group from the type-receiver lookahead.
+import qualmod;
+
+function ctor(): i32 {
+    let p = qualmod.Pair<i32, i32>(1, 2);
+    return p.a + p.b;
+}
+
+function type_member(): i64 {
+    return qualmod.Pair<i32, i32>.typeid();
+}
+
+function qualified_comparison(): bool {
+    // `qualmod.limit()` takes no generic group, so `< 10` stays a comparison.
+    return qualmod.limit() < 10;
+}
+
+function main(): void {
+}

@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0012
+// Phase 54 §2.7 item 2 / rev 5 (C2 tail): an explicit `move` of an array element is
+// already rejected by the general partial-move rule — **E0012** ("partial moves are
+// not supported in this version") — for both `Copyable` and non-`Copyable` elements,
+// because the `ExprKind::Move` wrapper is always a partial move. No E5408 emitter is
+// needed for this consuming context.
+
+class C { x: i32 }
+
+function take(move s: C): void {}
+
+function f(a: [C; 2]): void {
+    take(move a[0]);
+}

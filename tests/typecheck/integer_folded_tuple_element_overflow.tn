@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0314
+
+let BAD: (i16, (u8, i32)) = (1, (255 + 1, 2));
+
+function main(): void {
+    print(BAD.0);
+}

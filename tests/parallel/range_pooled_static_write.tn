@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 47 §6.3 / Phase 45 §9 (A45-03): the local-`static` half of the same pooled
+// outline gap. A write to a function-local `static` carried across iterations is
+// E4701 in the serial form; the pooled body's outlined store is now seen too.
+function main(): void {
+    static let s: i32 = 0; //~ ERROR E4701
+    parallel for i in 0..4 {
+        s = s + i;
+    }
+    print(s);
+}

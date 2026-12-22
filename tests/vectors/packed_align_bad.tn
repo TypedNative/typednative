@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E3202
+// Phase 32 rev 7 (A32-08 / P32.2.14): `@repr(packed)` and `@align(N)` are
+// contradictory. A packed struct's alignment is 1 (LLVM LangRef), so the
+// minimum cannot be honored by the current representation; the pair is
+// rejected instead of being applied with an undocumented winner.
+
+@repr(packed)
+@align(16)
+struct Packed {
+    a: i8,
+    b: i64,
+}
+
+function main(): void {}

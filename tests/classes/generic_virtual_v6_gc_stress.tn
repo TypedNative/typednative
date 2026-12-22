@@ -1,0 +1,30 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 22 class monomorphization C5b (P22.2.c2, V6): a collection on every
+// allocation keeps each live instance and its vtable dispatch intact.
+
+class B<T> {
+    a: T,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function describe(read self): i32 { return 1; }
+}
+
+class D<U> extends B<U> {
+    override function describe(read self): i32 { return 2; }
+}
+
+class E extends B<i32> {
+    override function describe(read self): i32 { return 3; }
+}
+
+function main(): void {
+    let i = 0;
+    let total = 0;
+    while (i < 100) {
+        let x: B<i32> = D<i32>(i);
+        let y: B<i32> = E(i);
+        let z: B<i32> = B<i32>(i);
+        total = total + x.describe() + y.describe() + z.describe();
+        i = i + 1;
+    }
+    print(total);
+}

@@ -1,0 +1,8 @@
+//@ compile-fail
+//@ error: E4009
+// TLS.2: public names do not grant safe construction of unchecked native state.
+import std.net.tls;
+
+function main(): void {
+    let unchecked = std.net.tls.VerificationTime(0 - 1);
+}

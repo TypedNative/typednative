@@ -1,0 +1,37 @@
+//@ run-pass
+// A54-16 (phase 54 §2.6.2): a failed partial construction destroys the live
+// elements in reverse initialization order. `fail()` is `Err`, so the third
+// element is the one that exits `build`; `H(2)` and `H(1)` were already
+// constructed and must be destroyed (2, then 1) before the error is returned.
+//
+// The exit spelling is `try ... else return` (the residual-propagating form) in
+// a function whose return type accepts the residual - the form the rev-12
+// deferral did not consider, because the fixture that pinned the boundary used
+// `else return 0` in a `void` function.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function fail(): Result<H, i32> {
+    return Err(7);
+}
+
+function build(): Result<i32, i32> {
+    let a: [H; 3] = [H(1), H(2), try fail() else return];
+    return Ok(a[0].id);
+}
+
+function main(): void {
+    match (build()) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+}

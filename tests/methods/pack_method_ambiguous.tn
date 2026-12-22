@@ -1,0 +1,23 @@
+//@ compile-fail
+//~ ERROR E4805
+// Type packs, methods: an empty method pack must not make two extensions equally
+// applicable. The generic (pack) candidate and the exact candidate both apply to
+// Query<i32>, so the call is reported as ambiguous instead of choosing one.
+struct Query<...Ts> {}
+
+extension<...Ts> Query<Ts> {
+    function k<...Us>(read self): i32 {
+        return 1;
+    }
+}
+
+extension Query<i32> {
+    function k(read self): i32 {
+        return 2;
+    }
+}
+
+function main(): void {
+    let q: Query<i32> = Query();
+    print(q.k());
+}

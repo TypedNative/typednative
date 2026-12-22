@@ -1,0 +1,26 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 rev 5 (G08): a `read`-bound interface value cannot call a
+// `write self` contract method through the itable. This is a call-site access
+// failure (E2803), not the declaration-side contract error (E2502).
+
+interface Shape {
+    function bump(write self): void;
+}
+
+struct Circle {
+    r: i32,
+}
+
+Circle implements Shape {
+    function bump(write self): void {
+        self.r = self.r + 1;
+    }
+}
+
+function f(read s: Shape): void {
+    s.bump();
+}
+
+function main(): void {
+}

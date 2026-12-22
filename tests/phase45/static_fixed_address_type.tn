@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4510
+// Phase 45 increment 3: a local static whose declared type is not
+// `ConstEligible<T>` (here `@fixed_address`) is E4510.
+
+@fixed_address
+struct Handle { id: i64 }
+
+function f(): void {
+    static let h: Handle = 0;
+}
+
+function main(): void {}

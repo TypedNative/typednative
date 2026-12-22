@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 46 rev 9: the target parenthesized conditional-extraction grammar
+// `if (let p = e) block` over `Optional`. It lowers to the `IfLet` AST.
+
+struct User {
+    name: string,
+}
+
+function find(ok: bool): User? {
+    if (ok) {
+        return User("dan");
+    }
+    return none;
+}
+
+function main(): void {
+    let a = find(true);
+    if (let u = a) {
+        print(u.name);
+    } else {
+        print("none");
+    }
+    let b = find(false);
+    if (let u = b) {
+        print(u.name);
+    } else {
+        print("none");
+    }
+}

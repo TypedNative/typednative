@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 48 I1-B: `extension<T> Box<T>` infers the block generic `T` from the
+// receiver; a method generic `U` is inferred from the arguments. Runtime
+// output is locked by the C/LLVM differential in `crates/driver/tests/codegen.rs`.
+
+struct Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    // Receiver infers the block generic `T`.
+    function get(read self): T {
+        return self.value;
+    }
+
+    // The argument infers the method generic `U`; the receiver infers `T`.
+    function map<U>(read self, move u: U): U {
+        return u;
+    }
+}
+
+function main(): void {
+    let b = Box(21);
+    print(b.get());
+    print(":");
+    print(b.map("hi"));
+}

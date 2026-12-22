@@ -1,0 +1,26 @@
+//@ run-pass
+// Surface review K1: the words that introduce a form only in a fixed position (`region`, `parallel`,
+// `meta`, `managed`, `when`, `where`, ...) are ordinary names elsewhere, and any keyword is a
+// member name after `.` or in a field / method declaration.
+struct Piece { move: i32, in: i32, match: i32, region: i32, where: i32, }
+
+class Slot {
+    virtual: i32,
+    function when(read self): i32 { return self.virtual; }
+}
+
+function main(): void {
+    let region = 1;
+    let parallel = 2;
+    let meta = 3;
+    let managed = 4;
+    let when = 5;
+    let where = 6;
+    println(region + parallel + meta + managed + when + where);
+    let p = Piece(1, 2, 3, 4, 5);
+    println(p.move + p.in + p.match + p.region + p.where);
+    let s = Slot(9);
+    println(s.when());
+    region { let z = 1; println(z); }
+    let marker = 0; parallel { marker = 7; } println(marker);
+}

@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0301
+// A class that does not implement the interface cannot coerce to it. The
+// single-value tracking added in Phase 27 rev 4 must not double-report: exactly
+// one E0301 comes from the mismatch path, not a second from the frame-escape
+// check.
+
+interface Shape {
+    function area(read self): i32;
+}
+
+class Other {
+    x: i32,
+}
+
+function main(): void {
+    let o = Other(1);
+    let s: Shape = o;
+    print(s.area());
+}

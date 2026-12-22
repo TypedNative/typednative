@@ -1,0 +1,158 @@
+// SPEC-GAP: docs/status/phase-30.md#splines
+export function rsqrt_f32(value: f32): f32 {
+    return 1.0 / sqrt(value);
+}
+
+// SPEC-GAP: docs/status/phase-30.md#curves
+// Preserve NaNs and canonicalize either signed zero at the lower bound.
+export function saturate_f32(value: f32): f32 {
+    if (value <= 0.0) { return 0.0; }
+    if (value >= 1.0) { return 1.0; }
+    return value;
+}
+
+export function step_f32(edge: f32, value: f32): f32 {
+    if (value < edge) { return 0.0; }
+    if (value >= edge) { return 1.0; }
+    // An unordered comparison means at least one input is NaN.
+    return value + edge;
+}
+
+// Both differences can overflow independently. Scale only on overflow
+// so a tiny but representable interval keeps its original precision.
+export function inverse_lerp_f32(start: f32, end: f32, value: f32): f32 {
+    if (start == end || abs(start) > F32_MAX || abs(end) > F32_MAX) {
+        let zero: f32 = 0.0;
+        return zero / zero;
+    }
+    let width = end - start;
+    let offset = value - start;
+    if (abs(width) > F32_MAX) {
+        return (value * 0.5 - start * 0.5) / (end * 0.5 - start * 0.5);
+    }
+    if (abs(offset) > F32_MAX) {
+        return ((value * 0.5 - start * 0.5) / width) * 2.0;
+    }
+    return offset / width;
+}
+
+function step_weight_f32(start: f32, end: f32, value: f32): f32 {
+    if (start == end && abs(start) <= F32_MAX) { return step_f32(start, value); }
+    return saturate_f32(inverse_lerp_f32(start, end, value));
+}
+
+export function smootherstep_f32(start: f32, end: f32, value: f32): f32 {
+    let t = step_weight_f32(start, end, value);
+    // Evaluate the quintic near zero to avoid cancellation near one.
+    let u = if (t > 0.5) { 1.0 - t } else { t };
+    let y = u * u * u * (10.0 + u * (6.0 * u - 15.0));
+    if (t > 0.5) { return 1.0 - y; }
+    return y;
+}
+
+export function smoothstep_f32(start: f32, end: f32, value: f32): f32 {
+    let t = step_weight_f32(start, end, value);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+export function remap_f32(value: f32, in_start: f32, in_end: f32,
+                          out_start: f32, out_end: f32): f32 {
+    let t = inverse_lerp_f32(in_start, in_end, value);
+    return lerp_f32(out_start, out_end, t);
+}
+
+// De Casteljau interpolation shares lerp's endpoint and overflow handling.
+export function quadratic_bezier_f32(start: f32, control: f32, end: f32, t: f32): f32 {
+    let a = lerp_f32(start, control, t);
+    let b = lerp_f32(control, end, t);
+    return lerp_f32(a, b, t);
+}
+
+export function cubic_bezier_f32(start: f32, control1: f32, control2: f32, end: f32, t: f32): f32 {
+    let a = lerp_f32(start, control1, t);
+    let b = lerp_f32(control1, control2, t);
+    let c = lerp_f32(control2, end, t);
+    return quadratic_bezier_f32(a, b, c, t);
+}
+
+export function hermite_f32(start: f32, start_tangent: f32, end: f32, end_tangent: f32, t: f32): f32 {
+    if (t == 0.0) { return start; }
+    if (t == 1.0) { return end; }
+    let weight = t * t * (3.0 - 2.0 * t);
+    let slope = lerp_f32(start_tangent, -end_tangent, t);
+    return fma_f32(t * (1.0 - t), slope, lerp_f32(start, end, weight));
+}
+
+function half_difference_f32(a: f32, b: f32): f32 {
+    let delta = a - b;
+    if (abs(delta) > F32_MAX) { return a * 0.5 - b * 0.5; }
+    return delta * 0.5;
+}
+
+export function catmull_rom_f32(previous: f32, start: f32, end: f32, next: f32, t: f32): f32 {
+    let m0 = half_difference_f32(end, previous);
+    let m1 = half_difference_f32(next, start);
+    return hermite_f32(start, m0, end, m1, t);
+}
+
+// A piecewise parabolic bounce with successively smaller peaks.
+function bounce_out_f32(t: f32): f32 {
+    let x = t * 2.75;
+    if (x < 1.0) { return x * x; }
+    if (x < 2.0) { return (x - 1.5) * (x - 1.5) + 0.75; }
+    if (x < 2.5) { return (x - 2.25) * (x - 2.25) + 0.9375; }
+    return (x - 2.625) * (x - 2.625) + 0.984375;
+}
+
+function ease_in_f32(t: f32, curve: Easing): f32 {
+    let square = t * t;
+    match (curve) {
+        .Linear => { return t; },
+        .Quad => { return square; },
+        .Cubic => { return t * square; },
+        .Quart => { return square * square; },
+        .Quint => { return t * square * square; },
+        .Sine => {
+            let s = sin(t * (PI_F32 * 0.25));
+            return 2.0 * s * s;
+        },
+        .Expo => { return exp2_f32(10.0 * (t - 1.0)); },
+        .Circ => { return square / (1.0 + sqrt(1.0 - square)); },
+        .Back => { return square * (2.70158 * t - 1.70158); },
+        .Elastic => {
+            let phase = (t - 1.0) * (20.0 * PI_F32 / 3.0);
+            return exp2_f32(10.0 * (t - 1.0)) * cos(phase);
+        },
+        .Bounce => { return 1.0 - bounce_out_f32(1.0 - t); },
+    }
+}
+
+// Avoid 1 - f(1 - t) when a small positive t would round away.
+function ease_out_f32(t: f32, curve: Easing): f32 {
+    let u = 1.0 - t;
+    match (curve) {
+        .Linear => { return t; },
+        .Quad => { return t * (1.0 + u); },
+        .Cubic => { return t * (1.0 + u * (1.0 + u)); },
+        .Quart => { return t * (1.0 + u) * (1.0 + u * u); },
+        .Quint => { return t * (1.0 + u * (1.0 + u) * (1.0 + u * u)); },
+        .Sine => { return sin(t * (PI_F32 * 0.5)); },
+        .Circ => { return sqrt(t * (2.0 - t)); },
+        .Bounce => { return bounce_out_f32(t); },
+        _ => { return 1.0 - ease_in_f32(u, curve); },
+    }
+}
+
+export function ease_f32(t: f32, curve: Easing, mode: EaseMode): f32 {
+    if (t <= 0.0) { return 0.0; }
+    if (t >= 1.0) { return 1.0; }
+    match (mode) {
+        .In => { return ease_in_f32(t, curve); },
+        .Out => { return ease_out_f32(t, curve); },
+        .InOut => {
+            if (t == 0.5) { return 0.5; }
+            if (t < 0.5) { return 0.5 * ease_in_f32(2.0 * t, curve); }
+            return 1.0 - 0.5 * ease_in_f32(2.0 * (1.0 - t), curve);
+        },
+    }
+}

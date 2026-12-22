@@ -1,0 +1,14 @@
+//@ run-pass
+// A store through a two-level field path (`o.inner.v = ...`) writes the field.
+// It used to be accepted and silently dropped (the program printed 1). The
+// store is now lowered through a write view of the inner field.
+
+struct Inner { v: i32 }
+struct Outer { inner: Inner }
+
+function main(): i32 {
+    let o = Outer(Inner(1));
+    o.inner.v = 42;
+    print(o.inner.v);
+    return 0;
+}

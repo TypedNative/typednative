@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3001
+
+function main(): void {
+    println(round(9));
+}

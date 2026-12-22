@@ -1,0 +1,11 @@
+// A32-06 (impl-defect, media): a local `@align` weaker than the natural alignment.
+// C emits `_Alignas(2) int64_t` -> clang rejects it (E0702); LLVM accepts and prints
+// `7`. The two backends disagree. Defect outcome (run-c): `rejects:E0702`.
+// CLOSED 2026-10-18 (hir/lower.rs): the effective alignment is clamped to the
+// type's natural alignment, so this probe now `prints:7` on both backends. The
+// probes.tsv cell keeps the defect-time `rejects:E0702`.
+function main(): i32 {
+    @align(2) let x: i64 = 7;
+    print(x);
+    return 0;
+}

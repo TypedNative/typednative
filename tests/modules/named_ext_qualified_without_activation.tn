@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 48 I2 §5.8: `module.Name.method(receiver, ...)` selects an exported named
+// extension without activating receiver-dot lookup. `ForeignMath` is visible here
+// (its module is imported) but not active, so `w.bumped()` would be E4806 - the
+// qualified form is valid regardless (Phase 48 rev 15 keeps a foreign pack
+// foreign).
+import foreign_owner.Widget;
+import foreign_pack;
+
+function main(): void {
+    let w = Widget(41, 0);
+    print(foreign_pack.ForeignMath.bumped(w));
+}

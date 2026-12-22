@@ -1,0 +1,12 @@
+import geometry;                             // qualified use: geometry.area(...)
+import geometry.Rect;                        // bring one name into scope
+import geometry.RectMethods;                 // activate the extension's methods
+import geometry.area as rect_area;           // an alias
+
+function main(): void {
+    let r = Rect(3, 4);
+    print(geometry.area(r)); print(" ");
+    print(rect_area(r)); print(" ");
+    print(r.perimeter());
+    print("\n");
+}

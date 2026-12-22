@@ -1,0 +1,13 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 54 design §8: a struct may hold an owned `[T]`; the field and the block
+// are released once, by the struct's drop.
+struct Bag {
+    xs: [i32],
+}
+
+function main(): void {
+    let b = Bag([4, 5]);
+    println(b.xs.len());
+    println(b.xs[0]);
+}

@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4007
+// A40-07 / P40.4.13: a raw byte copy of a zero-size element copies nothing, and
+// the count has no unit, so the form is rejected like `raw_read`/`raw_write`.
+struct Empty {}
+
+trusted function f(e: Empty): void {
+    Empty.raw_copy(address_of(e), address_of(e), 1);
+}
+
+function main(): void {}

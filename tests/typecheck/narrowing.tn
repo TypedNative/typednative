@@ -1,0 +1,44 @@
+//@ run-pass
+// Narrowing and nullability refine types without changing ownership.
+// The `unknown` parameter form is in unknown_parameter.tn (DEFECT, E0704).
+
+struct User {
+    name: string,
+}
+
+function by_if_let(user: User?): string {
+    if (let found = user) {
+        return found.name.clone();
+    }
+    return "";
+}
+
+function by_write_if_let(user: User?): void {
+    if (let write editor = user) {
+        editor.name = "Daniel";
+    }
+}
+
+function results(): Result<i32, i32> {
+    let data = try load() else return;
+    return Ok(data);
+}
+
+function load(): Result<i32, i32> {
+    return Ok(1);
+}
+
+function main(): void {
+    let ada: User? = User("Ada");
+    print(by_if_let(ada));
+    print("|");
+    let nobody: User? = none;
+    print(by_if_let(nobody));
+    print("|");
+    let daniel: User? = User("Ada");
+    by_write_if_let(daniel);
+    print("|");
+    if (let Ok(value) = results()) {
+        print(value);
+    }
+}

@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E4603
+// Phase 46 rev 13: an `else if` chain only satisfies the rejection obligation
+// when it ends in a final explicit `else` block. Here the chain ends in
+// `else if (let …)`, so the `@must_handle` rejection is not acknowledged.
+
+enum Res {
+    @extraction_target Good(i32),
+    @must_handle Bad(i32),
+}
+
+function main(): void {
+    let r = Res.Good(1);
+    if (let value = r) {
+        print(value);
+    } else if (let .Bad(e) = r) {
+        print(e);
+    }
+}

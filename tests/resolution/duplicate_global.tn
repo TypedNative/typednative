@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0203
+// A second top-level `let` with the same name used to overwrite the first
+// silently: top-level `let`/`const`/`build input` did not go through
+// `insert_value`, so the E0203 duplicate rule never applied to them
+// (crate-review resolve P1).
+
+let x = 1;
+let x = 2;
+
+function main(): i32 {
+    print(x);
+    return 0;
+}

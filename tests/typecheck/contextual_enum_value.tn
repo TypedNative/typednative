@@ -1,0 +1,37 @@
+//@ run-pass
+// Phase 51 section 7.1 (P51-09): the leading-dot *contextual enum value*.
+// A leading ".Variant" names a fieldless variant of the enum its position
+// expects, so two enums that share a variant name stay distinct -- the property
+// a bare name cannot give, since the first enum to bind the name owns it.
+enum Color { Red, Green, Blue, }
+enum Hue { Red, Cyan, }
+
+function code(c: Color): i32 {
+    match (c) {
+        .Red => { return 1; },
+        .Green => { return 2; },
+        .Blue => { return 3; },
+    }
+}
+
+function hue(h: Hue): i32 {
+    match (h) {
+        .Red => { return 10; },
+        .Cyan => { return 20; },
+    }
+}
+
+function pick(): Hue {
+    return .Cyan;
+}
+
+function main(): void {
+    let a: Color = .Red;
+    let b: Hue = .Red;
+    print(code(a));
+    print(hue(b));
+    print(hue(pick()));
+    let write c: Color = .Green;
+    c = .Blue;
+    print(code(c));
+}

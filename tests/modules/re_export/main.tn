@@ -1,0 +1,15 @@
+//@ run-pass
+// S22 (Phase 43 §5.7): a re-exported name arrives through the re-exporting
+// module. `main` never mentions `shapes`: the type `Point`, the function `make`
+// and the named extension `Extra` all come from `geometry`, which published them
+// with `export import`.
+import geometry.Point;
+import geometry.make;
+import geometry.Extra;
+import geometry.sum;
+
+function main(): void {
+    let p = make(3);
+    println(sum(p));
+    println(p.twice());
+}

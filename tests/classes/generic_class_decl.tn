@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 22 class monomorphization C5d (P22.2.c2, A08-07): a generic class
+// declaration is accepted without an attribute (E2205 is retired); each instance
+// is its own aggregate.
+
+class Box<T> {
+    value: T,
+}
+
+function main(): void {
+    let b = Box<i32>(7);
+    print(b.value);
+}

@@ -1,0 +1,35 @@
+//@ compile-fail
+//~ ERROR E2609
+// Phase 26 rev 3 (P26.5.2.3): a derived method that redefines a base `virtual`
+// without `override` is rejected — there is no hiding. The vtable slot is only
+// written by an explicit `override`, so an unmarked redefinition would silently
+// change dispatch and skip the E2608 signature / E2502 access checks. A method
+// that shares a name with a base *non-virtual* method stays ordinary static
+// hiding (see virtual_dispatch.tn).
+
+class Animal {
+    name: string,
+    virtual function speak(read self): string { return "animal"; }
+}
+
+// Same signature, no `override`.
+class Dog extends Animal {
+    breed: string,
+    function speak(read self): string { return "dog"; }
+}
+
+// Different signature, no `override`.
+class Cow extends Animal {
+    spots: i32,
+    function speak(read self): i32 { return 1; }
+}
+
+// A derived `virtual` of the same name is also a redefinition without
+// `override`.
+class Pig extends Animal {
+    weight: i32,
+    virtual function speak(read self): string { return "pig"; }
+}
+
+function main(): void {
+}

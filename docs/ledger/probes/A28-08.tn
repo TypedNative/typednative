@@ -1,0 +1,23 @@
+// A28-08 (impl-defect, alta; ownership transfer): a non-`Copy` field consumed in
+// value position (`let b = o.a`) used to be accepted and lowered by copying the
+// field into a temporary, so both `b` and `o.a` claimed ownership. (S17,
+// 2026-11-12: the field is a destructor-carrying struct - a `string` field is
+// `Copyable` now, so `let b = o.a` would be a copy and could not show the defect.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct O {
+    a: Name,
+}
+
+function main(): void {
+    let o = O(Name("hi"));
+    let b = o.a;
+    print(o.a);
+    print(b);
+}

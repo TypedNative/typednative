@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0301
+// A52-13: `==` on an `unknown` is a checker error. It used to pass and fail in the backend with
+// E0803 (`icmp eq { ptr, ptr }`).
+function main(): void {
+    let a: unknown = 7;
+    let read b = a;
+    print(b == b);
+}

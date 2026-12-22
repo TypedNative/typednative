@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E0309
+//~ ERROR E0309
+// CR-ty-06 (crate-review ty P2): a non-`bool` `while` condition and a non-`bool`
+// `if`-expression condition are E0309 too, the spec's specific condition code
+// (Phase 03 §5.6/§7) — the same as the `if` statement and the `match` guard.
+function f(): void {
+    let c = 3;
+    while (c) {
+    }
+    let x: i32 = if (7) { 1 } else { 2 };
+    print(x);
+}

@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 47 §5 / Phase 54 rev 10 condition 6 (pooled capture classification): a pooled `parallel for` over a range that writes the owner of a captured `read` view is E4701 (the captured read view is an active read access of the owner for the region, Phase 54 rev 10 condition 6). Same shape as range_pooled_outer_write.tn.
+function main(): void {
+    let __owner_buf: [i32] = [1, 2, 3]; let write buf: Slice<i32> = __owner_buf; //~ ERROR E4701
+    let read r = buf;
+    parallel for i in 0..3 {
+        buf[0] = 7;
+        print(r[0]);
+    }
+}

@@ -1,0 +1,27 @@
+//@ run-pass
+import std.regex as re;
+import alloc.string as strings;
+
+function main(): i32 {
+    let pattern = try re.compile("(café|tea)([0-9]+)?") else { return 1; };
+    if (pattern.capture_count() != 2) { return 2; }
+    let found = try pattern.find("💡 café123; tea") else { return 3; };
+    let hit = try found else { return 4; };
+    if (hit.span.start != 5 || hit.span.end != 13) { return 5; }
+    let group = try hit.capture(1) else { return 6; };
+    if (group.start != 5 || group.end != 10) { return 7; }
+    let digit = try hit.capture(2) else { return 8; };
+    if (digit.start != 10 || digit.end != 13) { return 9; }
+    let source = strings.string_view("tea");
+    let other = try pattern.find_slice(source) else { return 10; };
+    let only = try other else { return 11; };
+    match (only.capture(2)) { some(_) => { return 12; }, none => {} }
+    let miss = try pattern.find("Coffee") else { return 13; };
+    match (miss) { some(_) => { return 14; }, none => {} }
+    match (re.compile("é\n(")) {
+        Err(e) => { if (e.offset != 3 || e.line != 2 || e.column != 1) { return 15; } },
+        _ => { return 16; },
+    }
+    print(1);
+    return 0;
+}

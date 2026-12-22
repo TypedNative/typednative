@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0003
+// A01-10 (P01.7.0): an unterminated string is one E0003 at its opening; nothing after it cascades.
+function main(): void {
+  let s = "abc;
+  print(1);
+}

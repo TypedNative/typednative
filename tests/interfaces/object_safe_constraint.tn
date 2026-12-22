@@ -1,0 +1,26 @@
+//@ run-pass
+// A non-object-safe interface may still be used as a generic constraint: the
+// call is monomorphized and statically dispatched, so no itable is needed.
+// Phase 24 §5.5 (G08): the bound call still satisfies the contract method's
+// declared receiver access, so the parameter carries `move`.
+
+interface Sink {
+    function consume(move self): void;
+}
+
+struct Buffer {
+    n: i32,
+}
+
+Buffer implements Sink {
+    function consume(move self): void {
+    }
+}
+
+function drain<T: Sink>(move s: T): void {
+    s.consume();
+}
+
+function main(): void {
+    drain(Buffer(1));
+}

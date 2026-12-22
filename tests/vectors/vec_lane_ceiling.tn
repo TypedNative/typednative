@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E3003
+// Phase 30 rev 6 (A30-08, D2/RC-11): a `vec<T,N>` lane count is at most 64
+// (`N` is any count in `1..=64`, so `vec3` stays legal; 65 is above the
+// ceiling). Before, `vec<f32, 1000000>` was accepted and the backends emitted a
+// gigabyte-sized C aggregate / `<1000000 x float>`.
+
+function main(): void {
+    print(size_of<vec<f32, 65>>());
+}

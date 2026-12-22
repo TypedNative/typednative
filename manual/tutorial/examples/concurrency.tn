@@ -1,0 +1,45 @@
+// Lesson 10 — concurrency and parallelism.
+import core.atomic.{Atomic, AtomicOrdering};
+
+async function twice(x: i32): i32 {
+    return x * 2;
+}
+
+function note(read mark: i32): void {
+    println(mark);
+}
+
+function main(): void {
+    // A data-parallel loop with a declared reducer.
+    let items: [i32; 4] = [1, 2, 3, 4];
+    let reduce total: i32 = 0 with saturating_add;
+    parallel for i in 0..4 {
+        total += items[i];
+    }
+    println(total);                       // 10
+
+    // The call constructs a cold Task; await drives it and consumes the result.
+    println(await twice(21));             // 42
+
+    // An atomic is updated by whole operations without a cross-iteration error.
+    let processed = Atomic<u64>(0);
+    parallel for i in 0..4 {
+        processed.fetch_add(1, AtomicOrdering.Relaxed);
+    }
+    println(processed.load());            // 4
+
+    // A structured `parallel` region joins at its closing brace.
+    let owner: [i32] = [0];
+    let write slot: Slice<i32> = owner;
+    parallel {
+        spawn { slot[0] = 7; };
+    }
+    println(slot[0]);                     // 7
+
+    // `concurrent` is the async lifetime; it also joins at its brace.
+    concurrent {
+        spawn note(9);
+        spawn { note(10); };
+    }
+    println(11);
+}

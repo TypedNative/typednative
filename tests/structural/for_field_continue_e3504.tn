@@ -1,0 +1,10 @@
+//@ compile-fail
+// Phase 55 §2.1 item 8: `continue` is E3504 in a structural body; a field that
+// must be skipped uses `when` or `if`.
+struct P { x: i32, y: i32 }
+
+function main(): void {
+    for field f of P.Fields {
+        continue; //~ ERROR E3504
+    }
+}

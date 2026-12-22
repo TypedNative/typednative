@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a): a closure that writes an element of an array of views, and the owner written while the array is still read: E1101.
+function main(): void {
+    let write inner: Slice<u8> = [1, 2];
+    let write grid: Slice<Slice<u8>> = [inner[0..2]];
+    let run = () => {
+        grid[0][0] = 4;
+    };
+    run();
+    inner[0] = 7;
+    print(grid[0][0]);
+}

@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E2505
+// Phase 48 I1-C: interface/implementer conformance must match generic method
+// signatures by true alpha-equivalence (canonical positional rename compared
+// structurally), not by unification. Here the interface's `pair<A, B>` uses a
+// distinct `B` for the second parameter, while the implementer's
+// `pair<X, Y>` reuses `X`. A unification-based check would bind the distinct
+// placeholders together and miss the mismatch; this must report E2505.
+
+interface Pairer {
+    function pair<A, B>(read self, read a: A, read b: B): A;
+}
+
+struct S {
+    v: i32,
+}
+
+S implements Pairer {
+    function pair<X, Y>(read self, read a: X, read b: X): X {
+        return a;
+    }
+}
+
+function main(): void {
+}

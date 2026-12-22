@@ -1,0 +1,23 @@
+// A50-owning-storage-16 probe: a place-returning accessor with a `read self` receiver is accepted,
+// and a caller that holds only `read row: Row` writes through the place it returns. A `-> write T`
+// result borrows for write (the registered loan is `Write`), so the receiver must be `write`.
+struct Vel {
+    x: i32,
+}
+
+struct Row {
+    v: Ptr<Vel>,
+}
+
+extension Row {
+    trusted function velocity(read self): write Vel {
+        return place(self.v);
+    }
+}
+
+function poke(read row: Row): void {
+    let write v = row.velocity();
+    v.x = 99;
+}
+
+function main(): void {}

@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 50 §3.4 (P50-I4-R2): an interface value *type* carries its arguments, so
+// a parameter declared `Iterator<i32>` instantiates the contract's
+// signature (`next(): i32?`) and dispatches through the receiver's
+// `ArrayIter<i32>` itable on both backends. Before the argument half
+// landed the parameter kept the interface's own parameter `T`, so
+// `n = n + v` had no element type. The receiver is `write`
+// because `Iterator.next` consumes the cursor.
+import alloc.array;
+
+function drain(write it: Iterator<i32>): i32 {
+    let write n = 0;
+    while (let v = it.next()) {
+        n = n + v;
+    }
+    return n;
+}
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    a.push(1);
+    a.push(2);
+    a.push(3);
+    print(drain(a.iter()));
+}

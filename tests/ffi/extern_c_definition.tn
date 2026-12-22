@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 49 §2.2: a bodyful `extern(C)` definition is a TypedNative definition
+// emitted with the declared ABI; it is internal by default (P49-10a).
+
+extern(C) function add2(read x: i32): i32 {
+    return x + 2;
+}
+
+function main(): void {
+    print(add2(40));
+}

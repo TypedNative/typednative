@@ -1,0 +1,6 @@
+// A45-10: a global `Atomic<T>` constructs (A45-09) but cannot be an operation receiver: the checker
+// admits only a local or a parameter as an atomic place, so `counter.fetch_add(1)` is E0302. Admitting
+// a global in the checker alone compiles and updates a copy (prints 0), so the lowering must change too.
+import core.atomic.Atomic;
+let counter: Atomic<i64> = Atomic<i64>(0);
+function main(): void { counter.fetch_add(5); print(counter.load()); }

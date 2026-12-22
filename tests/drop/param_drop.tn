@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 16 / CR-analyses-02: a `move` parameter **owns** its argument — the
+// caller transfers the drop obligation, so the callee must discharge it. (S13:
+// an unmarked parameter is a `read` borrow, so consumption is declared with
+// `move`.) Before the fix `owned_local` answered `false` for a parameter (it has
+// no defining rvalue), so `h`'s destructor never ran. `take` reads the field
+// ("7") and then drops `h` at the end of `take` ("7"): stdout "77". The
+// differential asserts byte-identical stdout on both backends.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function take(move h: Handle): void {
+    print(h.id);
+}
+
+function main(): void {
+    take(Handle(7));
+}

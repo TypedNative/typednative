@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E0202
+// Phase 50 I2 §9.4/§9.5: `Equatable` is **not** prelude-active. Naming it
+// without importing `core.cmp` is an unknown type, exactly as `Range`/`Deref`
+// require an import (Phase 50 §2.5).
+
+function main(): void {
+    let e: Equatable = undefined;
+}

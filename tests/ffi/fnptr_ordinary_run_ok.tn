@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 49 P49.3.4.9 (rev 13, A49-12): ABI-eligible `extern(C)` function-pointer types in
+// ordinary positions (a `let`, a non-extern parameter and return, a struct field) are accepted
+// and both backends print the same value.
+
+extern(C) function twice(x: i32): i32 { return x + x; }
+
+struct Ops { cb: extern(C) function(i32) -> i32 }
+
+function apply(f: extern(C) function(i32) -> i32, x: i32): i32 { return f(x); }
+
+function make(): extern(C) function(i32) -> i32 { return twice; }
+
+function main(): void {
+    let f: extern(C) function(i32) -> i32 = make();
+    let ops = Ops { cb: twice };
+    print(apply(f, 20) + ops.cb(1));
+}

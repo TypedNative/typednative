@@ -1,0 +1,105 @@
+import std.sync;
+import core.mem;
+import core.ops;
+import alloc.collections;
+import alloc.array as arrays;
+import alloc.string as strings;
+
+struct Item { id: i32, text: strings.String }
+
+Item implements ops.Drop {
+    trusted function drop(read self): void {
+        if (!self.text.as_slice().equals(strings.string_view("live"))) { print("corrupt"); }
+        print("D");
+        print(self.id);
+    }
+}
+
+function item(id: i32): Item {
+    let text = strings.String.new();
+    text.push_str(strings.string_view("live"));
+    return Item(id, text);
+}
+
+// Reproduce the original constructor failure with a named, non-Copyable map.
+function plain_map(): void {
+    let m = collections.Map<i32, i32>.new();
+    m.insert(1, 42);
+    let shared = sync.Shared<collections.Map<i32, i32>, sync.Mutex>.new(move m);
+    shared.read((v) => {
+        match (v.get(1)) {
+            some(n) => { print(n); },
+            none => { print("missing"); },
+        }
+    });
+}
+
+function map_case(): void {
+    let initial = collections.Map<i32, Item>.new();
+    initial.insert(1, item(1));
+    let shared = sync.Shared<collections.Map<i32, Item>, sync.Mutex>.new(move initial);
+    shared.read((m) => {
+        match (m.get(1)) {
+            some(v) => { print(v.id); },
+            none => { print("missing"); },
+        }
+    });
+    // Replacement drops 1, removal drops 2, the final owner drops 3 after M.
+    shared.write((write m) => {
+        m.insert(1, item(2));
+        m.insert(2, item(3));
+    });
+    shared.write((write m) => {
+        if (!m.remove(1)) { print("missing"); }
+    });
+    shared.read((m) => { print(m.len()); });
+    print("M");
+}
+
+function array_case(): void {
+    let shared = sync.Shared<arrays.Array<Item>, sync.Mutex>.new(arrays.Array<Item>.new());
+    shared.write((write a) => { a.push(item(4)); a.push(item(5)); });
+    shared.read((a) => { print(a.slice()[0].id); print(a.len()); });
+    // Truncation drops 5. Moving the wrapper must leave 4 live until after A.
+    shared.write((write a) => { a.truncate(1); });
+    let move transferred = shared;
+    transferred.read((a) => { print(a.len()); });
+    print("A");
+}
+
+function string_case(): void {
+    let value = strings.String.new();
+    value.push_str(strings.string_view("original"));
+    let shared = sync.Shared<strings.String, sync.Mutex>.new(move value);
+    shared.read((s) => { print(s.len()); });
+    shared.write((write s) => {
+        s = strings.String.new();
+        s.push_str(strings.string_view("replacement"));
+    });
+    shared.read((s) => {
+        if (!s.as_slice().equals(strings.string_view("replacement"))) { print("corrupt"); }
+        print(s.len());
+    });
+    print("S");
+}
+
+function scalar_case(read n: i32): void {
+    let shared = sync.Shared<i32, sync.Mutex>.new(n);
+    shared.write((write v) => { v += 1; });
+    shared.read((v) => { print(v); });
+    print(n);
+}
+
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    plain_map();
+    map_case();
+    array_case();
+    string_case();
+    scalar_case(7);
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+}

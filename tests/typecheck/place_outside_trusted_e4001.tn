@@ -1,0 +1,22 @@
+//@ compile-fail
+// Phase 41 rev 13 (BLK-3 slice 1, P41.3.8): `place(p)` is the only producer of a
+// `-> write T` result and it is a raw operation: outside a `trusted` declaration
+// it is E4001 (the code every raw accessor already uses). The pointer itself is
+// built in a trusted helper, so the only diagnostic here is the `place` call.
+struct Cell {
+    id: i32,
+}
+
+trusted function ptr_of(write c: Cell): Ptr<i32> {
+    return Ptr<i32>.from_address(address_of(c.id));
+}
+
+function peek(write c: Cell): void {
+    let write v = place(ptr_of(write c)); //~ ERROR E4001
+    v = 1;
+}
+
+function main(): void {
+    let c = Cell(1);
+    peek(write c);
+}

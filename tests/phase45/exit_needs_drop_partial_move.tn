@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E4508
+// Phase 45 increment 11 (G12): a conditional `move` without `else` leaves the
+// storage `moved` on one path and `live` on the other - the exit obligation is
+// not provably discharged on every path, so it is rejected ("may be left
+// `live`"), the proof-based form of the invariant. (S17: the storage is a
+// destructor-carrying type; the condition is a local, since `if (true)` is a static `if` whose
+// selected arm always runs; a `string` global has no exit obligation now.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+let handle: Name = Name("x");
+
+function main(): void {
+    let go = true;
+    if (go) {
+        let taken: Name = move handle;
+        print(taken.text);
+    }
+}

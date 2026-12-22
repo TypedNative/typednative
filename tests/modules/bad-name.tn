@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4312
+// A source file whose name is not a valid module segment (`-`) is rejected,
+// never normalized.
+function ok() {
+}

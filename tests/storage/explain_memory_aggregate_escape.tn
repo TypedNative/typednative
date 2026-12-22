@@ -1,0 +1,20 @@
+//@ run-pass
+//@ check-only: the `--explain-memory` stdout is asserted by tests/ui.rs
+//@ compile-flags: --explain-memory
+//@ expect-stdout: lifetime: owned
+//@ expect-stdout: reason: retained by an escaping aggregate
+// A14-02 / A15-01: the dynamic owned array embedded in a returned Wrapper
+// carries a resource obligation and retains Heap+Owned. A drop-free fixed
+// array is now covered separately by the P15.5.1h owned-value Copy exception.
+struct Wrapper {
+    xs: [i32],
+}
+
+function make(): Wrapper {
+    let a: [i32] = [1, 2];
+    return Wrapper(a);
+}
+
+function main(): void {
+    print(make().xs[0]);
+}

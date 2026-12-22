@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 44 §24 item 2: the global allocator type must implement
+// `ThreadSafeAllocator`.
+import alloc.allocator;
+
+struct N {
+    n: i32,
+}
+
+@global_allocator
+let A: N = N(0); //~ ERROR E4439
+
+function main(): void {
+    print(1);
+}

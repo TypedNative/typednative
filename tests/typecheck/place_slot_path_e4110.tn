@@ -1,0 +1,8 @@
+//@ compile-fail
+// BLK-3 slice 3 (Phase 24 rev 28): an interface slot cannot name a field path - the interface
+// does not know the fields of its implementers. A slot is declared with the whole receiver.
+interface Reader {
+    function pos(read self.pos): i32; //~ ERROR E4110
+}
+
+function main(): void {}

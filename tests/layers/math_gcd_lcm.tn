@@ -1,0 +1,31 @@
+//@ run-pass
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    println(math.gcd(54, 24) == 6 && math.gcd(-54, -24) == 6);
+    println(math.gcd(0, 0) == 0 && math.gcd(0, -7) == 7);
+    println(math.lcm(-6, 8) == 24 && math.lcm(8, -6) == 24);
+    println(math.lcm(0, 0) == 0 && (math.checked_lcm(0, -7) ?? 1) == 0);
+    let min: i64 = -9223372036854775808;
+    let mag: u64 = math.gcd(min, 0);
+    println(mag == 9223372036854775808 && math.unsigned_abs(min) == mag);
+    println(math.lcm(min, -1) == mag && missing(math.checked_lcm(min, 3)));
+    let top: u64 = 18446744073709551615;
+    println(math.lcm(top, top) == top && math.gcd(top, 3) == 3);
+    println(missing(math.checked_lcm(top, 2)) && (math.checked_lcm(top, 5) ?? 0) == top);
+    let x: i8 = -128;
+    let g: u8 = math.gcd(x, x);
+    println(g == 128 && math.lcm(x, -2) == 128);
+    let large: u8 = 240;
+    println(math.lcm(large, 16) == 240 && missing(math.checked_lcm(large, 7)));
+    let count: isize = -42;
+    let length: usize = math.lcm(count, 6);
+    println(length == 42 && math.gcd(count, 35) == 7);
+}

@@ -1,0 +1,25 @@
+//@ run-pass
+// `is` with a generic-parameter target: `v is T` is decided per instantiation.
+
+class Animal {
+    n: i32,
+}
+
+class Dog extends Animal {
+}
+
+function flag(read b: bool): void {
+    if (b) { print(1); } else { print(0); }
+}
+
+function same<T>(read v: Animal, read t: T): bool {
+    return v is T;
+}
+
+function main(): void {
+    let d = Dog(1);
+    let a: Animal = Animal(2);
+    flag(same(d, Dog(3)));
+    flag(same(a, Dog(3)));
+    flag(same(d, a));
+}

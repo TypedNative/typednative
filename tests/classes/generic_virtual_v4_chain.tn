@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 22 class monomorphization C5b (P22.2.c2, V4): a three-level chain
+// `B<T>` <- `M<U> extends B<U>` <- `L extends M<i32>` with an override in the middle.
+// `L` inherits the middle override (its vtable entry is `M<i32>`'s method); `L2`
+// overrides it again.
+
+class B<T> {
+    a: T,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function v(read self): i32 { return 1; }
+}
+
+class M<U> extends B<U> {
+    override function v(read self): i32 { return 2; }
+}
+
+class L extends M<i32> {
+}
+
+class L2 extends M<i32> {
+    override function v(read self): i32 { return 3; }
+}
+
+function main(): void {
+    let x: B<i32> = L(1);
+    let y: B<i32> = L2(1);
+    let z: M<i32> = L(1);
+    print(x.v());
+    print(y.v());
+    print(z.v());
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0314
+
+meta function double(n: i64): i64 {
+    n *= 2;
+    return n;
+}
+
+const MAX: i64 = 9223372036854775807;
+const BAD: i64 = double(MAX);
+
+function main(): void {
+    print(BAD);
+}

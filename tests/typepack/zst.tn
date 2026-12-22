@@ -1,0 +1,22 @@
+//@ run-pass
+// Zero-sized types retain identity, attributes, and metadata with zero storage.
+
+@component(storage = sparse)
+@type_guid("zst-player")
+struct Player {}
+
+struct Plain {
+    v: i32,
+}
+
+function main(): void {
+    print(Player.Size);
+    print(Player.Align);
+    print(Player.type_name());
+    print(Player.type_guid());
+    print(Player.has_attr("component"));
+    print(Player.typeid() == Plain.typeid());
+
+    let p = Player();
+    print(size_of(p));
+}

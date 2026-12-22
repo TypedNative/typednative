@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 §2.15: a nested optional has no wire form yet.
+
+@abi("demo.maybe", major = 1)
+extern(public) function f(read x: i32??): i32 { return 0; }
+
+function main(): void { }

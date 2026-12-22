@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4509
+// Phase 45 increment 6: moving out of `Uninitialized` storage has no live
+// value to consume — the `move` itself is rejected (a plain read of the
+// same storage stays E4505).
+
+let pending: i32;
+
+function main(): void {
+    let taken: i32 = move pending;
+    print(taken);
+}

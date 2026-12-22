@@ -1,0 +1,182 @@
+import alloc.array;
+import std.crypto;
+import core.result;
+
+function same(read a: Slice<u8>, read b: Slice<u8>): bool {
+    if (a.len() != b.len()) { return false; }
+    let i: usize = 0;
+    while (i < a.len()) {
+        if (a[i] != b[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+function check_digest(read algorithm: crypto.Digest, read expected: Slice<u8>): bool {
+    let abc: [u8; 3] = [97, 98, 99];
+    let one = try crypto.digest(algorithm, abc[..]) else { return false; };
+    if (!same(one.slice(), expected)) { return false; }
+    let write state = try crypto.Hasher.new(algorithm) else { return false; };
+    match (state.update(abc[..1])) { Ok(_) => {}, Err(_) => { return false; }, }
+    match (state.update(abc[..0])) { Ok(_) => {}, Err(_) => { return false; }, }
+    match (state.update(abc[1..])) { Ok(_) => {}, Err(_) => { return false; }, }
+    let parts = try state.finish() else { return false; };
+    if (!same(parts.slice(), expected)) { return false; }
+    match (state.finish()) { Ok(_) => { return false; }, Err(_) => {}, }
+    match (state.update(abc[..])) { Ok(_) => { return false; }, Err(_) => { return true; }, }
+}
+
+function check_mac(read algorithm: crypto.Digest, read expected: Slice<u8>): bool {
+    // RFC 4231 case 1 input, also used with SHA-3.
+    let key: [u8; 20] = [11; 20];
+    let msg: [u8; 8] = [72, 105, 32, 84, 104, 101, 114, 101];
+    let one = try crypto.hmac(algorithm, key[..], msg[..]) else { return false; };
+    if (!same(one.slice(), expected)) { return false; }
+    let write mac = try crypto.Hmac.new(algorithm, key[..]) else { return false; };
+    match (mac.update(msg[..2])) { Ok(_) => {}, Err(_) => { return false; }, }
+    match (mac.update(msg[2..])) { Ok(_) => {}, Err(_) => { return false; }, }
+    match (mac.verify(expected)) { Ok(_) => {}, Err(_) => { return false; }, }
+    match (crypto.hmac_verify(algorithm, key[..], msg[..], expected)) {
+        Ok(_) => {},
+        Err(_) => { return false; },
+    }
+    match (crypto.hmac_verify(algorithm, key[..], msg[..], expected[..expected.len() - 1])) {
+        Ok(_) => { return false; },
+        Err(e) => { match (e) { .AuthenticationFailed => {}, _ => { return false; }, } },
+    }
+    let write wrong = one.slice_mut();
+    wrong[0] = wrong[0] ^ 1;
+    match (crypto.hmac_verify(algorithm, key[..], msg[..], wrong)) {
+        Ok(_) => { return false; },
+        Err(e) => { match (e) { .AuthenticationFailed => { return true; }, _ => { return false; }, } },
+    }
+}
+
+function main(): i32 {
+    // Frozen hashlib and hmac reference outputs, independent of the TN bridge.
+    let digest1: [u8; 32] = [
+        186, 120, 22, 191, 143, 1, 207, 234, 65, 65, 64, 222, 93, 174, 34, 35,
+        176, 3, 97, 163, 150, 23, 122, 156, 180, 16, 255, 97, 242, 0, 21, 173
+    ];
+    if (!check_digest(crypto.Digest.Sha256, digest1[..])) { return 1; }
+    let mac1: [u8; 32] = [
+        176, 52, 76, 97, 216, 219, 56, 83, 92, 168, 175, 206, 175, 11, 241, 43,
+        136, 29, 194, 0, 201, 131, 61, 167, 38, 233, 55, 108, 46, 50, 207, 247
+    ];
+    if (!check_mac(crypto.Digest.Sha256, mac1[..])) { return 11; }
+    let digest2: [u8; 48] = [
+        203, 0, 117, 63, 69, 163, 94, 139, 181, 160, 61, 105, 154, 198, 80, 7,
+        39, 44, 50, 171, 14, 222, 209, 99, 26, 139, 96, 90, 67, 255, 91, 237,
+        128, 134, 7, 43, 161, 231, 204, 35, 88, 186, 236, 161, 52, 200, 37, 167
+    ];
+    if (!check_digest(crypto.Digest.Sha384, digest2[..])) { return 2; }
+    let mac2: [u8; 48] = [
+        175, 208, 57, 68, 216, 72, 149, 98, 107, 8, 37, 244, 171, 70, 144, 127,
+        21, 249, 218, 219, 228, 16, 30, 198, 130, 170, 3, 76, 124, 235, 197, 156,
+        250, 234, 158, 169, 7, 110, 222, 127, 74, 241, 82, 232, 178, 250, 156, 182
+    ];
+    if (!check_mac(crypto.Digest.Sha384, mac2[..])) { return 12; }
+    let digest3: [u8; 64] = [
+        221, 175, 53, 161, 147, 97, 122, 186, 204, 65, 115, 73, 174, 32, 65, 49,
+        18, 230, 250, 78, 137, 169, 126, 162, 10, 158, 238, 230, 75, 85, 211, 154,
+        33, 146, 153, 42, 39, 79, 193, 168, 54, 186, 60, 35, 163, 254, 235, 189,
+        69, 77, 68, 35, 100, 60, 232, 14, 42, 154, 201, 79, 165, 76, 164, 159
+    ];
+    if (!check_digest(crypto.Digest.Sha512, digest3[..])) { return 3; }
+    let mac3: [u8; 64] = [
+        135, 170, 124, 222, 165, 239, 97, 157, 79, 240, 180, 36, 26, 29, 108, 176,
+        35, 121, 244, 226, 206, 78, 194, 120, 122, 208, 179, 5, 69, 225, 124, 222,
+        218, 168, 51, 183, 214, 184, 167, 2, 3, 139, 39, 78, 174, 163, 244, 228,
+        190, 157, 145, 78, 235, 97, 241, 112, 46, 105, 108, 32, 58, 18, 104, 84
+    ];
+    if (!check_mac(crypto.Digest.Sha512, mac3[..])) { return 13; }
+    let digest4: [u8; 28] = [
+        230, 66, 130, 76, 63, 140, 242, 74, 208, 146, 52, 238, 125, 60, 118, 111,
+        201, 163, 165, 22, 141, 12, 148, 173, 115, 180, 111, 223
+    ];
+    if (!check_digest(crypto.Digest.Sha3_224, digest4[..])) { return 4; }
+    let mac4: [u8; 28] = [
+        59, 22, 84, 107, 188, 123, 226, 112, 106, 3, 29, 202, 253, 86, 55, 61,
+        152, 132, 54, 118, 65, 216, 197, 154, 243, 200, 96, 247
+    ];
+    if (!check_mac(crypto.Digest.Sha3_224, mac4[..])) { return 14; }
+    let digest5: [u8; 32] = [
+        58, 152, 93, 167, 79, 226, 37, 178, 4, 92, 23, 45, 107, 211, 144, 189,
+        133, 95, 8, 110, 62, 157, 82, 91, 70, 191, 226, 69, 17, 67, 21, 50
+    ];
+    if (!check_digest(crypto.Digest.Sha3_256, digest5[..])) { return 5; }
+    let mac5: [u8; 32] = [
+        186, 133, 25, 35, 16, 223, 250, 150, 226, 163, 164, 14, 105, 119, 67, 81,
+        20, 11, 183, 24, 94, 18, 2, 205, 204, 145, 117, 137, 249, 94, 22, 187
+    ];
+    if (!check_mac(crypto.Digest.Sha3_256, mac5[..])) { return 15; }
+    let digest6: [u8; 48] = [
+        236, 1, 73, 130, 136, 81, 111, 201, 38, 69, 159, 88, 226, 198, 173, 141,
+        249, 180, 115, 203, 15, 192, 140, 37, 150, 218, 124, 240, 228, 155, 228, 178,
+        152, 216, 140, 234, 146, 122, 199, 245, 57, 241, 237, 242, 40, 55, 109, 37
+    ];
+    if (!check_digest(crypto.Digest.Sha3_384, digest6[..])) { return 6; }
+    let mac6: [u8; 48] = [
+        104, 210, 220, 247, 253, 77, 221, 10, 34, 64, 200, 164, 55, 48, 95, 97,
+        251, 115, 52, 207, 181, 208, 34, 110, 27, 194, 125, 193, 10, 46, 114, 58,
+        32, 211, 112, 180, 119, 67, 19, 14, 38, 172, 126, 61, 83, 40, 134, 189
+    ];
+    if (!check_mac(crypto.Digest.Sha3_384, mac6[..])) { return 16; }
+    let digest7: [u8; 64] = [
+        183, 81, 133, 11, 26, 87, 22, 138, 86, 147, 205, 146, 75, 107, 9, 110,
+        8, 246, 33, 130, 116, 68, 247, 13, 136, 79, 93, 2, 64, 210, 113, 46,
+        16, 225, 22, 233, 25, 42, 243, 201, 26, 126, 197, 118, 71, 227, 147, 64,
+        87, 52, 11, 76, 244, 8, 213, 165, 101, 146, 248, 39, 78, 236, 83, 240
+    ];
+    if (!check_digest(crypto.Digest.Sha3_512, digest7[..])) { return 7; }
+    let mac7: [u8; 64] = [
+        235, 63, 189, 75, 46, 170, 184, 245, 197, 4, 189, 58, 65, 70, 90, 172,
+        236, 21, 119, 10, 124, 171, 172, 83, 30, 72, 47, 134, 11, 94, 199, 186,
+        71, 204, 178, 198, 242, 175, 206, 143, 136, 210, 43, 109, 198, 19, 128, 242,
+        58, 102, 143, 211, 136, 139, 184, 5, 55, 192, 160, 184, 100, 7, 104, 158
+    ];
+    if (!check_mac(crypto.Digest.Sha3_512, mac7[..])) { return 17; }
+    let abc: [u8; 3] = [97, 98, 99];
+    let x128: [u8; 37] = [
+        88, 129, 9, 45, 216, 24, 191, 92, 248, 163, 221, 183, 147, 251, 203, 167,
+        64, 151, 213, 197, 38, 166, 211, 95, 151, 184, 51, 81, 148, 15, 44, 200,
+        68, 197, 10, 243, 42
+    ];
+    let out128 = try crypto.shake128(abc[..], 37) else { return 21; };
+    if (!same(out128.slice(), x128[..])) { return 22; }
+    let write h128 = try crypto.Hasher.shake128(37) else { return 23; };
+    match (h128.update(abc[..2])) { Ok(_) => {}, Err(_) => { return 24; }, }
+    match (h128.update(abc[2..])) { Ok(_) => {}, Err(_) => { return 25; }, }
+    let parts128 = try h128.finish() else { return 26; };
+    if (!same(parts128.slice(), x128[..])) { return 27; }
+    let x256: [u8; 71] = [
+        72, 51, 102, 96, 19, 96, 168, 119, 28, 104, 99, 8, 12, 196, 17, 77,
+        141, 180, 69, 48, 248, 241, 225, 238, 79, 148, 234, 55, 231, 139, 87, 57,
+        213, 161, 91, 239, 24, 106, 83, 134, 199, 87, 68, 192, 82, 126, 31, 170,
+        159, 135, 38, 228, 98, 161, 42, 79, 235, 6, 189, 136, 1, 231, 81, 228,
+        19, 133, 20, 18, 4, 243, 41
+    ];
+    let out256 = try crypto.shake256(abc[..], 71) else { return 21; };
+    if (!same(out256.slice(), x256[..])) { return 22; }
+    let write h256 = try crypto.Hasher.shake256(71) else { return 23; };
+    match (h256.update(abc[..2])) { Ok(_) => {}, Err(_) => { return 24; }, }
+    match (h256.update(abc[2..])) { Ok(_) => {}, Err(_) => { return 25; }, }
+    let parts256 = try h256.finish() else { return 26; };
+    if (!same(parts256.slice(), x256[..])) { return 27; }
+    let empty_tag: [u8; 32] = [
+        182, 19, 103, 154, 8, 20, 217, 236, 119, 47, 149, 215, 120, 195, 95, 197,
+        255, 22, 151, 196, 147, 113, 86, 83, 198, 199, 18, 20, 66, 146, 197, 173
+    ];
+    match (crypto.hmac_verify(crypto.Digest.Sha256, abc[..0], abc[..0], empty_tag[..])) {
+        Ok(_) => {},
+        Err(_) => { return 28; },
+    }
+    let empty = try crypto.shake128(abc[..0], 0) else { return 29; };
+    if (empty.len() != 0) { return 30; }
+    match (crypto.Hasher.shake256(1048577)) {
+        Ok(_) => { return 31; },
+        Err(e) => { match (e) { .InvalidInput => {}, _ => { return 32; }, } },
+    }
+    print("ok");
+    return 0;
+}

@@ -1,0 +1,26 @@
+//@ compile-fail
+// Phase 48 I1-B (critical fix): a non-nominal concrete instantiation cannot
+// satisfy a nominal interface bound. `Wrap(7)` infers `T = i32`, which does not
+// implement `Drawable`, so the constrained extension is unavailable (**E4803**)
+// — it must not be silently accepted by falling through as "decided true".
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Wrap<T> {
+    value: T,
+}
+
+extension<T: Drawable> Wrap<T> {
+    function render(read self): i32 {
+        return self.value.draw();
+    }
+}
+
+function main(): void {
+    let n: i32 = 7;
+    let w = Wrap(n);
+    print(w.render());
+}
+//~ ERROR E4803

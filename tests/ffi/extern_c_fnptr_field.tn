@@ -1,0 +1,10 @@
+//@ run-pass
+//@ check-only: emission-only: checks the --emit-c declarator text of a function-pointer field; the main is empty, so there is no runtime output to assert
+//@ compile-flags: --emit-c
+// Phase 49 §2.6: a function pointer in a `@repr(C)` field emits a valid C
+// named declarator (`void (*f0)(int32_t)`), not an abstract one.
+
+@repr(C)
+struct Ops { cb: extern(C) function(i32) -> void }
+
+function main(): void {}

@@ -1,0 +1,9 @@
+//@ runtime-fail
+// A30-11 (Phase 30 rev 8): a shift count >= the lane width (or negative) in any lane of an
+// integer vector traps, instead of the undefined result of an LLVM vector shift.
+function main(): void {
+    let v: simd<i32, 4> = simd(1, 2, 3, 4);
+    let c: simd<i32, 4> = simd(1, 2, 32, 0);
+    let s = v << c;
+    print(s[0]);
+}

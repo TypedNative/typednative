@@ -1,0 +1,4 @@
+// manual:no-gc
+function main(): void {
+    println("Hello, TypedNative!");
+}

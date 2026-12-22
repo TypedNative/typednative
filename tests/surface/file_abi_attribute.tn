@@ -1,0 +1,9 @@
+//@ run-pass
+// Surface review A7: `@abi("family", major = N);` at the top of a file gives every `extern(public)`
+// function of the file that has no `@abi` of its own the identity.
+@abi("demo.logic", major = 1);
+
+extern(public) function add(read a: i32, read b: i32): i32 { return a + b; }
+extern(public) function twice(read a: i32): i32 { return a * 2; }
+
+function main(): void { println(add(1, 2)); println(twice(4)); }

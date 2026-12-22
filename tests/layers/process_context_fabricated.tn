@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 51 P51.2.1.u8 (A51-02): `ProcessContext` is `@trusted_access`; user code
+// cannot fabricate a context, and so cannot fabricate the handles it carries.
+import std.context.ProcessContext;
+
+function main(): i32 {
+    let c = ProcessContext(); //~ ERROR E4009
+    return 0;
+}

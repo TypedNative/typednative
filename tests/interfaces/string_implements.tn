@@ -1,0 +1,28 @@
+//@ run-pass
+// `string implements I` takes effect (FE-Q1): a method call on a string value,
+// a call on a literal and a call through a `T: I` bound all reach the
+// implementation. A primitive receiver does not convert to an interface value
+// (as for `i32`), so that form is not exercised here.
+
+interface Measured {
+    function size(read self): usize;
+}
+
+string implements Measured {
+    function size(read self): usize {
+        return self.len() + 100;
+    }
+}
+
+function through_bound<T: Measured>(read x: T): usize {
+    return x.size();
+}
+
+function main() {
+    let s = "abc";
+    print(s.size());
+    print(" ");
+    print(through_bound(s));
+    print(" ");
+    print("hello".size());
+}

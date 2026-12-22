@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 03 §5.11: no order is defined on `string`; only `==`/`!=` compare it.
+// The checker reports E0301, the operator-not-defined code.
+
+function main(): void {
+    let a: string = "abc";
+    let b: string = "abd";
+    print(a < b); //~ ERROR E0301
+}

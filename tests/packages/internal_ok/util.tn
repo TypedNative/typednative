@@ -1,0 +1,6 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Package-internal helper for `main.tn`; also checked standalone.
+internal function helper(): i32 {
+    return 5;
+}

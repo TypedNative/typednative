@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E2801
+// Calling a method that no `extension` (or field) provides.
+
+struct User {
+    name: string,
+}
+
+function main(): void {
+    let u = User("dan");
+    u.missing();
+}

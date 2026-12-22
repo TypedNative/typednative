@@ -1,0 +1,40 @@
+//@ run-pass
+// A03-22 / Phase 03 rev 25: with a nested optional left operand (`x: i32??`) a bare
+// `none` right operand fits both §5.4n rules, and the expected type of the site
+// decides. An expected `i32?` takes the first rule and flattens one layer
+// (`Some(Some(7))` gives `Some(7)`; `Some(None)` and `None` give `None`); an expected
+// `i32??` takes the second and leaves `x` unchanged. The sites are an annotated
+// `let`, a `return`, an assignment and a call argument. No warning is reported
+// where the expected type decides.
+function flat(read x: i32??): i32? {
+    return x ?? none;
+}
+
+function show(read r: i32?): void {
+    if (let q = r) { print(q); } else { print(-5); }
+}
+
+function main(): void {
+    let seven: i32? = 7;
+    let empty: i32? = none;
+    let x1: i32?? = seven;
+    let x2: i32?? = empty;
+    let x3: i32?? = none;
+
+    // annotated let: first rule
+    let a: i32? = x1 ?? none;
+    show(a);
+    // return: first rule, all three states
+    show(flat(x1));
+    show(flat(x2));
+    show(flat(x3));
+    // call argument: first rule
+    show(x1 ?? none);
+    // assignment: first rule
+    let r: i32? = empty;
+    r = x1 ?? none;
+    show(r);
+    // annotated `i32??`: second rule, `x` unchanged
+    let b: i32?? = x1 ?? none;
+    match (b) { some(inner) => { show(inner); }, none => { print(-9); }, }
+}

@@ -1,0 +1,22 @@
+//@ run-pass
+// S21 (Phase 24 §5.5): the same rule in a `class` body - a `function` member
+// without a `self` receiver is an **associated function**, reached as
+// `Name.make(args)`. Struct and class bodies now read the same; before, this
+// spelling was `E3506` ("does not accept explicit type arguments") on a class
+// while the identical `extension` member resolved.
+class Counter {
+    n: i32,
+
+    function origin(): Counter {
+        return Counter { n: 100 };
+    }
+
+    function value(read self): i32 {
+        return self.n;
+    }
+}
+
+function main(): void {
+    let c = Counter.origin();
+    println(c.value());
+}

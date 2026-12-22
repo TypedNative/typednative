@@ -1,0 +1,32 @@
+//@ compile-fail
+// Phase 44 §24 item 1: the global is program storage, so its type must not
+// need drop.
+import alloc.allocator;
+import core.ops;
+
+struct D {
+    sys: allocator.SystemAllocator,
+    n: i32,
+}
+
+D implements ops.Drop {
+    trusted function drop(read self): void {
+    }
+}
+
+D implements allocator.ThreadSafeAllocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        return self.sys.allocate(layout);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.sys.deallocate(ptr, layout);
+    }
+}
+
+@global_allocator
+let A: D = D(allocator.SystemAllocator(), 0); //~ ERROR E4439
+
+function main(): void {
+    print(1);
+}

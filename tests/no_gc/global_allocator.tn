@@ -1,0 +1,38 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 44 §24: a user `@global_allocator` is the program's allocator. The
+// `Array` owner allocates and releases through it, so the counts match at the
+// end of the array's scope; the facade (`DefaultAllocator`) forwards here.
+import alloc.array;
+import alloc.allocator;
+
+struct Counting {
+    sys: allocator.SystemAllocator,
+    allocs: usize,
+    frees: usize,
+}
+
+Counting implements allocator.ThreadSafeAllocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.allocs = self.allocs + 1;
+        return self.sys.allocate(layout);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.frees = self.frees + 1;
+        self.sys.deallocate(ptr, layout);
+    }
+}
+
+@global_allocator
+let A: Counting = Counting(allocator.SystemAllocator(), 0, 0);
+
+function main(): void {
+    {
+        let xs = array.Array<u32>.new();
+        xs.push(1);
+        println(xs.len());
+    }
+    println(A.allocs);
+    println(A.frees);
+}

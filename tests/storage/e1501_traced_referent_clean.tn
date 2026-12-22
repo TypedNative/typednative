@@ -1,0 +1,22 @@
+//@ run-pass
+// E1501 control: a class handle points at a GC-managed object, not frame
+// storage, so an escaping `managed` aggregate over a traced referent stays
+// clean.
+
+class Counter {
+    n: i32,
+}
+
+struct HC {
+    c: Counter,
+}
+
+function f(): HC {
+    let c = Counter(1);
+    let managed m = HC(c);
+    return m;
+}
+
+function main(): void {
+    print(f().c.n);
+}

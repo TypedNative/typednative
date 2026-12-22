@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0801
+// Using a value after an explicit move is an error. (S17: `string` is `Copyable`
+// now, so the value that moves is a struct with a destructor - the shape that
+// still owns something.)
+import core.ops;
+
+struct User {
+    name: string,
+}
+
+User implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function f(move u: User): void {
+    let move owner = u;
+    print(owner);
+    print(u);
+}

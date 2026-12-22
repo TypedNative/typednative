@@ -1,0 +1,70 @@
+// Build with TN_TEST_OS_FAULTS=1, -O2 and --no-gc. Pass the os_process
+// child executable and the number of simultaneous one-stage pipelines.
+import std.context;
+import std.process.Pipeline;
+import std.env;
+import std.path.Path;
+import std.time;
+import core.cancellation.CancelToken;
+import alloc.array;
+import alloc.string as strings;
+
+extern(native) function tn_os_pipeline_sample(kind: i32): i64;
+
+async function worker(read ctx: context.ProcessContext, read helper: Path,
+        read stop: CancelToken, start: time.Instant): void {
+    let job = Pipeline.new().command(helper, ["sleep", "30"])
+        .cancellation(stop).timeout(time.Duration(10000000000));
+    match (await job.output_async(ctx.processes)) {
+        Err(.Cancelled(part)) => {
+            if (part.statuses.len() == 1) {
+                print("done "); println(start.elapsed().as_nanos());
+            }
+        },
+        _ => {},
+    }
+}
+
+async function interrupt(read ctx: context.ProcessContext, read stop: CancelToken,
+        start: time.Instant): void {
+    let pipe = try ctx.processes.pipe() else { return; };
+    let reader = try pipe.take_reader() else { return; };
+    let buf = array.Array<u8>.new();
+    buf.resize(1, 0);
+    // Let launches finish before sampling the parent's idle CPU and wakeups.
+    match (await reader.read_async_until(write buf.slice_mut(), time.Deadline.after(time.Duration(1000000000)))) {
+        Err(.TimedOut) => {},
+        _ => { return; }
+    }
+    print("launch "); print(tn_os_pipeline_sample(2)); print(" ");
+    print(tn_os_pipeline_sample(3)); print(" "); println(tn_os_pipeline_sample(4));
+    let cpu = tn_os_pipeline_sample(1);
+    let ticks = tn_os_pipeline_sample(0);
+    let begin = time.Instant.now();
+    match (await reader.read_async_until(write buf.slice_mut(), time.Deadline.after(time.Duration(500000000)))) {
+        Err(.TimedOut) => {},
+        _ => { return; }
+    }
+    let elapsed = begin.elapsed().as_nanos();
+    let used = tn_os_pipeline_sample(1) - cpu;
+    let wakes = tn_os_pipeline_sample(0) - ticks;
+    let at = start.elapsed().as_nanos();
+    stop.cancel();
+    print("sample "); print(elapsed); print(" "); print(used);
+    print(" "); print(wakes); print(" "); println(at);
+}
+
+function main(ctx: context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    if (args.len() != 3) { return 1; }
+    let helper = Path.from_text(args.slice()[1].as_slice());
+    let n = try env.arg_as<i32>(ctx.environment, 2) else { return 2; };
+    if (n < 1 || n > 32) { return 3; }
+    let stop = CancelToken.signaled();
+    let start = time.Instant.now();
+    concurrent {
+        for i of 0..n { spawn worker(ctx, helper, stop, start); }
+        spawn interrupt(ctx, stop, start);
+    }
+    return 0;
+}

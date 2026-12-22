@@ -1,0 +1,12 @@
+//@ compile-fail
+// Phase 53 section 2.2 (P53.2.2): a loaded library stays resident until the process ends, so
+// `std.dynlib.Library` has no `unload`.
+import std.dynlib;
+
+function drop_it(read lib: std.dynlib.Library): void {
+    lib.unload(); //~ ERROR E2801
+}
+
+function main(): void {
+    print(1);
+}

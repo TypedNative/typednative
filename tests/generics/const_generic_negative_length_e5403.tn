@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5403
+// A54-06 (phase-54 §2.2.4 / §4): a fixed-array length must be a non-negative
+// compile-time integer, so `[i32; -1]` is **E5403**.
+
+function zeros(read xs: [i32; -1]): i32 {
+    return xs[0];
+}
+
+function main(): void { }

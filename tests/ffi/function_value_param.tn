@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4905
+// Phase 49 §2.6/§3.4 Critical fix: `TyKind::Func` is the `{fn, env}` closure
+// fat pointer, not a C function pointer, and is rejected at the C boundary.
+
+extern(C) function f(read cb: function(i32) -> void): void;
+
+function main(): void {}

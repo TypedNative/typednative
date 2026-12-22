@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E5311
+// One file, one library identity.
+@abi("a.b", major = 1);
+@abi("a.b", major = 2);
+function main(): void { }

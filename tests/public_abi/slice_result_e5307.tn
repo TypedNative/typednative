@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5307
+// Phase 53 §2.15: a returned view has no owner at the boundary; not implemented.
+
+@abi("demo.data", major = 1)
+extern(public) function head(read xs: Slice<i32>): Slice<i32> { return xs; }
+
+function main(): void { }

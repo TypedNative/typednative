@@ -1,0 +1,12 @@
+//@ run-pass
+trusted function main(): void {
+    let x = 1;
+    let write p = Ptr<i32>.from_address(0);
+    p = Ptr<i32>.from_address(address_of(x));
+    let n = NonNull<i32>.from_ptr_unchecked(p);
+    print(n.address() > 0);
+    let write address: usize = 0;
+    address = address_of(x);
+    let m = NonNull<i32>.from_address(address);
+    print(m.address() > 0);
+}

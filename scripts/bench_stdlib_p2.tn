@@ -1,0 +1,107 @@
+// Build with -O2 --no-gc. Argument count selects CSV collect (0), CSV
+// stream (1), YAML collect (2), YAML visit (3), sort (4), channel (5).
+import alloc.array;
+import alloc.string as s;
+import core.io;
+import core.mem;
+import core.cancellation as cancel;
+import core.cmp;
+import std.csv;
+import std.yaml;
+import std.context;
+import std.env;
+import std.sync;
+import std.time;
+
+@derive(ToCsv)
+struct Row { id: i32, text: s.String }
+struct Count { bytes: usize }
+Count implements io.Writer<i32> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize,i32> {
+        self.bytes += data.len(); return Ok(data.len());
+    }
+    function write_vectored(write self, read parts: Slice<Slice<u8>>): Result<usize,i32> { return Err(1); }
+}
+
+function row(): Row {
+    return Row(42, s.string_view("hello, streaming output, streamed in a single record").to_string());
+}
+
+function records(stream: bool): i32 {
+    if (stream) {
+        let enc = try csv.encoder<Row, Count, i32>(Count(0), csv.options()) else { return 1; };
+        for i of 0..100000 {
+            try enc.write_record(row()) else { return 2; };
+        }
+        print(enc.writer().bytes);
+    } else {
+        let rows = array.Array<Row>.new();
+        for i of 0..100000 { rows.push(row()); }
+        let out = try csv.encode<Row>(rows) else { return 3; };
+        print(out.len());
+    }
+    return 0;
+}
+
+function documents(stream: bool): i32 {
+    let input = s.String.new();
+    for i of 0..30000 { input.push_str(s.string_view("---\nname: 'hello'\nactive: true\n")); }
+    if (stream) {
+        let count: usize = 0;
+        try yaml.visit_documents_slice<usize>(input.as_slice(), write count,
+            (write n: usize, read doc: yaml.YamlValue) => { n += 1; return yaml.DocumentAction.Continue; }) else { return 4; };
+        print(count);
+    } else {
+        let docs = try yaml.parse_all_slice(input.as_slice()) else { return 5; };
+        print(docs.len());
+    }
+    return 0;
+}
+
+function sorting(size: usize, mode: i32): void {
+    let items = array.Array<i32>.with_capacity(size);
+    for i of 0..size {
+        let v = wrapping_cast<i32>(i);
+        if (mode == 0) { items.push(v); }
+        else if (mode == 1) { items.push(-v); }
+        else { items.push((v * 73) % 31); }
+    }
+    let before = mem.alloc_count();
+    let start = time.Instant.now();
+    items.stable_sort_by((read a: i32, read b: i32) => a.compare(b));
+    let ns = start.elapsed().as_nanos();
+    for i of 1..size { if (items.slice()[i] < items.slice()[i-1]) { print("bad"); } }
+    let allocations = mem.alloc_count() - before;
+    print("n="); print(size); print(" mode="); print(mode);
+    print(" ns="); print(ns); print(" allocations="); println(allocations);
+}
+
+async function ready(read pair: sync.Endpoints<i32>): void {
+    let token = cancel.CancelToken.new();
+    let limit = time.Deadline.never();
+    let start = time.Instant.now();
+    for i of 0..20000 {
+        let a = await pair.sender.send_async(42, token, limit);
+        try a else { print("failed"); return; };
+        let b = await pair.receiver.receive_async(token, limit);
+        let n = try b else { print("failed"); return; };
+        if (n != 42) { print("bad"); return; }
+    }
+    print(start.elapsed().as_nanos());
+}
+
+function main(ctx: context.ProcessContext): i32 {
+    let args = ctx.environment.args_os();
+    let n = args.len();
+    if (n <= 2) { return records(n == 2); }
+    if (n <= 4) { return documents(n == 4); }
+    if (n == 5) {
+        for size of [64, 512, 4096, 16384] {
+            for mode of 0..3 { sorting(wrapping_cast<usize>(size), wrapping_cast<i32>(mode)); }
+        }
+    } else {
+        let pair = sync.channel<i32>(1);
+        concurrent { spawn ready(pair); }
+    }
+    return 0;
+}

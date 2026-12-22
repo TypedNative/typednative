@@ -1,0 +1,34 @@
+//@ run-pass
+// Phase 55 (rev 8): every unrolled expansion of a `for field` body is its own
+// scope, so a local declared in the body drops at the end of its own iteration.
+// Before, the expansions shared one MIR scope: both values dropped after the
+// body, in reverse order, and the local was registered twice (`..` then `21`).
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void { print(self.id); }
+}
+
+let counter: i32 = 0;
+
+function next(): i32 {
+    counter = counter + 1;
+    return counter;
+}
+
+struct Pair { left: i32, right: i32 }
+
+function visit(read p: Pair): void {
+    for field f of Pair.Fields {
+        let h = Handle(next());
+        print(f.name);
+        print(".");
+    }
+    println("");
+}
+
+function main(): void {
+    visit(Pair(1, 2));
+}

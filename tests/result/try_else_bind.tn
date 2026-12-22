@@ -1,0 +1,28 @@
+//@ run-pass
+// `try Result<T,E> else (let error)` binds the residual error payload `E`.
+
+function parse(ok: bool): Result<i32, string> {
+    if (ok) {
+        return Ok(7);
+    }
+    return Err("bad");
+}
+
+function run(ok: bool): Result<i32, string> {
+    let v = try parse(ok) else (let error) {
+        print(error);
+        return Err(error);
+    };
+    return Ok(v + 1);
+}
+
+function main(): void {
+    let a = run(true);
+    if (let Ok(v) = a) {
+        print(v);
+    }
+    let b = run(false);
+    if (let Err(e) = b) {
+        print(e);
+    }
+}

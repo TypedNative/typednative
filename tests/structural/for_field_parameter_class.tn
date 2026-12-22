@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 55 \u00a72.1 item 2 (rev 9): a class instantiated through a parameter is a
+// valid domain, with its base's fields first.
+class Base { n: i32 }
+class Derived extends Base { m: string }
+
+function describe<T>(read v: T): void {
+    for field f of T.Fields {
+        print(f.index);
+        print(":");
+        println(v.(f));
+    }
+}
+
+function main(): void {
+    describe(Derived(1, "hi"));
+}

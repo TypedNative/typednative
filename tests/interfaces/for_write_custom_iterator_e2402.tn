@@ -1,0 +1,29 @@
+//@ compile-fail
+//~ ERROR E2402
+// Phase 24 rev 16 §5.6.3 (A24-02), rev 27: a `for write` needs the mutable
+// iteration protocol (`has_next` + a place-returning `next`, or `iter_mut`). An
+// iterator whose `next` yields `Optional<E>` by value does not have it, so the
+// loop is E2402; before rev 16 it was accepted and the mutation silently
+// discarded.
+
+struct Stepper {
+    i: i32,
+}
+
+extension Stepper {
+    function next(write self): i32? {
+        if (self.i >= 3) {
+            return none;
+        }
+        let v = self.i;
+        self.i = self.i + 1;
+        return v;
+    }
+}
+
+function main(): void {
+    let s = Stepper(0);
+    for write x of s {
+        x = x + 1;
+    }
+}

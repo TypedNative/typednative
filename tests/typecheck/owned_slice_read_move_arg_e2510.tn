@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E2510
+// Phase 54 rev 17 (54-B1): a `read` binding of the owned `[T]` does not own it;
+// moving the binding consumes the owner out of the borrow (E2510).
+
+function take(move xs: [i32]): void {
+    print(xs.len());
+}
+
+function main(): void {
+    let a = [1, 2, 3];
+    let read r = a;
+    take(move r);
+}

@@ -1,0 +1,19 @@
+// A08-07 probe (corrected shape): a generic extension over a generic class (the
+// tests/methods/generic_extension_class.tn shape) is accepted and monomorphized per
+// instance (phase 22 class monomorphization C1-C5d). Defect outcome while open:
+// `rejects:E0701 or rejects:E2205`; now `prints:7` on both backends.
+class Box<T> {
+    value: T,
+}
+
+extension<T> Box<T> {
+    function get(read self): T {
+        return self.value;
+    }
+}
+
+function main(): i32 {
+    let b = Box<i32>(7);
+    print(b.get());
+    return 0;
+}

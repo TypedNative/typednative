@@ -1,0 +1,39 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+
+function main(): void {
+    let a = mat2(vec2(3.0, 4.0), vec2(4.0, 0.0));
+    let q = math.orthonormalize(a) ?? mat2(0.0);
+    println(math.approx_equal(q[0], vec2(0.6, 0.8)));
+    println(math.approx_equal(q[1], vec2(0.8, -0.6)));
+    println(math.approx_equal(math.determinant(q), -1.0));
+    let m = mat3(vec3(1.0, 2.0, 3.0), vec3(2.0, -1.0, 5.0), vec3(-4.0, 8.0, 1.0));
+    let b = math.orthonormalize(m) ?? mat3(0.0);
+    let gram = transpose(b) * b;
+    let unit = mat3(1.0);
+    println(math.approx_equal(gram[0], unit[0]) && math.approx_equal(gram[1], unit[1])
+        && math.approx_equal(gram[2], unit[2]));
+    println(math.approx_equal(b[0], normalize_or_zero(m[0])));
+    let homogeneous = mat4(vec4(2.0,0.0,0.0,0.0), vec4(1.0,3.0,0.0,0.0),
+                           vec4(1.0,3.0,4.0,0.0), vec4(7.0,8.0,9.0,1.0));
+    let basis = math.orthonormalize(homogeneous) ?? mat4(0.0);
+    println(basis[3] == vec4(0.0,0.0,0.0,1.0));
+    println(missing(math.orthonormalize(mat2(0.0))));
+    println(missing(math.orthonormalize(mat3(m[0], m[1], m[0] + m[1]))));
+    let inf = math.F32_MAX * 2.0;
+    println(missing(math.orthonormalize(mat4(inf))));
+    println(missing(math.orthonormalize(mat2(inf - inf))));
+    let d = mat<f64, 3, 3>(3.0e-280,4.0e-280,0.0, -4.0e280,3.0e280,0.0, 1.0,2.0,-5.0);
+    let r = math.orthonormalize(d) ?? d;
+    println(abs(r[0].x - 0.6) < 1.0e-14 && abs(r[1].x + 0.8) < 1.0e-14);
+    println(abs(r[2].z + 1.0) < 1.0e-14 && abs(dot(r[0], r[1])) < 1.0e-14);
+}

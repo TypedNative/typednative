@@ -1,0 +1,40 @@
+//@ run-pass
+// Phase 24 5.5 (rev 13): an interface *value* type satisfies its own
+// instantiated bound, and a bound method call whose monomorphization
+// instantiates the parameter with that interface value type dispatches through
+// the value's itable. So one instantiation of show_twice serves both
+// implementers, and the two calls differ only by the value's runtime identity.
+interface Show {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function show(read self): i32;
+}
+
+struct Num {
+    n: i32,
+}
+
+Num implements Show {
+    function show(read self): i32 {
+        return self.n;
+    }
+}
+
+struct Wide {
+    n: i32,
+}
+
+Wide implements Show {
+    function show(read self): i32 {
+        return self.n + 100;
+    }
+}
+
+function show_twice<S: Show>(read s: S): i32 {
+    return s.show() * 2;
+}
+
+function main(): void {
+    let a: Show = Num(21);
+    let b: Show = Wide(5);
+    print(show_twice(a));
+    print(show_twice(b));
+}

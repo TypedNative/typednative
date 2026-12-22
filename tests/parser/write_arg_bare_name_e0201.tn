@@ -1,0 +1,18 @@
+//@ compile-fail
+// S16: a bare `write` in an argument position is the contextual name of Phase 01
+// §3.1, not a mark - nothing that starts a value follows it. Nothing declares it
+// here, so the resolver reports E0201; had the parser read a mark, the next token
+// `)` would have been an expression and the error would be E0002 instead.
+function take(x: i32): i32 {
+    return x;
+}
+
+function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+function main(): void {
+    let n = take(write); //~ ERROR E0201
+    let m = add(write, 2); //~ ERROR E0201
+    print(n + m);
+}

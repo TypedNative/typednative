@@ -1,0 +1,25 @@
+// A47-19: a call whose callee writes through a `let write` view of its parameter
+// (`viaview`) is accepted in the body of a `parallel for` on the serial schedule (an array), while
+// the same call to a callee that writes the parameter directly (`direct`) is E4701, because the
+// effect summary attributed an effect to a parameter only when the touched local was the
+// parameter itself, so the write through the view was lost.
+struct Inner {
+    a: i32,
+}
+
+struct W {
+    p: Inner,
+}
+
+function viaview(write w: W): void {
+    let write v = w.p;
+    v.a = 7;
+}
+
+function main(): void {
+    let w = W(Inner(0));
+    let xs: [i32] = [1, 2, 3];
+    parallel for x of xs {
+        viaview(write w);
+    }
+}

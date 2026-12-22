@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E3202
+// Phase 32 rev 7 (A32-08 / P32.2.15): `@repr(row_major)` and
+// `@repr(column_major)` select opposite matrix storage; writing both is
+// contradictory and is rejected instead of letting one silently win.
+
+@repr(row_major, column_major)
+struct Transform {
+    m: mat2,
+}
+
+function main(): void {}

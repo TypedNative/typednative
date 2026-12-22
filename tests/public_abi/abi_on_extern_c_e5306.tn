@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5306
+// Phase 53 §2.14: @abi does not belong on extern(C).
+
+@abi("demo.math", major = 1)
+extern(C) function f(): i32 { return 1; }
+
+function main(): void { }

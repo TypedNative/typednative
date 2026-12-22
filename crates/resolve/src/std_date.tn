@@ -1,0 +1,1996 @@
+// `std.date` - dates and time zones (Phase 58). Calendar math is proleptic Gregorian; the civil-day
+// conversions are Howard Hinnant's algorithms, written with floor division so negative years work.
+import core.cmp;
+import alloc.string as text;
+
+export enum Weekday { Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday }
+
+export enum DateError { OutOfRange, InvalidDate, InvalidTime, UnknownZone, Nonexistent, Ambiguous, Parse(usize) }
+
+// A proleptic Gregorian date with no time and no zone (section 2.1 item 2).
+export struct Date {
+    year: i32,
+    month: u8,
+    day: u8,
+}
+
+const MIN_YEAR: i32 = -999999;
+const MAX_YEAR: i32 = 999999;
+
+function floor_div(a: i64, b: i64): i64 {
+    let q = a / b;
+    if (a % b != 0 && ((a < 0) != (b < 0))) {
+        return q - 1;
+    }
+    return q;
+}
+
+function floor_mod(a: i64, b: i64): i64 {
+    return a - floor_div(a, b) * b;
+}
+
+export function is_leap_year(year: i32): bool {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+// The number of days of `month` (1-12) in `year`.
+export function days_in_month(year: i32, month: u8): u8 {
+    if (month == 2) {
+        if (is_leap_year(year)) {
+            return 29;
+        }
+        return 28;
+    }
+    if (month == 4 || month == 6 || month == 9 || month == 11) {
+        return 30;
+    }
+    return 31;
+}
+
+export function date(year: i32, month: u8, day: u8): Result<Date, DateError> {
+    if (year < MIN_YEAR || year > MAX_YEAR) {
+        return Err(DateError.OutOfRange);
+    }
+    if (month < 1 || month > 12) {
+        return Err(DateError.InvalidDate);
+    }
+    if (day < 1 || day > days_in_month(year, month)) {
+        return Err(DateError.InvalidDate);
+    }
+    return Ok(Date(year, month, day));
+}
+
+// Days since 1970-01-01 of a valid civil date.
+internal function days_from_civil(year: i32, month: u8, day: u8): i64 {
+    let y: i64 = year;
+    if (month <= 2) {
+        y = y - 1;
+    }
+    let era = floor_div(y, 400);
+    let yoe = y - era * 400;
+    let m: i64 = month;
+    let mp = m + 9;
+    if (m > 2) {
+        mp = m - 3;
+    }
+    let d: i64 = day;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097 + doe - 719468;
+}
+
+// The civil date of a day count since 1970-01-01 (the inverse of `days_from_civil`).
+internal function civil_from_days(days: i64): Date {
+    let z = days + 719468;
+    let era = floor_div(z, 146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + 3;
+    if (mp >= 10) {
+        m = mp - 9;
+    }
+    if (m <= 2) {
+        y = y + 1;
+    }
+    return Date(wrapping_cast<i32>(y), wrapping_cast<u8>(m), wrapping_cast<u8>(d));
+}
+
+internal function day_number(read d: Date): i64 {
+    return days_from_civil(d.year, d.month, d.day);
+}
+
+export function year(read d: Date): i32 {
+    return d.year;
+}
+
+export function month(read d: Date): u8 {
+    return d.month;
+}
+
+export function day(read d: Date): u8 {
+    return d.day;
+}
+
+internal function weekday_of(n: i64): Weekday {
+    let w = floor_mod(n, 7);
+    if (w == 0) { return Weekday.Sunday; }
+    if (w == 1) { return Weekday.Monday; }
+    if (w == 2) { return Weekday.Tuesday; }
+    if (w == 3) { return Weekday.Wednesday; }
+    if (w == 4) { return Weekday.Thursday; }
+    if (w == 5) { return Weekday.Friday; }
+    return Weekday.Saturday;
+}
+
+// 1970-01-01 was a Thursday (index 4 with Sunday = 0).
+export function weekday(read d: Date): Weekday {
+    return weekday_of(day_number(d) + 4);
+}
+
+export function day_of_year(read d: Date): u16 {
+    return wrapping_cast<u16>(day_number(d) - days_from_civil(d.year, 1, 1) + 1);
+}
+
+Date implements cmp.Equatable {
+    function equals(read self, read other: Self): bool {
+        return self.year == other.year && self.month == other.month && self.day == other.day;
+    }
+}
+
+Date implements cmp.Comparable {
+    function compare(read self, read other: Self): Ordering {
+        if (self.year != other.year) {
+            if (self.year < other.year) { return Ordering.Less; }
+            return Ordering.Greater;
+        }
+        if (self.month != other.month) {
+            if (self.month < other.month) { return Ordering.Less; }
+            return Ordering.Greater;
+        }
+        if (self.day < other.day) { return Ordering.Less; }
+        if (self.day > other.day) { return Ordering.Greater; }
+        return Ordering.Equal;
+    }
+}
+
+// --- Date arithmetic, differences and boundaries (sections 2.3-2.4; date-fns semantics) ---
+
+// Day numbers of the first and last representable dates; a day count outside is `OutOfRange`.
+const MIN_DAY: i64 = -365961662;
+const MAX_DAY: i64 = 364522971;
+
+internal function date_from_day_number(n: i64): Result<Date, DateError> {
+    if (n < MIN_DAY || n > MAX_DAY) {
+        return Err(DateError.OutOfRange);
+    }
+    return Ok(civil_from_days(n));
+}
+
+export function add_days_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n < MIN_DAY - MAX_DAY || n > MAX_DAY - MIN_DAY) {
+        return Err(DateError.OutOfRange);
+    }
+    return date_from_day_number(day_number(d) + n);
+}
+
+export function add_weeks_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n < -200000000 || n > 200000000) {
+        return Err(DateError.OutOfRange);
+    }
+    return add_days_date(d, n * 7);
+}
+
+// Month addition clamps the day to the end of the target month (date-fns `addMonths`).
+export function add_months_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n < -30000000 || n > 30000000) {
+        return Err(DateError.OutOfRange);
+    }
+    let y: i64 = d.year;
+    let m: i64 = d.month;
+    let total = y * 12 + (m - 1) + n;
+    let ny = floor_div(total, 12);
+    let nm = floor_mod(total, 12) + 1;
+    if (ny < -999999 || ny > 999999) {
+        return Err(DateError.OutOfRange);
+    }
+    let year = wrapping_cast<i32>(ny);
+    let month = wrapping_cast<u8>(nm);
+    let last = days_in_month(year, month);
+    let day = d.day;
+    if (day > last) {
+        day = last;
+    }
+    return Ok(Date(year, month, day));
+}
+
+export function add_years_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n < -2000000 || n > 2000000) {
+        return Err(DateError.OutOfRange);
+    }
+    return add_months_date(d, n * 12);
+}
+
+export function sub_days_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n == -9223372036854775807 - 1) {
+        return Err(DateError.OutOfRange);
+    }
+    return add_days_date(d, 0 - n);
+}
+
+export function sub_weeks_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n == -9223372036854775807 - 1) {
+        return Err(DateError.OutOfRange);
+    }
+    return add_weeks_date(d, 0 - n);
+}
+
+export function sub_months_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n == -9223372036854775807 - 1) {
+        return Err(DateError.OutOfRange);
+    }
+    return add_months_date(d, 0 - n);
+}
+
+export function sub_years_date(read d: Date, n: i64): Result<Date, DateError> {
+    if (n == -9223372036854775807 - 1) {
+        return Err(DateError.OutOfRange);
+    }
+    return add_years_date(d, 0 - n);
+}
+
+
+
+
+
+
+
+
+
+
+function compare_dates(read a: Date, read b: Date): i64 {
+    let x = day_number(a);
+    let y = day_number(b);
+    if (x < y) { return -1; }
+    if (x > y) { return 1; }
+    return 0;
+}
+
+export function difference_in_days_date(read a: Date, read b: Date): i64 {
+    return day_number(a) - day_number(b);
+}
+
+export function difference_in_weeks_date(read a: Date, read b: Date): i64 {
+    return difference_in_days_date(a, b) / 7;
+}
+
+// date-fns `differenceInMonths`: whole calendar months, then one less when the last month is not full.
+// The month shift overflows past the end of the month as JavaScript's `setMonth` does.
+export function difference_in_months_date(read a: Date, read b: Date): i64 {
+    let sign = compare_dates(a, b);
+    let ay: i64 = a.year;
+    let am: i64 = a.month;
+    let by: i64 = b.year;
+    let bm: i64 = b.month;
+    let calendar = (ay - by) * 12 + (am - bm);
+    let difference = calendar;
+    if (difference < 0) {
+        difference = 0 - difference;
+    }
+    if (difference < 1) {
+        return 0;
+    }
+    let day: i64 = a.day;
+    if (a.month == 2 && a.day > 27) {
+        day = 30;
+    }
+    let total = ay * 12 + (am - 1) - sign * difference;
+    let ny = wrapping_cast<i32>(floor_div(total, 12));
+    let nm = wrapping_cast<u8>(floor_mod(total, 12) + 1);
+    let shifted = days_from_civil(ny, nm, 1) + day - 1;
+    let target = day_number(b);
+    let shifted_cmp: i64 = 0;
+    if (shifted < target) { shifted_cmp = -1; }
+    if (shifted > target) { shifted_cmp = 1; }
+    let not_full = shifted_cmp == 0 - sign;
+    if (a.day == days_in_month(a.year, a.month) && difference == 1 && sign == 1) {
+        not_full = false;
+    }
+    let result = difference;
+    if (not_full) {
+        result = difference - 1;
+    }
+    return sign * result;
+}
+
+// date-fns `differenceInYears`: compare the month and day in a leap year (1584).
+export function difference_in_years_date(read a: Date, read b: Date): i64 {
+    let sign = compare_dates(a, b);
+    let ay: i64 = a.year;
+    let by: i64 = b.year;
+    let difference = ay - by;
+    if (difference < 0) {
+        difference = 0 - difference;
+    }
+    let la = days_from_civil(1584, a.month, a.day);
+    let lb = days_from_civil(1584, b.month, b.day);
+    let cmp: i64 = 0;
+    if (la < lb) { cmp = -1; }
+    if (la > lb) { cmp = 1; }
+    let result = difference;
+    if (cmp == 0 - sign && difference > 0) {
+        result = difference - 1;
+    }
+    return sign * result;
+}
+
+export function difference_in_days = overload { difference_in_days_date };
+export function difference_in_weeks = overload { difference_in_weeks_date };
+export function difference_in_months = overload { difference_in_months_date };
+export function difference_in_years = overload { difference_in_years_date };
+
+internal function weekday_index(read w: Weekday): i64 {
+    match (w) {
+        .Sunday => { return 0; },
+        .Monday => { return 1; },
+        .Tuesday => { return 2; },
+        .Wednesday => { return 3; },
+        .Thursday => { return 4; },
+        .Friday => { return 5; },
+        .Saturday => { return 6; },
+    }
+}
+
+// The first day of the week of `d` when weeks start on `first`.
+export function start_of_week_on(read d: Date, first: Weekday): Result<Date, DateError> {
+    let n = day_number(d);
+    let back = floor_mod(n + 4 - weekday_index(first), 7);
+    return date_from_day_number(n - back);
+}
+
+// Weeks start on Sunday (date-fns default).
+export function start_of_week(read d: Date): Result<Date, DateError> {
+    return start_of_week_on(d, Weekday.Sunday);
+}
+
+export function end_of_week(read d: Date): Result<Date, DateError> {
+    let n = day_number(d);
+    let back = floor_mod(n + 4, 7);
+    return date_from_day_number(n - back + 6);
+}
+
+export function start_of_month(read d: Date): Date {
+    return Date(d.year, d.month, 1);
+}
+
+export function end_of_month(read d: Date): Date {
+    return Date(d.year, d.month, days_in_month(d.year, d.month));
+}
+
+export function start_of_year(read d: Date): Date {
+    return Date(d.year, 1, 1);
+}
+
+export function end_of_year(read d: Date): Date {
+    return Date(d.year, 12, 31);
+}
+
+export function is_before_date(read a: Date, read b: Date): bool {
+    return compare_dates(a, b) < 0;
+}
+
+export function is_after_date(read a: Date, read b: Date): bool {
+    return compare_dates(a, b) > 0;
+}
+
+export function is_equal_date(read a: Date, read b: Date): bool {
+    return compare_dates(a, b) == 0;
+}
+
+export function min_date(read a: Date, read b: Date): Date {
+    if (compare_dates(a, b) <= 0) {
+        return a;
+    }
+    return b;
+}
+
+export function max_date(read a: Date, read b: Date): Date {
+    if (compare_dates(a, b) >= 0) {
+        return a;
+    }
+    return b;
+}
+
+export function clamp_date(read d: Date, read lo: Date, read hi: Date): Date {
+    if (compare_dates(d, lo) < 0) {
+        return lo;
+    }
+    if (compare_dates(d, hi) > 0) {
+        return hi;
+    }
+    return d;
+}
+
+
+
+
+
+
+
+
+export function is_same_month(read a: Date, read b: Date): bool {
+    return a.year == b.year && a.month == b.month;
+}
+
+export function is_same_year(read a: Date, read b: Date): bool {
+    return a.year == b.year;
+}
+
+export function is_weekend(read d: Date): bool {
+    let w = floor_mod(day_number(d) + 4, 7);
+    return w == 0 || w == 6;
+}
+
+// --- DateTime and Timestamp (sections 2.1-2.4) ---
+
+// A wall-clock date and time with no zone.
+export struct DateTime {
+    date: Date,
+    hour: u8,
+    minute: u8,
+    second: u8,
+    nanos: u32,
+}
+
+// An instant alone cannot retain the offset used to express it.
+export struct OffsetDateTime {
+    local: DateTime,
+    offset_minutes: i32,
+}
+
+export function offset_date_time(read local: DateTime, offset_minutes: i32): Result<OffsetDateTime, DateError> {
+    if (offset_minutes < -1439 || offset_minutes > 1439) { return Err(DateError.InvalidTime); }
+    let d = try date(local.date.year, local.date.month, local.date.day) else return;
+    let valid = try date_time_nanos(d, local.hour, local.minute, local.second, local.nanos) else return;
+    return Ok(OffsetDateTime(valid, offset_minutes));
+}
+
+export function to_timestamp(read value: OffsetDateTime): Result<Timestamp, DateError> {
+    let valid = try offset_date_time(value.local, value.offset_minutes) else return;
+    let seconds: i64 = valid.offset_minutes * 60;
+    return make_timestamp(wall_seconds(valid.local) - seconds, valid.local.nanos);
+}
+
+// An instant: seconds since 1970-01-01T00:00:00Z plus `nanos < 1_000_000_000`.
+export struct Timestamp {
+    seconds: i64,
+    nanos: u32,
+}
+
+const NANOS_PER_SECOND: i64 = 1000000000;
+// A DateTime covers the whole Date range (-999999-01-01T00:00 to 999999-12-31T23:59:59).
+const WALL_MIN_SECOND: i64 = -31619087596800;
+const WALL_MAX_SECOND: i64 = 31494784780799;
+// A Timestamp's UTC date is one day inside it (section 2.1 item 4, rev 3), so its wall time in any zone
+// (an offset under 24 hours) is a DateTime: `to_utc` and `to_zoned` are total.
+const MIN_SECOND: i64 = -31619087510400;
+const MAX_SECOND: i64 = 31494784694399;
+
+export function date_time_nanos(read d: Date, hour: u8, minute: u8, second: u8, nanos: u32): Result<DateTime, DateError> {
+    if (hour > 23 || minute > 59 || second > 59 || nanos >= 1000000000) {
+        return Err(DateError.InvalidTime);
+    }
+    return Ok(DateTime(d, hour, minute, second, nanos));
+}
+
+export function date_time(read d: Date, hour: u8, minute: u8, second: u8): Result<DateTime, DateError> {
+    return date_time_nanos(d, hour, minute, second, 0);
+}
+
+export function date_of(read v: DateTime): Date {
+    return v.date;
+}
+
+export function hour(read v: DateTime): u8 {
+    return v.hour;
+}
+
+export function minute(read v: DateTime): u8 {
+    return v.minute;
+}
+
+export function second(read v: DateTime): u8 {
+    return v.second;
+}
+
+export function nanosecond_date_time(read v: DateTime): u32 {
+    return v.nanos;
+}
+
+export function nanosecond_timestamp(read t: Timestamp): u32 {
+    return t.nanos;
+}
+
+export function nanosecond = overload { nanosecond_date_time, nanosecond_timestamp };
+
+// A normalized (seconds, nanos) pair inside the representable range.
+internal function make_timestamp(seconds: i64, nanos: i64): Result<Timestamp, DateError> {
+    let s = seconds + floor_div(nanos, NANOS_PER_SECOND);
+    let n = floor_mod(nanos, NANOS_PER_SECOND);
+    if (s < MIN_SECOND || s > MAX_SECOND) {
+        return Err(DateError.OutOfRange);
+    }
+    return Ok(Timestamp(s, wrapping_cast<u32>(n)));
+}
+
+export function timestamp_from_parts(seconds: i64, nanos: u32): Result<Timestamp, DateError> {
+    if (nanos >= 1000000000) {
+        return Err(DateError.InvalidTime);
+    }
+    return make_timestamp(seconds, nanos);
+}
+
+export function timestamp_from_unix_seconds(seconds: i64): Result<Timestamp, DateError> {
+    return make_timestamp(seconds, 0);
+}
+
+export function timestamp_from_unix_millis(millis: i64): Result<Timestamp, DateError> {
+    return make_timestamp(floor_div(millis, 1000), floor_mod(millis, 1000) * 1000000);
+}
+
+export function unix_seconds(read t: Timestamp): i64 {
+    return t.seconds;
+}
+
+// Milliseconds since the epoch, rounded toward negative infinity.
+export function unix_millis(read t: Timestamp): i64 {
+    let n: i64 = t.nanos;
+    return t.seconds * 1000 + n / 1000000;
+}
+
+// The wall-clock second count of a DateTime read as UTC.
+internal function wall_seconds(read v: DateTime): i64 {
+    let h: i64 = v.hour;
+    let m: i64 = v.minute;
+    let s: i64 = v.second;
+    return day_number(v.date) * 86400 + h * 3600 + m * 60 + s;
+}
+
+internal function wall_from_parts(seconds: i64, nanos: u32): DateTime {
+    let days = floor_div(seconds, 86400);
+    let rest = floor_mod(seconds, 86400);
+    return DateTime(civil_from_days(days), wrapping_cast<u8>(rest / 3600), wrapping_cast<u8>((rest % 3600) / 60), wrapping_cast<u8>(rest % 60), nanos);
+}
+
+export function to_utc(read t: Timestamp): DateTime {
+    return wall_from_parts(t.seconds, t.nanos);
+}
+
+// The instant of a wall time read as UTC; `OutOfRange` on the outermost day of the Date range.
+export function from_utc(read v: DateTime): Result<Timestamp, DateError> {
+    let n: i64 = v.nanos;
+    return make_timestamp(wall_seconds(v), n);
+}
+
+// Wall-clock arithmetic on a DateTime, checked against the DateTime range (never the Timestamp range).
+internal function shift_wall(read v: DateTime, delta_seconds: i64, delta_nanos: i64): Result<DateTime, DateError> {
+    let span = WALL_MAX_SECOND - WALL_MIN_SECOND + 1;
+    if (delta_seconds < 0 - span || delta_seconds > span) {
+        return Err(DateError.OutOfRange);
+    }
+    let n: i64 = v.nanos;
+    let total = n + floor_mod(delta_nanos, NANOS_PER_SECOND);
+    let s = wall_seconds(v) + delta_seconds + floor_div(delta_nanos, NANOS_PER_SECOND) + floor_div(total, NANOS_PER_SECOND);
+    if (s < WALL_MIN_SECOND || s > WALL_MAX_SECOND) {
+        return Err(DateError.OutOfRange);
+    }
+    return Ok(wall_from_parts(s, wrapping_cast<u32>(floor_mod(total, NANOS_PER_SECOND))));
+}
+
+// Adds `seconds` and `nanos` to a (seconds, nanos) pair, refusing anything outside the range.
+internal function shift(seconds: i64, nanos: u32, delta_seconds: i64, delta_nanos: i64): Result<Timestamp, DateError> {
+    let span = MAX_SECOND - MIN_SECOND + 1;
+    if (delta_seconds < 0 - span || delta_seconds > span) {
+        return Err(DateError.OutOfRange);
+    }
+    let n: i64 = nanos;
+    return make_timestamp(seconds + delta_seconds + floor_div(delta_nanos, NANOS_PER_SECOND), n + floor_mod(delta_nanos, NANOS_PER_SECOND));
+}
+
+internal function scaled(n: i64, unit: i64): Result<i64, DateError> {
+    let limit = (WALL_MAX_SECOND - WALL_MIN_SECOND + 1) / unit;
+    if (n < 0 - limit || n > limit) {
+        return Err(DateError.OutOfRange);
+    }
+    return Ok(n * unit);
+}
+
+export function add_seconds_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    return shift(t.seconds, t.nanos, n, 0);
+}
+
+export function add_minutes_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let s = try scaled(n, 60) else (let e) { return Err(e); };
+    return shift(t.seconds, t.nanos, s, 0);
+}
+
+export function add_hours_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let s = try scaled(n, 3600) else (let e) { return Err(e); };
+    return shift(t.seconds, t.nanos, s, 0);
+}
+
+export function add_millis_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    return shift(t.seconds, t.nanos, floor_div(n, 1000), floor_mod(n, 1000) * 1000000);
+}
+
+export function add_nanos_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    return shift(t.seconds, t.nanos, 0, n);
+}
+
+// Wall-clock arithmetic: the DateTime is shifted as if it were UTC, with no zone.
+export function add_seconds_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return shift_wall(v, n, 0);
+}
+
+export function add_minutes_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let s = try scaled(n, 60) else (let e) { return Err(e); };
+    return shift_wall(v, s, 0);
+}
+
+export function add_hours_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let s = try scaled(n, 3600) else (let e) { return Err(e); };
+    return shift_wall(v, s, 0);
+}
+
+export function add_millis_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return shift_wall(v, floor_div(n, 1000), floor_mod(n, 1000) * 1000000);
+}
+
+export function add_nanos_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return shift_wall(v, 0, n);
+}
+
+export function add_seconds = overload { add_seconds_date_time, add_seconds_timestamp };
+export function add_minutes = overload { add_minutes_date_time, add_minutes_timestamp };
+export function add_hours = overload { add_hours_date_time, add_hours_timestamp };
+export function add_millis = overload { add_millis_date_time, add_millis_timestamp };
+export function add_nanos = overload { add_nanos_date_time, add_nanos_timestamp };
+
+internal function negated(n: i64): Result<i64, DateError> {
+    if (n == -9223372036854775807 - 1) {
+        return Err(DateError.OutOfRange);
+    }
+    return Ok(0 - n);
+}
+
+export function sub_seconds_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_seconds_date_time(v, m);
+}
+
+export function sub_seconds_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_seconds_timestamp(t, m);
+}
+
+export function sub_minutes_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_minutes_date_time(v, m);
+}
+
+export function sub_minutes_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_minutes_timestamp(t, m);
+}
+
+export function sub_hours_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_hours_date_time(v, m);
+}
+
+export function sub_hours_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_hours_timestamp(t, m);
+}
+
+export function sub_millis_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_millis_date_time(v, m);
+}
+
+export function sub_millis_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_millis_timestamp(t, m);
+}
+
+export function sub_nanos_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_nanos_date_time(v, m);
+}
+
+export function sub_nanos_timestamp(read t: Timestamp, n: i64): Result<Timestamp, DateError> {
+    let m = try negated(n) else (let e) { return Err(e); };
+    return add_nanos_timestamp(t, m);
+}
+
+export function sub_seconds = overload { sub_seconds_date_time, sub_seconds_timestamp };
+export function sub_minutes = overload { sub_minutes_date_time, sub_minutes_timestamp };
+export function sub_hours = overload { sub_hours_date_time, sub_hours_timestamp };
+export function sub_millis = overload { sub_millis_date_time, sub_millis_timestamp };
+export function sub_nanos = overload { sub_nanos_date_time, sub_nanos_timestamp };
+
+// Calendar arithmetic on a DateTime keeps its time of day.
+internal function with_date(read v: DateTime, move r: Result<Date, DateError>): Result<DateTime, DateError> {
+    let d = try r else (let e) { return Err(e); };
+    return Ok(DateTime(d, v.hour, v.minute, v.second, v.nanos));
+}
+
+export function add_days_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, add_days_date(v.date, n));
+}
+
+export function add_weeks_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, add_weeks_date(v.date, n));
+}
+
+export function add_months_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, add_months_date(v.date, n));
+}
+
+export function add_years_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, add_years_date(v.date, n));
+}
+
+export function sub_days_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, sub_days_date(v.date, n));
+}
+
+export function sub_weeks_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, sub_weeks_date(v.date, n));
+}
+
+export function sub_months_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, sub_months_date(v.date, n));
+}
+
+export function sub_years_date_time(read v: DateTime, n: i64): Result<DateTime, DateError> {
+    return with_date(v, sub_years_date(v.date, n));
+}
+
+export function start_of_day(read v: DateTime): DateTime {
+    return DateTime(v.date, 0, 0, 0, 0);
+}
+
+export function end_of_day(read v: DateTime): DateTime {
+    return DateTime(v.date, 23, 59, 59, 999999999);
+}
+
+// An exact difference `a - b` in units of `unit` seconds, truncated toward zero.
+internal function difference_in_units(sa: i64, na: u32, sb: i64, nb: u32, unit: i64): i64 {
+    let ds = sa - sb;
+    let x: i64 = na;
+    let y: i64 = nb;
+    let dn = x - y;
+    if (dn < 0) {
+        ds = ds - 1;
+        dn = dn + NANOS_PER_SECOND;
+    }
+    let q = floor_div(ds, unit);
+    if (q < 0 && (floor_mod(ds, unit) != 0 || dn != 0)) {
+        return q + 1;
+    }
+    return q;
+}
+
+internal function difference_in_millis_parts(sa: i64, na: u32, sb: i64, nb: u32): i64 {
+    let ds = sa - sb;
+    let x: i64 = na;
+    let y: i64 = nb;
+    let dn = x - y;
+    if (dn < 0) {
+        ds = ds - 1;
+        dn = dn + NANOS_PER_SECOND;
+    }
+    let q = ds * 1000 + dn / 1000000;
+    if (q < 0 && dn % 1000000 != 0) {
+        return q + 1;
+    }
+    return q;
+}
+
+export function difference_in_hours_date_time(read a: DateTime, read b: DateTime): i64 {
+    return difference_in_units(wall_seconds(a), a.nanos, wall_seconds(b), b.nanos, 3600);
+}
+
+export function difference_in_hours_timestamp(read a: Timestamp, read b: Timestamp): i64 {
+    return difference_in_units(a.seconds, a.nanos, b.seconds, b.nanos, 3600);
+}
+
+export function difference_in_minutes_date_time(read a: DateTime, read b: DateTime): i64 {
+    return difference_in_units(wall_seconds(a), a.nanos, wall_seconds(b), b.nanos, 60);
+}
+
+export function difference_in_minutes_timestamp(read a: Timestamp, read b: Timestamp): i64 {
+    return difference_in_units(a.seconds, a.nanos, b.seconds, b.nanos, 60);
+}
+
+export function difference_in_seconds_date_time(read a: DateTime, read b: DateTime): i64 {
+    return difference_in_units(wall_seconds(a), a.nanos, wall_seconds(b), b.nanos, 1);
+}
+
+export function difference_in_seconds_timestamp(read a: Timestamp, read b: Timestamp): i64 {
+    return difference_in_units(a.seconds, a.nanos, b.seconds, b.nanos, 1);
+}
+
+export function difference_in_millis_date_time(read a: DateTime, read b: DateTime): i64 {
+    return difference_in_millis_parts(wall_seconds(a), a.nanos, wall_seconds(b), b.nanos);
+}
+
+export function difference_in_millis_timestamp(read a: Timestamp, read b: Timestamp): i64 {
+    return difference_in_millis_parts(a.seconds, a.nanos, b.seconds, b.nanos);
+}
+
+export function difference_in_hours = overload { difference_in_hours_date_time, difference_in_hours_timestamp };
+export function difference_in_minutes = overload { difference_in_minutes_date_time, difference_in_minutes_timestamp };
+export function difference_in_seconds = overload { difference_in_seconds_date_time, difference_in_seconds_timestamp };
+export function difference_in_millis = overload { difference_in_millis_date_time, difference_in_millis_timestamp };
+
+internal function compare_pairs(sa: i64, na: u32, sb: i64, nb: u32): i64 {
+    if (sa < sb) { return -1; }
+    if (sa > sb) { return 1; }
+    if (na < nb) { return -1; }
+    if (na > nb) { return 1; }
+    return 0;
+}
+
+internal function compare_date_times(read a: DateTime, read b: DateTime): i64 {
+    return compare_pairs(wall_seconds(a), a.nanos, wall_seconds(b), b.nanos);
+}
+
+internal function compare_timestamps(read a: Timestamp, read b: Timestamp): i64 {
+    return compare_pairs(a.seconds, a.nanos, b.seconds, b.nanos);
+}
+
+internal function ordering_of(c: i64): Ordering {
+    if (c < 0) { return Ordering.Less; }
+    if (c > 0) { return Ordering.Greater; }
+    return Ordering.Equal;
+}
+
+DateTime implements cmp.Equatable {
+    function equals(read self, read other: Self): bool {
+        return compare_date_times(self, other) == 0;
+    }
+}
+
+DateTime implements cmp.Comparable {
+    function compare(read self, read other: Self): Ordering {
+        return ordering_of(compare_date_times(self, other));
+    }
+}
+
+Timestamp implements cmp.Equatable {
+    function equals(read self, read other: Self): bool {
+        return self.seconds == other.seconds && self.nanos == other.nanos;
+    }
+}
+
+Timestamp implements cmp.Comparable {
+    function compare(read self, read other: Self): Ordering {
+        return ordering_of(compare_timestamps(self, other));
+    }
+}
+
+export function is_before_date_time(read a: DateTime, read b: DateTime): bool {
+    return compare_date_times(a, b) < 0;
+}
+
+export function is_before_timestamp(read a: Timestamp, read b: Timestamp): bool {
+    return compare_timestamps(a, b) < 0;
+}
+
+export function is_after_date_time(read a: DateTime, read b: DateTime): bool {
+    return compare_date_times(a, b) > 0;
+}
+
+export function is_after_timestamp(read a: Timestamp, read b: Timestamp): bool {
+    return compare_timestamps(a, b) > 0;
+}
+
+export function is_equal_date_time(read a: DateTime, read b: DateTime): bool {
+    return compare_date_times(a, b) == 0;
+}
+
+export function is_equal_timestamp(read a: Timestamp, read b: Timestamp): bool {
+    return compare_timestamps(a, b) == 0;
+}
+
+export function min_date_time(read a: DateTime, read b: DateTime): DateTime {
+    if (compare_date_times(a, b) <= 0) { return a; }
+    return b;
+}
+
+export function min_timestamp(read a: Timestamp, read b: Timestamp): Timestamp {
+    if (compare_timestamps(a, b) <= 0) { return a; }
+    return b;
+}
+
+export function max_date_time(read a: DateTime, read b: DateTime): DateTime {
+    if (compare_date_times(a, b) >= 0) { return a; }
+    return b;
+}
+
+export function max_timestamp(read a: Timestamp, read b: Timestamp): Timestamp {
+    if (compare_timestamps(a, b) >= 0) { return a; }
+    return b;
+}
+
+export function clamp_date_time(read v: DateTime, read lo: DateTime, read hi: DateTime): DateTime {
+    if (compare_date_times(v, lo) < 0) { return lo; }
+    if (compare_date_times(v, hi) > 0) { return hi; }
+    return v;
+}
+
+export function clamp_timestamp(read t: Timestamp, read lo: Timestamp, read hi: Timestamp): Timestamp {
+    if (compare_timestamps(t, lo) < 0) { return lo; }
+    if (compare_timestamps(t, hi) > 0) { return hi; }
+    return t;
+}
+
+export function is_same_day_date(read a: Date, read b: Date): bool {
+    return compare_dates(a, b) == 0;
+}
+
+export function is_same_day_date_time(read a: DateTime, read b: DateTime): bool {
+    return compare_dates(a.date, b.date) == 0;
+}
+
+export function is_same_day = overload { is_same_day_date, is_same_day_date_time };
+
+export function add_days = overload { add_days_date, add_days_date_time };
+export function add_weeks = overload { add_weeks_date, add_weeks_date_time };
+export function add_months = overload { add_months_date, add_months_date_time };
+export function add_years = overload { add_years_date, add_years_date_time };
+export function sub_days = overload { sub_days_date, sub_days_date_time };
+export function sub_weeks = overload { sub_weeks_date, sub_weeks_date_time };
+export function sub_months = overload { sub_months_date, sub_months_date_time };
+export function sub_years = overload { sub_years_date, sub_years_date_time };
+export function is_before = overload { is_before_date, is_before_date_time, is_before_timestamp };
+export function is_after = overload { is_after_date, is_after_date_time, is_after_timestamp };
+export function is_equal = overload { is_equal_date, is_equal_date_time, is_equal_timestamp };
+export function earliest = overload { min_date, min_date_time, min_timestamp };
+export function latest = overload { max_date, max_date_time, max_timestamp };
+export function clamp_between = overload { clamp_date, clamp_date_time, clamp_timestamp };
+
+// --- The current time (section 2.7) ---
+
+// Phase 58 section 2.7 item 2: an ambient read-only clock read, classified like `Instant.now()`.
+@effect_ceiling("none")
+extern(native) function tn_clock_realtime_ns(): i64;
+
+// The current instant from the real-time clock.
+export trusted function now(): Timestamp {
+    let n = tn_clock_realtime_ns();
+    return Timestamp(floor_div(n, NANOS_PER_SECOND), wrapping_cast<u32>(floor_mod(n, NANOS_PER_SECOND)));
+}
+
+export function today_utc(): Date {
+    return to_utc(now()).date;
+}
+
+// --- Time zones (section 2.6) ---
+
+// The zone fragment (Phase 58 section 2.6 item 5) is linked only when a program reaches one of these.
+@effect_ceiling("none")
+extern(native) function tn_tz_lookup(read name: usize, read len: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_tz_offset_at(read id: i64, read utc_seconds: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_tz_local_count(read id: i64, read local_seconds: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_tz_local_offset(read id: i64, read local_seconds: i64, read slot: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_tz_name_ptr(read id: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_tz_name_len(read id: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_tz_local_id(): i64;
+@effect_ceiling("none")
+extern(native) function tn_tz_version_ptr(): usize;
+@effect_ceiling("none")
+extern(native) function tn_tz_version_len(): usize;
+
+@effect_ceiling("none")
+extern(native) function tn_tz_fixed_id(read minutes: i64): i64;
+
+// An opaque handle to an IANA zone or a fixed UTC offset.
+export struct Zone {
+    id: u32,
+}
+
+// A `string` over bytes the runtime keeps for the whole run (the zone tables are static).
+internal trusted function static_text(ptr: usize, len: usize): string {
+    let out = "";
+    let words = Ptr<usize>.from_address(address_of(out));
+    words.raw_write(ptr);
+    words.raw_offset(1).raw_write(len);
+    return out;
+}
+
+// The zone an IANA name or link names (case-sensitive); `UTC` always resolves.
+export trusted function zone(name: string): Result<Zone, DateError> {
+    let words = Ptr<usize>.from_address(address_of(name));
+    let id = tn_tz_lookup(words.raw_read(), words.raw_offset(1).raw_read());
+    if (id < 0) {
+        return Err(DateError.UnknownZone);
+    }
+    return Ok(Zone(wrapping_cast<u32>(id)));
+}
+
+// A fixed offset uses the ordinary Zone API but has no gaps or overlaps.
+export function utc_offset(hours: i32): Result<Zone, DateError> {
+    if (hours < -23 || hours > 23) { return Err(DateError.OutOfRange); }
+    return utc_offset_minutes(hours * 60);
+}
+
+export function utc_offset_minutes(minutes: i32): Result<Zone, DateError> {
+    let id = tn_tz_fixed_id(minutes);
+    if (id < 0) { return Err(DateError.OutOfRange); }
+    return Ok(Zone(wrapping_cast<u32>(id)));
+}
+
+// How `from_zoned_with` resolves a wall time that a zone skips (a gap) or repeats (an overlap).
+export enum Disambiguation { Compatible, Earlier, Later, Reject }
+
+// The UTC offset, in seconds, of zone `z` at the instant `t`.
+export function offset_seconds(read t: Timestamp, read z: Zone): i32 {
+    return wrapping_cast<i32>(tn_tz_offset_at(wrapping_cast<i64>(z.id), t.seconds));
+}
+
+// The wall-clock date and time of the instant `t` in zone `z` (total).
+export function to_zoned(read t: Timestamp, read z: Zone): DateTime {
+    let offset: i64 = offset_seconds(t, z);
+    return wall_from_parts(t.seconds + offset, t.nanos);
+}
+
+// The instant a wall time names in zone `z`; a gap or an overlap is resolved by `how` (section 2.6 item 4).
+export function from_zoned_with(read v: DateTime, read z: Zone, how: Disambiguation): Result<Timestamp, DateError> {
+    let id = wrapping_cast<i64>(z.id);
+    let local = wall_seconds(v);
+    let count = tn_tz_local_count(id, local);
+    let first = tn_tz_local_offset(id, local, 0);
+    let second = tn_tz_local_offset(id, local, 1);
+    let offset = first;
+    if (count == 0) {
+        // A gap: `first` is the offset before it, `second` the offset after it.
+        match (how) {
+            .Reject => { return Err(DateError.Nonexistent); },
+            .Earlier => { offset = second; },
+            _ => { offset = first; },
+        }
+    } else if (count == 2) {
+        // An overlap: `first` gives the earlier instant.
+        match (how) {
+            .Reject => { return Err(DateError.Ambiguous); },
+            .Later => { offset = second; },
+            _ => { offset = first; },
+        }
+    }
+    let n: i64 = v.nanos;
+    return make_timestamp(local - offset, n);
+}
+
+export function from_zoned(read v: DateTime, read z: Zone): Result<Timestamp, DateError> {
+    return from_zoned_with(v, z, Disambiguation.Compatible);
+}
+
+// Formats the instant `t` as wall time in zone `z`, with the zone's offset for the offset tokens.
+export function format_in_zone(read t: Timestamp, read z: Zone, pattern: string): Result<text.String, DateError> {
+    return english_names().format_in_zone(t, z, pattern);
+}
+
+// The process's zone (section 2.7 item 1): `TZ` when it names a known zone, else the system setting,
+// else UTC. Computed once; an ambient read like `now()`.
+export function local_zone(): Zone {
+    return Zone(wrapping_cast<u32>(tn_tz_local_id()));
+}
+
+// Today's date in zone `z`.
+export function today_in(read z: Zone): Date {
+    return to_zoned(now(), z).date;
+}
+
+// The canonical name of a zone (a link resolves to its zone).
+export function zone_name(read z: Zone): string {
+    let id = wrapping_cast<i64>(z.id);
+    return static_text(tn_tz_name_ptr(id), tn_tz_name_len(id));
+}
+
+// The tzdb release compiled into the runtime (for example `2026f`).
+export function tz_version(): string {
+    return static_text(tn_tz_version_ptr(), tn_tz_version_len());
+}
+
+// --- Text (section 2.5) ---
+
+// A `string` is two words (pointer, byte length); these read its bytes without copying.
+internal trusted function text_len(read t: string): usize {
+    let words = Ptr<usize>.from_address(address_of(t));
+    return words.raw_offset(1).raw_read();
+}
+
+internal trusted function text_byte(read t: string, i: usize): u8 {
+    let words = Ptr<usize>.from_address(address_of(t));
+    return Ptr<u8>.from_address(words.raw_read()).raw_offset(wrapping_cast<i64>(i)).raw_read();
+}
+
+internal trusted function push_byte(write out: text.String, b: u8): void {
+    let one = b;
+    text.push_bytes_unchecked(write out, Ptr<u8>.from_address(address_of(one)), 1);
+}
+
+internal trusted function push_text(write out: text.String, read t: string): void {
+    let words = Ptr<usize>.from_address(address_of(t));
+    text.push_bytes_unchecked(write out, Ptr<u8>.from_address(words.raw_read()), words.raw_offset(1).raw_read());
+}
+
+// A non-negative number, left-padded with zeros to `width` digits.
+internal function push_number(write out: text.String, value: i64, width: i64): void {
+    let digits: i64 = 1;
+    let p: i64 = 1;
+    while (value / p >= 10) {
+        p = p * 10;
+        digits = digits + 1;
+    }
+    let pad = width - digits;
+    while (pad > 0) {
+        push_byte(write out, 48);
+        pad = pad - 1;
+    }
+    while (p > 0) {
+        push_byte(write out, wrapping_cast<u8>(48 + (value / p) % 10));
+        p = p / 10;
+    }
+}
+
+internal function month_name(m: u8): string {
+    if (m == 1) { return "January"; }
+    if (m == 2) { return "February"; }
+    if (m == 3) { return "March"; }
+    if (m == 4) { return "April"; }
+    if (m == 5) { return "May"; }
+    if (m == 6) { return "June"; }
+    if (m == 7) { return "July"; }
+    if (m == 8) { return "August"; }
+    if (m == 9) { return "September"; }
+    if (m == 10) { return "October"; }
+    if (m == 11) { return "November"; }
+    return "December";
+}
+
+internal function weekday_name(w: i64): string {
+    if (w == 0) { return "Sunday"; }
+    if (w == 1) { return "Monday"; }
+    if (w == 2) { return "Tuesday"; }
+    if (w == 3) { return "Wednesday"; }
+    if (w == 4) { return "Thursday"; }
+    if (w == 5) { return "Friday"; }
+    return "Saturday";
+}
+
+internal function month_pt(month: u8): string {
+    if (month == 1) { return "janeiro"; }
+    if (month == 2) { return "fevereiro"; }
+    if (month == 3) { return "março"; }
+    if (month == 4) { return "abril"; }
+    if (month == 5) { return "maio"; }
+    if (month == 6) { return "junho"; }
+    if (month == 7) { return "julho"; }
+    if (month == 8) { return "agosto"; }
+    if (month == 9) { return "setembro"; }
+    if (month == 10) { return "outubro"; }
+    if (month == 11) { return "novembro"; }
+    return "dezembro";
+}
+
+internal function weekday_pt(day: Weekday): string {
+    match (day) {
+        .Sunday => { return "domingo"; },
+        .Monday => { return "segunda-feira"; },
+        .Tuesday => { return "terça-feira"; },
+        .Wednesday => { return "quarta-feira"; },
+        .Thursday => { return "quinta-feira"; },
+        .Friday => { return "sexta-feira"; },
+        .Saturday => { return "sábado"; },
+    }
+}
+
+internal function month_spanish(m: u8): string {
+    if (m == 1) { return "enero"; }
+    if (m == 2) { return "febrero"; }
+    if (m == 3) { return "marzo"; }
+    if (m == 4) { return "abril"; }
+    if (m == 5) { return "mayo"; }
+    if (m == 6) { return "junio"; }
+    if (m == 7) { return "julio"; }
+    if (m == 8) { return "agosto"; }
+    if (m == 9) { return "septiembre"; }
+    if (m == 10) { return "octubre"; }
+    if (m == 11) { return "noviembre"; }
+    return "diciembre";
+}
+
+internal function weekday_spanish(w: i64): string {
+    if (w == 0) { return "domingo"; }
+    if (w == 1) { return "lunes"; }
+    if (w == 2) { return "martes"; }
+    if (w == 3) { return "miércoles"; }
+    if (w == 4) { return "jueves"; }
+    if (w == 5) { return "viernes"; }
+    return "sábado";
+}
+
+internal function month_german(m: u8): string {
+    if (m == 1) { return "Januar"; }
+    if (m == 2) { return "Februar"; }
+    if (m == 3) { return "März"; }
+    if (m == 4) { return "April"; }
+    if (m == 5) { return "Mai"; }
+    if (m == 6) { return "Juni"; }
+    if (m == 7) { return "Juli"; }
+    if (m == 8) { return "August"; }
+    if (m == 9) { return "September"; }
+    if (m == 10) { return "Oktober"; }
+    if (m == 11) { return "November"; }
+    return "Dezember";
+}
+
+internal function weekday_german(w: i64): string {
+    if (w == 0) { return "Sonntag"; }
+    if (w == 1) { return "Montag"; }
+    if (w == 2) { return "Dienstag"; }
+    if (w == 3) { return "Mittwoch"; }
+    if (w == 4) { return "Donnerstag"; }
+    if (w == 5) { return "Freitag"; }
+    return "Samstag";
+}
+
+internal function month_french(m: u8): string {
+    if (m == 1) { return "janvier"; }
+    if (m == 2) { return "février"; }
+    if (m == 3) { return "mars"; }
+    if (m == 4) { return "avril"; }
+    if (m == 5) { return "mai"; }
+    if (m == 6) { return "juin"; }
+    if (m == 7) { return "juillet"; }
+    if (m == 8) { return "août"; }
+    if (m == 9) { return "septembre"; }
+    if (m == 10) { return "octobre"; }
+    if (m == 11) { return "novembre"; }
+    return "décembre";
+}
+
+internal function weekday_french(w: i64): string {
+    if (w == 0) { return "dimanche"; }
+    if (w == 1) { return "lundi"; }
+    if (w == 2) { return "mardi"; }
+    if (w == 3) { return "mercredi"; }
+    if (w == 4) { return "jeudi"; }
+    if (w == 5) { return "vendredi"; }
+    return "samedi";
+}
+
+// Keep pattern data independent of std.locale and free of escaping closures.
+internal enum DateLanguage { English, Portuguese, Spanish, German, French }
+
+internal struct DateNames {
+    language: DateLanguage,
+
+    function month(read self, m: u8): string {
+        match (self.language) {
+            .Spanish => { return month_spanish(m); },
+            .German => { return month_german(m); },
+            .French => { return month_french(m); },
+            .English => { return month_name(m); },
+            .Portuguese => { return month_pt(m); },
+        }
+    }
+
+    function weekday(read self, w: i64): string {
+        match (self.language) {
+            .Spanish => { return weekday_spanish(w); },
+            .German => { return weekday_german(w); },
+            .French => { return weekday_french(w); },
+            .English => { return weekday_name(w); },
+            .Portuguese => { return weekday_pt(weekday_of(w)); },
+        }
+    }
+
+    function format_date(read self, read d: Date, pattern: string): Result<text.String, DateError> {
+        return format_parts(pattern, d, false, 0, 0, 0, 0, false, 0, self);
+    }
+
+    function format_date_time(read self, read v: DateTime, pattern: string): Result<text.String, DateError> {
+        return format_parts(pattern, v.date, true, v.hour, v.minute, v.second, v.nanos, false, 0, self);
+    }
+
+    function format_timestamp(read self, read t: Timestamp, pattern: string): Result<text.String, DateError> {
+        let v = to_utc(t);
+        return format_parts(pattern, v.date, true, v.hour, v.minute, v.second, v.nanos, true, 0, self);
+    }
+
+    function format_in_zone(read self, read t: Timestamp, read z: Zone, pattern: string): Result<text.String, DateError> {
+        let v = to_zoned(t, z);
+        return format_parts(pattern, v.date, true, v.hour, v.minute, v.second, v.nanos, true, offset_seconds(t, z), self);
+    }
+}
+
+internal function english_names(): DateNames {
+    return DateNames(.English);
+}
+
+// Count complete UTF-8 scalars. The two French months starting with jui
+// need a fourth letter to keep MMM formatting and parsing unambiguous.
+internal function short_length(read name: string): usize {
+    if (name == "juin" || name == "juillet") { return 4; }
+    let len = text_len(name);
+    let count: usize = 0;
+    let i: usize = 0;
+    while (i < len) {
+        let b = text_byte(name, i);
+        if (b < 128 || b >= 192) {
+            if (count == 3) { break; }
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return i;
+}
+
+internal function push_short(write out: text.String, read name: string): void {
+    let n = short_length(name);
+    for i of 0..n { push_byte(write out, text_byte(name, i)); }
+}
+
+internal function is_letter(b: u8): bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+}
+
+// A signed year: `-` and the padded magnitude for a negative year, `+` for one beyond 9999.
+internal function push_year(write out: text.String, year: i32, width: i64) {
+    let y: i64 = year;
+    if (y < 0) {
+        push_byte(write out, 45);
+        push_number(write out, 0 - y, width);
+        return;
+    }
+    if (y > 9999) {
+        push_byte(write out, 43);
+        push_number(write out, y, width);
+        return;
+    }
+    push_number(write out, y, width);
+}
+
+internal function push_offset(write out: text.String, offset: i32, n: usize, zulu: bool): void {
+    if (offset == 0 && zulu) {
+        push_byte(write out, 90);
+        return;
+    }
+    let o: i64 = offset;
+    if (o < 0) {
+        push_byte(write out, 45);
+        o = 0 - o;
+    } else {
+        push_byte(write out, 43);
+    }
+    let hours = o / 3600;
+    let minutes = (o % 3600) / 60;
+    push_number(write out, hours, 2);
+    if (n == 1 && minutes == 0) {
+        return;
+    }
+    if (n == 3) {
+        push_byte(write out, 58);
+    }
+    push_number(write out, minutes, 2);
+}
+
+// The common formatter. Time and offset tokens are `Parse(index)` when the value has no time or no offset.
+internal function format_parts(read pattern: string, read d: Date, has_time: bool, h: u8, mi: u8, sec: u8, nanos: u32, has_offset: bool, offset: i32, read names: DateNames): Result<text.String, DateError> {
+    let out = text.String.new();
+    let len = text_len(pattern);
+    let i: usize = 0;
+    while (i < len) {
+        let b = text_byte(pattern, i);
+        if (b == 39) {
+            if (i + 1 < len && text_byte(pattern, i + 1) == 39) {
+                push_byte(write out, 39);
+                i = i + 2;
+                continue;
+            }
+            let start = i;
+            i = i + 1;
+            let closed = false;
+            while (i < len && !closed) {
+                let c = text_byte(pattern, i);
+                if (c == 39) {
+                    if (i + 1 < len && text_byte(pattern, i + 1) == 39) {
+                        push_byte(write out, 39);
+                        i = i + 2;
+                    } else {
+                        closed = true;
+                        i = i + 1;
+                    }
+                } else {
+                    push_byte(write out, c);
+                    i = i + 1;
+                }
+            }
+            if (!closed) {
+                return Err(DateError.Parse(start));
+            }
+            continue;
+        }
+        if (!is_letter(b)) {
+            push_byte(write out, b);
+            i = i + 1;
+            continue;
+        }
+        let n: usize = 1;
+        while (i + n < len && text_byte(pattern, i + n) == b) {
+            n = n + 1;
+        }
+        let w: i64 = 0;
+        let wide: i64 = 0;
+        if (n > 0) {
+            w = 1;
+            wide = 2;
+        }
+        let width = try try_cast<i64>(n) else { return Err(DateError.Parse(i)); };
+        if (b == 121) {
+            if (n == 2) {
+                let y: i64 = d.year;
+                push_number(write out, floor_mod(y, 100), 2);
+            } else {
+                push_year(write out, d.year, width);
+            }
+        } else if (b == 77) {
+            if (n <= 2) {
+                push_number(write out, d.month, width);
+            } else if (n == 3) {
+                push_short(write out, names.month(d.month));
+            } else if (n == 4) {
+                push_text(write out, names.month(d.month));
+            } else {
+                return Err(DateError.Parse(i));
+            }
+        } else if (b == 100) {
+            if (n > 2) { return Err(DateError.Parse(i)); }
+            push_number(write out, d.day, width);
+        } else if (b == 69) {
+            let wd = floor_mod(day_number(d) + 4, 7);
+            if (n <= 3) {
+                push_short(write out, names.weekday(wd));
+            } else if (n == 4) {
+                push_text(write out, names.weekday(wd));
+            } else {
+                return Err(DateError.Parse(i));
+            }
+        } else if (b == 72 || b == 104 || b == 109 || b == 115 || b == 97 || b == 83) {
+            if (!has_time) {
+                return Err(DateError.Parse(i));
+            }
+            if (b == 72) {
+                if (n > 2) { return Err(DateError.Parse(i)); }
+                push_number(write out, h, width);
+            } else if (b == 104) {
+                if (n > 2) { return Err(DateError.Parse(i)); }
+                let h12: i64 = h % 12;
+                if (h12 == 0) { h12 = 12; }
+                push_number(write out, h12, width);
+            } else if (b == 109) {
+                if (n > 2) { return Err(DateError.Parse(i)); }
+                push_number(write out, mi, width);
+            } else if (b == 115) {
+                if (n > 2) { return Err(DateError.Parse(i)); }
+                push_number(write out, sec, width);
+            } else if (b == 97) {
+                if (n > 3) { return Err(DateError.Parse(i)); }
+                if (h < 12) { push_text(write out, "AM"); } else { push_text(write out, "PM"); }
+            } else {
+                if (n > 9) { return Err(DateError.Parse(i)); }
+                let divisor: i64 = 1;
+                let k = n;
+                while (k < 9) {
+                    divisor = divisor * 10;
+                    k = k + 1;
+                }
+                let ns: i64 = nanos;
+                push_number(write out, ns / divisor, width);
+            }
+        } else if (b == 88 || b == 120) {
+            if (!has_offset || n > 3) {
+                return Err(DateError.Parse(i));
+            }
+            push_offset(write out, offset, n, b == 88);
+        } else {
+            return Err(DateError.Parse(i));
+        }
+        i = i + n;
+    }
+    return Ok(out);
+}
+
+export function format_date(read d: Date, pattern: string): Result<text.String, DateError> {
+    return english_names().format_date(d, pattern);
+}
+
+export function format_date_time(read v: DateTime, pattern: string): Result<text.String, DateError> {
+    return english_names().format_date_time(v, pattern);
+}
+
+// A Timestamp formats in UTC (offset zero).
+export function format_timestamp(read t: Timestamp, pattern: string): Result<text.String, DateError> {
+    return english_names().format_timestamp(t, pattern);
+}
+
+export function format = overload { format_date, format_date_time, format_timestamp };
+
+internal function push_iso_date(write out: text.String, read d: Date): void {
+    push_year(write out, d.year, 4);
+    push_byte(write out, 45);
+    push_number(write out, d.month, 2);
+    push_byte(write out, 45);
+    push_number(write out, d.day, 2);
+}
+
+// `HH:mm:ss` and, when not zero, the fraction without trailing zeros.
+internal function push_iso_time(write out: text.String, h: u8, mi: u8, sec: u8, nanos: u32): void {
+    push_number(write out, h, 2);
+    push_byte(write out, 58);
+    push_number(write out, mi, 2);
+    push_byte(write out, 58);
+    push_number(write out, sec, 2);
+    if (nanos == 0) {
+        return;
+    }
+    push_byte(write out, 46);
+    let ns: i64 = nanos;
+    let digits: i64 = 9;
+    while (ns % 10 == 0) {
+        ns = ns / 10;
+        digits = digits - 1;
+    }
+    push_number(write out, ns, digits);
+}
+
+export function format_iso_date(read d: Date): Result<text.String, DateError> {
+    let out = text.String.new();
+    push_iso_date(write out, d);
+    return Ok(out);
+}
+
+export function format_iso_date_time(read v: DateTime): Result<text.String, DateError> {
+    let out = text.String.new();
+    push_iso_date(write out, v.date);
+    push_byte(write out, 84);
+    push_iso_time(write out, v.hour, v.minute, v.second, v.nanos);
+    return Ok(out);
+}
+
+internal function append_iso_timestamp(write out: text.String, read t: Timestamp): Result<void, DateError> {
+    let v = to_utc(t);
+    push_iso_date(write out, v.date);
+    push_byte(write out, 84);
+    push_iso_time(write out, v.hour, v.minute, v.second, v.nanos);
+    push_byte(write out, 90);
+    return Ok(());
+}
+
+export function format_iso_timestamp(read t: Timestamp): Result<text.String, DateError> {
+    let out = text.String.new();
+    try append_iso_timestamp(write out, t) else return;
+    return Ok(out);
+}
+
+export function format_iso_offset_date_time(read value: OffsetDateTime): Result<text.String, DateError> {
+    let valid = try offset_date_time(value.local, value.offset_minutes) else return;
+    let out = try format_iso_date_time(valid.local) else return;
+    push_offset(write out, valid.offset_minutes * 60, 3, true);
+    return Ok(out);
+}
+
+export function format_iso = overload { format_iso_date, format_iso_date_time, format_iso_timestamp, format_iso_offset_date_time };
+
+// A byte position shared by built-in strings and borrowed JSON text.
+internal struct Scan {
+    pos: usize,
+    len: usize,
+}
+
+internal function at_end(read t: Slice<u8>, read sc: Scan): bool {
+    return sc.pos >= sc.len;
+}
+
+internal function peek(read t: Slice<u8>, read sc: Scan): i64 {
+    if (sc.pos >= sc.len) {
+        return -1;
+    }
+    return t[sc.pos];
+}
+
+internal function expect_byte(read t: Slice<u8>, write sc: Scan, b: i64): Result<void, DateError> {
+    if (peek(t, sc) != b) {
+        return Err(DateError.Parse(sc.pos));
+    }
+    sc.pos = sc.pos + 1;
+    return Ok(());
+}
+
+// Between `min` and `max` decimal digits.
+internal function read_digits(read t: Slice<u8>, write sc: Scan, min: usize, max: usize): Result<i64, DateError> {
+    let start = sc.pos;
+    let value: i64 = 0;
+    let count: usize = 0;
+    while (count < max) {
+        let c = peek(t, sc);
+        if (c < 48 || c > 57) {
+            break;
+        }
+        if (value > 100000000000) {
+            return Err(DateError.Parse(sc.pos));
+        }
+        value = value * 10 + (c - 48);
+        sc.pos = sc.pos + 1;
+        count = count + 1;
+    }
+    if (count < min) {
+        return Err(DateError.Parse(sc.pos));
+    }
+    return Ok(value);
+}
+
+internal function small(v: i64): u8 {
+    if (v > 255) {
+        return 255;
+    }
+    return wrapping_cast<u8>(v);
+}
+
+// `[+-]YYYY-MM-DD` (four or more year digits).
+internal function scan_iso_date(read t: Slice<u8>, write sc: Scan): Result<Date, DateError> {
+    let negative = false;
+    let first = peek(t, sc);
+    if (first == 43 || first == 45) {
+        negative = first == 45;
+        sc.pos = sc.pos + 1;
+    }
+    let y = try read_digits(t, write sc, 4, 9) else (let e) { return Err(e); };
+    try expect_byte(t, write sc, 45) else (let e) { return Err(e); };
+    let m = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+    try expect_byte(t, write sc, 45) else (let e) { return Err(e); };
+    let d = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+    if (negative) {
+        y = 0 - y;
+    }
+    if (y < -999999 || y > 999999) {
+        return Err(DateError.OutOfRange);
+    }
+    return date(wrapping_cast<i32>(y), small(m), small(d));
+}
+
+// `HH:mm[:ss[.fraction]]` after a date and `T`.
+internal function scan_iso_time(read t: Slice<u8>, write sc: Scan, read d: Date): Result<DateTime, DateError> {
+    try expect_byte(t, write sc, 84) else (let e) { return Err(e); };
+    let h = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+    try expect_byte(t, write sc, 58) else (let e) { return Err(e); };
+    let mi = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+    let sec: i64 = 0;
+    let nanos: i64 = 0;
+    if (peek(t, sc) == 58) {
+        sc.pos = sc.pos + 1;
+        sec = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+        if (peek(t, sc) == 46) {
+            sc.pos = sc.pos + 1;
+            let start = sc.pos;
+            nanos = try read_digits(t, write sc, 1, 9) else (let e) { return Err(e); };
+            let k = sc.pos - start;
+            while (k < 9) {
+                nanos = nanos * 10;
+                k = k + 1;
+            }
+        }
+    }
+    return date_time_nanos(d, small(h), small(mi), small(sec), wrapping_cast<u32>(nanos));
+}
+
+internal function scan_end(read t: Slice<u8>, read sc: Scan): Result<void, DateError> {
+    if (!at_end(t, sc)) {
+        return Err(DateError.Parse(sc.pos));
+    }
+    return Ok(());
+}
+
+export function parse_iso_date(text_in: string): Result<Date, DateError> {
+    return parse_iso_date_slice(text.string_view(text_in));
+}
+
+internal function parse_iso_date_slice(read input: text.StringSlice): Result<Date, DateError> {
+    let text_in = input.as_bytes();
+    let sc = Scan(0, text_in.len());
+    let d = try scan_iso_date(text_in, write sc) else (let e) { return Err(e); };
+    try scan_end(text_in, sc) else (let e) { return Err(e); };
+    return Ok(d);
+}
+
+export function parse_iso_date_time(text_in: string): Result<DateTime, DateError> {
+    return parse_iso_date_time_slice(text.string_view(text_in));
+}
+
+internal function parse_iso_date_time_slice(read input: text.StringSlice): Result<DateTime, DateError> {
+    let text_in = input.as_bytes();
+    let sc = Scan(0, text_in.len());
+    let d = try scan_iso_date(text_in, write sc) else (let e) { return Err(e); };
+    let v = try scan_iso_time(text_in, write sc, d) else (let e) { return Err(e); };
+    try scan_end(text_in, sc) else (let e) { return Err(e); };
+    return Ok(v);
+}
+
+internal enum ParseTarget { DateOnly, Wall, Instant }
+
+internal struct ParsedParts {
+    wall: DateTime,
+    offset: i64,
+}
+
+// Width 0 accepts the ISO forms +HH:mm and +HHmm. Widths 1..3 mirror push_offset.
+internal function read_offset(read t: Slice<u8>, write sc: Scan, width: usize, zulu: bool): Result<i64, DateError> {
+    let sign = peek(t, sc);
+    if (sign == 90 && zulu) {
+        sc.pos = sc.pos + 1;
+        return Ok(0);
+    }
+    if (sign != 43 && sign != 45) { return Err(DateError.Parse(sc.pos)); }
+    sc.pos = sc.pos + 1;
+    let hours = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+    let minutes: i64 = 0;
+    if (width == 3 || (width == 0 && peek(t, sc) == 58)) {
+        try expect_byte(t, write sc, 58) else (let e) { return Err(e); };
+    }
+    let next = peek(t, sc);
+    if (width != 1 || (next >= 48 && next <= 57)) {
+        minutes = try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); };
+    }
+    if (hours > 23 || minutes > 59) { return Err(DateError.InvalidTime); }
+    let seconds = hours * 3600 + minutes * 60;
+    if (sign == 45) { return Ok(0 - seconds); }
+    return Ok(seconds);
+}
+
+// An instant needs an offset: `Z` or `+HH:mm` / `+HHmm` (or `-`).
+export function parse_iso_timestamp(text_in: string): Result<Timestamp, DateError> {
+    let value = try parse_iso_offset_date_time(text_in) else return;
+    return to_timestamp(value);
+}
+
+export function parse_iso_offset_date_time(text_in: string): Result<OffsetDateTime, DateError> {
+    return parse_iso_offset_slice(text.string_view(text_in));
+}
+
+internal function parse_iso_offset_slice(read input: text.StringSlice): Result<OffsetDateTime, DateError> {
+    let bytes = input.as_bytes();
+    let sc = Scan(0, bytes.len());
+    let d = try scan_iso_date(bytes, write sc) else return;
+    let v = try scan_iso_time(bytes, write sc, d) else return;
+    let seconds = try read_offset(bytes, write sc, 0, true) else return;
+    try scan_end(bytes, sc) else return;
+    return offset_date_time(v, wrapping_cast<i32>(seconds / 60));
+}
+
+// Match a localized name using the same full and abbreviated spellings as the formatter.
+internal function read_name(read t: Slice<u8>, write sc: Scan, months: bool, full: bool, read names: DateNames): Result<i64, DateError> {
+    let count: i64 = 7;
+    if (months) {
+        count = 12;
+    }
+    let k: i64 = 0;
+    while (k < count) {
+        let name = if (months) {
+            names.month(wrapping_cast<u8>(k + 1))
+        } else {
+            names.weekday(k)
+        };
+        let n = text_len(name);
+        if (!full) { n = short_length(name); }
+        let ok = sc.pos + n <= sc.len;
+        let j: usize = 0;
+        while (ok && j < n) {
+            if (t[sc.pos + j] != text_byte(name, j)) {
+                ok = false;
+            }
+            j = j + 1;
+        }
+        if (ok) {
+            sc.pos = sc.pos + n;
+            return Ok(k);
+        }
+        k = k + 1;
+    }
+    return Err(DateError.Parse(sc.pos));
+}
+
+// The pattern parser behind `parse_date` and `parse_date_time`. Missing fields default to
+// 1970-01-01 00:00:00; `yy` is a year of the 2000s.
+internal function parse_parts(read input: string, read pattern: string, target: ParseTarget, read names: DateNames): Result<ParsedParts, DateError> {
+    let want_time = true;
+    let want_offset = false;
+    match (target) {
+        .DateOnly => { want_time = false; },
+        .Wall => {},
+        .Instant => { want_offset = true; },
+    }
+    let offset: i64 = 0;
+    let has_offset = false;
+    let expected_day: i64 = -1;
+    let day_at: usize = 0;
+    let t = text.string_view(input).as_bytes();
+    let sc = Scan(0, t.len());
+    let len = text_len(pattern);
+    let year: i64 = 1970;
+    let month: i64 = 1;
+    let day_v: i64 = 1;
+    let hour_v: i64 = 0;
+    let minute_v: i64 = 0;
+    let second_v: i64 = 0;
+    let nanos: i64 = 0;
+    let pm: i64 = -1;
+    let twelve = false;
+    let i: usize = 0;
+    while (i < len) {
+        let b = text_byte(pattern, i);
+        if (b == 39) {
+            if (i + 1 < len && text_byte(pattern, i + 1) == 39) {
+                try expect_byte(t, write sc, 39) else (let e) { return Err(e); };
+                i = i + 2;
+                continue;
+            }
+            let start = i;
+            i = i + 1;
+            let closed = false;
+            while (i < len) {
+                let c = text_byte(pattern, i);
+                i = i + 1;
+                if (c == 39) {
+                    if (i == len || text_byte(pattern, i) != 39) {
+                        closed = true;
+                        break;
+                    }
+                    i = i + 1;
+                }
+                try expect_byte(t, write sc, c) else (let e) { return Err(e); };
+            }
+            if (!closed) { return Err(DateError.Parse(start)); }
+            continue;
+        }
+        if (!is_letter(b)) {
+            try expect_byte(t, write sc, b) else (let e) { return Err(e); };
+            i = i + 1;
+            continue;
+        }
+        let n: usize = 1;
+        while (i + n < len && text_byte(pattern, i + n) == b) {
+            n = n + 1;
+        }
+        if (b == 121) {
+            if (n == 2) {
+                year = 2000 + (try read_digits(t, write sc, 2, 2) else (let e) { return Err(e); });
+            } else {
+                let negative = false;
+                if (peek(t, sc) == 45 || peek(t, sc) == 43) {
+                    negative = peek(t, sc) == 45;
+                    sc.pos = sc.pos + 1;
+                }
+                let max_digits: usize = 9;
+                if (i + n < len && is_letter(text_byte(pattern, i + n))) { max_digits = n; }
+                year = try read_digits(t, write sc, 1, max_digits) else (let e) { return Err(e); };
+                if (negative) {
+                    year = 0 - year;
+                }
+            }
+        } else if (b == 77) {
+            if (n <= 2) {
+                month = try read_digits(t, write sc, n, 2) else (let e) { return Err(e); };
+            } else if (n <= 4) {
+                month = 1 + (try read_name(t, write sc, true, n == 4, names) else (let e) { return Err(e); });
+            } else {
+                return Err(DateError.Parse(i));
+            }
+        } else if (b == 100) {
+            day_v = try read_digits(t, write sc, n, 2) else (let e) { return Err(e); };
+        } else if (b == 69) {
+            if (n > 4) { return Err(DateError.Parse(i)); }
+            day_at = sc.pos;
+            expected_day = try read_name(t, write sc, false, n == 4, names) else (let e) { return Err(e); };
+        } else if (b == 88 || b == 120) {
+            if (!want_offset || has_offset || n > 3) { return Err(DateError.Parse(i)); }
+            offset = try read_offset(t, write sc, n, b == 88) else (let e) { return Err(e); };
+            has_offset = true;
+        } else if (b == 72 || b == 104 || b == 109 || b == 115 || b == 97 || b == 83) {
+            if (!want_time) {
+                return Err(DateError.Parse(i));
+            }
+            if (b == 72) {
+                hour_v = try read_digits(t, write sc, n, 2) else (let e) { return Err(e); };
+            } else if (b == 104) {
+                hour_v = try read_digits(t, write sc, n, 2) else (let e) { return Err(e); };
+                twelve = true;
+            } else if (b == 109) {
+                minute_v = try read_digits(t, write sc, n, 2) else (let e) { return Err(e); };
+            } else if (b == 115) {
+                second_v = try read_digits(t, write sc, n, 2) else (let e) { return Err(e); };
+            } else if (b == 97) {
+                let c0 = peek(t, sc);
+                if (c0 == 65 || c0 == 97) {
+                    pm = 0;
+                } else if (c0 == 80 || c0 == 112) {
+                    pm = 1;
+                } else {
+                    return Err(DateError.Parse(sc.pos));
+                }
+                sc.pos = sc.pos + 1;
+                let c1 = peek(t, sc);
+                if (c1 != 77 && c1 != 109) {
+                    return Err(DateError.Parse(sc.pos));
+                }
+                sc.pos = sc.pos + 1;
+            } else {
+                if (n > 9) { return Err(DateError.Parse(i)); }
+                nanos = try read_digits(t, write sc, n, n) else (let e) { return Err(e); };
+                let k = n;
+                while (k < 9) {
+                    nanos = nanos * 10;
+                    k = k + 1;
+                }
+            }
+        } else {
+            return Err(DateError.Parse(i));
+        }
+        i = i + n;
+    }
+    try scan_end(t, sc) else (let e) { return Err(e); };
+    if (want_offset && !has_offset) { return Err(DateError.Parse(sc.pos)); }
+    if (twelve) {
+        if (hour_v < 1 || hour_v > 12) {
+            return Err(DateError.InvalidTime);
+        }
+        if (hour_v == 12) {
+            hour_v = 0;
+        }
+    }
+    if (pm == 1) {
+        hour_v = hour_v + 12;
+    }
+    if (year < -999999 || year > 999999) {
+        return Err(DateError.OutOfRange);
+    }
+    let d = try date(wrapping_cast<i32>(year), small(month), small(day_v)) else (let e) { return Err(e); };
+    if (expected_day >= 0 && weekday_index(weekday(d)) != expected_day) {
+        return Err(DateError.Parse(day_at));
+    }
+    let wall = try date_time_nanos(d, small(hour_v), small(minute_v), small(second_v), wrapping_cast<u32>(nanos)) else (let e) { return Err(e); };
+    return Ok(ParsedParts(wall, offset));
+}
+
+export function parse_date(text_in: string, pattern: string): Result<Date, DateError> {
+    let v = try parse_parts(text_in, pattern, ParseTarget.DateOnly, english_names()) else (let e) { return Err(e); };
+    return Ok(v.wall.date);
+}
+
+export function parse_date_time(text_in: string, pattern: string): Result<DateTime, DateError> {
+    let v = try parse_parts(text_in, pattern, ParseTarget.Wall, english_names()) else (let e) { return Err(e); };
+    return Ok(v.wall);
+}

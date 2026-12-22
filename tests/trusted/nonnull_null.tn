@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4004
+trusted function invalid(): NonNull<i32> {
+    return NonNull<i32>.from_address(0);
+}
+
+function main(): void {}

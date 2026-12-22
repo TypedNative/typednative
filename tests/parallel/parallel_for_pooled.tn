@@ -1,0 +1,38 @@
+//@ run-pass
+// Phase 47 increment I: a `parallel for` over an `i64` range whose body binds no
+// `local`/`reduce` is dispatched to the runtime's worker pool — the body is outlined into a
+// closure over the enclosing frame and the loop becomes one `tn_parallel_for` call. No
+// hosted backend installs a thread backend yet, so the runtime reports a capacity of one
+// and the whole range runs on the calling thread: the result is the serial one, and what
+// this fixture verifies is the outlining (the pool really invokes the body for every index)
+// rather than the concurrency.
+function main(): void {
+    let __owner_items: [i32] = [0, 0, 0, 0]; let write items: Slice<i32> = __owner_items;
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    // A disjoint element store, the D.2-accepted shape, with the loop variable as the index
+    // and the slice captured from the enclosing frame.
+    parallel for i in lo..hi {
+        items[i] = 7;
+    }
+    print(items[0]);
+    print(items[3]);
+    // An inclusive range counts one element more.
+    let __owner_slots: [i32] = [0, 0, 0, 0]; let write slots: Slice<i32> = __owner_slots;
+    let write up: i64 = 3;
+    parallel for i in lo..=up {
+        slots[i] = 9;
+    }
+    print(slots[0]);
+    print(slots[1]);
+    print(slots[2]);
+    // Two captures, and a read of one through the other in the body.
+    let __owner_src: [i32] = [5, 6]; let read src: Slice<i32> = __owner_src;
+    let __owner_picked: [i32] = [0, 0]; let write picked: Slice<i32> = __owner_picked;
+    let write two: i64 = 2;
+    parallel for i in lo..two {
+        picked[i] = src[i];
+    }
+    print(picked[0]);
+    print(picked[1]);
+}

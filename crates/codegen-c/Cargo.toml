@@ -1,0 +1,14 @@
+[package]
+name = "codegen-c"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+diag = { workspace = true }
+ast = { workspace = true }
+hir = { workspace = true }
+resolve = { workspace = true }
+ty = { workspace = true }
+mir = { workspace = true }
+runtime-c = { workspace = true }

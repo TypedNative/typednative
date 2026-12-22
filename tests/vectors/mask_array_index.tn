@@ -1,0 +1,43 @@
+//@ run-pass
+// A31-12: `mask<N>` array elements are read, stored, passed, returned and moved through
+// a fixed array, a struct field and a `[mask<3>; 3]` inside a struct (stride N, spec
+// P31.2.12a); both backends agree on the values and on `size_of`.
+
+struct Holder { arr: [mask<9>; 2], n: i32 }
+
+struct P { tag: i32, k: [mask<3>; 3] }
+
+function first(read a: [mask<9>; 2]): mask<9> {
+    return a[0];
+}
+
+function pick(read a: [mask<9>; 2], i: usize): bool {
+    return any(a[i]);
+}
+
+trusted function main(): i32 {
+    let full: mask<9> = simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let one: mask<9> = simd(1, 0, 0, 0, 0, 0, 0, 0, 0) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let a: [mask<9>; 2] = [full, one];
+    let m = a[1];
+    print(any(m));
+    print(pick(a, 1));
+    print(all(first(a)));
+    let h = Holder([one, full], 5);
+    print(all(h.arr[1]));
+    print(any(h.arr[0]));
+    let mut_a: [mask<9>; 2] = [one, one];
+    mut_a[1] = full;
+    print(all(mut_a[1]));
+    print(any(mut_a[0]));
+    print(size_of(h));
+
+    let t: mask<3> = simd(1, 2, 3) > simd(0, 0, 0);
+    let f: mask<3> = simd(1, 2, 3) < simd(0, 0, 0);
+    let arr3: [mask<3>; 3] = [t, f, t];
+    let p = P(7, arr3);
+    print(any(p.k[1]));
+    print(all(p.k[2]));
+    print(size_of(p));
+    return 0;
+}

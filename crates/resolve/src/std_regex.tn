@@ -1,0 +1,391 @@
+
+import alloc.string as strings;
+import alloc.array as arrays;
+import core.ops as ops;
+
+export enum RegexErrorKind {
+    UnexpectedToken,
+    UnclosedGroup,
+    UnclosedClass,
+    InvalidRange,
+    InvalidEscape,
+    Unsupported,
+    LimitExceeded,
+    OutOfMemory,
+    InvalidGroupName,
+    DuplicateGroupName,
+    InvalidProperty,
+    UnknownProperty,
+    InvalidFlag,
+    VariableLookbehind,
+    InvalidBackreference,
+    InvalidQuantifier,
+}
+
+export struct RegexError {
+    kind: RegexErrorKind,
+    offset: usize,
+    line: usize,
+    column: usize,
+}
+
+export enum RegexSearchError { OutOfMemory, MatchLimit }
+
+export struct RegexSpan {
+    start: usize,
+    end: usize,
+}
+
+@trusted_access
+export struct RegexMatch {
+    span: RegexSpan,
+    groups: usize,
+    offsets: [usize; 66],
+    names: [u8; 1024],
+
+    function capture(read self, index: usize): RegexSpan? {
+        if (index > self.groups) { return none; }
+        let start = self.offsets[2 * index];
+        let end = self.offsets[2 * index + 1];
+        if (start > end) { return none; }
+        return RegexSpan(start, end);
+    }
+
+    function capture_named(read self, read name: string): RegexSpan? {
+        return self.capture_named_slice(strings.string_view(name));
+    }
+
+    function capture_named_slice(read self, read name: strings.StringSlice): RegexSpan? {
+        let bytes = name.as_bytes();
+        let at: usize = 0;
+        while (self.names[at] != 0) {
+            let length = wrapping_cast<usize>(self.names[at + 1]);
+            if (bytes.len() == length) {
+                let i: usize = 0;
+                while (i < length && bytes[i] == self.names[at + 2 + i]) {
+                    i = i + 1;
+                }
+                if (i == length) { return self.capture(wrapping_cast<usize>(self.names[at])); }
+            }
+            at = at + 2 + length;
+        }
+        return none;
+    }
+}
+
+@trusted_access
+export struct Regex {
+    handle: Ptr<u8>,
+    groups: usize,
+
+    function capture_count(read self): usize { return self.groups; }
+
+    function find(read self, read input: string): Result<RegexMatch?, RegexSearchError> {
+        return self.find_slice(strings.string_view(input));
+    }
+
+    trusted function find_slice(read self, read input: strings.StringSlice): Result<RegexMatch?, RegexSearchError> {
+        // Group zero and at most 32 captures, with two byte offsets per group.
+        let slots: [usize; 66] = [0; 66];
+        let ptr = Ptr<usize>.from_address(address_of(slots));
+        let status = tn_regex_find(self.handle, input.bytes, input.len(), ptr);
+        if (status < 0) { return Err(search_error(status)); }
+        if (status == 0) { return Ok(none); }
+        let span = RegexSpan(slots[0], slots[1]);
+        let names: [u8; 1024] = [0; 1024];
+        tn_regex_copy_names(self.handle, Ptr<u8>.from_address(address_of(names)));
+        let matched: RegexMatch? = RegexMatch(span, self.groups, slots, names);
+        return Ok(matched);
+    }
+
+    function for_each_match(read self, read input: string, read visit: function(read RegexMatch) -> bool): Result<usize, RegexSearchError> {
+        return self.for_each_match_slice(strings.string_view(input), visit);
+    }
+
+    trusted function for_each_match_slice(read self, read input: strings.StringSlice, read visit: function(read RegexMatch) -> bool): Result<usize, RegexSearchError> {
+        let cursor = try open_cursor(self) else return;
+        let slots: [usize; 66] = [0; 66];
+        let names: [u8; 1024] = [0; 1024];
+        tn_regex_copy_names(self.handle, Ptr<u8>.from_address(address_of(names)));
+        let count: usize = 0;
+        while (true) {
+            let status = scan_next(write cursor, input, write slots);
+            if (status == 0) { break; }
+            if (status < 0) { return Err(search_error(status)); }
+            let hit = RegexMatch(RegexSpan(slots[0], slots[1]), self.groups, slots, names);
+            count = count + 1;
+            if (!visit(hit)) { break; }
+        }
+        return Ok(count);
+    }
+
+    function find_all(read self, read input: string): Result<arrays.Array<RegexMatch>, RegexSearchError> {
+        return self.find_all_slice(strings.string_view(input));
+    }
+
+    function find_all_slice(read self, read input: strings.StringSlice): Result<arrays.Array<RegexMatch>, RegexSearchError> {
+        return find_matches(self, input);
+    }
+
+    function split(read self, read input: string): Result<arrays.Array<strings.String>, RegexSearchError> {
+        return self.split_slice(strings.string_view(input));
+    }
+
+    function split_slice(read self, read input: strings.StringSlice): Result<arrays.Array<strings.String>, RegexSearchError> {
+        return split_matches(self, input);
+    }
+
+    function replace(read self, read input: string, read template: string): Result<strings.String, RegexReplaceError> {
+        return self.replace_slice(strings.string_view(input), strings.string_view(template));
+    }
+
+    function replace_slice(read self, read input: strings.StringSlice, read template: strings.StringSlice): Result<strings.String, RegexReplaceError> {
+        return replace_matches(self, input, template, false);
+    }
+
+    function replace_all(read self, read input: string, read template: string): Result<strings.String, RegexReplaceError> {
+        return self.replace_all_slice(strings.string_view(input), strings.string_view(template));
+    }
+
+    function replace_all_slice(read self, read input: strings.StringSlice, read template: strings.StringSlice): Result<strings.String, RegexReplaceError> {
+        return replace_matches(self, input, template, true);
+    }
+
+}
+
+@effect_ceiling("none")
+extern(native) function tn_regex_compile(input: Ptr<u8>, length: usize, error: Ptr<i32>, offset: Ptr<usize>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_regex_free(handle: Ptr<u8>): void;
+@effect_ceiling("none")
+extern(native) function tn_regex_capture_count(handle: Ptr<u8>): usize;
+@effect_ceiling("none")
+extern(native) function tn_regex_find(handle: Ptr<u8>, input: Ptr<u8>, length: usize, offsets: Ptr<usize>): i32;
+
+@effect_ceiling("none")
+extern(native) function tn_regex_copy_names(handle: Ptr<u8>, names: Ptr<u8>): void;
+
+Regex implements ops.Drop {
+    trusted function drop(read self): void {
+        tn_regex_free(self.handle);
+    }
+}
+
+function error_kind(code: i32): RegexErrorKind {
+    match (code) {
+        2 => { return RegexErrorKind.UnclosedGroup; },
+        3 => { return RegexErrorKind.UnclosedClass; },
+        4 => { return RegexErrorKind.InvalidRange; },
+        5 => { return RegexErrorKind.InvalidEscape; },
+        6 => { return RegexErrorKind.Unsupported; },
+        7 => { return RegexErrorKind.LimitExceeded; },
+        8 => { return RegexErrorKind.OutOfMemory; },
+        9 => { return RegexErrorKind.InvalidGroupName; },
+        10 => { return RegexErrorKind.DuplicateGroupName; },
+        11 => { return RegexErrorKind.InvalidProperty; },
+        12 => { return RegexErrorKind.UnknownProperty; },
+        13 => { return RegexErrorKind.InvalidFlag; },
+        14 => { return RegexErrorKind.VariableLookbehind; },
+        15 => { return RegexErrorKind.InvalidBackreference; },
+        16 => { return RegexErrorKind.InvalidQuantifier; },
+        _ => { return RegexErrorKind.UnexpectedToken; },
+    }
+}
+
+function error_at(read bytes: Slice<u8>, code: i32, offset: usize): RegexError {
+    let line: usize = 1;
+    let column: usize = 1;
+    for i of 0..offset {
+        if (bytes[i] == 10) { line = line + 1; column = 1; }
+        else { column = column + 1; }
+    }
+    return RegexError(error_kind(code), offset, line, column);
+}
+
+export trusted function compile_slice(read input: strings.StringSlice): Result<Regex, RegexError> {
+    let error: i32 = 0;
+    let offset: usize = 0;
+    let handle = tn_regex_compile(input.bytes, input.len(),
+        Ptr<i32>.from_address(address_of(error)), Ptr<usize>.from_address(address_of(offset)));
+    if (handle.is_null()) { return Err(error_at(input.as_bytes(), error, offset)); }
+    return Ok(Regex(handle, tn_regex_capture_count(handle)));
+}
+
+export function compile(read input: string): Result<Regex, RegexError> {
+    return compile_slice(strings.string_view(input));
+}
+
+
+struct RegexCursor {
+    handle: Ptr<u8>,
+}
+
+RegexCursor implements ops.Drop {
+    trusted function drop(read self): void { tn_regex_scan_close(self.handle); }
+}
+
+trusted function open_cursor(read regex: Regex): Result<RegexCursor, RegexSearchError> {
+    let handle = tn_regex_scan_open(regex.handle);
+    if (handle.is_null()) { return Err(RegexSearchError.OutOfMemory); }
+    return Ok(RegexCursor(handle));
+}
+
+function search_error(status: i32): RegexSearchError {
+    if (status == -2) { return RegexSearchError.MatchLimit; }
+    return RegexSearchError.OutOfMemory;
+}
+
+trusted function scan_next(write cursor: RegexCursor, read input: strings.StringSlice, write slots: [usize; 66]): i32 {
+    return tn_regex_scan_next(cursor.handle, input.bytes, input.len(), Ptr<usize>.from_address(address_of(slots)));
+}
+
+@effect_ceiling("none")
+extern(native) function tn_regex_scan_open(handle: Ptr<u8>): Ptr<u8>;
+@effect_ceiling("none")
+extern(native) function tn_regex_scan_close(handle: Ptr<u8>): void;
+@effect_ceiling("none")
+extern(native) function tn_regex_scan_next(handle: Ptr<u8>, input: Ptr<u8>, length: usize, offsets: Ptr<usize>): i32;
+@effect_ceiling("none")
+extern(native) function tn_regex_group_index(handle: Ptr<u8>, name: Ptr<u8>, length: usize): usize;
+
+trusted function find_matches(read regex: Regex, read input: strings.StringSlice): Result<arrays.Array<RegexMatch>, RegexSearchError> {
+    let cursor = try open_cursor(regex) else (let error) { return Err(error); };
+    let hits = arrays.Array<RegexMatch>.new();
+    let slots: [usize; 66] = [0; 66];
+    let names: [u8; 1024] = [0; 1024];
+    tn_regex_copy_names(regex.handle, Ptr<u8>.from_address(address_of(names)));
+    while (true) {
+        let status = scan_next(write cursor, input, write slots);
+        if (status == 0) { break; }
+        if (status < 0) { return Err(search_error(status)); }
+        let hit = RegexMatch(RegexSpan(slots[0], slots[1]), regex.groups, slots, names);
+        try hits.try_push(hit) else { return Err(RegexSearchError.OutOfMemory); };
+    }
+    return Ok(hits);
+}
+
+trusted function copy_text(read input: strings.StringSlice, start: usize, end: usize): strings.String {
+    if (start == end) { return strings.String.new(); }
+    return strings.copy_utf8(input.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+}
+
+function split_matches(read regex: Regex, read input: strings.StringSlice): Result<arrays.Array<strings.String>, RegexSearchError> {
+    let cursor = try open_cursor(regex) else (let error) { return Err(error); };
+    let parts = arrays.Array<strings.String>.new();
+    let slots: [usize; 66] = [0; 66];
+    let at: usize = 0;
+    while (true) {
+        let status = scan_next(write cursor, input, write slots);
+        if (status == 0) { break; }
+        if (status < 0) { return Err(search_error(status)); }
+        try parts.try_push(copy_text(input, at, slots[0])) else { return Err(RegexSearchError.OutOfMemory); };
+        at = slots[1];
+    }
+    try parts.try_push(copy_text(input, at, input.len())) else { return Err(RegexSearchError.OutOfMemory); };
+    return Ok(parts);
+}
+
+export enum RegexReplaceError {
+    InvalidTemplate(usize),
+    UnknownCapture(usize),
+    OutOfMemory,
+    MatchLimit,
+}
+
+enum ReplacementPart {
+    Text(RegexSpan),
+    Dollar,
+    Capture(usize),
+}
+
+function is_digit(b: u8): bool { return b >= 48 && b <= 57; }
+
+function is_name_byte(b: u8): bool {
+    return is_digit(b) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+}
+
+trusted function replacement_group(read regex: Regex, read template: strings.StringSlice,
+                                  start: usize, end: usize, marker: usize): Result<usize, RegexReplaceError> {
+    let bytes = template.as_bytes();
+    if (is_digit(bytes[start])) {
+        let group: usize = 0;
+        for i of start..end {
+            if (!is_digit(bytes[i])) { return Err(RegexReplaceError.InvalidTemplate(marker)); }
+            group = group * 10 + wrapping_cast<usize>(bytes[i] - 48);
+            if (group > regex.groups) { return Err(RegexReplaceError.UnknownCapture(marker)); }
+        }
+        return Ok(group);
+    }
+    let name = template.bytes.raw_offset(wrapping_cast<i64>(start));
+    let group = tn_regex_group_index(regex.handle, name, end - start);
+    if (group == 0) { return Err(RegexReplaceError.UnknownCapture(marker)); }
+    return Ok(group);
+}
+
+function compile_replacement(read regex: Regex, read template: strings.StringSlice): Result<arrays.Array<ReplacementPart>, RegexReplaceError> {
+    let parts = arrays.Array<ReplacementPart>.new();
+    let bytes = template.as_bytes();
+    let at: usize = 0;
+    let literal: usize = 0;
+    while (at < bytes.len()) {
+        if (bytes[at] != 36) { at = at + 1; continue; }
+        if (literal < at) {
+            try parts.try_push(ReplacementPart.Text(RegexSpan(literal, at))) else { return Err(RegexReplaceError.OutOfMemory); };
+        }
+        let marker = at;
+        at = at + 1;
+        if (at < bytes.len() && bytes[at] == 36) {
+            try parts.try_push(ReplacementPart.Dollar) else { return Err(RegexReplaceError.OutOfMemory); };
+            at = at + 1;
+        } else {
+            let braced = at < bytes.len() && bytes[at] == 123;
+            if (braced) { at = at + 1; }
+            let start = at;
+            while (at < bytes.len() && is_name_byte(bytes[at])) { at = at + 1; }
+            let end = at;
+            if (start == end || (braced && (at == bytes.len() || bytes[at] != 125))) {
+                return Err(RegexReplaceError.InvalidTemplate(marker));
+            }
+            if (braced) { at = at + 1; }
+            let group = try replacement_group(regex, template, start, end, marker) else (let error) { return Err(error); };
+            try parts.try_push(ReplacementPart.Capture(group)) else { return Err(RegexReplaceError.OutOfMemory); };
+        }
+        literal = at;
+    }
+    if (literal < at) {
+        try parts.try_push(ReplacementPart.Text(RegexSpan(literal, at))) else { return Err(RegexReplaceError.OutOfMemory); };
+    }
+    return Ok(parts);
+}
+
+trusted function append_text(write out: strings.String, read input: strings.StringSlice, start: usize, end: usize): void {
+    if (start < end) {
+        strings.push_bytes_unchecked(write out, input.bytes.raw_offset(wrapping_cast<i64>(start)), end - start);
+    }
+}
+
+function replace_matches(read regex: Regex, read input: strings.StringSlice, read template: strings.StringSlice, all: bool): Result<strings.String, RegexReplaceError> {
+    let parts = try compile_replacement(regex, template) else (let error) { return Err(error); };
+    let cursor = try open_cursor(regex) else { return Err(RegexReplaceError.OutOfMemory); };
+    let slots: [usize; 66] = [0; 66];
+    let out = strings.String.with_capacity(input.len());
+    let at: usize = 0;
+    while (true) {
+        let status = scan_next(write cursor, input, write slots);
+        if (status == 0) { break; }
+        if (status == -2) { return Err(RegexReplaceError.MatchLimit); }
+        if (status < 0) { return Err(RegexReplaceError.OutOfMemory); }
+        append_text(write out, input, at, slots[0]);
+        for part of parts.slice() {
+            match (part) {
+                .Text(span) => { append_text(write out, template, span.start, span.end); },
+                .Dollar => { out.push_str(strings.string_view("$")); },
+                .Capture(group) => { append_text(write out, input, slots[group * 2], slots[group * 2 + 1]); },
+            }
+        }
+        at = slots[1];
+        if (!all) { break; }
+    }
+    append_text(write out, input, at, input.len());
+    return Ok(out);
+}

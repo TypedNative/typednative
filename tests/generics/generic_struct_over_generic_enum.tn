@@ -1,0 +1,30 @@
+//@ run-pass
+// G05: a generic struct whose field is a generic enum instance must
+// monomorphize to a single concrete instance, and the same substitution
+// reached from two sites must not be duplicated.
+
+enum Box<T> {
+    Empty,
+    Full(T),
+}
+
+struct Pair<A, B> {
+    a: A,
+    b: B,
+}
+
+function first_of(read p: Pair<Box<i32>, string>): i32 {
+    match (p.a) {
+        .Full(n) => { return n; },
+        _ => { return -1; },
+    }
+}
+
+function main(): void {
+    let p: Pair<Box<i32>, string> = Pair(Box.Full(1), "hi");
+    let q: Pair<Box<i32>, string> = Pair(Box.Full(2), "yo");
+    print(first_of(p));
+    print(first_of(q));
+    print(p.b);
+    print(q.b);
+}

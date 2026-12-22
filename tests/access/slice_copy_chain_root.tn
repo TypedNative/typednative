@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (chains): `c1` is a copy of the `write` view (`Slice<u8>` is
+// `Copyable`) and `c2` is derived from `c1`, so both are roots of `buffer`; writing `buffer`
+// while `c2` is live is a write/write conflict (E1102).
+function f(write buffer: Slice<u8>): void {
+    let c1 = buffer;
+    let write c2 = c1; //~ ERROR E1102
+    buffer[0] = 1;
+    c2[0] = 2;
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    f(x);
+}

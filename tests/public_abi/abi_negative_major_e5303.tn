@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5303
+// Phase 53 §2.14 item 2: major is non-negative.
+
+@abi("demo.math", major = -1)
+extern(public) function f(): i32 { return 1; }
+
+function main(): void { }

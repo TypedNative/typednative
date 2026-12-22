@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4001
+// Phase 53 section 2.26: a public function value from an address is a raw operation.
+
+function build(addr: usize): extern(public) function(i32) -> i32 {
+    return function_at<extern(public) function(i32) -> i32>(addr);
+}
+
+function main(): void { }

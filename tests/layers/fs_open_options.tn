@@ -1,0 +1,51 @@
+//@ run-pass
+// Phase 51 rev 52 (section 2.37): the intent of an open is a `Mode` value. `Read` opens an
+// existing file; `Write` and `Update` name where writes go, what happens to an existing file
+// and what happens when there is none. The one value that can open nothing
+// (`existing: Fail, absent: Fail`) is `InvalidOptions` at the open; the driver test
+// `os_fs.rs` exercises it against a real directory.
+import std.fs;
+import std.fs.Mode;
+
+// 0 read, 1 write, 2 update; then 1 when writes go to the end, 1 when an existing file is
+// truncated, 1 when a missing file is created.
+function describe(m: Mode): i32 {
+    match (m) {
+        .Read => {
+            return 0;
+        },
+        .Write { writes, existing, absent } => {
+            return 1000 + flags(writes, existing, absent);
+        },
+        .Update { writes, existing, absent } => {
+            return 2000 + flags(writes, existing, absent);
+        },
+    }
+}
+
+function flags(writes: fs.Writes, existing: fs.Existing, absent: fs.Absent): i32 {
+    let write n = 0;
+    if (writes is .AtEnd) {
+        n = n + 100;
+    }
+    if (existing is .Truncate) {
+        n = n + 10;
+    }
+    if (absent is .Create) {
+        n = n + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    print(describe(Mode.Read));
+    print(" ");
+    print(describe(Mode.Write { writes: .AtCursor, existing: .Truncate, absent: .Create }));
+    print(" ");
+    print(describe(Mode.Write { writes: .AtEnd, existing: .Keep, absent: .Create }));
+    print(" ");
+    print(describe(Mode.Write { writes: .AtEnd, existing: .Truncate, absent: .Fail }));
+    print(" ");
+    print(describe(Mode.Update { writes: .AtCursor, existing: .Fail, absent: .Create }));
+    print(" ");
+}

@@ -1,0 +1,25 @@
+//@ run-pass
+import core.encoding as core;
+import alloc.encoding as enc;
+
+function main(): i32 {
+    let valid: [u8] = [0, 65, 216, 61, 222, 0];
+    let malformed: [u8] = [237, 160, 128, 65];
+    let input: Slice<u8> = valid;
+    let bad: Slice<u8> = malformed;
+    let storage: [u8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let write out: Slice<u8> = storage;
+    let c = enc.Utf16Decoder.be();
+    let decoded = try core.decode_into<enc.Utf16Decoder, core.DecodeError, core.Utf8Text>(write c, input, write out) else { return 1; };
+    if (decoded.produced != 5 || out[0] != 65 || out[1] != 240 || out[4] != 128) { return 2; }
+    let lossy = enc.Utf8LossyDecoder.new();
+    let fixed = try core.decode_into<enc.Utf8LossyDecoder, core.DecodeError, core.Utf8Text>(write lossy, bad, write out) else { return 3; };
+    if (fixed.produced != 10 || out[0] != 239 || out[8] != 189 || out[9] != 65 || lossy.replacements() != 3) { return 4; }
+    let url = enc.Base64UrlEncoder.new();
+    let bytes: [u8] = [251, 255];
+    let view: Slice<u8> = bytes;
+    let coded = try core.encode_into<enc.Base64UrlEncoder, core.EncodeError, core.Bytes>(write url, view, write out) else { return 5; };
+    if (coded.produced != 3 || out[0] != 45 || out[1] != 95 || out[2] != 56) { return 6; }
+    print(1);
+    return 0;
+}

@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4713
+// Phase 47 §5 (increment I): `on` chooses an Executor, which needs the
+// `SystemTopology`/`CoreGroup` placement model — increment I's other half, not landed.
+// The request is refused rather than ignored: a placement request silently dropped is
+// the functionally inert form the design's §4.2 reasoning rejects.
+function work(): void {
+    print(1);
+}
+
+function main(): void {
+    let compute: i32 = 0;
+    parallel (workers: 1, on: compute) {
+        work();
+    }
+}

@@ -1,0 +1,14 @@
+//@ compile-fail
+//@ compile-flags: --target-triple=thumbv7em-none-eabi
+//~ ERROR E4909
+// Phase 50 I1 §2.6 / Phase 49 §3.8: a `core`/`alloc` module that binds the
+// shipped runtime via `extern(native)` reaches an FFI boundary, so importing it
+// on a target outside the two v1 profiles is E4909 — the runtime-bound half of
+// the target-availability rule. Atomic unavailability on a *supported* target
+// remains Phase 47's E4714.
+import core.atomic;
+import alloc.collections;
+
+function main(): void {
+    print(0);
+}

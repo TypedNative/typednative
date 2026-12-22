@@ -1,0 +1,70 @@
+//@ run-pass
+// Phase 52 52B (P52-03/P52-09): `try_cast<T>(value)` is exact at any width, so a
+// *narrower* target is a runtime range test — `some(value)` precisely when the value
+// is representable in `T`, `none` otherwise, never a truncation (Design §19:
+// `try_cast<i16>(100_000_i64)` is `none`). The bounds tested are the target's real
+// `MIN`/`MAX` expressed in the source's own width, so a signed source for an
+// unsigned target must clear its sign too.
+function main(): void {
+    // narrowing inside the target's range
+    let big: i64 = 100;
+    match (try_cast<i8>(big)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    // narrowing outside it: `none`, not 34464
+    let too_big: i64 = 100000;
+    match (try_cast<i16>(too_big)) {
+        some(v) => { print(9); },
+        none => { print(1); },
+    }
+    // a negative value into a narrow unsigned target
+    let negative: i32 = -1;
+    match (try_cast<u8>(negative)) {
+        some(v) => { print(9); },
+        none => { print(2); },
+    }
+    // an unsigned source above a narrow signed target's `MAX`
+    let wide_u: u32 = 200;
+    match (try_cast<i8>(wide_u)) {
+        some(v) => { print(9); },
+        none => { print(3); },
+    }
+    let small_u: u32 = 100;
+    match (try_cast<i8>(small_u)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    // the target's bounds themselves are inside it, and one past is not
+    let max_ok: i64 = 127;
+    match (try_cast<i8>(max_ok)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    let max_over: i64 = 128;
+    match (try_cast<i8>(max_over)) {
+        some(v) => { print(9); },
+        none => { print(4); },
+    }
+    let min_ok: i64 = -128;
+    match (try_cast<i8>(min_ok)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    let min_over: i64 = -129;
+    match (try_cast<i8>(min_over)) {
+        some(v) => { print(9); },
+        none => { print(5); },
+    }
+    // an unsigned source and target: only the upper bound can fail
+    let at_max: u64 = 255;
+    match (try_cast<u8>(at_max)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    let over_max: u64 = 300;
+    match (try_cast<u8>(over_max)) {
+        some(v) => { print(9); },
+        none => { print(6); },
+    }
+}

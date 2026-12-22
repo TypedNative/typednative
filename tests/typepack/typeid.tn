@@ -1,0 +1,20 @@
+//@ run-pass
+// Build-local type identity via `T.typeid()`.
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Velocity {
+    dx: i32,
+    dy: i32,
+}
+
+function main(): void {
+    print(Position.typeid() == Position.typeid());
+    print(Position.typeid() == Velocity.typeid());
+    print(i32.typeid() == i32.typeid());
+    print(i32.typeid() == f64.typeid());
+    print(Position.typeid() > 0);
+}

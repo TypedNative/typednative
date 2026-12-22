@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E1301
+// Phase 13 §5.2/§7 (A13-01): `for write` over a collection whose access is
+// `read` has no mutable access to the collection and is **E1301** — the
+// specific phase-13 code wins over the generic E1001 (phase 11 §7).
+// Before: the store-back was refused with E1001.
+
+function f(read xs: Slice<i32>): void {
+    for write x of xs { x = 5; }
+}

@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 22 class monomorphization C5c (P22.2.c2, I1): a generic class instance
+// implements an interface, and each instance is used as a value of the interface
+// type. The implementation answers the same body for every instance.
+
+interface Getter {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self): i32;
+}
+
+class Box<T> {
+    v: T,
+}
+
+Box<T> implements Getter {
+    function get(read self): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    let g: Getter = Box<i32>(7);
+    print(g.get());
+    let h: Getter = Box<bool>(true);
+    print(h.get());
+}

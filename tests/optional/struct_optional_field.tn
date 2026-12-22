@@ -1,0 +1,16 @@
+//@ run-pass
+// Codegen ordering: a struct field of `Optional` type references the `tn_opt_*`
+// typedef, which must be emitted before the struct definition in the C backend.
+
+struct S {
+    o: i32?,
+    x: i32,
+}
+
+function main(): void {
+    let a = S(none, 5);
+    print(a.x);
+    let v: i32? = none;
+    let b = S(v, 6);
+    print(b.x);
+}

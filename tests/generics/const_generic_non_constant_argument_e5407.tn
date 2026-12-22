@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E5407
+// A54-06 (phase-54 §2.3.2 / §4): a const argument must be a compile-time value,
+// so a type name in the const position (`pick<i32, S>`) is **E5407**, never a
+// fabricated value.
+
+struct S {
+    x: i32,
+}
+
+function pick<T, const N: usize>(read x: T): T {
+    return x;
+}
+
+function main(): void {
+    print(pick<i32, S>(1));
+}

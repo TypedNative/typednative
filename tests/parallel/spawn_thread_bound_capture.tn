@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 47 §6.4/§7 (A47-02): the `spawn` half of the thread-property gap. A
+// `@thread_bound` value captured by a `spawn` body (here a CPU `parallel` region's
+// spawn) must be `ThreadTransferable`: E4702.
+@thread_bound
+struct Local {
+    v: i32,
+}
+
+function main(): void {
+    let l = Local(1); //~ ERROR E4702
+    parallel {
+        spawn {
+            let x = l.v;
+        };
+    }
+}

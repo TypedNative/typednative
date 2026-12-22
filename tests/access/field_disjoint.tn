@@ -1,0 +1,16 @@
+//@ run-pass
+//@ check-only: no `main` entry point - a helper-function fixture
+// Field-sensitive aliasing: reading one field does not conflict with a write
+// access to a different field of the same struct.
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+function f(user: User): void {
+    let read n = user.name;
+    let write a = user.age;
+    print(n);
+    print(a);
+}

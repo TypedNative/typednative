@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E3001
+// Phase 30 §2.20 (rev 4): `length` requires a float element (an integer vector
+// used to reach `llvm.sqrt.f32(i32)`); `length_squared` accepts an integer.
+
+function main(): void {
+    let v = vec<i32, 2>(3, 4);
+    print(length(v));
+}

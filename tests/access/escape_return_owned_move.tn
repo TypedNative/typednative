@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 54 rev 9 condition 7: returning an owned value (a move of a local into a new binding) is not an escape.
+// A copy of a `Slice` is a *view* of its source, not an owned move, so returning it is E5410 instead; this
+// fixture uses a fixed array, which owns its storage. Output: `1`.
+function f(): [u8; 2] {
+    let x: [u8; 2] = [1, 2];
+    let v = x;
+    return v;
+}
+function main(): void {
+    let w = f();
+    print(w[0]);
+}

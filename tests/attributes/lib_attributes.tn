@@ -1,0 +1,19 @@
+//@ run-pass
+// Library-defined attributes are preserved by default (no E3204); structured
+// named arguments parse.
+
+@component(storage = sparse, replicate = true)
+struct Position {
+    value: i32,
+}
+
+@networked(reliable = true, channel = 2)
+struct Net {
+    v: i32,
+}
+
+function main(): void {
+    let p = Position(7);
+    print(p.value);
+    print(size_of(Net(1)));
+}

@@ -1,0 +1,135 @@
+//@ run-pass
+// Phase 50 §6.3.1/§6.3.3: the allocating read/transfer helpers. `read_all` is
+// `read_to_end`'s text sibling — the drained bytes must be valid UTF-8, so an
+// invalid sequence is its own failure instead of a silently accepted string —
+// and `copy_to` is the buffered transfer whose provider-native fast path is
+// Phase 51's: `limit` bounds it exactly, and a `.Limited(n)` transfer stops after
+// `n` bytes and reports the count it moved.
+import alloc.io;
+import alloc.string;
+import core.io.Reader;
+import core.io.Writer;
+import core.io.ByteLimit;
+import core.io.IoError;
+
+struct Text {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Text implements Reader<IoError> {
+    // Three bytes per call, so `read_all` needs more than one refill.
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.at < self.data.len() && n < 3) {
+            buffer[n] = self.data[self.at];
+            n = n + 1;
+            self.at = self.at + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+struct Sum {
+    calls: usize,
+    moved: usize,
+}
+
+Sum implements Writer<IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, IoError> {
+        self.calls = self.calls + 1;
+        self.moved = self.moved + data.len();
+        return Ok(data.len());
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+// Two bytes that are not valid UTF-8: the text surface must refuse them.
+struct Junk {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Junk implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.at < self.data.len()) {
+            buffer[n] = self.data[self.at];
+            n = n + 1;
+            self.at = self.at + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    // Valid UTF-8: the drained bytes become an owned `String`.
+    let write text = Text([104, 105, 33], 0);
+    match (alloc.io.read_all<Text, IoError>(text, ByteLimit.Unlimited)) {
+        Ok(s) => {
+            print(s.len());
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+    // Invalid UTF-8 is its own failure, never a silently accepted string.
+    let write junk = Junk([255, 254], 0);
+    match (alloc.io.read_all<Junk, IoError>(junk, ByteLimit.Unlimited)) {
+        Ok(s) => {
+            print(8);
+        },
+        Err(e) => {
+            match (e) {
+                .LimitExceeded => {
+                    print(7);
+                },
+                .Alloc(a) => {
+                    print(6);
+                },
+                .Source(s) => {
+                    print(5);
+                },
+                .InvalidUtf8(u) => {
+                    print(4);
+                },
+            }
+        },
+    }
+    // An unbounded transfer moves the whole short source in one read/write pair.
+    let write src = Text([1, 2, 3], 0);
+    let write sink = Sum(0, 0);
+    match (alloc.io.copy_to<Text, Sum, IoError, IoError>(src, sink, ByteLimit.Unlimited)) {
+        Ok(n) => {
+            print(n);
+            print(sink.calls);
+        },
+        Err(e) => {
+            print(3);
+        },
+    }
+    // A `.Limited` transfer stops exactly at its bound and reports the count.
+    let write src2 = Text([1, 2, 3, 4, 5], 0);
+    let write sink2 = Sum(0, 0);
+    match (alloc.io.copy_to<Text, Sum, IoError, IoError>(src2, sink2, ByteLimit.Limited(2))) {
+        Ok(n) => {
+            print(n);
+            print(sink2.calls);
+        },
+        Err(e) => {
+            print(2);
+        },
+    }
+}
+

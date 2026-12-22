@@ -1,0 +1,32 @@
+//@ run-pass
+// Compile-time `TypeMeta<T>` attribute introspection (structured attributes are
+// preserved by default per Phase 32 rev 2).
+
+@component(storage = sparse, replicate = true)
+@networked(reliable = true)
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Plain {
+    v: i32,
+}
+
+struct Query<...Ts> {}
+
+function describe<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+        print(T.attr_count());
+        print(T.attr_name(0));
+        print(T.attr_arg_count(0));
+        print(T.attr_name(1));
+        print(T.attr_arg_count(1));
+    }
+}
+
+function main(): void {
+    let q = Query<Position, Plain>();
+    describe(q);
+}

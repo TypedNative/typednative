@@ -1,0 +1,20 @@
+//@ compile-fail
+// Phase 16 rev 11 (rule 1): storing a non-Copy local into a tuple element consumes
+// it, so a later use of the local is E0801.
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write t: (Handle, i32) = (Handle(1), 0);
+    let h = Handle(2);
+    t.0 = h;
+    print(h.id); //~ ERROR E0801
+}

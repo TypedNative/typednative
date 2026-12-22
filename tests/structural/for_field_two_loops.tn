@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 55 §2.1 item 7: two sequential loops in one function do not share the
+// retained per-field type layer. The path keys the loop *and* the position, so the
+// first loop's body keeps its own types when the second loop is checked and
+// lowered (a position-only key made the second loop overwrite the first, and the
+// first body then lowered against the second's types).
+struct Row { id: i32, name: string }
+
+class Base { n: i32 }
+class Derived extends Base { m: i32 }
+
+function main(): void {
+    let r = Row(1, "hi");
+    for field f of Row.Fields {
+        println(r.(f));
+    }
+    let d = Derived(3, 4);
+    for field f of Derived.Fields {
+        println(d.(f));
+    }
+}

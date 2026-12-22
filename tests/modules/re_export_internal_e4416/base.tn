@@ -1,0 +1,5 @@
+//@ run-pass
+//@ check-only: helper module of `re_export_internal_e4416`.
+internal struct Within {
+    v: i32,
+}

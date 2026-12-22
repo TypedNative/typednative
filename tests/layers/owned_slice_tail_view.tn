@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 rev 17 (54-B1): `tail` on an owned `[T]` is a `Slice<T>` view, not a
+// second owner. The view is a loan: it does not release the owner's block, and a
+// view of a view keeps the same `Slice<T>` type.
+function main(): void {
+    let xs = [1, 2, 3, 4];
+    let v: Slice<i32> = xs.tail(1);
+    println(v.len());
+    println(v[0]);
+    let t = v.tail(1);
+    println(t.len());
+    println(t[0]);
+    println(xs[0]);
+}

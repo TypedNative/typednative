@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 53 section 2.19 (I2): `extern(public) function(params) -> R` is a public
+// function pointer: a bare code pointer under the Public convention, never null,
+// distinct from internal, `extern(C)` and `extern(native)` pointers. The value of a
+// public function is the address of its boundary thunk; a call through a pointer
+// projects a `bool` to one byte and validates the result. The C host in
+// crates/driver/tests/public_abi.rs passes and receives real pointers.
+
+@abi("demo.callbacks", major = 1)
+extern(public) function add_one(read x: i32): i32 { return x + 1; }
+
+@abi("demo.callbacks", major = 1)
+extern(public) function apply(read f: extern(public) function(i32) -> i32, read x: i32): i32 {
+    return f(x);
+}
+
+@abi("demo.callbacks", major = 1)
+extern(public) function chooser(): extern(public) function(i32) -> i32 { return add_one; }
+
+function main(): void {
+    let f: extern(public) function(i32) -> i32 = chooser();
+    print(apply(f, 41));
+    print("\n");
+}

@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 42 Layer B (part 1): `const` items are evaluated at compile time and
+// fold through references to other constants.
+
+const BUFFER_SIZE: i64 = 1024;
+const DOUBLE: i64 = BUFFER_SIZE + BUFFER_SIZE;
+const FLAG: bool = !false;
+
+function main(): void {
+    print(BUFFER_SIZE);
+    print(DOUBLE);
+    print(FLAG);
+}

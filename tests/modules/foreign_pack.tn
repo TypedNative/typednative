@@ -1,0 +1,29 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 rev 15 (S20): packs declared by a module other than their receiver
+// type's. They are never implicitly active: a module that imports the type (or
+// its module) still needs `import foreign_pack.<Pack>`.
+import foreign_owner.Widget;
+
+export extension ForeignMath for Widget {
+    function bumped(read self): i32 {
+        return self.value + 1;
+    }
+}
+
+export extension ForeignIndex for Widget {
+    function len(read self): i32 {
+        return self.n;
+    }
+}
+
+export extension ForeignIter for Widget {
+    function next(write self): i32? {
+        if (self.n <= 0) {
+            return none;
+        }
+        let v = self.n;
+        self.n = v - 1;
+        return v;
+    }
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): a `move Slice<T>` parameter of a literal `[T]`
+// temporary would own a view of a block that dies at the statement's end. The
+// array-to-slice coercion is not available to `move`, so this reports the loan
+// escape rather than an ordinary type mismatch.
+function take(move s: Slice<i32>): void {
+    println(s.len());
+}
+
+function main(): void {
+    take([1, 2, 3]);
+}

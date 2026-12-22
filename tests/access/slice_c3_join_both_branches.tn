@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 3 (matrix): a copy assigned the root in one branch and the other view in the other is E1102; the join is {root, other}, so the root write conflicts.
+function f(write buffer: Slice<u8>, write other: Slice<u8>, flag: bool): void {
+    let write c = other; //~ ERROR E1102
+    if (flag) {
+        c = buffer;
+    } else {
+        c = other;
+    }
+    buffer[0] = 1;
+    c[0] = 2;
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    let __owner_y: [u8] = [3, 4]; let write y: Slice<u8> = __owner_y;
+    f(x, y, true);
+}

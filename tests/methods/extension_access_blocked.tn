@@ -1,0 +1,23 @@
+//@ compile-fail
+// Phase 48 §5.3 step 8 / §5.5: when every extension candidate demands stronger
+// receiver access than the call site provides, the call is rejected with the
+// receiver-access diagnostic **E2803** (not "unknown method" and not an
+// ambiguity).
+
+struct Counter {
+    v: i32,
+}
+
+extension Counter {
+    function poke(write self): i32 { return 1; }
+}
+
+function inspect(read c: Counter): i32 {
+    return c.poke();
+}
+
+function main(): void {
+    let c = Counter(1);
+    print(inspect(c));
+}
+//~ ERROR E2803

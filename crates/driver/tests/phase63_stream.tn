@@ -1,0 +1,114 @@
+import std.crypto;
+import alloc.array;
+import core.result;
+
+function rejected(write reader: crypto.StreamPull, read record: Slice<u8>, read aad: Slice<u8>): bool {
+    match (reader.pull(record, aad)) {
+        Ok(_) => { return false; },
+        Err(e) => { return e is .AuthenticationFailed; },
+    }
+}
+
+function incomplete(write reader: crypto.StreamPull): bool {
+    match (reader.finish()) {
+        Ok(_) => { return false; },
+        Err(e) => { return e is .AuthenticationFailed; },
+    }
+}
+
+function first_rejected(read key: crypto.StreamKey, read header: Slice<u8>,
+    read record: Slice<u8>, read aad: Slice<u8>): bool {
+    let reader = try crypto.StreamPull.new(key, header) else { return false; };
+    return rejected(write reader, record, aad);
+}
+
+function empty_stream(read key: crypto.StreamKey): i32 {
+    let header: [u8; 24] = [0; 24];
+    let writer = try crypto.StreamPush.new(key, write header[..]) else { return 40; };
+    let end = try writer.finish(header[0..0], header[0..0]) else { return 41; };
+    if (end.len() != 17) { return 42; }
+    let reader = try crypto.StreamPull.new(key, header[..]) else { return 43; };
+    let chunk = try reader.pull(end.slice(), header[0..0]) else { return 44; };
+    if (!chunk.is_final || chunk.bytes.len() != 0) { return 45; }
+    let done = try reader.finish() else { return 46; };
+    let trailing = try crypto.StreamPull.new(key, header[..]) else { return 47; };
+    let last = try trailing.pull(end.slice(), header[0..0]) else { return 48; };
+    if (!last.is_final || !rejected(write trailing, end.slice(), header[0..0])) { return 49; }
+    match (trailing.finish()) {
+        Ok(_) => { return 50; },
+        Err(_) => { },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    let key = try crypto.StreamKey.generate() else { return 1; };
+    let header: [u8; 24] = [0; 24];
+    let aad: [u8; 3] = [73,0,55];
+    let data: [u8; 3] = [97,0,99];
+    match (crypto.StreamPush.new(key, write header[0..23])) {
+        Ok(_) => { return 2; },
+        Err(e) => { if (!(e is .InvalidParameters)) { return 3; } },
+    }
+    let writer = try crypto.StreamPush.new(key, write header[..]) else { return 4; };
+    let first = try writer.push(data[..], aad[..]) else { return 5; };
+    let next = try writer.push(data[0..0], aad[..]) else { return 6; };
+    let end = try writer.finish(data[2..3], aad[..]) else { return 7; };
+    if (first.len() != 20 || next.len() != 17 || end.len() != 18) { return 8; }
+    match (writer.push(data[..], aad[..])) {
+        Ok(_) => { return 9; },
+        Err(e) => { if (!(e is .InvalidInput)) { return 10; } },
+    }
+    match (crypto.StreamPull.new(key, header[0..23])) {
+        Ok(_) => { return 11; },
+        Err(e) => { if (!(e is .InvalidParameters)) { return 12; } },
+    }
+    let reader = try crypto.StreamPull.new(key, header[..]) else { return 13; };
+    let a = try reader.pull(first.slice(), aad[..]) else { return 14; };
+    if (a.is_final || a.bytes.len() != 3 || a.bytes.slice()[0] != 97 ||
+        a.bytes.slice()[1] != 0 || a.bytes.slice()[2] != 99) { return 15; }
+    let b = try reader.pull(next.slice(), aad[..]) else { return 16; };
+    if (b.is_final || b.bytes.len() != 0) { return 17; }
+    let c = try reader.pull(end.slice(), aad[..]) else { return 18; };
+    if (!c.is_final || c.bytes.len() != 1 || c.bytes.slice()[0] != 99) { return 19; }
+    let done = try reader.finish() else { return 20; };
+
+    // A valid prefix does not establish a complete stream.
+    let early = try crypto.StreamPull.new(key, header[..]) else { return 21; };
+    let prefix = try early.pull(first.slice(), aad[..]) else { return 22; };
+    if (prefix.is_final || !incomplete(write early)) { return 23; }
+    let gap = try crypto.StreamPull.new(key, header[..]) else { return 51; };
+    let start = try gap.pull(first.slice(), aad[..]) else { return 52; };
+    if (start.is_final || !rejected(write gap, end.slice(), aad[..])) { return 53; }
+    let missing = try crypto.StreamPull.new(key, header[..]) else { return 24; };
+    if (!incomplete(write missing)) { return 25; }
+    if (!first_rejected(key, header[..], next.slice(), aad[..])) { return 26; }
+    let repeated = try crypto.StreamPull.new(key, header[..]) else { return 27; };
+    let accepted = try repeated.pull(first.slice(), aad[..]) else { return 28; };
+    if (accepted.is_final || !rejected(write repeated, first.slice(), aad[..])) { return 29; }
+    // No retry after a failed authentication, even with the correct next record.
+    match (repeated.pull(next.slice(), aad[..])) {
+        Ok(_) => { return 30; },
+        Err(e) => { if (!(e is .InvalidInput)) { return 31; } },
+    }
+    if (!first_rejected(key, header[..], first.slice()[0..19], aad[..])) { return 32; }
+    if (!first_rejected(key, header[..], first.slice()[0..16], aad[..])) { return 33; }
+    if (!first_rejected(key, header[..], first.slice(), data[..])) { return 34; }
+    let other = try crypto.StreamKey.generate() else { return 35; };
+    if (!first_rejected(other, header[..], first.slice(), aad[..])) { return 36; }
+    header[0] = header[0] ^ 1;
+    if (!first_rejected(key, header[..], first.slice(), aad[..])) { return 37; }
+    header[0] = header[0] ^ 1;
+    let write changed = first.slice_mut();
+    changed[1] = changed[1] ^ 1;
+    if (!first_rejected(key, header[..], changed, aad[..])) { return 38; }
+    let single = try crypto.StreamPush.new(key, write header[..]) else { return 55; };
+    let final_record = try single.finish(data[..], aad[..]) else { return 56; };
+    let write tag = final_record.slice_mut();
+    tag[19] = tag[19] ^ 1;
+    if (!first_rejected(key, header[..], tag, aad[..])) { return 57; }
+    let result = empty_stream(key);
+    if (result != 0) { return result; }
+    print("ok");
+    return 0;
+}

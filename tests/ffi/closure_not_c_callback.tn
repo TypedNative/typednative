@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 49 §2.6/§3.4: an internal closure `function(i32) -> void` is a 16-byte
+// `{fn, env}` value, not an 8-byte `extern(C)` function pointer. Passing one
+// where a callback is required is rejected at the boundary (the normal type
+// mismatch E0301; the boundary validator rejects it directly as E4905 when it
+// appears in a signature).
+
+extern(C) function register_cb(read cb: extern(C) function(i32) -> void): void {}
+
+function main(): void {
+    let c = (read x: i32) => { };
+    register_cb(c);
+}

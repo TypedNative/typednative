@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (c): a view of a block-local owner stored into a field of a local struct (`o.i.s = x[..]`) outlives
+// its owner: E5410. The nested field store writes through a write view of `o.i`, as `let write v = o.i` does.
+//~ ERROR E5410
+struct In {
+    s: Slice<u8>,
+}
+struct Out {
+    i: In,
+}
+function main(): void {
+    let write o = Out(In([0, 0]));
+    {
+        let write x: Slice<u8> = [1, 2];
+        o.i.s = x[0..2];
+    }
+    print(o.i.s[0]);
+}

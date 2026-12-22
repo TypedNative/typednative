@@ -1,0 +1,12 @@
+//@ run-pass
+//@ compile-flags: --target-feature=+avx2
+// Phase 34 §5.4 P34.5.10 (A34-09): `native` is resolved per target, and the
+// requested `--target-feature` entries participate. `+avx2` widens
+// `simd<i32, native>` from 4 to 8 lanes (16 -> 32 bytes); before the fix the
+// feature list was ignored, so an 8-lane `native` was not even accepted.
+
+function main(): void {
+    let a: simd<i32, native> = simd(1, 2, 3, 4, 5, 6, 7, 8);
+    print(size_of<simd<i32, native>>());
+    print(a[7]);
+}

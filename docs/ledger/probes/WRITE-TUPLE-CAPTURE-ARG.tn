@@ -1,0 +1,6 @@
+function increment(write value: i32): void { value += 1; }
+function main(): void {
+    let pair = (1, 2);
+    let change = () => { increment(write pair.1); };
+    change(); println(pair.1);
+}

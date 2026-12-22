@@ -1,0 +1,88 @@
+import alloc.array;
+import alloc.string as strs;
+import core.cmp;
+import core.mem;
+import core.ops;
+
+struct Item { key: i32, text: strs.String }
+
+Item implements ops.Drop {
+    function drop(read self): void {
+        if (!self.text.as_slice().equals(strs.string_view("ok"))) { print("corrupt"); }
+        print("D");
+    }
+}
+
+function item(key: i32): Item {
+    let text: strs.String = "ok";
+    return Item(key, text);
+}
+
+function large_stable(): bool {
+    let values = array.Array<i32>.new();
+    for i of 0..1025 { values.push(wrapping_cast<i32>(i)); }
+    values.stable_sort_by((read x: i32, read y: i32) => (x % 13).compare(y % 13));
+    for i of 1..values.len() {
+        let a = values.slice()[i - 1];
+        let b = values.slice()[i];
+        if (a % 13 > b % 13 || (a % 13 == b % 13 && a >= b)) { return false; }
+    }
+    values.stable_sort();
+    for i of 0..values.len() { if (values.slice()[i] != wrapping_cast<i32>(i)) { return false; } }
+    let owners = array.Array<strs.String>.new();
+    for i of 0..300 {
+        if (i % 2 == 0) { owners.push(strs.string_view("aa").to_string()); }
+        else { owners.push(strs.string_view("b").to_string()); }
+    }
+    owners.stable_sort_by((read x: strs.String, read y: strs.String) => x.len().compare(y.len()));
+    return owners.slice()[149].len() == 1 && owners.slice()[150].len() == 2;
+}
+
+function exercise(): i32 {
+    if (!large_stable()) { return 16; }
+    let stable = array.Array<i32>.new();
+    stable.push(22); stable.push(11); stable.push(21); stable.push(12);
+    stable.stable_sort_by((read a: i32, read b: i32) => (a / 10).compare(b / 10));
+    if (stable.slice()[0] != 11 || stable.slice()[1] != 12 ||
+        stable.slice()[2] != 22 || stable.slice()[3] != 21) { return 15; }
+    let descending = (read a: Item, read b: Item) => b.key.compare(a.key);
+    let write a = array.Array<Item>.with_capacity(4);
+    let key = item(3);
+    a.sort_by(descending);
+    match (a.binary_search_by(key, descending)) {
+        Err(0) => {},
+        _ => { return 1; },
+    }
+    a.push(item(3));
+    a.push(item(1));
+    a.push(item(5));
+    a.push(item(3));
+    let start = mem.alloc_count();
+    a.sort_by(descending);
+    if (a.slice()[0].key != 5 || a.slice()[1].key != 3 ||
+        a.slice()[2].key != 3 || a.slice()[3].key != 1) { return 2; }
+    match (a.binary_search_by(key, descending)) {
+        Ok(1) => {},
+        _ => { return 3; },
+    }
+    if (mem.alloc_count() != start) { return 4; }
+    let missing = item(2);
+    match (a.binary_search_by(missing, descending)) {
+        Err(3) => {},
+        _ => { return 5; },
+    }
+    a.sort_by((read x: Item, read y: Item) => x.key.compare(y.key));
+    if (a.slice()[0].key != 1 || a.slice()[3].key != 5) { return 6; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let result = exercise();
+    print("|");
+    print(mem.alloc_count() - a);
+    print("/");
+    print(mem.free_count() - f);
+    return result;
+}

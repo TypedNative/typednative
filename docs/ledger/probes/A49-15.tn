@@ -1,0 +1,12 @@
+// G-3 / A49-15: a foreign global read is a C-to-TypedNative materialization.
+// A non-total `@repr(u8)` enum cannot be materialized inbound (P49.3.6.1), but
+// the global's value type is not checked.
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+extern(C) let foreign: Color;
+
+function main(): void {
+    let local = foreign;
+    print("compiled");
+}

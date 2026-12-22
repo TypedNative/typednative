@@ -1,0 +1,29 @@
+//@ run-pass
+// Phase 03 §5.4n: `T? ?? T? -> T?`. The `some` path wraps its payload once;
+// the `none` path keeps the right operand, including when that operand is
+// itself `none`.
+function main(): void {
+    let a: i32? = 5;
+    let b: i32? = 9;
+    let r1: i32? = a ?? b;
+    if (let x = r1) {
+        print(x);
+    } else {
+        print("n");
+    }
+    print("|");
+    let r2: i32? = none ?? b;
+    if (let x = r2) {
+        print(x);
+    } else {
+        print("n");
+    }
+    print("|");
+    let r3: i32? = none ?? none;
+    if (let x = r3) {
+        print(x);
+    } else {
+        print("n");
+    }
+    print("|");
+}

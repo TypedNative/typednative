@@ -1,0 +1,10 @@
+function clamp(n: i32): i32 {
+    if (n > 10) {
+        n = 10;
+    }
+    return n;
+}
+
+function main(): void {
+    print(clamp(12));
+}

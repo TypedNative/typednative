@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 54 §2.9 item 3: a fixed array as an ABI-correct parameter and return
+// value — passed by whole aggregate on both backends.
+
+function sum3(a: [i32; 3]): i32 { return a[0] + a[1] + a[2]; }
+
+function make3(): [i32; 3] { return [7, 8, 9]; }
+
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    let b: [i32; 3] = make3();
+    print(sum3(a) + b[2]);
+}

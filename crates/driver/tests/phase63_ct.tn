@@ -1,0 +1,26 @@
+// Source-level allowlist. Verify target code separately for timing-sensitive use.
+@constant_time
+function select_bits(mask: u32, a: u32, b: u32): u32 {
+    let chosen = mask & a;
+    let other = ~mask & b;
+    return chosen | other;
+}
+
+@constant_time
+function flip(value: bool): bool {
+    return !value;
+}
+
+@constant_time
+function mix(x: u32, y: u32): u32 {
+    return (x ^ y) & 255;
+}
+
+// This unannotated caller is free to branch and call other functions.
+function main(): i32 {
+    if (select_bits(240, 170, 85) != 165) { return 1; }
+    if (flip(true) || !flip(false)) { return 2; }
+    if (mix(256, 42) != 42) { return 3; }
+    print("ok");
+    return 0;
+}

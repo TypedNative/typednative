@@ -1,0 +1,41 @@
+import std.locale as locale;
+import alloc.string as text;
+import alloc.array as arrays;
+
+function eq(read value: text.String, expected: string): bool {
+    return value.as_slice().equals(text.string_view(expected));
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let es = locale.format(.EsES).list_format();
+    let items: [string] = ["chá", "café", "água"];
+    if (!eq(br.list(items), "chá, café e água")) { return 1; }
+    if (!eq(us.list(items), "chá, café, and água")) { return 2; }
+    if (!eq(locale.format(.EnGB).list(items), "chá, café and água")) { return 3; }
+    if (!eq(br.list_format().kind(.Disjunction).format(items), "chá, café ou água")) { return 4; }
+    if (!eq(us.list_format().kind(.Unit).style(.Narrow).format(items), "chá café água")) { return 5; }
+    if (!eq(es.format(["padre", "hijo"]), "padre e hijo")) { return 6; }
+    if (!eq(es.format(["agua", "hielo"]), "agua y hielo")) { return 7; }
+    if (!eq(es.kind(.Disjunction).format(["siete", "ocho"]), "siete u ocho")) { return 8; }
+    let values = arrays.Array<string>.new();
+    if (!eq(br.list_format().format_array(values), "")) { return 9; }
+    values.push("A");
+    if (!eq(br.list_format().format_array(values), "A")) { return 10; }
+    values.push("B");
+    if (!eq(us.list_format().format_array(values), "A and B")) { return 11; }
+    values.push("C");
+    values.push("D");
+    if (!eq(us.list_format().format_array(values), "A, B, C, and D")) { return 12; }
+    if (!eq(br.list(["", "B"]), " e B")) { return 13; }
+    let numbers = arrays.Array<text.String>.new();
+    numbers.push(br.integer(1000));
+    numbers.push(br.integer(2000));
+    if (!eq(br.list_format().format_strings(numbers), "1.000 e 2.000")) { return 14; }
+    if (!eq(br.list([]), "")) { return 15; }
+    if (!eq(es.kind(.Unit).format(["A", "islas"]), "A e islas")) { return 16; }
+    if (!eq(es.format(["arte", "Iago"]), "arte e Iago")) { return 17; }
+    if (!eq(es.kind(.Disjunction).format(["10", "11"]), "10 u 11")) { return 18; }
+    return 0;
+}

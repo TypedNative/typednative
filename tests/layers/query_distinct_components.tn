@@ -1,0 +1,30 @@
+//@ run-pass
+// BLK-3 slice 3: the same `open` accepts a pack whose components are all different.
+struct Pos {
+    x: i32,
+}
+
+struct Vel {
+    x: i32,
+}
+
+struct Query<...Cs> {
+    index: usize,
+}
+
+function open<...Cs>(): Query<Cs> {
+    for type A of Cs.Elements {
+        for type B of Cs.Elements {
+            when (A == B && A.index < B.index) {
+                compile_error("a component is named twice in a Query");
+            } else {
+            }
+        }
+    }
+    return Query<Cs>(0);
+}
+
+function main(): void {
+    let q = open<Pos, Vel>();
+    print(q.index);
+}

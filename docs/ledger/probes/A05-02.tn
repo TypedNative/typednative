@@ -1,0 +1,7 @@
+// A value-returning function with a body that falls off the end was accepted.
+function f(): i32 {
+}
+function main(): i32 {
+    print(f());
+    return 0;
+}

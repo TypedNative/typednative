@@ -1,0 +1,18 @@
+//@ run-pass
+// Phase 46 rev 10 / E4609 no-trigger evidence: a bare identifier in a
+// conditional pattern is the canonical extraction binding, never a
+// constant/value comparison — even when a same-named `const` is in scope.
+// The `Origin` trap is closed because bare identifiers never *mean* a
+// constant; there is no constant/value pattern surface for E4609 to reject.
+
+const LIMIT: i32 = 10;
+
+function probe(read x: i32): void {
+    if (let LIMIT = x) {
+        print(LIMIT);
+    }
+}
+
+function main(): void {
+    probe(7);
+}

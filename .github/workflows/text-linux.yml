@@ -1,0 +1,65 @@
+name: Linux text conformance
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/text-linux.yml"
+      - "crates/resolve/src/std_text*.tn"
+      - "crates/resolve/src/std_locale*.tn"
+      - "crates/resolve/src/std_date.tn"
+      - "crates/resolve/src/stdlib.rs"
+      - "crates/runtime-c/src/unicode*"
+      - "crates/runtime-c/src/text_similarity.c"
+      - "crates/runtime-c/src/locale*"
+      - "crates/runtime-c/src/tz*"
+      - "crates/driver/tests/locale_*.tn"
+      - "crates/driver/tests/text_*.tn"
+      - "tests/text/**"
+      - "tests/layers/alloc_encoding_*"
+      - "tests/layers/core_encoding_*"
+      - "tests/layers/encoding_*"
+      - "crates/driver/tests/duration_units.tn"
+      - "crates/resolve/src/alloc_encoding_codecs.tn"
+      - "crates/resolve/src/core_encoding_bom.tn"
+      - "crates/resolve/src/std_regex.tn"
+      - "crates/runtime-c/src/regex*"
+      - "tests/date/**"
+      - "third_party/ucd/**"
+      - "third_party/tzdb/**"
+      - "scripts/gen_ucd.py"
+      - "scripts/gen_unicode_text.py"
+      - "scripts/gen_tzdata.py"
+      - "scripts/gen_locale.cjs"
+      - "scripts/test_unicode_text.py"
+      - "scripts/test_locale.cjs"
+      - "scripts/linux_matrix.py"
+      - "scripts/test_text_linux.py"
+      - "scripts/text_linux/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: text-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "26.14.0"
+      - name: Build the compiler and check the native Unicode interface
+        run: |
+          cargo build --locked -p driver --bin tn
+          python3 scripts/test_unicode_text.py
+      - name: Build once and run with both ICU profiles
+        run: |
+          python3 scripts/test_text_linux.py --out "$RUNNER_TEMP/text-linux"
+          sh scripts/text_linux/docker.sh "$RUNNER_TEMP/text-linux"

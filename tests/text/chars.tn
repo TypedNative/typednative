@@ -1,0 +1,42 @@
+//@ run-pass
+// Phase 59 section 2.2: iteration by Unicode scalar over `string` and `StringSlice`, byte offsets.
+import std.text as text;
+import alloc.string as strs;
+import alloc.array;
+
+function walk(read s: string): void {
+    let write it = text.chars(s);
+    let write n = 0;
+    for c of it {
+        print(`${text.scalar(c)} `);
+        n = n + 1;
+    }
+    println(`| ${n} ${text.scalar_count(s)}`);
+}
+
+function main(): void {
+    walk("");
+    walk("abc");
+    walk("a€😀b");
+    for at of text.char_indices("a€😀b") {
+        print(`${at.offset}:${text.scalar(at.value)} `);
+    }
+    println("");
+    let bytes = array.Array<u8>.new();
+    bytes.push(104);
+    bytes.push(0xC3);
+    bytes.push(0xA9);
+    bytes.push(33);
+    match (strs.StringSlice.from_utf8(bytes.slice())) {
+        Ok(view) => {
+            for c of text.chars(view) {
+                print(`${text.scalar(c)} `);
+            }
+            for at of text.char_indices(view) {
+                print(`${at.offset} `);
+            }
+            println(text.scalar_count(view));
+        },
+        Err(_) => { println("invalid"); },
+    }
+}

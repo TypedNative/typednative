@@ -1,0 +1,13 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.signum(13.5) == 1.0 && math.signum(-7.0) == -1.0);
+    println(math.signum(0.0) == 1.0 && math.signum(-0.0) == -1.0);
+    let inf = math.F64_MAX * 2.0;
+    println(math.signum(inf) == 1.0 && math.signum(-inf) == -1.0);
+    println(math.is_nan(math.signum(inf - inf)));
+    let x: f32 = -0.0;
+    let sign: f32 = math.signum(x);
+    println(sign == -1.0 && math.signum(math.F32_MIN_POSITIVE) == 1.0);
+}

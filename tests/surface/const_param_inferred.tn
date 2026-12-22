@@ -1,0 +1,15 @@
+//@ run-pass
+// Surface review A2: a const parameter named by an array length in a parameter type is inferred
+// from the argument, as a type parameter is.
+function total<const N: usize>(read a: [i32; N]): i32 {
+    let t = 0;
+    for v of a { t = t + v; }
+    return t;
+}
+function first<T, const N: usize>(read a: [T; N]): T { return a[0]; }
+
+function main(): void {
+    let a: [i32; 3] = [1, 2, 3];
+    let b: [i32; 2] = [9, 8];
+    print(total(a)); print(" "); print(total<3>(a)); print(" "); print(first(b)); print(" "); print(total(b));
+}

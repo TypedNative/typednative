@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E4806
+// The type is named through a fully-qualified path, but the named exported
+// extension `CounterExt` is never imported here, so `bumped` is not active
+// (Phase 48 §5.6): importing the containing module does not activate its
+// extensions.
+function main(): void {
+    let c: extend_owner.Counter = extend_owner.Counter(1);
+    print(c.bumped());
+}

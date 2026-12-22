@@ -1,0 +1,46 @@
+//@ run-pass
+// Phase 47 rev 62: `Channel.close`. Queued elements survive a close and drain in order, the
+// blocking `receive_or_closed` reports the end with `none` once the channel is closed and
+// drained, and `is_closed` reads the flag. Closing twice is harmless.
+import std.sync;
+
+function main(): void {
+    let ch = std.sync.Channel<i32>.bounded(3);
+    print(ch.is_closed());
+    ch.send(10);
+    ch.send(20);
+    ch.close();
+    ch.close();
+    print(ch.is_closed());
+    match (ch.receive_or_closed()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    match (ch.receive_or_closed()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+    match (ch.receive_or_closed()) {
+        some(v) => { print(9); },
+        none => { print(7); },
+    }
+    match (ch.try_receive()) {
+        some(v) => { print(9); },
+        none => { print(8); },
+    }
+
+    // The plain blocking `receive` takes a queued element, closed or not.
+    let other = std.sync.Channel<i64>.bounded(2);
+    other.send(5);
+    print(other.receive());
+
+    // The closed flag lives inside the four-word control block: closing must not touch the
+    // first slot (a flag one word past the block would overwrite it).
+    let guard = std.sync.Channel<i64>.bounded(2);
+    guard.send(77);
+    guard.close();
+    match (guard.receive_or_closed()) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+}

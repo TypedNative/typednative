@@ -1,0 +1,15 @@
+//@ run-pass
+// Type packs: a generic function called with no pack argument binds the empty
+// pack (Phase 35 §5.2). `count()` iterates zero elements, so the output is `0`.
+
+function count<...Ts>(): i32 {
+    let n = 0;
+    for type T of Ts {
+        n = n + 1;
+    }
+    return n;
+}
+
+function main(): void {
+    print(count());
+}

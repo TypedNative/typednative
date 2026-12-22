@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 50 I4: an **associated function** of a generic extension
+// (`extension<T> Wrap<T>`, no receiver) binds the extension's block generic from
+// the receiver *type* written at the call site, so `Wrap<i32>.make(7)`
+// monomorphizes for `i32`. This is the spelling the §5.1/§5.2 library surface
+// uses for its constructors (`Layout.new`, `UniquePtr<T>.try_with_allocator`).
+
+struct Wrap<T> {
+    v: T,
+}
+
+extension<T> Wrap<T> {
+    function make(move value: T): Wrap<T> {
+        return Wrap<T>(value);
+    }
+}
+
+function main(): void {
+    let a = Wrap<i32>.make(7);
+    print(a.v);
+    let b = Wrap<u64>.make(9);
+    print(b.v);
+}

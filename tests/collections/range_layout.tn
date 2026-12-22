@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 50 §3.3 / A22-02: a range is a plain aggregate — `{ start, end }` for
+// `Range`, `{ start }` for `RangeFrom`, `{ end }` for `RangeTo`, and a
+// zero-sized `RangeFull`. `size_align` used to return `(8, 8)` for every range
+// (so `RangeFull` was 8 bytes and `Range<i32>` was 8-aligned).
+
+function main(): void {
+    print(size_of<Range<i32>>());
+    print(" ");
+    print(align_of<Range<i32>>());
+    print(" ");
+    print(size_of<RangeFrom<i32>>());
+    print(" ");
+    print(size_of<RangeTo<i32>>());
+    print(" ");
+    print(size_of<RangeFull>());
+}

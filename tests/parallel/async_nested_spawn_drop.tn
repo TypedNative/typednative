@@ -1,0 +1,9 @@
+//@ run-pass
+import core.ops;
+import core.task.yield_now;
+let done = 0;
+struct Mark { id: i32 }
+Mark implements ops.Drop { trusted function drop(read self): void { println(self.id); } }
+async function value(): Mark { await yield_now(); return Mark(13); }
+function launch<T>(move x: T): void { concurrent { spawn { concurrent { spawn { let y = await x; done += 1; }; } }; } }
+function main(): void { launch(Mark(12)); launch(value()); println(done); }

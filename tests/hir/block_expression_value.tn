@@ -1,0 +1,20 @@
+//@ run-pass
+// D3: a block expression yields its trailing expression. A standalone block used to yield the
+// zero value, and a closure whose block body ended in a value fell off its end (stack overflow
+// at run time). `return` inside a closure block and a block with no value are unchanged.
+function id(x: i32): i32 { return x; }
+
+function main(): void {
+    let y = { 5 };
+    let z: i32 = { let a = 2; let b = 3; a * b };
+    print(y); print(" "); print(z); print(" "); print(id({ 7 })); print(" ");
+    let sq: function(i32) -> i32 = (v: i32) => { let t = v * v; t };
+    print(sq(6)); print(" ");
+    let inc: function(i32) -> i32 = (v: i32) => { return v + 1; };
+    print(inc(4)); print(" ");
+    let show: function(i32) -> void = (v: i32) => { print(v); };
+    show(8); print(" ");
+    let s = { "text" };
+    print(s);
+    print("\n");
+}

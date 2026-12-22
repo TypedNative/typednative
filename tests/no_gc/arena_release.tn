@@ -1,0 +1,38 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 20 §13 item 5: a constructor taking an allocator is accepted for any
+// allocator the program supplies. An `Array` that binds a user allocator
+// releases its buffer through that allocator at its drop point, so the arena's
+// allocation and free counts match.
+import alloc.array;
+import alloc.allocator;
+
+struct CountingArena {
+    sys: allocator.SystemAllocator,
+    allocs: usize,
+    frees: usize,
+}
+
+CountingArena implements allocator.ThreadSafeAllocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        self.allocs = self.allocs + 1;
+        return self.sys.allocate(layout);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        self.frees = self.frees + 1;
+        self.sys.deallocate(ptr, layout);
+    }
+}
+
+function main(): void {
+    let write a = CountingArena(allocator.SystemAllocator(), 0, 0);
+    {
+        let xs = array.Array<u32>.with_allocator(write a);
+        xs.push(1);
+        xs.push(2);
+        println(xs.len());
+    }
+    println(a.allocs == a.frees);
+    println(a.allocs);
+}

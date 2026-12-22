@@ -1,0 +1,85 @@
+//@ run-pass
+// A51-05 (phase-51 §2.8, 51C-R6): the non-generic contracts dispatch dynamically
+// through interface values. `io_dispatch_boundary.tn` covers `Reader`; this
+// fixture covers the other four (`Writer`, `ReadAt`, `WriteAt`, `Flush`), each
+// value formed from a concrete implementer and called through the contract, so a
+// missing itable slot or a mis-dispatched method shows up as a wrong number.
+import core.io.Writer;
+import core.io.ReadAt;
+import core.io.WriteAt;
+import core.io.Flush;
+import core.io.IoError;
+
+struct Sink {
+    calls: usize,
+}
+
+Sink implements Writer<IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, IoError> {
+        self.calls = self.calls + 1;
+        return Ok(data.len());
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+Sink implements ReadAt<IoError> {
+    function read_at(read self, offset: u64, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len()) {
+            buffer[n] = 1;
+            n = n + 1;
+        }
+        return Ok(buffer.len());
+    }
+
+    function read_at_vectored(read self, offset: u64, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+Sink implements WriteAt<IoError> {
+    function write_at(read self, offset: u64, read data: Slice<u8>): Result<usize, IoError> {
+        return Ok(data.len());
+    }
+
+    function write_at_vectored(read self, offset: u64, read buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+Sink implements Flush<IoError> {
+    function flush(write self): Result<void, IoError> {
+        return Ok(());
+    }
+}
+
+function main(): void {
+    let write w: Writer<IoError> = Sink(0);
+    let data = [10, 20, 30];
+    match (w.write_bytes(data)) {
+        Ok(n) => { print(n); },
+        Err(_) => { print(98); },
+    }
+
+    let ra: ReadAt<IoError> = Sink(0);
+    let write buf = [0, 0];
+    match (ra.read_at(4, buf)) {
+        Ok(n) => { print(n); print(buf[0]); },
+        Err(_) => { print(97); },
+    }
+
+    let wa: WriteAt<IoError> = Sink(0);
+    match (wa.write_at(0, data)) {
+        Ok(n) => { print(n); },
+        Err(_) => { print(96); },
+    }
+
+    let write f: Flush<IoError> = Sink(0);
+    match (f.flush()) {
+        Ok(x) => { print(1); },
+        Err(_) => { print(95); },
+    }
+}

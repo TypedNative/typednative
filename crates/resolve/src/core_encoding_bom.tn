@@ -1,0 +1,58 @@
+
+export enum UnicodeEncoding { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be }
+
+export struct Bom {
+    encoding: UnicodeEncoding,
+    length: usize,
+}
+
+export enum BomSniff { Found(Bom), NotFound, NeedMore }
+
+function unresolved_bom(final: bool): BomSniff {
+    if (final) { return BomSniff.NotFound; }
+    return BomSniff.NeedMore;
+}
+
+internal function sniff_bom_prefix(read bytes: [u8; 4], n: usize, final: bool): BomSniff {
+    if (n == 0) { return unresolved_bom(final); }
+    match (bytes[0]) {
+        0 => {
+            if (n < 2) { return unresolved_bom(final); }
+            if (bytes[1] != 0) { return BomSniff.NotFound; }
+            if (n < 3) { return unresolved_bom(final); }
+            if (bytes[2] != 254) { return BomSniff.NotFound; }
+            if (n < 4) { return unresolved_bom(final); }
+            if (bytes[3] == 255) { return BomSniff.Found(Bom(UnicodeEncoding.Utf32Be, 4)); }
+        },
+        239 => {
+            if (n < 2) { return unresolved_bom(final); }
+            if (bytes[1] != 187) { return BomSniff.NotFound; }
+            if (n < 3) { return unresolved_bom(final); }
+            if (bytes[2] == 191) { return BomSniff.Found(Bom(UnicodeEncoding.Utf8, 3)); }
+        },
+        254 => {
+            if (n < 2) { return unresolved_bom(final); }
+            if (bytes[1] == 255) { return BomSniff.Found(Bom(UnicodeEncoding.Utf16Be, 2)); }
+        },
+        255 => {
+            if (n < 2) { return unresolved_bom(final); }
+            if (bytes[1] != 254) { return BomSniff.NotFound; }
+            if (n == 2 || (n == 3 && bytes[2] == 0)) {
+                if (!final) { return BomSniff.NeedMore; }
+            }
+            if (n >= 4 && bytes[2] == 0 && bytes[3] == 0) {
+                return BomSniff.Found(Bom(UnicodeEncoding.Utf32Le, 4));
+            }
+            return BomSniff.Found(Bom(UnicodeEncoding.Utf16Le, 2));
+        },
+        _ => {},
+    }
+    return BomSniff.NotFound;
+}
+
+export function sniff_bom(read bytes: Slice<u8>, final: bool): BomSniff {
+    let prefix: [u8; 4] = [0; 4];
+    let count = min(4, bytes.len());
+    for i of 0..count { prefix[i] = bytes[i]; }
+    return sniff_bom_prefix(prefix, count, final);
+}

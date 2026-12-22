@@ -1,0 +1,13 @@
+import core.ops;
+struct Mark { id: i32 }
+Mark implements core.ops.Drop {
+    function drop(read self): void { println(self.id); }
+}
+function make(): Mark? {
+    let value = Mark(7);
+    return value;
+}
+function main(): void {
+    let value = try make() else { return; };
+    println("body");
+}

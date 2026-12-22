@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4911
+// Phase 49 §3.4 "FnPtr sig in = cond": a bodyful `extern(C)` parameter is an
+// inbound function-pointer value; its signature inherits that direction, so a
+// callback naming a non-total `@repr(u8)` enum is rejected.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+extern(C) function register_cb(read cb: extern(C) function(Color) -> void): void {}
+
+function main(): void {}

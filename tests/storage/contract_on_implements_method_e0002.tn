@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E0002
+// A45-08 (phase 45 rev 18): a contract on a method of an `implements` block is deferred and is a syntax error.
+let db: i32 = 0;
+interface I2 { function f(read self): void; }
+struct S { v: i32 }
+S implements I2 { function f(read self): void requires db is live { } }
+function main(): void { }

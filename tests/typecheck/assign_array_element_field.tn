@@ -1,0 +1,20 @@
+//@ run-pass
+// RC-23 / A06-01: an indexed element store through a **field** base
+// (`b.a[i] = v`) has no indexed MIR *place*, so the lowering loads the array
+// field into a temporary, applies the bounds-checked `IndexSet` to the
+// temporary, and writes it back into the field (the read-modify-write shape a
+// field of program storage uses). Before this it was refused with E9002. Both
+// backends write the element; a runtime index is bounds-checked against `N`.
+
+struct Bag { a: [i32; 3] }
+
+function main(): void {
+    let b = Bag([1, 2, 3]);
+    b.a[0] = 9;
+    print(b.a[0]); print(b.a[1]); print(b.a[2]);
+
+    // A runtime index writes every element.
+    let c = Bag([0, 0, 0]);
+    for i in 0..3 { c.a[i] = i + 10; }
+    for i in 0..3 { print(c.a[i]); }
+}

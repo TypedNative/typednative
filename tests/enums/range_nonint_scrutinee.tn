@@ -1,0 +1,15 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 46 rev 19: a range pattern needs an integer scrutinee; a `bool` value
+// cannot unify with the range bounds.
+
+function probe(read b: bool): void {
+    match (b) {
+        1..3 => { print(1); },
+        _ => { print(0); },
+    }
+}
+
+function main(): void {
+    probe(true);
+}

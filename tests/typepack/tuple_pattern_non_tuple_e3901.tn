@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3901
+// A tuple pattern against a value that is not a tuple is E3901 (A39-07).
+function main(): void {
+    let x = 5;
+    let (a, b) = x;
+    print(a);
+}

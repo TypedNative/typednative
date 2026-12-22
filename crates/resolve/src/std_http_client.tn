@@ -1,0 +1,269 @@
+export enum JsonBodyError<E> {
+    Http(HttpError<E>),
+    Parse(json_codec.JsonError),
+}
+
+@trusted_access
+export struct Client {
+    authority: net.NetAuthority,
+    default_timeout: time.Duration,
+
+    function builder(read authority: net.NetAuthority): ClientBuilder {
+        return ClientBuilder(Client.new(authority), time.Duration(30000000000), 8, 16384, arrays.Array<Header>.new(), RequestOptions(10, 0, time.Duration(100000000), true), CookieJar(0), Proxy.http(""), 16);
+    }
+
+    function new(read authority: net.NetAuthority): Result<Client, net.NetError> {
+        let policy = try authority.clone() else (let err) { return Err(err); };
+        return Ok(Client(move policy, time.Duration(30000000000)));
+    }
+
+    function set_timeout(write self, span: time.Duration): void { self.default_timeout = span; }
+
+    function get(read self, url: string): RequestBuilder { return self.request_view("GET", strings.string_view(url)); }
+    function post(read self, url: string): RequestBuilder { return self.request_view("POST", strings.string_view(url)); }
+    function put(read self, url: string): RequestBuilder { return self.request_view("PUT", strings.string_view(url)); }
+    function patch(read self, url: string): RequestBuilder { return self.request_view("PATCH", strings.string_view(url)); }
+    function delete(read self, url: string): RequestBuilder { return self.request_view("DELETE", strings.string_view(url)); }
+
+    function request_view(read self, method: string, read url: strings.StringSlice): RequestBuilder {
+        return RequestBuilder(self.authority.clone(), method, url.to_string(), arrays.Array<Header>.new(),
+            arrays.Array<u8>.new(), false, false, false, self.default_timeout, 16384, false, RequestOptions(0, 0, time.Duration(0), false), CookieJar(0), Proxy.http(""), arrays.Array<u8>.new(), empty_upload());
+    }
+
+    function pool(read self, read url: Url, read options: PoolOptions): Result<ClientPool<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+        return new_client_pool(self.authority, url, options);
+    }
+
+    function pool_async(read self, read url: Url, read options: PoolOptions): Result<ClientPool<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+        return new_client_pool_async(self.authority, url, options);
+    }
+}
+
+@trusted_access
+export struct RequestBuilder {
+    policy: Result<net.NetAuthority, net.NetError>,
+    method: string,
+    target: strings.String,
+    fields: arrays.Array<Header>,
+    payload: arrays.Array<u8>,
+    has_body: bool,
+    json_body: bool,
+    invalid_json: bool,
+    span: time.Duration,
+    max_headers: usize,
+    custom_limit: bool,
+    options: RequestOptions,
+    jar: CookieJar,
+    proxy: Proxy,
+    condition: arrays.Array<u8>,
+    upload: Multipart,
+
+    function header(move self, name: string, value: string): RequestBuilder {
+        self.fields.push(Header(name, value));
+        return move self;
+    }
+
+    function timeout(move self, span: time.Duration): RequestBuilder {
+        self.span = span;
+        return move self;
+    }
+
+    function header_limit(move self, limit: usize): RequestBuilder {
+        self.max_headers = limit;
+        self.custom_limit = true;
+        return move self;
+    }
+
+    trusted function body(move self, read bytes: Slice<u8>): RequestBuilder {
+        set_body(write self, bytes);
+        return move self;
+    }
+
+    function text(move self, value: string): RequestBuilder {
+        return self.body(strings.string_view(value).as_bytes());
+    }
+
+    function json(move self, read value: json_codec.JsonValue): RequestBuilder {
+        set_json(write self, value);
+        return move self;
+    }
+
+    function send(move self, read token: cancel.CancelToken): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+        let deadline = time.Deadline.after(self.span);
+        let request_head = try prepare_request(write self, token, deadline) else (let err) { return Err(err); };
+        match (self.policy) {
+            Err(err) => { return Err(HttpError.Transport(err)); },
+            Ok(authority) => {
+                let response = try request_url_with_method(authority, request_head.url, request_head.method,
+                    self.fields, request_head.length, self.max_headers, token, deadline) else (let err) { return Err(err); };
+                if (self.has_body) {
+                    let sent = try response.write_body(self.payload.slice()) else (let err) { return Err(err); };
+                    let finished = try response.finish_upload() else (let err) { return Err(err); };
+                }
+                return Ok(move response);
+            },
+        }
+    }
+
+    async function send_async(move self, read token: cancel.CancelToken): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+        let deadline = time.Deadline.after(self.span);
+        let request_head = try prepare_request(write self, token, deadline) else (let err) { return Err(err); };
+        match (self.policy) {
+            Err(err) => { return Err(HttpError.Transport(err)); },
+            Ok(authority) => {
+                let response = try await request_url_with_method_async(authority, request_head.url, request_head.method,
+                    self.fields, request_head.length, self.max_headers, token, deadline) else (let err) { return Err(err); };
+                if (self.has_body) {
+                    let sent = try await response.write_body(self.payload.slice()) else (let err) { return Err(err); };
+                    let finished = try await response.finish_upload() else (let err) { return Err(err); };
+                }
+                return Ok(move response);
+            },
+        }
+    }
+
+    trusted function send_pooled(move self, read pool: ClientPool<Response<net.TcpStream, net.NetError>>,
+            read token: cancel.CancelToken): Result<PoolLease<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+        let deadline = time.Deadline.after(self.span);
+        let head = try prepare_request(write self, token, deadline) else (let err) {
+            match (err) {
+                .Cancelled => { return Err(PoolError.Cancelled); },
+                .TimedOut => { return Err(PoolError.TimedOut); },
+                _ => { return Err(PoolError.RequestFailed(err)); },
+            }
+        };
+        return dispatch_send_pooled(self, head, pool, token, deadline);
+    }
+
+    trusted async function send_pooled_async(move self, read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>,
+            read token: cancel.CancelToken): Result<PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+        let deadline = time.Deadline.after(self.span);
+        let head = try prepare_request(write self, token, deadline) else (let err) {
+            match (err) {
+                .Cancelled => { return Err(PoolError.Cancelled); },
+                .TimedOut => { return Err(PoolError.TimedOut); },
+                _ => { return Err(PoolError.RequestFailed(err)); },
+            }
+        };
+        return await dispatch_send_pooled_async(self, head, pool, token, deadline);
+    }
+}
+
+internal function prepare_request(write builder: RequestBuilder, read token: cancel.CancelToken, deadline: time.Deadline): Result<PreparedRequest, HttpError<net.NetError>> {
+    let url = try get_url(builder.target.as_slice(), token, deadline) else (let err) { return Err(err); };
+    let method_token = try MethodToken.parse(builder.method) else { return Err(HttpError.InvalidRequest); };
+    if (contains_header(builder.fields, "Proxy-Authorization")) { return Err(HttpError.InvalidRequest); }
+    url.proxy = builder.proxy;
+    url.proxy_limit = builder.max_headers;
+    if (proxy_enabled(builder.proxy) && url_scheme_id(url.scheme()) == 1) { proxy_auth(write url.extra, builder.proxy); }
+    for b of builder.condition.slice() { url.extra.push(b); }
+    let extras = try attach_headers(write url, builder) else (let err) { return Err(err); };
+    if (builder.invalid_json || builder.upload.invalid) { return Err(HttpError.InvalidRequest); }
+    if (builder.json_body && !has_content_type(builder.fields)) {
+        builder.fields.push(Header("Content-Type", "application/json"));
+    }
+    let length: BodyLength? = none;
+    if (builder.upload.parts.len() > 0) {
+        let total = try upload_length(builder.upload) else (let err) { return Err(err); };
+        length = BodyLength.Known(total);
+    } else if (builder.has_body) {
+        let size = try try_cast<u64>(builder.payload.len()) else { return Err(HttpError.ResourceLimit); };
+        length = BodyLength.Known(size);
+    }
+    return Ok(PreparedRequest(move url, move method_token, length));
+}
+
+internal struct PreparedRequest {
+    url: Url,
+    method: MethodToken,
+    length: BodyLength?,
+}
+
+function has_content_type(read fields: arrays.Array<Header>): bool {
+    for field of fields.slice() {
+        if (header_name_equals(strings.string_view(field.name).as_bytes(), strings.string_view("Content-Type").as_bytes())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A cached parser retains its header bound. Check it and the authority before waiting.
+internal trusted function check_builder_pool<R, E>(read builder: RequestBuilder, read pool: ClientPool<R>,
+        read url: Url): Result<void, PoolError<E>> {
+    let read state = pool.storage.read_state();
+    if (!state.origin.equals(url.origin())) { return Err(PoolError.WrongOrigin); }
+    if (builder.custom_limit && builder.max_headers != state.options.header_limit) { return Err(PoolError.InvalidOptions); }
+    match (builder.policy) {
+        Err(err) => { return Err(PoolError.Network(err)); },
+        Ok(policy) => { if (policy.policy != state.authority.policy) { return Err(PoolError.WrongPool); } },
+    }
+    return Ok(());
+}
+
+internal trusted function dispatch_send_pooled(read request: RequestBuilder, read head: PreparedRequest,
+        read pool: ClientPool<Response<net.TcpStream, net.NetError>>,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<PoolLease<Response<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    let valid = try check_builder_pool<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>>(request, pool, head.url)
+        else (let err) { return Err(err); };
+    let lease = try reserve_client_wait(pool, token, deadline) else (let err) { return Err(err); };
+    let wire: Slice<u8>? = head.method.name().as_bytes();
+    let started = try request_on_lease_token(pool, write lease, head.url, response_method_for_token(head.method),
+        request.fields, head.length, token, deadline, wire) else (let err) { return Err(err); };
+    if (request.has_body) {
+        if (request.upload.parts.len() > 0) {
+            let sent = try send_parts<net.TcpStream, net.NetError>(write lease, request.upload, token, deadline)
+                else (let err) { return Err(PoolError.RequestFailed(err)); };
+        } else {
+            let sent = try pooled_write_body<net.TcpStream, net.NetError>(write lease, request.payload.slice())
+                else (let err) { return Err(PoolError.RequestFailed(err)); };
+        }
+        let done = try pooled_finish_upload<net.TcpStream, net.NetError>(write lease)
+            else (let err) { return Err(PoolError.RequestFailed(err)); };
+    }
+    return Ok(move lease);
+}
+
+internal trusted async function dispatch_send_pooled_async(read request: RequestBuilder, read head: PreparedRequest,
+        read pool: ClientPool<AsyncResponse<net.TcpStream, net.NetError>>,
+        read token: cancel.CancelToken, deadline: time.Deadline): Result<PoolLease<AsyncResponse<net.TcpStream, net.NetError>>, PoolError<HttpError<net.NetError>>> {
+    let valid = try check_builder_pool<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>>(request, pool, head.url)
+        else (let err) { return Err(err); };
+    let lease = try await reserve_client_wait_async(pool, token, deadline) else (let err) { return Err(err); };
+    let wire: Slice<u8>? = head.method.name().as_bytes();
+    let started = try await request_on_lease_async_token(pool, write lease, head.url, response_method_for_token(head.method),
+        request.fields, head.length, token, deadline, wire) else (let err) { return Err(err); };
+    if (request.has_body) {
+        if (request.upload.parts.len() > 0) {
+            let sent = try await send_parts_async<net.TcpStream, net.NetError>(write lease, request.upload, token, deadline)
+                else (let err) { return Err(PoolError.RequestFailed(err)); };
+        } else {
+            let sent = try await pooled_write_body_async<net.TcpStream, net.NetError>(write lease, request.payload.slice())
+                else (let err) { return Err(PoolError.RequestFailed(err)); };
+        }
+        let done = try await pooled_finish_upload_async<net.TcpStream, net.NetError>(write lease)
+            else (let err) { return Err(PoolError.RequestFailed(err)); };
+    }
+    return Ok(move lease);
+}
+
+trusted function set_body(write request: RequestBuilder, read bytes: Slice<u8>): void {
+    request.upload = empty_upload();
+    request.payload.resize(bytes.len(), 0);
+    if (bytes.len() != 0) {
+        let output = request.payload.slice_mut();
+        u8.raw_copy(address_of(output[0]), address_of(bytes[0]), bytes.len());
+    }
+    request.has_body = true;
+    request.json_body = false;
+    request.invalid_json = false;
+}
+
+trusted function set_json(write request: RequestBuilder, read value: json_codec.JsonValue): void {
+    let encoded = try json_codec.stringify(value) else {
+        request.invalid_json = true;
+        return;
+    };
+    set_body(write request, encoded.as_slice().as_bytes());
+    request.json_body = true;
+}

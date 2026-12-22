@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0307
+// Phase 46 rev 10: a leading-`.` payload variant with the wrong payload arity
+// reports the existing variant-arity error (E0307), matching the bare form.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(t: Token): void {
+    match (t) {
+        .Word(s, extra) => { print(s); print(extra); },
+        .Number(n) => { print(n); },
+    }
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+}

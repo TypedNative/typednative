@@ -1,0 +1,13 @@
+//@ compile-fail
+// C29 (phase 55 §2.3 item 8, P55-04): an item set is used in the module that
+// declares it, so publishing it with `export` is E5509 - one diagnostic at the
+// declaration. The set itself keeps working locally (`.count` below is fine, but
+// the compilation is rejected by the declaration).
+@marker
+function tagged(): void {}
+
+export build input marks = items_with_attribute(@marker); //~ ERROR E5509
+
+function main(): void {
+    println(marks.count);
+}

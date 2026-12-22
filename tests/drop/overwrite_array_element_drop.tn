@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 16 rev 11 (rule 2, P16.5.2b): a fixed-array element store drops the replaced
+// element before the store: Handle 1 ("1"), then the print ("9"). The array's
+// end-of-scope drops run in the existing reverse element order, so the output is
+// "1923".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let write a: [Handle; 2] = [Handle(1), Handle(2)];
+    a[0] = Handle(3);
+    print(9);
+}

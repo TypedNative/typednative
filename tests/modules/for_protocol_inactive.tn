@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4806
+// Phase 48 rev 15 (S20): the `for...of` iteration hook (`next`) obeys the same
+// activation rule. `ForeignIter` is visible (its module is imported) but
+// declared by a module other than the type's, so it is not active and
+// `for x of w` is E4806.
+import foreign_owner;
+import foreign_owner.Widget;
+import foreign_pack;
+
+function main(): void {
+    let w = Widget(0, 3);
+    for x of w {
+        print(x);
+    }
+}

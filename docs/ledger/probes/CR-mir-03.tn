@@ -1,0 +1,32 @@
+// RC-04 (crate-review mir P2, CR-mir-03) — CLOSED: `walk::stmt_operands` now
+// includes the `GlobalStore`/`StaticStore` value operand, so `mir_drops` clears
+// the drop flag of a local moved into a global and the moved-from value is not
+// dropped again. `drops` counts destructor runs: the second block's `c` drops
+// (control = 1); the first block's `h` is moved into the global `g`, so it must
+// NOT drop. While the gap was OPEN the output was 2 (h dropped anyway); after
+// the fix it is 1.
+import core.ops;
+
+let drops: i32 = 0;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        drops = drops + 1;
+    }
+}
+
+let g: Handle = undefined;
+
+function main(): void {
+    {
+        let h = Handle(7);
+        g = move h;
+    }
+    {
+        let c = Handle(0);
+    }
+    print(drops);
+    let taken = move g;
+}

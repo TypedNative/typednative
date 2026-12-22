@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E2702
+// Phase 24 rev 7 (G08): ranking by bound specificity introduces no hidden
+// tie-break. Two members that are both constrained by the same interface are
+// genuinely equal candidates and stay an explicit E2702.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Shape {
+    v: i32,
+}
+
+Shape implements Drawable {
+    function draw(read self): i32 { return self.v; }
+}
+
+function pick_a<T: Drawable>(read x: T): i32 { return 1; }
+function pick_b<T: Drawable>(read x: T): i32 { return 2; }
+
+function pick = overload { pick_a, pick_b };
+
+function main(): void {
+    let s = Shape(7);
+    print(pick(s));
+}

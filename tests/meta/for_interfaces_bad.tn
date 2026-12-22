@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3501
+function main(): void {
+    for type I of i32.Interfaces {
+        print(I.type_name());
+    }
+}

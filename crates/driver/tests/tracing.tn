@@ -1,0 +1,101 @@
+import std.tracing as tracing;
+import std.log as log;
+import std.time as time;
+import alloc.string as s;
+import core.cancellation as cancel;
+import core.task as task;
+import core.mem;
+
+function valid(read id: s.String, width: usize): bool {
+    if (id.len() != width) { return false; }
+    let nonzero = false;
+    let view = id.as_slice();
+    for b of view.as_bytes() {
+        if (b != 48) { nonzero = true; }
+        if (b < 48 || (b > 57 && b < 97) || b > 102) { return false; }
+    }
+    return nonzero;
+}
+
+async function worker(ids: tracing.Context, expected: tracing.Context, read passed: cancel.CancelToken): void {
+    await task.yield_now();
+    let job = try ids.child("work") else { return; };
+    let result = job.finish();
+    let parent = try result.context.parent_span_id() else { return; };
+    if (parent.equals(expected.span_id()) && result.context.trace_id().equals(expected.trace_id())) {
+        passed.cancel();
+    }
+}
+
+function exercise(): i32 {
+    let off = try tracing.start_with("run", .Never) else { return 81; };
+    let parent = off.context();
+    let header = parent.traceparent();
+    let remote = try tracing.parse_traceparent(header.as_slice()) else { return 82; };
+    let work = try remote.child("remote") else { return 83; };
+    let done = work.finish();
+    let previous = try done.context.parent_span_id() else { return 84; };
+    if (!previous.equals(parent.span_id()) || !done.context.trace_id().equals(parent.trace_id())) { return 85; }
+    match (done.sampled_record()) { none => {}, _ => { return 86; } }
+    match (tracing.parse_traceparent(s.string_view("00-00000000000000000000000000000000-ff00112233445566-01"))) {
+        none => {}, _ => { return 87; }
+    }
+    let sample = try tracing.start_with("always", tracing.Sampling.OneIn(1)) else { return 88; };
+    if (!sample.context().is_sampled()) { return 89; }
+    match (tracing.start("")) { Err(.EmptyName) => {}, _ => { return 1; } }
+    let before = time.Instant.now();
+    let root = try tracing.start("request") else { return 2; };
+    let ids = root.context();
+    match (ids.parent_span_id()) { none => {}, _ => { return 3; } }
+    match (ids.child("")) { Err(.EmptyName) => {}, _ => { return 4; } }
+    let trace = ids.trace_id();
+    let first = ids.span_id();
+    if (!valid(trace, 32) || !valid(first, 16)) { return 5; }
+    let child = try root.child("lookup") else { return 6; };
+    let nested = child.context();
+    let second = nested.span_id();
+    let parent = try nested.parent_span_id() else { return 7; };
+    if (!nested.trace_id().equals(trace) || !parent.equals(first) || second.equals(first)) { return 8; }
+    let sibling = try ids.child("other") else { return 9; };
+    let peer = sibling.context();
+    if (peer.span_id().equals(second) || !peer.trace_id().equals(trace)) { return 10; }
+    let done = child.finish();
+    let summary = root.finish();
+    if (done.name != "lookup" || done.duration.nanos > summary.duration.nanos ||
+        summary.duration.nanos > before.elapsed().nanos) { return 11; }
+
+    // Compare complete JSON Lines including event metadata and field policies.
+    let base = log.context("app").request_id("r1").protect("parent_span_id", .Mask);
+    let actual = log.memory().json_lines();
+    let expected = log.memory().json_lines();
+    try actual.emit(base, .Info, ids.attach(log.message("opened").put("port", 80))) else { return 12; };
+    try expected.emit(base, .Info, log.message("opened").put("port", 80)
+        .put("trace_id", trace).put("span_id", first)) else { return 13; };
+    try actual.emit(base, .Info, done.record()) else { return 14; };
+    try expected.emit(base, .Info, log.message("lookup").named("span.finished")
+        .duration(done.duration).put("trace_id", trace).put("span_id", second)
+        .put("parent_span_id", first)) else { return 15; };
+    if (!actual.sink.buffer.equals(expected.sink.buffer)) { return 16; }
+
+    // Contexts outlive the original handles and stay isolated across suspension.
+    let other = try tracing.start("independent") else { return 17; };
+    let separate = other.finish();
+    if (separate.context.trace_id().equals(trace)) { return 18; }
+    let a = cancel.CancelToken.new();
+    let b = cancel.CancelToken.new();
+    concurrent {
+        spawn worker(nested, done.context, a);
+        spawn worker(separate.context, separate.context, b);
+    }
+    if (!a.is_cancelled() || !b.is_cancelled()) { return 19; }
+    return 0;
+}
+
+function main(): i32 {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    let code = exercise();
+    if (code != 0) { return code; }
+    if (mem.alloc_count() - a == mem.free_count() - f) { print("balanced"); }
+    return 0;
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4507
+// Phase 45 increment 6: `moved` is a decidable contract state now — the
+// caller cannot prove `registry is moved` (nothing moved it yet), so the
+// call reports E4507 with the precondition wording instead of the old
+// inert-state refusal.
+
+let registry: i32 = 0;
+
+function summarize(): void requires registry is moved {
+    print(1);
+}
+
+function main(): void {
+    registry = 3;
+    summarize();
+}

@@ -1,0 +1,22 @@
+//@ compile-fail
+// Phase 50 I4 (P50-07-R4): a destructor-implementing type is not `Copyable`,
+// so a second binding is a **move**, and using the moved-from value is rejected
+// (`E0801`, the ordinary move error — no new diagnostic code).
+//~ ERROR E0801
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let h = Handle(1);
+    let moved = h;
+    print(h.id);
+}

@@ -1,0 +1,38 @@
+//@ run-pass
+// P52-02 (Phase 52 rev 3, Design 52 §12/§13/§16): mixed-width arithmetic and comparison take the lossless
+// common type of the two operands, and each operation decides its own type (a surrounding destination does
+// not change it): `i16 + i32 -> i32`, `u16 + u32 -> u32`, `i16 + u16 -> i32`, `i32 + f64 -> f64`,
+// `f32 + f64 -> f64`, and the chain `i16 + i32 + i64 -> i64`.
+function main(): void {
+    let a: i16 = 7;
+    let b: i32 = 100000;
+    let c: i64 = 5000000000;
+    let u16v: u16 = 65535;
+    let u32v: u32 = 4000000000;
+    let f: f32 = 1.5;
+    let g: f64 = 2.25;
+    print(a + b);
+    print(" ");
+    print(a - c);
+    print(" ");
+    print(u16v + u32v);
+    print(" ");
+    print(a + u16v);
+    print(" ");
+    print(b * g);
+    print(" ");
+    print(f + g);
+    print(" ");
+    print(a + b + c);
+    print(" ");
+    print(b / a);
+    print(" ");
+    print(a < b);
+    print(" ");
+    print(b == a);
+    print(" ");
+    print(c >= b);
+    let total: i64 = (b - a) * c;
+    print(" ");
+    print(total);
+}

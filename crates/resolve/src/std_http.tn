@@ -1,0 +1,1010 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import core.ops as ops;
+import std.json as json_codec;
+import std.net as net;
+import std.time as time;
+
+export enum Method { Get, Head, Post, Put }
+export enum BodyLength { Known(u64), Chunked }
+export enum BodyReadState { Pending, Open, Complete, Abandoned, Failed }
+
+export enum BodyWriter { Idle, Known(u64), Chunked, Complete }
+
+extension BodyWriter {
+    function completed(read self): bool {
+        match (self) { .Complete => { return true; }, _ => { return false; } }
+    }
+
+    function active(read self): bool {
+        match (self) { .Known(_) => { return true; }, .Chunked => { return true; }, _ => { return false; } }
+    }
+
+    function chunked(read self): bool {
+        match (self) { .Chunked => { return true; }, _ => { return false; } }
+    }
+
+    function accepts(read self, count: u64): bool {
+        match (self) { .Known(remaining) => { return count <= remaining; }, _ => { return true; } }
+    }
+
+    function ready_to_finish(read self): bool {
+        match (self) { .Known(remaining) => { return remaining == 0; }, _ => { return true; } }
+    }
+
+    function after_write(read self, count: u64): BodyWriter {
+        match (self) { .Known(remaining) => { return BodyWriter.Known(remaining - count); }, _ => { return BodyWriter.Chunked; } }
+    }
+}
+
+export struct Header {
+    name: string,
+    value: string,
+}
+
+export enum HttpError<E> {
+    Cancelled,
+    TimedOut,
+    InvalidRequest,
+    BodyLengthMismatch,
+    HeaderLimit,
+    InvalidResponse,
+    UnsupportedResponse,
+    UnexpectedEof,
+    ResourceLimit,
+    InvalidState,
+    Transport(E),
+    MessageLimit,
+    InvalidFrame,
+    InvalidUtf8,
+    RandomUnavailable,
+    Closed,
+    BodyLimit,
+    FileRead,
+}
+
+@effect_ceiling("none")
+extern(native) function tn_http_request(host: usize, host_len: usize, target: usize, target_len: usize,
+                                         method: i64, framing: i64, length: u64, expect_continue: i64, output: usize, capacity: usize, persistent: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_token(host: usize, host_len: usize, target: usize, target_len: usize,
+    method: usize, method_len: usize, framing: i64, length: u64, output: usize, capacity: usize, persistent: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_request_field(name: usize, name_len: usize, value: usize, value_len: usize,
+                                               output: usize, capacity: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_chunk_prefix(length: u64, output: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_open(limit: usize, head: i64): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_close(handle: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_input(handle: usize, length: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_status(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_head_length(handle: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_copy_head(handle: usize, output: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_wait_continue(handle: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_informational_head_length(handle: usize, index: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_informational_head_copy(handle: usize, index: usize, output: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_head_step(handle: usize, input: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_trailer_length(handle: usize): usize;
+@effect_ceiling("none")
+extern(native) function tn_http_trailer_copy(handle: usize, output: usize): void;
+@effect_ceiling("none")
+extern(native) function tn_http_peer_close_status(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_read_body_state(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_response_reusable(handle: usize): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_response_reset(handle: usize, head: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_http_body_step(handle: usize, input: usize, output: usize, capacity: usize): i64;
+
+@trusted_access
+export struct Parser { handle: usize }
+
+Parser implements ops.Drop {
+    trusted function drop(read self): void { tn_http_close(self.handle); }
+}
+
+@trusted_access
+export struct Exchange {
+    parser: Parser,
+    input: arrays.Array<u8>,
+    chunk_output: [u8; 18],
+    token: cancel.CancelToken,
+    deadline: time.Deadline,
+    failed: bool,
+    writer: BodyWriter,
+    server: bool,
+}
+
+function stopped<E>(read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    if (token.is_cancelled()) { return Err(HttpError.Cancelled); }
+    if (deadline.expired()) { return Err(HttpError.TimedOut); }
+    return Ok(());
+}
+
+function protocol_error<E>(code: i64): HttpError<E> {
+    if (code == -9) { return HttpError.BodyLimit; }
+    if (code == -3) { return HttpError.HeaderLimit; }
+    if (code == -4) { return HttpError.UnexpectedEof; }
+    if (code == -5) { return HttpError.UnsupportedResponse; }
+    return HttpError.InvalidResponse;
+}
+
+function method_id(method: Method): i64 {
+    match (method) { .Get => { return 0; }, .Head => { return 1; }, .Post => { return 2; }, .Put => { return 3; } }
+}
+
+trusted function append_header<E>(read field: Header, write output: Slice<u8>): Result<usize, HttpError<E>> {
+    let name = strings.string_view(field.name).as_bytes();
+    let value = strings.string_view(field.value).as_bytes();
+    if (name.len() == 0) { return Err(HttpError.InvalidRequest); }
+    if (output.len() == 0) { return Err(HttpError.HeaderLimit); }
+    let address: usize = 0;
+    if (value.len() != 0) { address = address_of(value[0]); }
+    let n = tn_http_request_field(address_of(name[0]), name.len(), address, value.len(),
+                                  address_of(output[0]), output.len());
+    if (n == -3) { return Err(HttpError.HeaderLimit); }
+    let count = try try_cast<usize>(n) else { return Err(HttpError.InvalidRequest); };
+    return Ok(count);
+}
+
+trusted function request_bytes<E>(method: Method, host: string, target: string, read headers: arrays.Array<Header>,
+                                  read body: BodyLength?, header_limit: usize, expect_continue: bool): Result<arrays.Array<u8>, HttpError<E>> {
+    let empty = arrays.Array<u8>.new();
+    return request_wire_bytes<E>(method, strings.string_view(host).as_bytes(), strings.string_view(target).as_bytes(),
+        headers, body, header_limit, expect_continue, none, false, empty.slice());
+}
+
+internal trusted function url_request_bytes<E>(read url: Url, method: Method, read headers: arrays.Array<Header>,
+        read body: BodyLength?, header_limit: usize, read method_token: Slice<u8>?): Result<arrays.Array<u8>, HttpError<E>> {
+    let encoded = try request_wire_bytes<E>(method, url.authority().as_bytes(), url.target().as_bytes(),
+        headers, body, header_limit, false, method_token, false, url.extra.slice()) else (let err) { return Err(err); };
+    return proxy_target<E>(url, move encoded, header_limit);
+}
+
+internal trusted function persistent_url_bytes<E>(read url: Url, method: Method,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize, read wire: Slice<u8>?): Result<arrays.Array<u8>, HttpError<E>> {
+    let encoded = try request_wire_bytes<E>(method, url.authority().as_bytes(), url.target().as_bytes(),
+        headers, body, header_limit, false, wire, true, url.extra.slice()) else (let err) { return Err(err); };
+    return proxy_target<E>(url, move encoded, header_limit);
+}
+
+trusted function request_wire_bytes<E>(method: Method, read host_bytes: Slice<u8>, read target_bytes: Slice<u8>,
+        read headers: arrays.Array<Header>, read body: BodyLength?, header_limit: usize,
+        expect_continue: bool, read method_token: Slice<u8>?, persistent: bool, read extra: Slice<u8>): Result<arrays.Array<u8>, HttpError<E>> {
+    if (header_limit < 16 || header_limit > 1048576) { return Err(HttpError.HeaderLimit); }
+    if (host_bytes.len() == 0 || target_bytes.len() == 0) { return Err(HttpError.InvalidRequest); }
+    if (host_bytes.len() > header_limit || target_bytes.len() > header_limit) { return Err(HttpError.HeaderLimit); }
+    let fixed: usize = 96;
+    if (expect_continue) { fixed = fixed + 22; }
+    if (let some(token) = method_token) {
+        let length = token.len();
+        if (length > header_limit) { return Err(HttpError.HeaderLimit); }
+        fixed = fixed + length;
+    }
+    if (extra.len() > header_limit) { return Err(HttpError.HeaderLimit); }
+    let capacity = host_bytes.len() + target_bytes.len() + fixed + extra.len();
+    for field of headers.slice() {
+        let name = strings.string_view(field.name).len();
+        let value = strings.string_view(field.value).len();
+        if (name > header_limit || value > header_limit) { return Err(HttpError.HeaderLimit); }
+        capacity = capacity + name + value + 4;
+        if (capacity > header_limit + fixed) { return Err(HttpError.HeaderLimit); }
+    }
+    if (capacity > header_limit) { capacity = header_limit; }
+    let framing: i64 = 0;
+    let body_length: u64 = 0;
+    match (body) {
+        some(.Known(n)) => { framing = 1; body_length = n; },
+        some(.Chunked) => { framing = 2; },
+        none => {},
+    }
+    let expect: i64 = 0;
+    if (expect_continue) {
+        if (framing == 0 || (framing == 1 && body_length == 0)) { return Err(HttpError.InvalidRequest); }
+        expect = 1;
+    }
+    let out = try arrays.Array<u8>.try_with_capacity(capacity) else { return Err(HttpError.ResourceLimit); };
+    let reserved = try out.try_resize(capacity, 0) else { return Err(HttpError.ResourceLimit); };
+    let output = out.slice();
+    let connection: i64 = 0;
+    if (persistent) { connection = 1; }
+    let n: i64 = 0;
+    if (let some(token_bytes) = method_token) {
+        n = tn_http_request_token(address_of(host_bytes[0]), host_bytes.len(), address_of(target_bytes[0]), target_bytes.len(),
+            address_of(token_bytes[0]), token_bytes.len(), framing, body_length, address_of(output[0]), capacity, connection);
+    } else {
+        n = tn_http_request(address_of(host_bytes[0]), host_bytes.len(), address_of(target_bytes[0]), target_bytes.len(),
+            method_id(method), framing, body_length, expect, address_of(output[0]), capacity, connection);
+    }
+    if (n == -3) { return Err(HttpError.HeaderLimit); }
+    let length = try try_cast<usize>(n) else { return Err(HttpError.InvalidRequest); };
+    for field of headers.slice() {
+        let added = try append_header<E>(field, write out.slice_mut()[length..capacity])
+            else (let err) { return Err(err); };
+        length = length + added;
+    }
+    if (capacity - length < 2 + extra.len()) { return Err(HttpError.HeaderLimit); }
+    if (extra.len() > 0) {
+        let dest = out.slice_mut();
+        u8.raw_copy(address_of(dest[length]), address_of(extra[0]), extra.len());
+        length = length + extra.len();
+    }
+    {
+        let write tail = out.slice_mut();
+        tail[length] = 13;
+        tail[length + 1] = 10;
+    }
+    out.resize(length + 2, 0);
+    return Ok(out);
+}
+
+function writer_for_body(read body: BodyLength?): BodyWriter {
+    match (body) {
+        some(.Known(n)) => { return BodyWriter.Known(n); },
+        some(.Chunked) => { return BodyWriter.Chunked; },
+        none => { return BodyWriter.Idle; },
+    }
+}
+
+trusted function new_exchange<E>(method: Method, limit: usize, read token: cancel.CancelToken,
+                                 deadline: time.Deadline, read body: BodyLength?): Result<Exchange, HttpError<E>> {
+    let head: i64 = 0;
+    if (method_id(method) == 1) { head = 1; }
+    let handle = tn_http_open(limit, head);
+    if (handle == 0) { return Err(HttpError.ResourceLimit); }
+    let parser = Parser(handle);
+    let buf = arrays.Array<u8>.new();
+    let reserved = try buf.try_resize(4096, 0) else { return Err(HttpError.ResourceLimit); };
+    let writer = writer_for_body(body);
+    return Ok(Exchange(move parser, move buf, [0; 18], token.clone(), deadline, false, writer, false));
+}
+
+extension Exchange {
+    trusted function body_state(read self): BodyReadState {
+        let phase = tn_http_read_body_state(self.parser.handle);
+        if (phase == 2) { return BodyReadState.Complete; }
+        if (self.failed) { return BodyReadState.Failed; }
+        if (phase == 0) { return BodyReadState.Pending; }
+        return BodyReadState.Open;
+    }
+
+    trusted function status(read self): i64 { return tn_http_status(self.parser.handle); }
+
+    trusted function header_bytes(read self): arrays.Array<u8> {
+        let out = arrays.Array<u8>.new();
+        let length = tn_http_head_length(self.parser.handle);
+        if (length == 0) { return out; }
+        out.resize(length, 0);
+        let bytes = out.slice();
+        tn_http_copy_head(self.parser.handle, address_of(bytes[0]));
+        return out;
+    }
+
+    trusted function trailers(read self): HeaderFields? {
+        let length = tn_http_trailer_length(self.parser.handle);
+        if (length == 0) { return none; }
+        let bytes = arrays.Array<u8>.new();
+        bytes.resize(length, 0);
+        let out = bytes.slice();
+        tn_http_trailer_copy(self.parser.handle, address_of(out[0]));
+        return header_fields(move bytes, false);
+    }
+
+    trusted function wait_continue(read self): void { tn_http_wait_continue(self.parser.handle); }
+
+    trusted function informational_head(read self, index: usize): arrays.Array<u8>? {
+        let length = tn_http_informational_head_length(self.parser.handle, index);
+        if (length == 0) { return none; }
+        let bytes = arrays.Array<u8>.new();
+        bytes.resize(length, 0);
+        let out = bytes.slice();
+        tn_http_informational_head_copy(self.parser.handle, index, address_of(out[0]));
+        return move bytes;
+    }
+
+    trusted function head_step(read self): i64 {
+        let input = self.input.slice();
+        return tn_http_head_step(self.parser.handle, address_of(input[0]));
+    }
+
+    trusted function chunk_prefix(write self, length: u64): read Slice<u8> {
+        // At most sixteen hexadecimal digits and CRLF. The returned bytes
+        // borrow the exchange's inline output, which is separate from input.
+        let address = address_of(self.chunk_output);
+        let used = tn_http_chunk_prefix(length, address);
+        return from_raw_parts(Ptr<u8>.from_address(address), used);
+    }
+
+    trusted function body_step(read self, write out: Slice<u8>): i64 {
+        let input = self.input.slice();
+        return tn_http_body_step(self.parser.handle, address_of(input[0]), address_of(out[0]), out.len());
+    }
+
+    trusted function filled(write self, count: usize): bool {
+        if (count > self.input.len()) { self.failed = true; return false; }
+        tn_http_input(self.parser.handle, count);
+        self.failed = false;
+        return true;
+    }
+}
+
+trusted function prepare_peer_close<E>(write state: Exchange): Result<bool, HttpError<E>> {
+    if (state.failed || state.writer.active()) { return Err(HttpError.InvalidState); }
+    let status = tn_http_peer_close_status(state.parser.handle);
+    if (status == 0) { return Err(HttpError.InvalidState); }
+    if (status < 0) {
+        state.failed = true;
+        return Err(HttpError.InvalidResponse);
+    }
+    return Ok(status == 2);
+}
+
+trusted function response_reusable(read exchange: Exchange): bool {
+    return !exchange.failed && !exchange.writer.active() &&
+        tn_http_response_reusable(exchange.parser.handle) != 0;
+}
+
+trusted function next_request_bytes<E>(read exchange: Exchange, read origin: Origin?, limit: usize,
+        read url: Url, method: Method, read headers: arrays.Array<Header>, read body: BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<arrays.Array<u8>, HttpError<E>> {
+    let current = try origin else { return Err(HttpError.InvalidState); };
+    if (!response_reusable(exchange)) { return Err(HttpError.InvalidState); }
+    if (!current.equals(url.origin())) { return Err(HttpError.InvalidRequest); }
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    return persistent_url_bytes<E>(url, method, headers, body, limit, wire);
+}
+
+trusted function reset_response(write exchange: Exchange, method: Method, read body: BodyLength?,
+        read token: cancel.CancelToken, deadline: time.Deadline): bool {
+    let head: i64 = 0;
+    if (method_id(method) == 1) { head = 1; }
+    if (tn_http_response_reset(exchange.parser.handle, head) == 0) { return false; }
+    exchange.token = token.clone();
+    exchange.deadline = deadline;
+    exchange.writer = writer_for_body(body);
+    exchange.failed = true;
+    return true;
+}
+
+internal function keep_response<T: net.Transport<E>, E>(write response: Response<T, E>, read url: Url, limit: usize): void {
+    response.origin = copy_url_origin(url);
+    response.header_limit = limit;
+}
+
+internal function keep_async_response<T: net.AsyncTransport<E>, E>(write response: AsyncResponse<T, E>, read url: Url, limit: usize): void {
+    response.origin = copy_url_origin(url);
+    response.header_limit = limit;
+}
+
+@trusted_access
+// A full buffer still needs an EOF probe, including for a zero-byte limit.
+function body_window<E>(write bytes: arrays.Array<u8>, used: usize, limit: usize): Result<usize, HttpError<E>> {
+    if (used < bytes.len()) { return Ok(bytes.len()); }
+    let growth: usize = 4096;
+    if (growth > limit - used) { growth = limit - used; }
+    let end = used + growth;
+    let reserved = try bytes.try_resize(end, 0) else { return Err(HttpError.ResourceLimit); };
+    return Ok(end);
+}
+
+export struct Response<T: net.Transport<E>, E> {
+    stream: arrays.Array<T>,
+    exchange: Exchange,
+    origin: Origin?,
+    header_limit: usize,
+
+    function can_request_next(read self): bool {
+        match (self.origin) {
+            some(_) => { return response_reusable(self.exchange) && self.stream.slice()[0].input_idle(); },
+            none => { return false; },
+        }
+    }
+
+    function next_request(write self, read url: Url, method: Method, read headers: arrays.Array<Header>,
+            read body: BodyLength?, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+        return self.next_request_token(url, method, headers, body, token, deadline, none);
+    }
+
+    function next_request_token(write self, read url: Url, method: Method, read headers: arrays.Array<Header>,
+            read body: BodyLength?, read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<void, HttpError<E>> {
+        let bytes = try next_request_bytes<E>(self.exchange, self.origin, self.header_limit, url, method, headers, body, token, deadline, wire)
+            else (let err) { return Err(err); };
+        if (!self.stream.slice()[0].input_idle()) {
+            self.exchange.failed = true;
+            return Err(HttpError.InvalidState);
+        }
+        if (!reset_response(write self.exchange, method, body, token, deadline)) { return Err(HttpError.InvalidState); }
+        let sent = try write_all<T, E>(write self.stream, bytes.slice(), token, deadline)
+            else (let err) { return Err(err); };
+        if (!self.exchange.writer.active()) {
+            return receive_head<T, E>(write self.stream, write self.exchange);
+        }
+        self.exchange.failed = false;
+        return Ok(());
+    }
+
+    function status(read self): i64 { return self.exchange.status(); }
+    function status_code(read self): StatusCode? { return StatusCode.from_number(self.status()); }
+    function version(read self): HttpVersion? { return response_version(self.exchange); }
+    function upload_ready(read self): bool { return self.exchange.writer.active() && !self.exchange.failed; }
+    function body_state(read self): BodyReadState { return self.exchange.body_state(); }
+    function informational_head(read self, index: usize): arrays.Array<u8>? {
+        return self.exchange.informational_head(index);
+    }
+    function header_bytes(read self): arrays.Array<u8> { return self.exchange.header_bytes(); }
+    function headers(read self): HeaderFields { return header_fields(self.exchange.header_bytes(), true); }
+    function trailers(read self): HeaderFields? { return self.exchange.trailers(); }
+
+    function read_body(write self, write output: Slice<u8>): Result<usize, HttpError<E>> {
+        return read_blocking<T, E>(write self.stream, write self.exchange, write output);
+    }
+
+    function json(write self): Result<json_codec.JsonValue, JsonBodyError<E>> {
+        return self.json_limit(1048576);
+    }
+
+    function json_limit(write self, limit: usize): Result<json_codec.JsonValue, JsonBodyError<E>> {
+        let bytes = try self.read_all(limit) else (let err) { return Err(JsonBodyError.Http(err)); };
+        let value = try json_codec.parse_bytes(bytes) else (let err) { return Err(JsonBodyError.Parse(err)); };
+        return Ok(move value);
+    }
+
+    function read_all(write self, limit: usize): Result<arrays.Array<u8>, HttpError<E>> {
+        let bytes = arrays.Array<u8>.new();
+        let used: usize = 0;
+        while (used < limit) {
+            let end = try body_window<E>(write bytes, used, limit) else (let err) { return Err(err); };
+            let count = try self.read_body(write bytes.slice_mut()[used..end]) else (let err) { return Err(err); };
+            if (count == 0) {
+                bytes.resize(used, 0);
+                return Ok(move bytes);
+            }
+            used += count;
+        }
+        let probe: [u8] = [0];
+        let extra = try self.read_body(write probe) else (let err) { return Err(err); };
+        if (extra != 0) {
+            self.exchange.failed = true;
+            return Err(HttpError.BodyLimit);
+        }
+        return Ok(move bytes);
+    }
+
+    function wait_for_peer_close(write self): Result<void, HttpError<E>> {
+        let closed = try prepare_peer_close<E>(write self.exchange) else (let failure) { return Err(failure); };
+        if (closed) { return Ok(()); }
+        let token = self.exchange.token.clone();
+        let deadline = self.exchange.deadline;
+        self.exchange.failed = true;
+        let active = try stopped<E>(token, deadline) else (let failure) { return Err(failure); };
+        let count = try self.stream.slice_mut()[0].read_cancellable(
+            write self.exchange.input.slice_mut(), token, deadline)
+            else (let failure) { return Err(HttpError.Transport(failure)); };
+        if (count != 0) { return Err(HttpError.InvalidResponse); }
+        let received = self.exchange.filled(0);
+        return Ok(());
+    }
+
+    function write_body(write self, read input: Slice<u8>): Result<void, HttpError<E>> {
+        return write_upload<T, E>(write self.stream, write self.exchange, input);
+    }
+
+    function finish_upload(write self): Result<void, HttpError<E>> {
+        return complete_upload<T, E>(write self.stream, write self.exchange);
+    }
+}
+
+@trusted_access
+export struct AsyncResponse<T: net.AsyncTransport<E>, E> {
+    stream: arrays.Array<T>,
+    exchange: Exchange,
+    origin: Origin?,
+    header_limit: usize,
+
+    function can_request_next(read self): bool {
+        match (self.origin) {
+            some(_) => { return response_reusable(self.exchange) && self.stream.slice()[0].input_idle_async_transport(); },
+            none => { return false; },
+        }
+    }
+
+    async function next_request(write self, read url: Url, method: Method, read headers: arrays.Array<Header>,
+            read body: BodyLength?, read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+        return await self.next_request_token(url, method, headers, body, token, deadline, none);
+    }
+
+    async function next_request_token(write self, read url: Url, method: Method, read headers: arrays.Array<Header>,
+            read body: BodyLength?, read token: cancel.CancelToken, deadline: time.Deadline, read wire: Slice<u8>?): Result<void, HttpError<E>> {
+        let bytes = try next_request_bytes<E>(self.exchange, self.origin, self.header_limit, url, method, headers, body, token, deadline, wire)
+            else (let err) { return Err(err); };
+        if (!self.stream.slice()[0].input_idle_async_transport()) {
+            self.exchange.failed = true;
+            return Err(HttpError.InvalidState);
+        }
+        if (!reset_response(write self.exchange, method, body, token, deadline)) { return Err(HttpError.InvalidState); }
+        let sent = try await async_write_all<T, E>(write self.stream, bytes.slice(), token, deadline)
+            else (let err) { return Err(err); };
+        if (!self.exchange.writer.active()) {
+            return await async_receive_head<T, E>(write self.stream, write self.exchange);
+        }
+        self.exchange.failed = false;
+        return Ok(());
+    }
+
+    function status(read self): i64 { return self.exchange.status(); }
+    function status_code(read self): StatusCode? { return StatusCode.from_number(self.status()); }
+    function version(read self): HttpVersion? { return response_version(self.exchange); }
+    function upload_ready(read self): bool { return self.exchange.writer.active() && !self.exchange.failed; }
+    function body_state(read self): BodyReadState { return self.exchange.body_state(); }
+    function informational_head(read self, index: usize): arrays.Array<u8>? {
+        return self.exchange.informational_head(index);
+    }
+    function header_bytes(read self): arrays.Array<u8> { return self.exchange.header_bytes(); }
+    function headers(read self): HeaderFields { return header_fields(self.exchange.header_bytes(), true); }
+    function trailers(read self): HeaderFields? { return self.exchange.trailers(); }
+
+    async function read_body(write self, write output: Slice<u8>): Result<usize, HttpError<E>> {
+        return await read_async<T, E>(write self.stream, write self.exchange, write output);
+    }
+
+    async function json(write self): Result<json_codec.JsonValue, JsonBodyError<E>> {
+        return await self.json_limit(1048576);
+    }
+
+    async function json_limit(write self, limit: usize): Result<json_codec.JsonValue, JsonBodyError<E>> {
+        let bytes = try await self.read_all(limit) else (let err) { return Err(JsonBodyError.Http(err)); };
+        let value = try json_codec.parse_bytes(bytes) else (let err) { return Err(JsonBodyError.Parse(err)); };
+        return Ok(move value);
+    }
+
+    async function read_all(write self, limit: usize): Result<arrays.Array<u8>, HttpError<E>> {
+        let bytes = arrays.Array<u8>.new();
+        let used: usize = 0;
+        while (used < limit) {
+            let end = try body_window<E>(write bytes, used, limit) else (let err) { return Err(err); };
+            let count = try await self.read_body(write bytes.slice_mut()[used..end]) else (let err) { return Err(err); };
+            if (count == 0) {
+                bytes.resize(used, 0);
+                return Ok(move bytes);
+            }
+            used += count;
+        }
+        let probe: [u8] = [0];
+        let extra = try await self.read_body(write probe) else (let err) { return Err(err); };
+        if (extra != 0) {
+            self.exchange.failed = true;
+            return Err(HttpError.BodyLimit);
+        }
+        return Ok(move bytes);
+    }
+
+    async function wait_for_peer_close(write self): Result<void, HttpError<E>> {
+        let closed = try prepare_peer_close<E>(write self.exchange) else (let failure) { return Err(failure); };
+        if (closed) { return Ok(()); }
+        let token = self.exchange.token.clone();
+        let deadline = self.exchange.deadline;
+        self.exchange.failed = true;
+        let active = try stopped<E>(token, deadline) else (let failure) { return Err(failure); };
+        let count = try await self.stream.slice_mut()[0].read_async_cancellable(
+            write self.exchange.input.slice_mut(), token, deadline)
+            else (let failure) { return Err(HttpError.Transport(failure)); };
+        if (count != 0) { return Err(HttpError.InvalidResponse); }
+        let received = self.exchange.filled(0);
+        return Ok(());
+    }
+
+    async function write_body(write self, read input: Slice<u8>): Result<void, HttpError<E>> {
+        return await async_write_upload<T, E>(write self.stream, write self.exchange, input);
+    }
+
+    async function finish_upload(write self): Result<void, HttpError<E>> {
+        return await async_complete_upload<T, E>(write self.stream, write self.exchange);
+    }
+}
+
+function read_blocking<T: net.Transport<E>, E>(write stream: arrays.Array<T>,
+                       write state: Exchange, write output: Slice<u8>): Result<usize, HttpError<E>> {
+    if (state.failed || state.writer.active()) { return Err(HttpError.InvalidState); }
+    if (output.len() == 0) { return Ok(0); }
+    while (true) {
+        let active = try stopped<E>(state.token, state.deadline)
+            else (let err) { state.failed = true; return Err(err); };
+        let n = state.body_step(write output);
+        if (n != -1) {
+            let count = try try_cast<usize>(n)
+                else {
+                    state.failed = true;
+                    if (state.server && n == -2) { return Err(HttpError.InvalidRequest); }
+                    return Err(protocol_error<E>(n));
+                };
+            return Ok(count);
+        }
+        state.failed = true;
+        let token = state.token.clone();
+        let deadline = state.deadline;
+        let count = try stream.slice_mut()[0].read_cancellable(write state.input.slice_mut(),
+            token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (!state.filled(count)) { return Err(HttpError.InvalidResponse); }
+    }
+}
+
+async function read_async<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>,
+                       write state: Exchange, write output: Slice<u8>): Result<usize, HttpError<E>> {
+    if (state.failed || state.writer.active()) { return Err(HttpError.InvalidState); }
+    if (output.len() == 0) { return Ok(0); }
+    while (true) {
+        let active = try stopped<E>(state.token, state.deadline)
+            else (let err) { state.failed = true; return Err(err); };
+        let n = state.body_step(write output);
+        if (n != -1) {
+            let count = try try_cast<usize>(n)
+                else {
+                    state.failed = true;
+                    if (state.server && n == -2) { return Err(HttpError.InvalidRequest); }
+                    return Err(protocol_error<E>(n));
+                };
+            return Ok(count);
+        }
+        // Dropping a started read can abandon transport bytes. Leave the response terminal then.
+        state.failed = true;
+        let token = state.token.clone();
+        let deadline = state.deadline;
+        let count = try await stream.slice_mut()[0].read_async_cancellable(write state.input.slice_mut(),
+            token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (!state.filled(count)) { return Err(HttpError.InvalidResponse); }
+    }
+}
+
+function write_all<T: net.Transport<E>, E>(write stream: arrays.Array<T>, read bytes: Slice<u8>,
+                      read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    let sent: usize = 0;
+    while (sent < bytes.len()) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let count = try stream.slice_mut()[0].write_cancellable(bytes[sent..bytes.len()], token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (count == 0 || count > bytes.len() - sent) { return Err(HttpError.InvalidState); }
+        sent = sent + count;
+    }
+    return Ok(());
+}
+
+function receive_head<T: net.Transport<E>, E>(write stream: arrays.Array<T>, write state: Exchange): Result<void, HttpError<E>> {
+    state.failed = true;
+    let token = state.token.clone();
+    let deadline = state.deadline;
+    let flushed = try stream.slice_mut()[0].flush_cancellable(token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    while (true) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let step = state.head_step();
+        if (step == 100) {
+            state.failed = false;
+            return Ok(());
+        }
+        if (step == 1) {
+            state.writer = BodyWriter.Complete;
+            state.failed = false;
+            return Ok(());
+        }
+        if (step != -1) { return Err(protocol_error<E>(step)); }
+        state.failed = true;
+        let count = try stream.slice_mut()[0].read_cancellable(write state.input.slice_mut(), token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (!state.filled(count)) { return Err(HttpError.InvalidResponse); }
+        state.failed = true;
+    }
+}
+
+function write_upload<T: net.Transport<E>, E>(write stream: arrays.Array<T>, write state: Exchange,
+                                      read input: Slice<u8>): Result<void, HttpError<E>> {
+    if (state.failed || !state.writer.active()) { return Err(HttpError.InvalidState); }
+    let active = try stopped<E>(state.token, state.deadline) else (let err) { state.failed = true; return Err(err); };
+    let len = try try_cast<u64>(input.len()) else { return Err(HttpError.BodyLengthMismatch); };
+    if (!state.writer.accepts(len)) { return Err(HttpError.BodyLengthMismatch); }
+    if (len == 0) { return Ok(()); }
+
+    // A dropped async write can have sent part of a frame. Only a completed write clears this flag.
+    state.failed = true;
+    let token = state.token.clone();
+    let deadline = state.deadline;
+    if (state.writer.chunked()) {
+        let prefix = state.chunk_prefix(len);
+        let sent = try write_all<T, E>(write stream, prefix, token, deadline)
+            else (let err) { return Err(err); };
+    }
+    let sent = try write_all<T, E>(write stream, input, token, deadline) else (let err) { return Err(err); };
+    if (state.writer.chunked()) {
+        let tail = strings.string_view("\r\n").as_bytes();
+        let sent = try write_all<T, E>(write stream, tail, token, deadline) else (let err) { return Err(err); };
+    }
+    state.writer = state.writer.after_write(len);
+    state.failed = false;
+    return Ok(());
+}
+
+function complete_upload<T: net.Transport<E>, E>(write stream: arrays.Array<T>, write state: Exchange): Result<void, HttpError<E>> {
+    if (state.failed || !state.writer.active()) { return Err(HttpError.InvalidState); }
+    let active = try stopped<E>(state.token, state.deadline) else (let err) { state.failed = true; return Err(err); };
+    if (!state.writer.ready_to_finish()) { return Err(HttpError.BodyLengthMismatch); }
+    state.failed = true;
+    if (state.writer.chunked()) {
+        let tail = strings.string_view("0\r\n\r\n").as_bytes();
+        let sent = try write_all<T, E>(write stream, tail, state.token, state.deadline)
+            else (let err) { return Err(err); };
+    }
+    return receive_head<T, E>(write stream, write state);
+}
+
+internal trusted function start<T: net.Transport<E>, E>(move transport: T, method: Method, read bytes: Slice<u8>,
+                         read body: BodyLength?, limit: usize, read token: cancel.CancelToken,
+                         deadline: time.Deadline, expect_continue: bool): Result<Response<T, E>, HttpError<E>> {
+    let state = try new_exchange<E>(method, limit, token, deadline, body) else (let err) { return Err(err); };
+    if (expect_continue) { state.wait_continue(); }
+    let stream = arrays.Array<T>.new();
+    stream.push(move transport);
+    let sent = try write_all<T, E>(write stream, bytes, token, deadline) else (let err) { return Err(err); };
+    if (!state.writer.active() || expect_continue) {
+        let head = try receive_head<T, E>(write stream, write state) else (let err) { return Err(err); };
+    }
+    return Ok(Response<T, E>(move stream, move state, none, limit));
+}
+
+export function send_headers<T: net.Transport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   read headers: arrays.Array<Header>, header_limit: usize, read token: cancel.CancelToken,
+                   deadline: time.Deadline): Result<Response<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let bytes = try request_bytes<E>(method, host, target, headers, none, header_limit, false) else (let err) { return Err(err); };
+    return start<T, E>(move stream, method, bytes.slice(), none, header_limit, token, deadline, false);
+}
+
+export function send<T: net.Transport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<T, E>, HttpError<E>> {
+    let empty = arrays.Array<Header>.new();
+    return send_headers<T, E>(move stream, method, host, target, empty, header_limit, token, deadline);
+}
+
+export function begin_upload<T: net.Transport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   read headers: arrays.Array<Header>, read body: BodyLength, header_limit: usize, read token: cancel.CancelToken,
+                   deadline: time.Deadline): Result<Response<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<E>(method, host, target, headers, framing, header_limit, false)
+        else (let err) { return Err(err); };
+    return start<T, E>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, false);
+}
+
+export function begin_upload_expect<T: net.Transport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   read headers: arrays.Array<Header>, read body: BodyLength, header_limit: usize, read token: cancel.CancelToken,
+                   deadline: time.Deadline): Result<Response<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<E>(method, host, target, headers, framing, header_limit, true)
+        else (let err) { return Err(err); };
+    return start<T, E>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, true);
+}
+
+export function request_headers(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                   host: string, target: string, read headers: arrays.Array<Header>, header_limit: usize,
+                   read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let bytes = try request_bytes<net.NetError>(method, host, target, headers, none, header_limit, false)
+        else (let err) { return Err(err); };
+    let stream = try authority.connect_cancellable(endpoint, token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), none, header_limit, token, deadline, false);
+}
+
+export function request(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                  host: string, target: string, header_limit: usize, read token: cancel.CancelToken,
+                  deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let empty = arrays.Array<Header>.new();
+    return request_headers(authority, endpoint, method, host, target, empty, header_limit, token, deadline);
+}
+
+export function request_upload(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                   host: string, target: string, read headers: arrays.Array<Header>, read body: BodyLength,
+                   header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<net.NetError>(method, host, target, headers, framing, header_limit, false)
+        else (let err) { return Err(err); };
+    let stream = try authority.connect_cancellable(endpoint, token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, false);
+}
+
+export function request_upload_expect(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                   host: string, target: string, read headers: arrays.Array<Header>, read body: BodyLength,
+                   header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<Response<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<net.NetError>(method, host, target, headers, framing, header_limit, true)
+        else (let err) { return Err(err); };
+    let stream = try authority.connect_cancellable(endpoint, token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, true);
+}
+
+async function async_write_all<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>, read bytes: Slice<u8>,
+                      read token: cancel.CancelToken, deadline: time.Deadline): Result<void, HttpError<E>> {
+    let sent: usize = 0;
+    while (sent < bytes.len()) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let count = try await stream.slice_mut()[0].write_async_cancellable(bytes[sent..bytes.len()], token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (count == 0 || count > bytes.len() - sent) { return Err(HttpError.InvalidState); }
+        sent = sent + count;
+    }
+    return Ok(());
+}
+
+async function async_receive_head<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>, write state: Exchange): Result<void, HttpError<E>> {
+    state.failed = true;
+    let token = state.token.clone();
+    let deadline = state.deadline;
+    while (true) {
+        let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+        let step = state.head_step();
+        if (step == 100) {
+            state.failed = false;
+            return Ok(());
+        }
+        if (step == 1) {
+            state.writer = BodyWriter.Complete;
+            state.failed = false;
+            return Ok(());
+        }
+        if (step != -1) { return Err(protocol_error<E>(step)); }
+        state.failed = true;
+        let count = try await stream.slice_mut()[0].read_async_cancellable(write state.input.slice_mut(), token, deadline)
+            else (let err) { return Err(HttpError.Transport(err)); };
+        if (!state.filled(count)) { return Err(HttpError.InvalidResponse); }
+        state.failed = true;
+    }
+}
+
+async function async_write_upload<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>, write state: Exchange,
+                                      read input: Slice<u8>): Result<void, HttpError<E>> {
+    if (state.failed || !state.writer.active()) { return Err(HttpError.InvalidState); }
+    let active = try stopped<E>(state.token, state.deadline) else (let err) { state.failed = true; return Err(err); };
+    let len = try try_cast<u64>(input.len()) else { return Err(HttpError.BodyLengthMismatch); };
+    if (!state.writer.accepts(len)) { return Err(HttpError.BodyLengthMismatch); }
+    if (len == 0) { return Ok(()); }
+
+    // A dropped async write can have sent part of a frame. Only a completed write clears this flag.
+    state.failed = true;
+    let token = state.token.clone();
+    let deadline = state.deadline;
+    if (state.writer.chunked()) {
+        let prefix = state.chunk_prefix(len);
+        let sent = try await async_write_all<T, E>(write stream, prefix, token, deadline)
+            else (let err) { return Err(err); };
+    }
+    let sent = try await async_write_all<T, E>(write stream, input, token, deadline) else (let err) { return Err(err); };
+    if (state.writer.chunked()) {
+        let tail = strings.string_view("\r\n").as_bytes();
+        let sent = try await async_write_all<T, E>(write stream, tail, token, deadline) else (let err) { return Err(err); };
+    }
+    state.writer = state.writer.after_write(len);
+    state.failed = false;
+    return Ok(());
+}
+
+async function async_complete_upload<T: net.AsyncTransport<E>, E>(write stream: arrays.Array<T>, write state: Exchange): Result<void, HttpError<E>> {
+    if (state.failed || !state.writer.active()) { return Err(HttpError.InvalidState); }
+    let active = try stopped<E>(state.token, state.deadline) else (let err) { state.failed = true; return Err(err); };
+    if (!state.writer.ready_to_finish()) { return Err(HttpError.BodyLengthMismatch); }
+    state.failed = true;
+    if (state.writer.chunked()) {
+        let tail = strings.string_view("0\r\n\r\n").as_bytes();
+        let sent = try await async_write_all<T, E>(write stream, tail, state.token, state.deadline)
+            else (let err) { return Err(err); };
+    }
+    return await async_receive_head<T, E>(write stream, write state);
+}
+
+internal trusted async function async_start<T: net.AsyncTransport<E>, E>(move transport: T, method: Method, read bytes: Slice<u8>,
+                         read body: BodyLength?, limit: usize, read token: cancel.CancelToken,
+                         deadline: time.Deadline, expect_continue: bool): Result<AsyncResponse<T, E>, HttpError<E>> {
+    let state = try new_exchange<E>(method, limit, token, deadline, body) else (let err) { return Err(err); };
+    if (expect_continue) { state.wait_continue(); }
+    let stream = arrays.Array<T>.new();
+    stream.push(move transport);
+    let sent = try await async_write_all<T, E>(write stream, bytes, token, deadline) else (let err) { return Err(err); };
+    if (!state.writer.active() || expect_continue) {
+        let head = try await async_receive_head<T, E>(write stream, write state) else (let err) { return Err(err); };
+    }
+    return Ok(AsyncResponse<T, E>(move stream, move state, none, limit));
+}
+
+export async function send_headers_async<T: net.AsyncTransport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   read headers: arrays.Array<Header>, header_limit: usize, read token: cancel.CancelToken,
+                   deadline: time.Deadline): Result<AsyncResponse<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let bytes = try request_bytes<E>(method, host, target, headers, none, header_limit, false) else (let err) { return Err(err); };
+    return await async_start<T, E>(move stream, method, bytes.slice(), none, header_limit, token, deadline, false);
+}
+
+export async function send_async<T: net.AsyncTransport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<T, E>, HttpError<E>> {
+    let empty = arrays.Array<Header>.new();
+    return await send_headers_async<T, E>(move stream, method, host, target, empty, header_limit, token, deadline);
+}
+
+export async function begin_upload_async<T: net.AsyncTransport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   read headers: arrays.Array<Header>, read body: BodyLength, header_limit: usize, read token: cancel.CancelToken,
+                   deadline: time.Deadline): Result<AsyncResponse<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<E>(method, host, target, headers, framing, header_limit, false)
+        else (let err) { return Err(err); };
+    return await async_start<T, E>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, false);
+}
+
+export async function begin_upload_expect_async<T: net.AsyncTransport<E>, E>(move stream: T, method: Method, host: string, target: string,
+                   read headers: arrays.Array<Header>, read body: BodyLength, header_limit: usize, read token: cancel.CancelToken,
+                   deadline: time.Deadline): Result<AsyncResponse<T, E>, HttpError<E>> {
+    let active = try stopped<E>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<E>(method, host, target, headers, framing, header_limit, true)
+        else (let err) { return Err(err); };
+    return await async_start<T, E>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, true);
+}
+
+export async function request_headers_async(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                   host: string, target: string, read headers: arrays.Array<Header>, header_limit: usize,
+                   read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let bytes = try request_bytes<net.NetError>(method, host, target, headers, none, header_limit, false)
+        else (let err) { return Err(err); };
+    let stream = try await authority.connect_async_cancellable(endpoint, token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return await async_start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), none, header_limit, token, deadline, false);
+}
+
+export async function request_async(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                  host: string, target: string, header_limit: usize, read token: cancel.CancelToken,
+                  deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let empty = arrays.Array<Header>.new();
+    return await request_headers_async(authority, endpoint, method, host, target, empty, header_limit, token, deadline);
+}
+
+export async function request_upload_async(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                   host: string, target: string, read headers: arrays.Array<Header>, read body: BodyLength,
+                   header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<net.NetError>(method, host, target, headers, framing, header_limit, false)
+        else (let err) { return Err(err); };
+    let stream = try await authority.connect_async_cancellable(endpoint, token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return await async_start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, false);
+}
+
+export async function request_upload_expect_async(read authority: net.NetAuthority, read endpoint: net.SocketAddr, method: Method,
+                   host: string, target: string, read headers: arrays.Array<Header>, read body: BodyLength,
+                   header_limit: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<AsyncResponse<net.TcpStream, net.NetError>, HttpError<net.NetError>> {
+    let active = try stopped<net.NetError>(token, deadline) else (let err) { return Err(err); };
+    let framing: BodyLength? = body;
+    let bytes = try request_bytes<net.NetError>(method, host, target, headers, framing, header_limit, true)
+        else (let err) { return Err(err); };
+    let stream = try await authority.connect_async_cancellable(endpoint, token, deadline)
+        else (let err) { return Err(HttpError.Transport(err)); };
+    return await async_start<net.TcpStream, net.NetError>(move stream, method, bytes.slice(), framing, header_limit, token, deadline, true);
+}

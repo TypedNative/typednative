@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 47 §19 (increment F.2, rev 28): the same rule for the critical section. A
+// temporary receiver has no place to lock — the section would lock a copy's word — so
+// it is E0302 rather than a silent no-op.
+import std.sync;
+import std.sync.Shared;
+import std.sync.Mutex;
+
+function main(): void {
+    Shared<i32, Mutex>.new(0).write((write v) => { v += 1; });
+}

@@ -1,0 +1,26 @@
+//@ run-pass
+// Phase 50 P50-I3-R1 (§4.2): the **ordinary** pointer re-typing `cast<U>()` on a
+// `Ptr<T>`/`NonNull<T>` binding. It preserves the address and needs no `trusted`
+// boundary of its own (unlike Phase 40's trusted `from_ptr`) — `to_i64_ptr` below
+// is an ordinary function — and it establishes no new authority.
+
+function to_i64_ptr(p: Ptr<i32>): Ptr<i64> {
+    return p.cast<i64>();
+}
+
+function to_i8_ptr(p: Ptr<i64>): Ptr<i8> {
+    return p.cast<i8>();
+}
+
+trusted function main(): void {
+    let x = 7;
+    let p = Ptr<i32>.from_address(address_of(x));
+    let q = to_i64_ptr(p);
+    print(q.address() == p.address());
+    let back = to_i8_ptr(q);
+    print(back.address() == p.address());
+    // `NonNull<T>.cast<U>` preserves the non-null invariant (never creates it).
+    let n = NonNull<i32>.from_address(address_of(x));
+    let m = n.cast<u8>();
+    print(m.address() == n.address());
+}

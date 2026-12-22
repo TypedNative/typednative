@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E5305
+// Phase 53 §2.14 item 5: the same (family, major, name) in two modules is a
+// duplicate public declaration.
+import a;
+import b;
+
+function main(): void {
+    print(a.version());
+}

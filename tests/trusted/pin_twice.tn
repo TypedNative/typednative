@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E0801
+// Pinning the same non-`Copy` value twice moves it twice. (S17: the value is
+// non-`Copy` because of its destructor - a struct that only holds a `string` is
+// `Copyable` now, so `pin` on it would copy and the second call would be legal.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): i32 {
+    let r = Res(7, "x");
+    let p = pin(r);
+    let q = pin(r);
+    return 0;
+}

@@ -1,0 +1,17 @@
+//@ run-pass
+// Phase 54 rev 10 condition 4 (matrix): a field of a `write` root binding is writable,
+// so a write view copied out of it may store. Output: `1`.
+struct Box {
+    v: [u8],
+}
+
+function f(write b: Box): void {
+    let write c = b.v;
+    c[0] = 1;
+    print(c[0]);
+}
+
+function main(): void {
+    let write b = Box([1, 2]);
+    f(b);
+}

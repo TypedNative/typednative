@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4501
+// Phase 45 increment 4: a `const` is `Live` by construction and can never be
+// `undefined` (frozen decision 4 / design §3) — `undefined` supplies no
+// value, so the mandatory initializer is missing.
+
+const LIMIT: i32 = undefined;
+
+function main(): void {}

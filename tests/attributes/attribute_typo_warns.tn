@@ -1,0 +1,13 @@
+//@ run-pass
+// S24 (Phase 32 rev 8): an unknown attribute one edit away from a
+// compiler-known name warns (W3201) and names the candidate. The attribute is
+// still preserved - E3204 is the opt-in policy (`--deny-unknown-attrs`) and
+// supersedes this warning - so the program compiles and runs.
+@repp(public) //~ WARN W3201
+struct S {
+    a: i32,
+}
+
+function main(): void {
+    print(S { a: 1 }.a);
+}

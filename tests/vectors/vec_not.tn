@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 30 §2.17: unary `~` is not defined for a `vec` (only `-`). `~ivec3` used
+// to be accepted and then emit `xor <3 x i32> v, -1` (invalid IR).
+
+function main(): void {
+    let a = vec<i32, 2>(1, 2);
+    let b = ~a;
+    print(b[0]);
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 44 §24 item 2: a program has exactly one `@global_allocator`.
+import alloc.allocator;
+
+@global_allocator //~ ERROR E4439
+let A: allocator.SystemAllocator = allocator.SystemAllocator();
+
+@global_allocator //~ ERROR E4439
+let B: allocator.SystemAllocator = allocator.SystemAllocator();
+
+function main(): void {
+    print(1);
+}

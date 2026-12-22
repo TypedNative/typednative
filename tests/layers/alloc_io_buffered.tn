@@ -1,0 +1,120 @@
+//@ run-pass
+// Phase 50 §6.3.1: the buffered adapters. `BufReader` refills an owned buffer
+// from a partial inner reader; `BufWriter` coalesces small writes and pushes
+// them out on `flush` (a payload at least as large as the buffer bypasses it).
+import alloc.io;
+import core.io.Reader;
+import core.io.Writer;
+import core.io.IoError;
+
+// The sink is moved into the writer, so its observations go through globals.
+let sink_written: usize = 0;
+let sink_last: usize = 0;
+
+struct Source {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Source implements Reader<IoError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, IoError> {
+        let write n = 0;
+        while (n < buffer.len() && self.at < self.data.len() && n < 2) {
+            buffer[n] = self.data[self.at];
+            self.at = self.at + 1;
+            n = n + 1;
+        }
+        return Ok(n);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+struct Sink {
+    pad: usize,
+}
+
+Sink implements Writer<IoError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, IoError> {
+        sink_written = sink_written + data.len();
+        sink_last = data.len();
+        return Ok(data.len());
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, IoError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    let src = Source([1, 2, 3, 4, 5], 0);
+    match (alloc.io.BufReader<Source, IoError>.new(src, 4)) {
+        Ok(v) => {
+            let write br = v;
+            let __owner_first: [u8] = [0, 0, 0]; let write first: Slice<u8> = __owner_first;
+            match (br.read_bytes(first)) {
+                Ok(n) => {
+                    print(n);
+                    print(first[0]);
+                    print(first[2]);
+                },
+                Err(e) => {
+                    print(9);
+                },
+            }
+            let __owner_second: [u8] = [0, 0, 0]; let write second: Slice<u8> = __owner_second;
+            match (br.read_bytes(second)) {
+                Ok(n) => {
+                    print(n);
+                    print(second[0]);
+                    print(second[1]);
+                },
+                Err(e) => {
+                    print(8);
+                },
+            }
+        },
+        Err(e) => {
+            print(7);
+        },
+    }
+
+    let write sink = Sink(0);
+    match (alloc.io.BufWriter<Sink, IoError>.new(sink, 4)) {
+        Ok(v) => {
+            let write bw = v;
+            let __owner_a: [u8] = [1, 2]; let write a: Slice<u8> = __owner_a;
+            let __owner_b: [u8] = [3, 4]; let write b: Slice<u8> = __owner_b;
+            match (bw.write_bytes(a)) {
+                Ok(n) => {
+                    print(sink_written);
+                },
+                Err(e) => {
+                    print(6);
+                },
+            }
+            match (bw.write_bytes(b)) {
+                Ok(n) => {
+                    print(sink_written);
+                },
+                Err(e) => {
+                    print(5);
+                },
+            }
+            match (bw.flush()) {
+                Ok(v) => {
+                    print(sink_written);
+                    print(sink_last);
+                },
+                Err(e) => {
+                    print(4);
+                },
+            }
+        },
+        Err(e) => {
+            print(3);
+        },
+    }
+}

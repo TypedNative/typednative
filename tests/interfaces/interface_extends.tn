@@ -1,0 +1,40 @@
+//@ run-pass
+// `interface C extends A, B` composes contracts; the implementer must satisfy
+// the full flattened contract.
+
+interface A {
+    function a(read self): void;
+}
+
+interface B {
+    function b(read self): void;
+}
+
+interface C extends A, B {
+    function c(read self): void;
+}
+
+struct S {
+    x: i32,
+}
+
+S implements C {
+    function a(read self): void {
+        print("a");
+    }
+
+    function b(read self): void {
+        print("b");
+    }
+
+    function c(read self): void {
+        print("c");
+    }
+}
+
+function main(): void {
+    let s = S(1);
+    s.a();
+    s.b();
+    s.c();
+}

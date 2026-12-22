@@ -1,0 +1,11 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// Phase 54 §2.7 item 2 (rev 7): an element that is `Copyable` and owns no storage may be
+// moved through a constant index; `move(a[K])` and `let move s = a[K]` both copy it.
+
+function main(): void {
+    let a: [i32; 2] = [1, 2];
+    let x = move(a[0]);
+    let move y = a[1];
+    print(x + y);
+}

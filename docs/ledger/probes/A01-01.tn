@@ -1,0 +1,5 @@
+// `break` outside a loop was accepted and lowered to a no-op.
+function main(): i32 {
+    break;
+    return 0;
+}

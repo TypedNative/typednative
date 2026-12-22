@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5306
+// Phase 53 §2.14: @abi is only valid on an extern(public) function.
+
+@abi("demo.math", major = 1)
+function f(): i32 { return 1; }
+
+function main(): void { }

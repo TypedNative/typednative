@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0202
+// A24-03 / Phase 24 rev 20: an unknown interface is the resolver's E0202 (`cannot find type`).
+// The Phase 24 row E2504 ("unknown interface") was retired: no check emits it.
+struct Sq {
+    s: i32,
+}
+
+Sq implements Nope {
+    function area(read self): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    print(1);
+}

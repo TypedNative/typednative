@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 46 rev 18: a fieldless variant is a value only as `Enum.Variant` or the
+// leading-`.` shorthand. The bare name is not a value on its own (`E0201`), and
+// it used to become the error type silently.
+enum Data {
+    Empty,
+    Payload(i32),
+}
+
+function main(): void {
+    let x = Empty; //~ ERROR E0201
+    print(1);
+}

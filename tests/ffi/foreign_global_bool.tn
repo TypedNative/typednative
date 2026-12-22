@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4910
+// Phase 49 §2.7/§3.6: a foreign global's value is read from C, so the inbound
+// direction applies; direct `bool` is invariant-bearing inbound (E4910).
+
+extern(C) let flag: bool;
+
+function main(): void {}

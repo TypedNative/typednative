@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 46 rev 10: canonical leading-`.` payload variant patterns in a
+// `match`; both variants are explicitly matched (exhaustive), lowering to the
+// same `PatKind::Enum` as the legacy bare form.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function show(read t: Token): void {
+    match (t) {
+        .Word(s) => { print(s); },
+        .Number(n) => { print(n); },
+    }
+}
+
+function main(): void {
+    show(Token.Word("hi"));
+    show(Token.Number(42));
+}

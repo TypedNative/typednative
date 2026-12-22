@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E0203
+// A02-09: `clamp` is a built-in function, so a module-level function of the same
+// name is still E0203 (the prelude is not redefinable, Phase 02 §5.4/§11.2); the
+// message now says it collides with the built-in name. Renaming it compiles.
+
+function clamp(n: i32): i32 {
+    if (n > 10) {
+        n = 10;
+    }
+    return n;
+}
+
+function main(): void {
+    print(clamp(12));
+}

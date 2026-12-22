@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 22 class monomorphization C5b (P22.2.c2, V3): the override of a virtual
+// method whose signature names the base's parameter. `get(): T` in `B<T>` is
+// `get(): i32` in `D extends B<i32>`; the override check reads the base signature
+// at the base's arguments.
+
+class B<T> {
+    a: T,
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") virtual function get(read self): T { return self.a; }
+}
+
+class D extends B<i32> {
+    override function get(read self): i32 { return self.a + 100; }
+}
+
+function main(): void {
+    let b: B<i32> = D(5);
+    print(b.get());
+    let p = B<i32>(5);
+    print(p.get());
+}

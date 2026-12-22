@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E1001
+// Phase 39 P39.3.1 with Phase 11 access: storing through a `read` pack element is a
+// mutation through a read access (E1001); a `write` element accepts the same store.
+struct Position { x: i32 }
+struct Bundle<...Ts> { items: (i32, Ts...), }
+
+function main(): void {
+    let write b = Bundle<read Position>((4, Position(3)));
+    b.items.1 = Position(9);
+}

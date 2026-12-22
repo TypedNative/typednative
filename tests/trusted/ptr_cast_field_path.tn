@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 50 P50-I3-R1 (§4.2): `cast<U>()` accepts a receiver written as a *field
+// path* (`self.ptr.cast<U>()`), which the parser reads as a type receiver.
+// The segments between the base binding and the member are field projections:
+// the checker resolves them (with substitution) and the lowering rebuilds the
+// projected place, so the address comes from the field rather than the base.
+struct Inner {
+    p: NonNull<i32>,
+}
+
+struct Outer {
+    inner: Inner,
+}
+
+extension Outer {
+    function retag(read self): NonNull<u8> {
+        return self.inner.p.cast<u8>();
+    }
+}
+
+trusted function main(): void {
+    let x = 7;
+    let o = Outer(Inner(NonNull<i32>.from_address(address_of(x))));
+    let q = o.retag();
+    print(q.address() == o.inner.p.address());
+    let deep = o.inner.p.cast<u16>();
+    print(deep.address() == o.inner.p.address());
+}

@@ -1,0 +1,27 @@
+//@ run-pass
+// Phase 40 §7 rev 9 (A51-01): the same interface-resolved `commit` call that is
+// E4009 in ordinary code compiles inside a `trusted` function. The region and
+// the interface value are produced by `trusted` code; `main` only drives it.
+import alloc.io;
+
+trusted function region_of(write b: alloc.io.IoByteBuffer): alloc.io.IoWriteRegion {
+    return b.spare_capacity();
+}
+
+trusted function commit_via_interface(move w: alloc.io.IoWriteRegionAccess, n: usize): void {
+    w.commit(n);
+}
+
+function main(): i32 {
+    match (alloc.io.IoByteBuffer.with_capacity(8)) {
+        Ok(v) => {
+            let wr = region_of(v);
+            commit_via_interface(wr, 0);
+            print(1);
+        },
+        Err(_) => {
+            print(0);
+        },
+    }
+    return 0;
+}

@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 rev 22: the join is still an intersection - taking the address on one branch only
+// leaves the local maybe-uninitialized at the read after the `if`.
+
+trusted function maybe(c: bool): i64 {
+    let out: i64 = undefined;
+    if (c) {
+        let p = Ptr<i64>.from_address(address_of(out));
+        p.raw_write(1);
+    }
+    return out;
+}
+
+function main(): void {
+    print(maybe(true));
+}

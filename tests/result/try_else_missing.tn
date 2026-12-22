@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0315
+// A bare `try expr` with no `else` is a syntax error (E0315).
+function f(r: Result<i32, string>): Result<i32, string> {
+    let v = try r;
+    return Ok(v);
+}

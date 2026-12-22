@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0313
+
+function describe<T>(value: T): string {
+    return `value=${value}`;
+}
+
+function main(): void {
+    print(describe(7));
+}

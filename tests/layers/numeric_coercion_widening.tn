@@ -1,0 +1,47 @@
+//@ run-pass
+// P52-02 (Phase 52 rev 3): a lossless numeric widening is implicit where a value meets a type: a `let`
+// annotation, an argument, a return and an assignment. The converted value is exact, so nothing is lost:
+// `i16 -> i32 -> i64`, `u16 -> i32`, `f32 -> f64`, and an integer to a float that holds its whole domain
+// (`i16 -> f32`, `i32 -> f64`).
+function take_i64(x: i64): i64 {
+    return x;
+}
+
+function take_f64(x: f64): f64 {
+    return x;
+}
+
+function give(x: i16): i64 {
+    return x;
+}
+
+function main(): void {
+    let a: i16 = -7;
+    let u: u16 = 65535;
+    let f: f32 = 1.5;
+    let i: i32 = 100000;
+    let wide: i64 = a;
+    let from_u: i32 = u;
+    let fl: f64 = f;
+    let int_to_f32: f32 = a;
+    let int_to_f64: f64 = i;
+    print(wide);
+    print(" ");
+    print(from_u);
+    print(" ");
+    print(fl);
+    print(" ");
+    print(int_to_f32);
+    print(" ");
+    print(int_to_f64);
+    print(" ");
+    print(take_i64(i));
+    print(" ");
+    print(take_f64(i));
+    print(" ");
+    print(give(a));
+    let write target: i64 = 0;
+    target = i;
+    print(" ");
+    print(target);
+}

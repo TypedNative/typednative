@@ -1,0 +1,24 @@
+//@ run-pass
+// Phase 45 rev 16 (A16-09 residue 1): re-assigning a moved-out global is a store over a
+// `Moved` value, which drops nothing. `y` takes Handle 1; the print ("9"); `g = Handle(2)`
+// stores over the moved storage; `z` takes Handle 2. At the end of main z drops first ("2"),
+// then y ("1"). Output "921".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+let g: Handle = Handle(1);
+
+function main(): void {
+    let y = move(g);
+    print(9);
+    g = Handle(2);
+    let z = move(g);
+}

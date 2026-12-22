@@ -1,0 +1,11 @@
+//@ compile-fail
+//@ error: E1001
+import std.net;
+import std.net.tls;
+import alloc.array;
+function misuse(write stream: tls.TlsStream<net.TcpStream, net.NetError>): void {
+    let sockets = stream.inner.slice();
+    let alias = sockets;
+    let result = alias[0].shutdown_write();
+}
+function main(): void {}

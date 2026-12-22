@@ -1,0 +1,12 @@
+//@ run-pass
+//@ check-only: cross-target (x86_64-unknown-linux-gnu) build cannot run on the host
+//@ compile-flags: --target-triple=x86_64-unknown-linux-gnu
+// Phase 49 §3.8/§5: an explicit supported v1 profile reaches the FFI boundary
+// with its `NativeAbiKey` metadata recorded and the pre-execution compatibility
+// check satisfied (no E4909/E4913/E4914).
+
+extern(native) function native_add(read a: i32, read b: i32): i32;
+
+function main(): void {
+    print(1);
+}

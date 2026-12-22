@@ -1,0 +1,13 @@
+//@ compile-fail
+// P41.3.10 (rev 16): `iter_mut` borrows the receiver with write access, so a direct
+// iterator binding keeps a write loan on the array.
+import alloc.array;
+
+function main(): void {
+    let a = array.Array<i32>.with_capacity(2);
+    a.push(7);
+    a.push(8);
+    let it = a.iter_mut();
+    a.push(9); //~ ERROR E1102
+    print(it.has_next());
+}

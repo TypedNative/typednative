@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4706
+import std.net;
+
+function bad(read auth: std.net.NetAuthority): void {
+    parallel {
+        let result = await auth.resolve_dns_async("127.0.0.1", 1);
+    }
+}
+
+function main(): void {}

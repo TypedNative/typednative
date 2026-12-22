@@ -1,0 +1,269 @@
+# gap_id	command	probe	outcome while the gap is OPEN (the defect as it manifested)
+# command: check | run-c | run-llvm.  outcome: accepts | rejects:CODE | prints:TEXT | crash | timeout
+# Read by scripts/reverify_gaps.py; the recorded state comes from closed.tsv.
+CR-hir-01	run-c	probes/CR-hir-01.tn	prints:0
+A13-02	run-c	probes/A13-02.tn	prints:1012
+A11-01	check	probes/A11-01.tn	accepts
+A13-01	check	probes/A13-01.tn	accepts
+A45-02	check	probes/A45-02.tn	accepts
+A45-01	check	probes/A45-01.tn	crash
+A01-01	check	probes/A01-01.tn	accepts
+A05-02	check	probes/A05-02.tn	accepts
+A03-06	check	probes/A03-06.tn	accepts
+A24-01	check	probes/A24-01.tn	accepts
+A02-01	check	probes/A02-01.tn	accepts
+A03-04	check	probes/A03-04.tn	accepts
+A06-01	check	probes/A06-01.tn	rejects:E9002
+A06-08	check	probes/A06-08.tn	rejects:E9002
+A12-01	check	probes/A12-01.tn	accepts
+A21-02	check	probes/A21-02.tn	accepts
+A24-02	check	probes/A24-02.tn	accepts
+A26-01	check	probes/A26-01.tn	accepts
+A27-01	check	probes/A27-01.tn	accepts
+A30-03	run-c	probes/A30-03.tn	prints:775
+A32-05	run-c	probes/A32-05.tn	crash
+A32-03	check	probes/A32-03.tn	accepts
+A46-01	check	probes/A46-01.tn	accepts
+A40-09	check	probes/A40-09.tn	accepts
+A45-03	check	probes/A45-03.tn	accepts
+A47-02	check	probes/A47-02.tn	accepts
+A50-owning-storage-01	check	probes/A50-owning-storage-01.tn	accepts
+A50-owning-storage-02	check	probes/A50-owning-storage-02.tn	accepts
+A50-owning-storage-03	check	probes/A50-owning-storage-03.tn	accepts
+A50-values-protocols-02	run-c	probes/A50-values-protocols-02.tn	prints:true
+A51-01	check	probes/A51-01.tn	accepts
+A19-01	check	probes/A19-01.tn	accepts	--strict-memory
+CR-ty-07	check	probes/CR-ty-07.tn	rejects:E0801
+A30-05	run-llvm	probes/A30-05.tn	crash
+A34-02	run-llvm	probes/A34-02.tn	crash
+CR-ty-03	check	probes/CR-ty-03.tn	accepts
+CR-ty-04	check	probes/CR-ty-04.tn	accepts
+CR-hir-03	run-c	probes/CR-hir-03.tn	prints:120
+CR-hir-02	run-c	probes/CR-hir-02.tn	rejects:E9002
+CR-mir-02	run-c	probes/CR-mir-02.tn	rejects:E9002
+CR-mir-08	run-c	probes/CR-mir-08.tn	prints:0
+CR-analyses-03	check	probes/CR-analyses-03.tn	accepts
+CR-codegen-llvm-05	run-c	probes/CR-codegen-llvm-05.tn	prints:
+CR-mir-03	run-c	probes/CR-mir-03.tn	prints:2
+CR-ty-05	check	probes/CR-ty-05.tn	rejects:E2201
+CR-ty-06	check	probes/CR-ty-06.tn	rejects:E0301
+CR-ty-08	run-c	probes/CR-ty-08.tn	rejects:E0702
+CR-ty-09	run-c	probes/CR-ty-09.tn	prints:falsefalse
+CR-lexer-01	check	probes/CR-lexer-01.tn	accepts
+CR-parser-01	check	probes/CR-parser-01.tn	rejects:E0002
+CR-parser-03	check	probes/CR-parser-03.tn	rejects:E0002
+CR-codegen-c-06	run-llvm	probes/CR-codegen-c-06.tn	crash
+# audit media stale-gap sweep (2026-10-18): the A<phase>-NN rows below are audit-derived
+A11-03	check	probes/A11-03.tn	rejects:E1001
+A20-02	check	probes/A20-02.tn	accepts
+A20-03	check	probes/A20-03.tn	accepts
+A22-03	check	probes/A22-03.tn	accepts
+A25-02	check	probes/A25-02.tn	rejects:E0002
+A30-06	check	probes/A30-06.tn	rejects:E0206
+A30-08	check	probes/A30-08.tn	accepts
+A32-06	run-c	probes/A32-06.tn	rejects:E0702
+A34-08	run-llvm	probes/A34-08.tn	rejects:E0703 or timeout
+A34-09	run-c	probes/A34-09.tn	prints:16	--target-feature=+avx2
+A40-04	check	probes/A40-04.tn	rejects:E0202
+A40-06	check	probes/A40-06.tn	accepts
+A50-hosted-io-02	check	probes/A50-hosted-io-02.tn	accepts
+A50-hosted-io-03	check	probes/A50-hosted-io-03.tn	accepts
+A50-owning-storage-04	check	probes/A50-owning-storage-04.tn	rejects:E3506
+A54-03	check	probes/A54-03.tn	rejects:E0002
+A54-04	check	probes/A54-04.tn	accepts
+A54-05	check	probes/A54-05.tn	accepts
+A01-05	check	probes/A01-05.tn	accepts
+A01-06	check	probes/A01-06.tn	rejects:E0002
+A01-09	check	probes/A01-09.tn	accepts
+A03-07	check	probes/A03-07.tn	accepts
+A03-08	check	probes/A03-08.tn	accepts
+A03-09	check	probes/A03-09.tn	accepts
+A03-10	check	probes/A03-10.tn	accepts
+A46-05	check	probes/A46-05.tn	rejects:E0002
+A52-03	check	probes/A52-03.tn	rejects:E0002
+# stale (corrigido): the recorded outcome is the defect as it manifested while open
+A01-08	check	probes/A01-08.tn	accepts
+A02-03	check	probes/A02-03.tn	accepts
+A04-04	check	probes/A04-04.tn	accepts
+A31-07	check	probes/A31-07.tn	accepts
+A39-06	check	probes/A39-06.tn	accepts
+A46-02	check	probes/A46-02.tn	accepts
+# A14-02 / A15-01 (corrigido 2026-10-18): the outcome is the defect as it manifested
+# while open (`accepts` under --strict-memory); the P14.5.1g propagation now rejects E2001.
+A14-02	check	probes/A14-02.tn	accepts	--strict-memory
+A15-01	check	probes/A15-01.tn	accepts	--strict-memory
+# A54-12 (corrigido 2026-10-19): the outcome is the defect as it manifested while open.
+A54-12	check	probes/A54-12.tn	accepts
+# A54-11 (corrigido 2026-11-20): the outcome is the defect as it manifested while open
+# (the owned `[i32]` copy was accepted). The 54-B1 split now rejects it (E0801).
+A54-11	check	probes/A54-11.tn	accepts
+# A54-13 (2026-10-19): a closure captures a read copy and writes the owner; accepted (must be E1101).
+A54-13	check	probes/A54-13.tn	accepts
+A54-14	check	probes/A54-14.tn	accepts
+A20-04	check	probes/A20-04.tn	nospan:E2001	--strict-memory
+# A40-01 (corrigido 2026-10-21): the outcome is the defect as it manifested
+# while open (a generic-body `raw_write` accepted a use of the stored value).
+A40-01	check	probes/A40-01.tn	accepts
+A40-11	check	probes/A40-11.tn	accepts
+A40-12	check	probes/A40-12.tn	nospan:E0801
+A28-08	check	probes/A28-08.tn	accepts	--partial-moves
+A09-09	check	probes/A09-09.tn	rejects:E0803
+A05-03	check	probes/A05-03.tn	accepts
+A35-04	check	probes/A35-04.tn	rejects:E3506
+A38-02	check	probes/A38-02.tn	accepts
+A18-05	run-llvm	probes/A18-05.tn	rejects:E0703
+A15-03	run-c	probes/A15-03.tn	rejects:E0703
+A15-08	run-c	probes/A15-08.tn	rejects:E0703
+CR-parser-02	check	probes/CR-parser-02.tn	crash
+A08-07	run-c	probes/A08-07.tn	rejects:E0701 or rejects:E2205
+A08-07	run-llvm	probes/A08-07-const-base.tn	rejects:E0301
+A11-04	check	probes/A11-04.tn	rejects:E1001
+A16-03	run-c	probes/A16-03.tn	prints:0
+A31-06	run-llvm	probes/A31-06.tn	prints:416
+A36-01	check	probes/A36-01.tn	accepts
+A39-01	check	probes/A39-01.tn	rejects:E0301
+A49-03	check	probes/A49-03.tn	accepts	--target-triple=aarch64-unknown-linux-gnu
+A50-owning-storage-09	run-llvm	probes/A50-owning-storage-09.tn	rejects:E4110
+A41-01	check	probes/A41-01.tn	accepts
+A49-05	run-c	probes/A49-05.tn	prints:1
+A49-05	check	probes/A49-05-size.tn	accepts
+A49-05	check	probes/A49-05-field.tn	accepts
+A51-02	run-c	probes/A51-02.tn	prints:7
+A37-02	check	probes/A37-02.tn	rejects:E4010
+A38-01	run-c	probes/A38-01.tn	prints:2idname80
+A46-06	check	probes/A46-06.tn	rejects:E0002
+A47-07	run-c	probes/A47-07.tn	prints:1
+A49-10	check	probes/A49-10.tn	accepts
+A16-08	check	probes/A16-08.tn	accepts
+A16-08	check	probes/A16-08-index.tn	accepts
+# A16-08-string retired 2026-11-12 (S17): `a = s` with a `string` is a copy now, so the
+# probe cannot show that an assignment consumes its source; A16-08 and A16-08-index do.
+A16-08	run-c	probes/A16-08-order.tn	prints:1922
+A16-11	run-c	probes/A16-09-moved.tn	prints:92	--partial-moves
+A16-09	run-c	probes/A16-09-global.tn	prints:92
+A16-12	run-c	probes/A16-09-env.tn	prints:92
+A16-12	run-c	probes/A16-09-view.tn	prints:92
+A16-13	run-c	probes/A16-09-globalmove.tn	prints:9
+A16-10	check	probes/A16-10.tn	accepts
+A16-08	run-c	probes/A16-08-tuple.tn	prints:922
+A25-06	run-c	probes/A25-06.tn	rejects:E0702
+A22-09	check	probes/A22-09.tn	rejects:E3506#takes 0 type argument
+A02-09	check	probes/A02-09.tn	rejects:E0203#defined multiple times
+A03-15	check	probes/A03-15.tn	rejects:E0302#field access on a non-struct type
+A03-16	check	probes/A03-16.tn	rejects:E0301#mismatched types
+A03-17	check	probes/A03-17.tn	rejects:E0301#requires a numeric operand
+A12-08	check	probes/A12-08.tn	accepts
+A16-09	run-c	probes/A16-09-callee.tn	prints:11
+A16-09	run-c	probes/A16-09-elem.tn	prints:9120	--partial-moves
+A54-15	check	probes/A54-15-constmove.tn	accepts	--partial-moves
+A31-12	run-llvm	probes/A31-12.tn	prints:1800
+A46-11	check	probes/A46-11.tn	accepts
+A46-12	check	probes/A46-12.tn	rejects:E0206+E0301
+A46-13	check	probes/A46-13.tn	rejects:E0304
+A10-02	check	probes/A10-02.tn	accepts
+A49-12	check	probes/A49-12.tn	accepts
+A07-11	run-c	probes/A07-11.tn	rejects:E0702
+A08-11	run-llvm	probes/A08-11.tn	rejects:E0803
+A49-13	check	probes/A49-13.tn	accepts
+A37-07	run-llvm	probes/A37-07.tn	prints:true|true
+A40-13	run-c	probes/A40-13.tn	prints:1
+A49-15	check	probes/A49-15.tn	accepts
+A40-14	run-c	probes/A40-14.tn	prints:1
+A37-09	run-llvm	probes/A37-09.tn	prints:true|true
+A32-08	check	probes/A32-08.tn	accepts
+G1	check	probes/G1.tn	accepts
+A52-10	run-llvm	probes/A52-10.tn	prints:9
+A01-16	check	probes/A01-16.tn	crash or timeout
+A22-07	check	probes/A22-07.tn	accepts
+A49-17	run-llvm	probes/A49-17.tn	prints:3
+A03-19	run-llvm	probes/A03-19.tn	prints:00
+A49-02	run-llvm	probes/A49-02.tn	prints:3
+A03-20	check	probes/A03-20.tn	rejects:E0202
+A03-21	run-llvm	probes/A03-21.tn	rejects:E0803
+A50-owning-storage-11	check	probes/A50-owning-storage-11.tn	rejects:E9002
+A03-22	check	probes/A03-22.tn	rejects:E0301
+A07-10	run-c	probes/A07-10.tn	prints:00
+A09-05	check	probes/A09-05.tn	accepts
+A09-10	check	probes/A09-10.tn	rejects:E9002
+A09-11	check	probes/A09-11.tn	accepts
+A40-05	check	probes/A40-05.tn	accepts
+A42-06	check	probes/A42-06.tn	rejects:E4213
+A45-09	check	probes/A45-09.tn	rejects:E4502
+A45-10	check	probes/A45-10.tn	rejects:E0302
+A52-11	run-llvm	probes/A52-11.tn	rejects:E0803
+A42-09	check	probes/A42-09.tn	rejects:E4213
+A22-10	run-llvm	probes/A22-10.tn	rejects:E0803
+A24-08	check	probes/A24-08.tn	rejects:E0301
+A01-17	check	probes/A01-17.tn	crash or timeout
+A16-14	run-llvm	probes/A16-14.tn	prints:3
+A25-07	check	probes/A25-07.tn	rejects:E0801
+A54-16	run-llvm	probes/A54-16.tn	prints:7
+A50-owning-storage-08	run-llvm	probes/A50-owning-storage-08.tn	prints:7
+A54-17	check	probes/A54-17.tn	rejects:E2510
+A54-18	check	probes/A54-18.tn	accepts
+A45-11	run-llvm	probes/A45-11.tn	rejects:E4502
+A41-08	run-llvm	probes/A41-08.tn	prints:7 | drop 7 drop 7
+A50-owning-storage-12	run-llvm	probes/A50-owning-storage-12.tn	rejects:E0803
+A50-owning-storage-13	check	probes/A50-owning-storage-13.tn	rejects:E0301
+A50-owning-storage-16	check	probes/A50-owning-storage-16.tn	accepts
+A42-11	run-llvm	probes/A42-11.tn	prints:1111
+A24-09	run-llvm	probes/A24-09.tn	rejects:E9002
+A24-10	run-llvm	probes/A24-10.tn	prints:0
+A16-15	run-llvm	probes/A16-15.tn	prints:d2 live 2 d2 
+A41-09	check	probes/A41-09.tn	accepts
+A41-10	run-llvm	probes/A41-10.tn	prints:edd
+A41-11	check	probes/A41-11.tn	rejects:E2510
+A41-12	check	probes/A41-12.tn	accepts
+A01-18	check	probes/A01-18.tn	crash or timeout
+A52-12	run-llvm	probes/A52-12.tn	prints:11
+A52-13	run-llvm	probes/A52-13.tn	rejects:E0803
+A41-13	run-llvm	probes/A41-13.tn	prints:1 | d1 d1 
+A41-14	check	probes/A41-14.tn	accepts
+A41-15	check	probes/A41-15.tn	accepts
+A29-06	fmt	probes/A29-06.tn	prints:
+A54-19	check	probes/A54-19.tn	rejects:E5407
+A34-15	run-llvm	probes/A34-15.tn	prints:6	-O2
+A27-07	run-llvm	probes/A27-07.tn	rejects:E0801	--no-gc
+PERF-OWNER-COPY-INDEX	run-llvm	probes/PERF-OWNER-COPY-INDEX.tn	rejects:E0803
+PERF-BOUNDS-WRITE	run-llvm	probes/PERF-BOUNDS-WRITE.tn	prints:20
+OPT-INDEXSET-UINT	run-llvm	probes/OPT-INDEXSET-UINT.tn	rejects:E0703	--no-gc	TN_EXPERIMENTAL_BOUNDS_CHECKS=0
+PERF-NATIVE-RETURN-CALL	run-llvm	probes/PERF-NATIVE-RETURN-CALL.tn	prints:1	-O2 --no-gc	TN_EXPERIMENTAL_OWNER_SLOTS=0 TN_EXPERIMENTAL_DYNAMIC_LOOPS=0 TN_EXPERIMENTAL_BOUNDS_CHECKS=0
+A16-16	run-llvm	probes/A16-16.tn	prints:d2 live 2 d2 
+A47-14	run-llvm	probes/A47-14.tn	prints:99
+A47-15	run-llvm	probes/A47-15.tn	prints:6
+A47-16	check	probes/A47-16.tn	rejects:E4701
+A47-17	run-llvm	probes/A47-17.tn	prints:013ok
+A47-18	check	probes/A47-18.tn	rejects:E4701
+A47-19	check	probes/A47-19.tn	accepts
+OWN-MOVE-PARAM-REBIND	run-llvm	probes/OWN-MOVE-PARAM-REBIND.tn	prints:body|end|
+PATTERN-RESULT-TUPLE-ICE	run-llvm	probes/PATTERN-RESULT-TUPLE-ICE.tn	rejects:E9000
+PATTERN-MOVE-TUPLE-SPAN	check	probes/PATTERN-MOVE-TUPLE-SPAN.tn	rejects:E2510
+OWN-EXPLICIT-DROP	check	probes/OWN-EXPLICIT-DROP.tn	accepts
+TRUST-INTERFACE-EXPOSE	check	probes/TRUST-INTERFACE-EXPOSE.tn	accepts
+TRUST-ASSOCIATED-CALL	check	probes/TRUST-ASSOCIATED-CALL.tn	accepts
+TRUST-DEFAULT-EXPOSE	check	probes/TRUST-DEFAULT-EXPOSE.tn	accepts
+OWN-GENERIC-PATTERN-BORROW	check	probes/OWN-GENERIC-PATTERN-BORROW.tn	accepts
+OWN-OPTIONAL-RETURN-COERCION	run-llvm	probes/OWN-OPTIONAL-RETURN-COERCION.tn	prints:7|body|7
+OWN-GENERIC-READ-PARAM	check	probes/OWN-GENERIC-READ-PARAM.tn	accepts
+IO-CODEC-OWNING-INPUT	check	probes/IO-CODEC-OWNING-INPUT.tn	rejects:E2510
+TRUST-FIELD-MUTABLE-LOAN	check	probes/TRUST-FIELD-MUTABLE-LOAN.tn	accepts
+TLS-TRANSPORT-EXTRACTION	check	probes/TLS-TRANSPORT-EXTRACTION.tn	accepts	--partial-moves
+READ-VIEW-UNWRAP-WRITE	check	probes/READ-VIEW-UNWRAP-WRITE.tn	accepts
+READ-SLICE-WRITE	check	probes/READ-SLICE-WRITE.tn	accepts
+READ-PARAM-OPTIONAL-FLOW	check	probes/READ-PARAM-OPTIONAL-FLOW.tn	accepts
+READ-OPTIONAL-PAYLOAD-LOAN	check	probes/READ-OPTIONAL-PAYLOAD-LOAN.tn	accepts
+WRITE-TUPLE-FIELD-ARG	run-llvm	probes/WRITE-TUPLE-FIELD-ARG.tn	prints:2
+READ-INDEXED-OPTIONAL-LOAN	check	probes/READ-INDEXED-OPTIONAL-LOAN.tn	accepts
+WRITE-TUPLE-FIELD-ALIAS	check	probes/WRITE-TUPLE-FIELD-ALIAS.tn	accepts
+WRITE-TUPLE-CAPTURE-ARG	run-llvm	probes/WRITE-TUPLE-CAPTURE-ARG.tn	prints:2
+FMT-TUPLE-NUMERIC-FIELD	fmt	probes/FMT-TUPLE-NUMERIC-FIELD.tn	prints:let value = pair.1.0;
+IO-CODEC-BORROWED-RESULT-LOAN	check	probes/IO-CODEC-BORROWED-RESULT-LOAN.tn	accepts
+PARSE-QUALIFIED-VARIANT-LITERAL	check	probes/PARSE-QUALIFIED-VARIANT-LITERAL.tn	rejects:E0002
+FE-Q1-STRING-IMPLEMENTS	check	probes/FE-Q1-STRING-IMPLEMENTS.tn	rejects:E0302
+BOUND-INT-LITERAL-UNCHECKED	check	probes/BOUND-INT-LITERAL-UNCHECKED.tn	rejects:E9002
+IO-CODEC-GENERIC-NO-GC	run-llvm	probes/IO-CODEC-GENERIC-NO-GC.tn	rejects:E2005	--no-gc
+IO-CODEC-ERASED-NO-GC	run-llvm	probes/IO-CODEC-ERASED-NO-GC.tn	rejects:E2005	--no-gc
+ASYNC-COLD-CALL	run-llvm	probes/ASYNC-COLD-CALL.tn	prints:1421
+ASYNC-CAPTURED-SPAWN-BORROW	check	probes/ASYNC-CAPTURED-SPAWN-BORROW.tn	rejects:E1101
+ASYNC-COLD-FACTORY-STORAGE	check	probes/ASYNC-COLD-FACTORY-STORAGE.tn	rejects:E4506
+ASYNC-TASK-CLOSURE-STORAGE	check	probes/ASYNC-TASK-CLOSURE-STORAGE.tn	accepts

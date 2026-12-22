@@ -1,0 +1,11 @@
+//@ run-pass
+// Explicitly imports the named exported extension, activating `bumped` here
+// (Phase 48 §5.6). Importing the containing module alone would not.
+import extend_owner;
+import extend_owner.Counter;
+import extend_owner.CounterExt;
+
+function main(): void {
+    let c: Counter = Counter(41);
+    print(c.bumped());
+}

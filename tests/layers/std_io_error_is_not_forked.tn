@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E0201
+// Phase 50 §6.3.5 (P50.6.3.14): a `std` provider consumes the `core.io`
+// protocols and must not fork them. `std.io` used to declare its own
+// `IoError { code: i64 }` struct beside the canonical `core.io.IoError` enum
+// (a pre-P50-09 residue); the canonical error domain is `core.io.IoError`, and
+// re-export is not a v1 spelling (`export import` is E4306), so the forked type
+// is gone and the name does not resolve under `std.io`.
+import std.io;
+
+function main(): void {
+    let e = std.io.IoError(1); //~ ERROR E0201
+    print(e.code);
+}

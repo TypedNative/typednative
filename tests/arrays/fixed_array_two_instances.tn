@@ -1,0 +1,11 @@
+//@ run-pass
+// Phase 54 §2.3 item 5: two const-differing instances of a struct with an
+// `N`-dependent field must not share a layout or symbol.
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+function main(): void {
+    let a = Buf<2>([1, 2]);
+    let b = Buf<3>([3, 4, 5]);
+    print(a.data[1] + b.data[2]);
+}

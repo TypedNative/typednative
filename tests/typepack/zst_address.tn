@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E3903
+struct Player {}
+
+function main(): void {
+    let p = Player();
+    print(address_of(p));
+}

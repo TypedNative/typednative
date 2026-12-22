@@ -1,0 +1,22 @@
+//@ run-pass
+// G07 rev 7: the guard is checked with the arm's pattern bindings in scope,
+// so it can read a bound payload value.
+
+enum Token {
+    Word(string),
+    Number(i32),
+}
+
+function describe(read t: Token): i32 {
+    match (t) {
+        .Number(n) if n > 10 => { return n + 100; },
+        .Number(n) => { return n; },
+        .Word(s) => { print(s); return 0; },
+    }
+}
+
+function main(): void {
+    print(describe(Token.Number(21)));
+    print(describe(Token.Number(4)));
+    print(describe(Token.Word("hi")));
+}

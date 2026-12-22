@@ -1,0 +1,4 @@
+//@ run-pass
+@group_attr(@align(16), @group_attr(@repr(C), @component(tag = 7)))
+struct Pair {x:i32,}
+function main():void {println(size_of(Pair(7)));println(Pair.has_attr("component"));println(Pair.has_attr("group_attr"));}

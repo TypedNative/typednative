@@ -1,0 +1,27 @@
+//@ run-pass
+// Const and type arguments propagate through each inherited receiver view.
+class Base<T, const N: usize> {
+    values: [T; N],
+    function get(read self): [T; N] { return self.values; }
+    function four(read self): usize where N == 4 { return 4; }
+}
+class Middle<const M: usize, U> extends Base<U, M> {}
+class Leaf extends Middle<4, i32> { marker: i32 }
+class Forwarded<const K: usize> extends Base<i32, K> {}
+
+function main(): void {
+    let base = Base<i32, 4>([1, 2, 3, 4]);
+    let leaf = Leaf([5, 6, 7, 8], 9);
+    let forwarded = Forwarded<4>([10, 11, 12, 13]);
+    let a: [i32; 4] = base.get();
+    let b: [i32; 4] = leaf.get();
+    let c: [i32; 4] = forwarded.get();
+    print(a[3]);
+    print(b[2]);
+    print(c[0]);
+    print(leaf.four());
+    let middle: Middle<4, i32> = leaf;
+    let up: Base<i32, 4> = middle;
+    print(up.get()[1]);
+    print(leaf.marker);
+}

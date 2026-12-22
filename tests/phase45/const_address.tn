@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E4504
+// Phase 45 increment 1: a `const` has no stable address identity, so its
+// address may not be taken (`address_of` is the surface form of `&CONST`).
+
+const ORIGIN: i32 = 0;
+
+function main(): void {
+    print(address_of(ORIGIN));
+}

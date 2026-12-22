@@ -1,0 +1,9 @@
+// Phase 54 §2.1 item 5a condition 3 (A54-12), defect as it manifested while open:
+// `c` is a copy of the owned `write` view, but it was treated as a new root, so the
+// write of `buffer` while `c` is live was accepted. After the fix: E1102.
+function main(): void {
+    let write buffer: Slice<u8> = [1, 2];
+    let c = buffer;
+    buffer[0] = 1;
+    print(c[0]);
+}

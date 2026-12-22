@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E2406
+// Phase 51 rev 53 (section 2.38): a `std.fs` path parameter is bounded by `AsPath`, implemented by
+// `string`, `Path` and `PathSlice` only; an integer is refused at the call.
+import std.fs as fs;
+
+function touch(read d: fs.Dir): void {
+    let n: i32 = 7;
+    let r = d.create_dir(n);
+}
+
+function main() {
+}

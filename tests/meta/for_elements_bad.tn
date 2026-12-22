@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E3501
+function main(): void {
+    for type E of i32.Elements {
+        print(E.type_name());
+    }
+}

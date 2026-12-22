@@ -1,0 +1,10 @@
+// A03-20: Phase 03 §5.7 `refine` makes `enum is Variant` a tag test, but the
+// target of `is` is resolved as a type and a variant is not one, so the form has
+// no spelling yet: `s is Shape.Circle` is E0202 (`rejects:E0202`). Choosing the
+// spelling makes this probe change outcome.
+enum Shape { Circle(i32), Square(i32), }
+
+function main(): void {
+    let s = Shape.Circle(1);
+    if (s is Shape.Circle) { print(1); } else { print(0); }
+}

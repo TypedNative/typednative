@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4012
+// A40-05 / Phase 40 §7 (rev 11): the address of a frame local, returned as a `usize`, dangles
+// once the function returns. Both the direct form and a local initialised from the address
+// are rejected.
+function leak(): usize {
+    let x: i32 = 7;
+    return address_of(x);
+}
+
+function main(): void {
+    print(leak());
+}

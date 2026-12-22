@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E4910
+// Phase 49 §3.6: a bodyless import's return is inbound; `bool` carries a
+// canonical-representation invariant C bits cannot guarantee.
+
+extern(C) function f(): bool;
+
+function main(): void {}

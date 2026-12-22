@@ -1,0 +1,9 @@
+// A01-05 (impl-defect, media): `break 1;` is accepted and the value `1` discarded.
+// Defect outcome: `accepts`.
+function main(): i32 {
+    let i = 0;
+    while (i < 3) {
+        break 1;
+    }
+    return 0;
+}

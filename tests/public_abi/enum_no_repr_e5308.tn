@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §2.15: a public enum needs an explicit integer representation.
+
+@repr(public)
+enum E { A, B }
+
+function main(): void { }

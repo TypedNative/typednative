@@ -1,0 +1,9 @@
+//@ run-pass
+// Phase 54 rev 9, condition 7 (b): a view used inside the scope of its owner is fine. Output: `1`.
+function main(): void {
+    {
+        let __owner_owner: [u8] = [1, 2]; let write owner: Slice<u8> = __owner_owner;
+        let write v = owner[0..2];
+        print(v[0]);
+    }
+}

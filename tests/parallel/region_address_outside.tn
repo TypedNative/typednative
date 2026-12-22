@@ -1,0 +1,19 @@
+//@ run-pass
+// Phase 47 §21 (increment E, rev 24): E4707 rejects a region view's address *inside*
+// the region, and this is the control for the other side of that line. After the join
+// the accumulator is a materialized local like any other, so an address taken of it
+// out here points at storage that outlives the load — ordinary code, not an escape.
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    parallel for i in lo..hi {
+        total += items[i];
+    }
+    let addr = address_of(total);
+    if (addr == 0) {
+        print(-1);
+    }
+    print(total);
+}

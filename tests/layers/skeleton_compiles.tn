@@ -1,0 +1,53 @@
+//@ run-pass
+// Phase 50 I1: compile-verify the *entire* embedded `core`/`alloc`/`std`
+// skeleton end to end. Importing every module makes resolution and type
+// checking process each one, so a skeleton module that does not actually
+// compile fails here rather than shipping undetected.
+import core.cmp;
+import core.result;
+import core.iter;
+import core.range;
+import core.hash;
+import core.mem;
+import core.testing;
+import core.ptr;
+import core.ops;
+import core.slice;
+import core.atomic;
+import core.numeric;
+import core.metadata;
+import alloc.allocator;
+import alloc.unique;
+import alloc.rc;
+import alloc.arc;
+import alloc.array;
+import alloc.string;
+import alloc.collections;
+import std.io;
+import std.fs;
+import std.env;
+import std.process;
+import std.time;
+import std.sync;
+import std.thread;
+import std.net;
+
+// Phase 40 §7 rev 9: `Layout` is `@trusted_access`; ordinary code uses the
+// validated `Layout.new`, not the raw aggregate.
+function layout_of(size: usize, align: usize): alloc.allocator.Layout {
+    match (alloc.allocator.Layout.new(size, align)) {
+        Ok(l) => { return l; },
+        Err(_) => { return alloc.allocator.Layout.of<u8>(); },
+    }
+}
+
+function main(): void {
+    let layout = layout_of(0, 1);
+    let ordering = core.cmp.Ordering.Less;
+    let amount = core.numeric.numeric_add_u64(1, 2);
+    let hasher = core.hash.DefaultHasher(0);
+    let seed = hasher.finish();
+    print(layout.size);
+    print(amount);
+    print(seed);
+}

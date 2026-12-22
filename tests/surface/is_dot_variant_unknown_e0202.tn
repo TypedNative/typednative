@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E0202
+enum Shape { Circle, Square }
+function main(): void {
+    let s = Shape.Circle;
+    print(s is .Triangle);
+}

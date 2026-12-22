@@ -1,0 +1,404 @@
+import core.ops;
+
+
+@abi("demo.logic", major = 1)
+extern(public) function both(read a: bool, read b: bool): bool { return a && b; }
+
+@abi("demo.logic", major = 1)
+extern(public) function add(read a: i32, read b: i32): i32 { return a + b; }
+
+@abi("demo.logic", major = 1)
+extern(public) function total(read xs: Slice<i32>): i32 {
+    let sum: i32 = 0;
+    for x of xs { sum = sum + x; }
+    return sum;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function or_zero(read x: i32?): i32 { return x ?? 0; }
+
+@abi("demo.logic", major = 1)
+extern(public) function positive(read x: i32): i32? {
+    if (x > 0) { return x; }
+    return none;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function flip(read b: bool?): bool? { return b; }
+
+@abi("demo.logic", major = 1)
+extern(public) function half(read x: i32): Result<i32, u8> {
+    if (x % 2 != 0) { return Err(1); }
+    return Ok(x / 2);
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function check(read x: i32): Result<void, i64> {
+    if (x < 0) { return Err(-1); }
+    return Ok(());
+}
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+@repr(public)
+struct Tri { a: u8, b: i32, c: u16 }
+
+@abi("demo.logic", major = 1)
+extern(public) function pair_sum(read p: Pair): i64 { return p.b + p.a; }
+
+@abi("demo.logic", major = 1)
+extern(public) function make_pair(read a: i32, read b: i64): Pair { return Pair(a, b); }
+
+@abi("demo.logic", major = 1)
+extern(public) function tri_next(read t: Tri): Tri { return Tri(t.a + 1, t.b + 1, t.c + 1); }
+
+@repr(public)
+struct Flag { ok: bool, n: i32 }
+
+@repr(public)
+struct Seg { a: Pair, b: Pair }
+
+@repr(public)
+struct Wrap { x: i32, f: Flag }
+
+@abi("demo.logic", major = 1)
+extern(public) function flag_n(read f: Flag): i32 {
+    if (f.ok) { return f.n; }
+    return 0;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function make_flag(read n: i32): Flag { return Flag(n > 0, n); }
+
+@abi("demo.logic", major = 1)
+extern(public) function seg_len(read s: Seg): i64 { return s.b.b - s.a.b; }
+
+@abi("demo.logic", major = 1)
+extern(public) function wrap_n(read w: Wrap): i32 {
+    if (w.f.ok) { return w.f.n + w.x; }
+    return -1;
+}
+
+@repr(public, i32)
+enum Mode { Off = 0, On = 5, Auto = 7 }
+
+@repr(public)
+struct Cfg { m: Mode, n: i32 }
+
+@abi("demo.logic", major = 1)
+extern(public) function mode_code(read m: Mode): i32 {
+    match (m) {
+        .Off() => { return 0; },
+        .On() => { return 1; },
+        _ => { return 2; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function next_mode(read m: Mode): Mode {
+    match (m) {
+        .Off() => { return Mode.On; },
+        .On() => { return Mode.Auto; },
+        _ => { return Mode.Off; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function cfg_code(read c: Cfg): i32 {
+    match (c.m) {
+        .On() => { return c.n; },
+        _ => { return -1; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function mode_or(read m: Mode?): i32 {
+    let x: Mode = m ?? Mode.Off;
+    match (x) {
+        .Off() => { return 0; },
+        .On() => { return 1; },
+        _ => { return 2; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function find_mode(read n: i32): Mode? {
+    if (n == 5) { return Mode.On; }
+    return none;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function try_mode(read n: i32): Result<Mode, u8> {
+    if (n == 7) { return Ok(Mode.Auto); }
+    return Err(1);
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function rec_or(read p: Pair?): i64 {
+    let q: Pair = p ?? Pair(0, 0);
+    return q.b;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function maybe_pair(read n: i32): Pair? {
+    if (n > 0) { return Pair(n, 10 * n); }
+    return none;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function res_in(read r: Result<i32, u8>): i32 {
+    match (r) {
+        Ok(v) => { return v; },
+        Err(e) => { return -1; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function res_pair(read n: i32): Result<Pair, u8> {
+    if (n >= 0) { return Ok(Pair(n, 2 * n)); }
+    return Err(9);
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function fill(write xs: Slice<i32>, read v: i32): i32 {
+    if (xs.len() < 2) { return 0; }
+    xs[0] = v;
+    xs[1] = v + 1;
+    return 1;
+}
+
+interface Counter { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function bump(write self, read by: i32): i32; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function peek(read self): i32; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function ready(read self): bool;
+}
+
+class Ctr implements Counter {
+    n: i32,
+    function bump(write self, read by: i32): i32 {
+        self.n = self.n + by;
+        return self.n;
+    }
+    function peek(read self): i32 { return self.n; }
+    function ready(read self): bool { return self.n > 0; }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function make_counter(read start: i32): Counter { return Ctr(start); }
+
+@abi("demo.logic", major = 1)
+extern(public) function peek_it(read c: Counter): i32 { return c.peek(); }
+
+@abi("demo.logic", major = 1)
+extern(public) function bump_it(write c: Counter, read by: i32): i32 { return c.bump(by); }
+
+interface Store { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function get(read self, read k: i32): i32?; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function origin(read self): Pair; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function scaled(read self, read p: Pair): i64; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function check(read self, read k: i32): Result<i32, u8>;
+}
+
+class Box1 implements Store {
+    n: i32,
+    function get(read self, read k: i32): i32? {
+        if (k == self.n) { return self.n; }
+        return none;
+    }
+    function origin(read self): Pair { return Pair(self.n, 2); }
+    function scaled(read self, read p: Pair): i64 { return p.b + p.a; }
+    function check(read self, read k: i32): Result<i32, u8> {
+        if (k > 0) { return Ok(self.n + k); }
+        return Err(7);
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function make_store(read n: i32): Store { return Box1(n); }
+
+@abi("demo.logic", major = 1)
+extern(public) function maybe_store(read n: i32): Store? {
+    if (n > 0) {
+        let s: Store = Box1(n);
+        return s;
+    }
+    return none;
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function res_store(read n: i32): Result<Store, u8> {
+    if (n > 0) {
+        let s: Store = Box1(n);
+        return Ok(s);
+    }
+    return Err(5);
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function store_get(read s: Store, read k: i32): i32 {
+    match (s.get(k)) {
+        some(v) => { return v; },
+        none => { return -1; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function store_a(read s: Store): i32 { return s.origin().a; }
+
+@abi("demo.logic", major = 1)
+extern(public) function store_check(read s: Store, read k: i32): i32 {
+    match (s.check(k)) {
+        Ok(v) => { return v; },
+        Err(e) => { return -1; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function store_scaled(read s: Store, read a: i32): i64 { return s.scaled(Pair(a, 10)); }
+
+@abi("demo.logic", major = 1)
+extern(public) function add_one(read x: i32): i32 { return x + 1; }
+
+@abi("demo.logic", major = 1)
+extern(public) function apply(read f: extern(public) function(i32) -> i32, read x: i32): i32 { return f(x); }
+
+@abi("demo.logic", major = 1)
+extern(public) function chooser(): extern(public) function(i32) -> i32 { return add_one; }
+
+@abi("demo.logic", major = 1)
+extern(public) function gate(read f: extern(public) function(i32) -> bool, read x: i32): i32 {
+    if (f(x)) { return 1; }
+    return 0;
+}
+
+// Phase 53 section 2.24: a `move`d interface. The interface declares `release`, the call
+// that hands the object back to its owner; the library holds it in a struct whose `Drop`
+// releases it, or in a global until `sink_release` / `sink_forget`.
+interface Sink { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function put(write self, read v: i32): i32; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function release(read self): void;
+}
+
+class SinkImpl implements Sink {
+    total: i32,
+    function put(write self, read v: i32): i32 {
+        self.total = self.total + v;
+        return self.total;
+    }
+    function release(read self): void { }
+}
+
+struct SinkBox {
+    s: Sink,
+}
+
+SinkBox implements ops.Drop {
+    function drop(read self): void { self.s.release(); }
+}
+
+// A registry the host owns: it holds a `Sink` past the call that handed it over.
+interface Keeper { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function slots(read self): i32;
+}
+
+class KeeperImpl implements Keeper {
+    held: Sink?,
+    function slots(read self): i32 { return 1; }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function make_sink(read n: i32): Sink { return SinkImpl(n); }
+
+@abi("demo.logic", major = 1)
+extern(public) function make_keeper(): Keeper { return KeeperImpl(none); }
+
+@abi("demo.logic", major = 1)
+extern(public) function sink_scope(move s: Sink, read v: i32): i32 {
+    let b = SinkBox(s);
+    return b.s.put(v);
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function keeper_keep(write k: Keeper, move s: Sink): void {
+    match (try_cast<KeeperImpl>(k)) {
+        some(kk) => { kk.held = s; },
+        none => { },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function keeper_put(write k: Keeper, read v: i32): i32 {
+    match (try_cast<KeeperImpl>(k)) {
+        some(kk) => {
+            if (let s = kk.held) { return s.put(v); }
+            return -1;
+        },
+        none => { return -2; },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function keeper_release(write k: Keeper): void {
+    match (try_cast<KeeperImpl>(k)) {
+        some(kk) => {
+            if (let s = kk.held) {
+                s.release();
+                kk.held = none;
+            }
+        },
+        none => { },
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function keeper_forget(write k: Keeper): void {
+    match (try_cast<KeeperImpl>(k)) {
+        some(kk) => { kk.held = none; },
+        none => { },
+    }
+}
+
+function main(): void { print(1); }
+
+// Allocation pressure for the collector: `n` short-lived objects, none retained.
+class Junk {
+    v: i32,
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function pressure(read n: i32): i32 {
+    let i = 0;
+    let sum = 0;
+    while (i < n) {
+        let j = Junk(i);
+        sum = sum + j.v % 7;
+        i = i + 1;
+    }
+    return sum;
+}
+
+// Phase 53 section 2.8/2.9: an internal panic (here an index out of bounds) inside a public
+// function terminates the process; it never unwinds through the boundary.
+@abi("demo.logic", major = 1)
+extern(public) function index_of(read i: i32): i32 {
+    let a = [10, 20, 30];
+    return a[i];
+}
+
+// Phase 53 section 2.9: a trap runs no destructor. `trap_with_live_value(1)` returns and the value
+// drops (prints `dropped`); `trap_with_live_value(7)` traps with the same value live and prints nothing.
+struct Noisy { id: i32 }
+
+Noisy implements ops.Drop {
+    function drop(read self): void {
+        print("dropped");
+    }
+}
+
+@abi("demo.logic", major = 1)
+extern(public) function trap_with_live_value(read i: i32): i32 {
+    let n = Noisy(1);
+    let a = [10, 20, 30];
+    return a[i];
+}

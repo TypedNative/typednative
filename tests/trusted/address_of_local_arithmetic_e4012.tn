@@ -1,0 +1,14 @@
+//@ compile-fail
+//~ ERROR E4012
+// A40-05 / Phase 40 §7 (rev 13): the address of a frame local stays a frame address through
+// `+`, so `a + 8` returned from the function dangles just like `a`.
+function leak(): usize {
+    let x: i32 = 7;
+    let a = address_of(x);
+    let b = a + 8;
+    return b;
+}
+
+function main(): void {
+    print(leak());
+}

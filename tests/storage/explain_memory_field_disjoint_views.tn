@@ -1,0 +1,26 @@
+//@ run-pass
+//@ check-only: asserts the --explain-memory report, not program stdout
+//@ compile-flags: --explain-memory
+// A23-04 (phase-23 §8, P23.8.u1 second half): a local that aliases one field of a
+// frame-bound struct is **not promoted to traced storage**. Field-sensitive
+// aliasing keeps `read n = user.name` and `write a = user.age` as frame-bounded
+// views (`location: stack`, `lifetime: local`), so neither becomes `Heap + Traced`.
+// The report is compared verbatim by
+// `crates/driver/tests/explain_memory.rs::field_disjoint_views_stay_frame_bounded`.
+
+struct User {
+    name: string,
+    age: i32,
+}
+
+function f(user: User): void {
+    let read n = user.name;
+    let write a = user.age;
+    a = 3;
+    print(n);
+}
+
+function main(): void {
+    let u = User("x", 1);
+    f(u);
+}

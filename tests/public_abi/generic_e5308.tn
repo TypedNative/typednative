@@ -1,0 +1,8 @@
+//@ compile-fail
+//~ ERROR E5308
+// Phase 53 §1: a generic function is not a public symbol.
+
+@abi("demo.math", major = 1)
+extern(public) function id<T>(read x: T): T { return x; }
+
+function main(): void { }

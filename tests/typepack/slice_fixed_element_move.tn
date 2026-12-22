@@ -1,0 +1,22 @@
+//@ run-pass
+// A37-02 (P37.6.4, P37.5.5): the slice descriptor `(ptr, len)` is inline and moves
+// by value; its `@fixed_address` elements are not moved with it. Moving a `Slice<T>`
+// view and a `[T]` owned slice of a fixed element type is accepted, and the moved
+// descriptor still reads the same elements.
+
+@fixed_address
+struct Pin {
+    x: i32,
+}
+
+function main(): void {
+    let __owner_arr: [Pin] = [Pin(1), Pin(2)]; let arr: Slice<Pin> = __owner_arr;
+    let b = arr;
+    print(b[0].x);
+    print(b[1].x);
+    print(b.len());
+
+    let owned: [Pin] = [Pin(3), Pin(4)];
+    let moved = owned;
+    print(moved[1].x);
+}

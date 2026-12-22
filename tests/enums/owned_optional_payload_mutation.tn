@@ -1,0 +1,31 @@
+//@ run-pass
+// A52-10 (phase-52 §48): the read-view rule must not over-reject. A **owned**
+// optional is not a borrowed view, so the payload binding of `match (o)` may be
+// mutated: `set_tag` writes through `some(c)` and `main` observes 9. This is the
+// counterpart of `downcast_read_cannot_mutate_e1001.tn`.
+
+class Box {
+    tag: i32,
+}
+
+function set_tag(): i32 {
+    let o: Box? = Box(1);
+    match (o) {
+        some(c) => { c.tag = 9; },
+        none => { },
+    }
+    return 0;
+}
+
+function main(): void {
+    let o: Box? = Box(1);
+    match (o) {
+        some(c) => { c.tag = 9; },
+        none => { },
+    }
+    match (o) {
+        some(c) => { print(c.tag); },
+        none => { print(0); },
+    }
+    print(set_tag());
+}

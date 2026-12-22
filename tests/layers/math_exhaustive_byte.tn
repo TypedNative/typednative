@@ -1,0 +1,86 @@
+//@ run-pass
+// Check every i8 and u8 pair against wider i32 operations.
+import std.math;
+
+function matches_i8(v: i8?, number: i32): bool {
+    match (v) {
+        some(n) => { return n == number; },
+        none => { return number < -128 || number > 127; },
+    }
+}
+function matches_u8(v: u8?, number: i32): bool {
+    match (v) {
+        some(n) => { return n == number; },
+        none => { return number < 0 || number > 255; },
+    }
+}
+function check_i8(x: i32, y: i32): bool {
+    let a = wrapping_cast<i8>(x);
+    let b = wrapping_cast<i8>(y);
+    let add = x + y;
+    let sub = x - y;
+    let mul = x * y;
+    if (!matches_i8(math.checked_add(a, b), add)) { return false; }
+    if (math.saturating_add(a, b) != clamp(add, -128, 127)) { return false; }
+    if (math.wrapping_add(a, b) != wrapping_cast<i8>(add)) { return false; }
+    if (!matches_i8(math.checked_sub(a, b), sub)) { return false; }
+    if (math.saturating_sub(a, b) != clamp(sub, -128, 127)) { return false; }
+    if (math.wrapping_sub(a, b) != wrapping_cast<i8>(sub)) { return false; }
+    if (!matches_i8(math.checked_mul(a, b), mul)) { return false; }
+    if (math.saturating_mul(a, b) != clamp(mul, -128, 127)) { return false; }
+    if (math.wrapping_mul(a, b) != wrapping_cast<i8>(mul)) { return false; }
+    if (y != 0 && !(x == -128 && y == -1)) {
+        let q: i32 = math.div_euclid(a, b);
+        let r: i32 = math.rem_euclid(a, b);
+        if (x != q * y + r || r < 0 || r >= abs(y)) { return false; }
+        let c: i32 = math.div_ceil(a, b);
+        if (y > 0 && (c * y < x || (c - 1) * y >= x)) { return false; }
+        if (y < 0 && (c * y > x || (c - 1) * y <= x)) { return false; }
+    }
+    let gcd: i32 = math.gcd(a, b);
+    if (x == 0 && y == 0) { return gcd == 0; }
+    if (gcd <= 0 || x % gcd != 0 || y % gcd != 0) { return false; }
+    return matches_u8(math.checked_lcm(a, b), abs(x * y) / gcd);
+}
+
+function check_u8(x: i32, y: i32): bool {
+    let a = wrapping_cast<u8>(x);
+    let b = wrapping_cast<u8>(y);
+    let add = x + y;
+    let sub = x - y;
+    let mul = x * y;
+    if (!matches_u8(math.checked_add(a, b), add)) { return false; }
+    if (math.saturating_add(a, b) != clamp(add, 0, 255)) { return false; }
+    if (math.wrapping_add(a, b) != wrapping_cast<u8>(add)) { return false; }
+    if (!matches_u8(math.checked_sub(a, b), sub)) { return false; }
+    if (math.saturating_sub(a, b) != clamp(sub, 0, 255)) { return false; }
+    if (math.wrapping_sub(a, b) != wrapping_cast<u8>(sub)) { return false; }
+    if (!matches_u8(math.checked_mul(a, b), mul)) { return false; }
+    if (math.saturating_mul(a, b) != clamp(mul, 0, 255)) { return false; }
+    if (math.wrapping_mul(a, b) != wrapping_cast<u8>(mul)) { return false; }
+    if (y != 0 && !(x == -128 && y == -1)) {
+        let q: i32 = math.div_euclid(a, b);
+        let r: i32 = math.rem_euclid(a, b);
+        if (x != q * y + r || r < 0 || r >= abs(y)) { return false; }
+        let c: i32 = math.div_ceil(a, b);
+        if (y > 0 && (c * y < x || (c - 1) * y >= x)) { return false; }
+        if (y < 0 && (c * y > x || (c - 1) * y <= x)) { return false; }
+    }
+    let gcd: i32 = math.gcd(a, b);
+    if (x == 0 && y == 0) { return gcd == 0; }
+    if (gcd <= 0 || x % gcd != 0 || y % gcd != 0) { return false; }
+    return matches_u8(math.checked_lcm(a, b), abs(x * y) / gcd);
+}
+function main(): void {
+    let x = 0;
+    while (x < 256) {
+        let y = 0;
+        while (y < 256) {
+            if (!check_i8(x - 128, y - 128)) { println("signed"); println(x - 128); println(y - 128); return; }
+            if (!check_u8(x, y)) { println("unsigned"); println(x); println(y); return; }
+            y += 1;
+        }
+        x += 1;
+    }
+    println("passed");
+}

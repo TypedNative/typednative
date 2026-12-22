@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E0301
+// Phase 22 class monomorphization C5a (P22.2.c2): `D<i32>` is a `B<i32>`, never a
+// `B<i64>`: the base arguments must agree after substitution.
+
+class B<T> {
+    a: T,
+}
+
+class D<U> extends B<U> {
+    b: U,
+}
+
+function main(): void {
+    let d = D<i32>(1, 2);
+    let x: B<i64> = d;
+}

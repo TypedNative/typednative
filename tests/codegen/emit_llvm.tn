@@ -1,0 +1,11 @@
+//@ run-pass
+//@ compile-flags: --emit-llvm
+// The LLVM backend lowers this to verifiable textual LLVM IR.
+
+function add(a: i32, b: i32): i32 {
+    return a + b;
+}
+
+function main(): void {
+    print(add(2, 3));
+}

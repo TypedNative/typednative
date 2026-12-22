@@ -1,0 +1,76 @@
+//@ run-pass
+// Phase 51 51C / Design 8.2: the fluent inventory entry names the codec with the
+// contextual value (.base64) and runs a one-shot decode into the caller's region.
+// The codec lives in the call's own frame, which is what makes it sound today;
+// streaming stays on the typed generic constructor.
+import alloc.encoding.ReaderDecoding;
+import core.encoding.DecodeError;
+import core.io;
+
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    let __owner_out: [u8] = [0, 0, 0, 0, 0, 0, 0, 0]; let write out: Slice<u8> = __owner_out;
+
+    let __owner_b64: [u8] = [90, 109, 57, 118, 89, 109, 70, 121]; let b64: Slice<u8> = __owner_b64;
+    match (Drip(b64, 0).decode_all(.base64, 4, out)) {
+        Ok(n) => {
+            print(n);
+            print(out[0]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    let __owner_hex: [u8] = [54, 54, 54, 102, 54, 102]; let hex: Slice<u8> = __owner_hex;
+    match (Drip(hex, 0).decode_all(.hex, 4, out)) {
+        Ok(n) => {
+            print(n);
+            print(out[0]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    let __owner_text: [u8] = [104, 105]; let text: Slice<u8> = __owner_text;
+    match (Drip(text, 0).decode_all(.utf8, 4, out)) {
+        Ok(n) => {
+            print(n);
+            print(out[0]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    let __owner_units: [u8] = [104, 0, 105, 0]; let units: Slice<u8> = __owner_units;
+    match (Drip(units, 0).decode_all(.utf16_le, 4, out)) {
+        Ok(n) => {
+            print(n);
+            print(out[0]);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

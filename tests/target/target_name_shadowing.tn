@@ -1,0 +1,14 @@
+//@ run-pass
+// A user binding called `target` wins over the compiler-known value: `target` is a name like any
+// other where something is bound to it.
+struct Goal { os: i32 }
+
+function f(target: i32): i32 {
+    return target + 1;
+}
+
+function main(): void {
+    println(f(4));
+    let target = Goal(7);
+    println(target.os);
+}

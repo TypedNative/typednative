@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 50 §3.4 (P50-I4-R2): an interface value type may mention an enclosing
+// generic parameter, so `Iterator<T>` substitutes like any other nominal
+// instantiation — `first<i32>` reads the contract's signature as `i32?` and
+// dispatches through the receiver's `ArrayIter<i32>` itable (both backends).
+import alloc.array;
+
+function first<T>(write it: Iterator<T>): T? {
+    return it.next();
+}
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    a.push(7);
+    let write it = a.iter();
+    match (first<i32>(it)) {
+        some(v) => { print(v); },
+        none => { print(0); },
+    }
+}

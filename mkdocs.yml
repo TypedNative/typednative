@@ -1,0 +1,97 @@
+site_name: TypedNative
+site_description: Learn TypedNative with runnable tutorials and a precise language reference.
+site_url: ''
+docs_dir: manual
+site_dir: target/manual-site
+use_directory_urls: false
+strict: true
+exclude_docs: |
+  /README.md
+  /tools/
+  /overrides/
+  /examples/verify.ps1
+  /requirements.txt
+  /requirements.in
+theme:
+  name: material
+  language: en
+  font: false
+  custom_dir: manual/overrides
+  icon:
+    logo: material/code-braces
+  palette:
+    - scheme: default
+      primary: custom
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark theme
+    - scheme: slate
+      primary: custom
+      accent: teal
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light theme
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+plugins:
+  - search:
+      lang: en
+      separator: '[\s\-@]+'
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      extend_pygments_lang:
+        - name: tn
+          lang: typescript
+  - pymdownx.superfences
+hooks:
+  - manual/tools/site_hooks.py
+extra_css:
+  - assets/manual.css
+validation:
+  nav:
+    omitted_files: info
+  links:
+    # Repository-relative citations are resolved after Markdown rendering. The
+    # dedicated HTML checker gates all resulting local links and fragment IDs.
+    not_found: ignore
+    unrecognized_links: ignore
+    anchors: ignore
+nav:
+  - Home: index.md
+  - Tutorials:
+      - Get started: tutorials/getting-started.md
+      - Functions and control flow: tutorials/basics.md
+      - Types and collections: tutorials/types-and-collections.md
+      - Ownership and access: tutorials/ownership.md
+      - Modules: tutorials/modules.md
+      - Generics: tutorials/generics.md
+      - Native values: tutorials/native-values.md
+  - Language reference:
+      - Syntax: 01-syntax.md
+      - Types: 02-types.md
+      - Declarations and attributes: 03-declarations.md
+      - Expressions and control flow: 04-expressions-control.md
+      - Ownership and memory: 05-ownership-memory.md
+      - Generics and compile time: 06-generics-meta.md
+      - Modules, packages and tools: 07-modules-packages.md
+      - Public ABI and libraries: 08-public-abi.md
+      - Standard library: 09-stdlib.md
+      - C and native FFI: 11-ffi.md
+      - Compiler optimizations: 12-optimizations.md
+  - Language status: 10-status.md
+  - Contribute to the manual: BUILDING.md

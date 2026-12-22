@@ -1,0 +1,12 @@
+//@ run-pass
+// A54-02: the alias is recognised by the owning module path of `Array`, so a user struct
+// that happens to be named `Array` keeps its own meaning (here a const parameter, so the
+// two-argument spelling is the user's, not the fixed array).
+export struct Array<T, const N: usize> {
+    v: T,
+}
+
+function main(): void {
+    let a: Array<i32, 3> = Array<i32, 3>(9);
+    print(a.v);
+}

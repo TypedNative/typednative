@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E2701
+import std.math;
+
+function main(): void {
+    let result = math.degrees(ivec2(1));
+}

@@ -1,0 +1,12 @@
+//@ run-pass
+//@ check-only: acceptance-only: a bodyless extern(C) import accepts a @repr(u8) enum parameter; no runtime effect (calling the import needs a native provider and fails at link, E4904)
+// Phase 49 §3.2/§3.4: a fieldless `@repr(u8)` enum is a valid **outbound**
+// parameter of a bodyless `extern(C)` import (the caller passes its backing
+// integer); only direct inbound materialization is `cond`.
+
+@repr(u8)
+enum Color { Red, Green, Blue }
+
+extern(C) function set_color(read c: Color): void;
+
+function main(): void {}

@@ -1,0 +1,3 @@
+//@ run-pass
+function drive<T>(move x: T): void { let y = await x; }
+function main(): void { parallel { drive(7); } println(1); }

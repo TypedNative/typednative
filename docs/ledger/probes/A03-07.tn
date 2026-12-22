@@ -1,0 +1,7 @@
+// A03-07 (impl-defect, media): `-true` is accepted (unary minus on a non-numeric).
+// Defect outcome: `accepts`.
+function main(): i32 {
+    let x = -true;
+    print(x);
+    return 0;
+}

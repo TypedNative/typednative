@@ -1,0 +1,24 @@
+//@ compile-fail
+//@ compile-flags: --partial-moves
+// Phase 03 §5.4n (rev 21): with the flag on, `o.a ?? Name("a")` moves the field;
+// reading that moved field afterwards is E2507. (S17: the field is `Name?`; a
+// `string?` field is `Copyable` now, so `??` on it would be a copy.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+struct O {
+    a: Name?,
+}
+
+function main(): void {
+    let o = O(Name("hi"));
+    let b = o.a ?? Name("a");
+    //~ ERROR E2507
+    let again = o.a;
+    print(b.text);
+}

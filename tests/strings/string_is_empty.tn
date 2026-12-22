@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 03 §5.11: `string.is_empty()` is `len() == 0`, read without consuming the
+// receiver. Output: `truefalsetrue` (print emits no newline).
+
+function main(): void {
+    let e: string = "";
+    let s: string = "a";
+    print(e.is_empty());
+    print(s.is_empty());
+    print("".is_empty());
+    print(e);
+}

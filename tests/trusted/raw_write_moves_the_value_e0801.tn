@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E0801
+// A40-03 (phase-40 §6.1, P40.6.1): `trusted` grants raw access, it does **not**
+// revoke ownership. `raw_write` consumes the value it stores (P40.4.6), so using
+// that value afterwards is the ordinary "use of moved value" — E0801 — and not a
+// silent double-drop.
+
+import core.ops;
+
+struct R {
+    id: i32,
+}
+
+R implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+trusted function main(): void {
+    let h = R(1);
+    let p = Ptr<R>.from_address(address_of(h));
+    p.raw_write(h);
+    print(h.id);
+}

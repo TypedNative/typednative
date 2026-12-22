@@ -1,0 +1,9 @@
+// A04-04 (impl-defect, media): `for write` over a `Range` silently discarded the
+// mutation with no diagnostic. Defect outcome (while open): `accepts`; now
+// `rejects:E1301` (A13-01, 093e4e5).
+function main(): i32 {
+    for write i in 0..3 {
+        i = i + 1;
+    }
+    return 0;
+}

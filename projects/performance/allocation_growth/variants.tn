@@ -1,0 +1,122 @@
+import alloc.array;
+import core.mem;
+import core.testing;
+extern(native) function perf_case(): u64;
+extern(native) function perf_n(): u64;
+extern(native) function perf_rounds(): u64;
+extern(native) function perf_width(): u64;
+extern(native) function perf_hint(): u64;
+extern(native) function perf_now(): u64;
+extern(native) function perf_peak(): u64;
+extern(native) function perf_opaque(read address: usize): void;
+extern(native) function perf_fail(): void;
+function u(v: u64): usize { return try try_cast<usize>(v) else { testing.assert(false); return 0; }; }
+function z(v: usize): u64 { return try try_cast<u64>(v) else { testing.assert(false); return 0; }; }
+trusted function expose<T>(write value: T): void { perf_opaque(address_of(value)); }
+function expose_buffer<T>(write a: array.Array<T>): void {
+ let write data=a.slice_mut(); if(data.len()>0) {expose(write data[0]);}
+}
+function report(sum: u64, elapsed: u64, allocs: u64, frees: u64): void {
+ print("checksum="); print(sum); print(" ns="); print(elapsed);
+ print(" allocs="); print(allocs); print(" frees="); print(frees);
+ print(" rss="); println(perf_peak());
+}
+
+struct Row1 { words:[u64;1], }
+struct Scalar1 { f0:u64, }
+function named1(i:usize):Row1 {
+ let words:[u64;1]=[0]; let j:usize=0;
+ while(j<1) {words[j]=z(i%251);j=j+1;}
+ return Row1(words);
+}
+function literal1(i:usize):Row1 {let value=z(i%251);return Row1([value]);}
+function scalar1(i:usize):Scalar1 {let value=z(i%251);let row=Scalar1(value);return row;}
+function fill1(write row:Row1,value:u64):void {let j:usize=0;while(j<1) {row.words[j]=value;j=j+1;}}
+function grow1(kind:usize,n:usize,rounds:usize,variant:usize,verify:bool):void {
+ let c=mem.alloc_count();let f=mem.free_count();let start=perf_now();let sum:u64=0;
+ let r:usize=0;while(r<rounds) {
+  {let cap:usize=0;if(kind==10) {cap=n;} if(kind==11) {cap=n/8;}
+   let a=array.Array<Row1>.with_capacity(cap);
+   if(variant==3) {
+    let row=Row1([0]);let i:usize=0;
+    while(i<n) {fill1(write row,z(i%251));a.push(row);i=i+1;}
+   } else {
+    let i:usize=0;while(i<n) {
+     if(variant==0) {a.push(named1(i));}
+     else if(variant==1) {a.push(literal1(i));}
+     else {let value=z(i%251);a.push(Row1([value]));}
+     i=i+1;
+    }
+   }
+   expose_buffer(write a);
+   {let data=a.slice();let i:usize=0;while(i<n) {let j:usize=0;while(j<1) {sum=sum+data[i].words[j];j=j+1;}i=i+1;}}
+   if(verify) {let data=a.slice();let i:usize=0;while(i<n) {let j:usize=0;
+    while(j<1) {testing.assert_eq(data[i].words[j],z(i%251));j=j+1;}i=i+1;
+   }}
+  } r=r+1;
+ } report(sum,perf_now()-start,mem.alloc_count()-c,mem.free_count()-f);
+}
+function scalar_growth1(kind:usize,n:usize,rounds:usize,verify:bool):void {
+ let c=mem.alloc_count();let f=mem.free_count();let start=perf_now();let sum:u64=0;
+ let r:usize=0;while(r<rounds) {
+  {let cap:usize=0;if(kind==10) {cap=n;}if(kind==11) {cap=n/8;}
+   let a=array.Array<Scalar1>.with_capacity(cap);let i:usize=0;
+   while(i<n) {a.push(scalar1(i));i=i+1;}expose_buffer(write a);
+   {let data=a.slice();i=0;while(i<n) {sum=sum+data[i].f0;i=i+1;}}
+   if(verify) {let data=a.slice();i=0;while(i<n) {testing.assert_eq(data[i].f0,z(i%251));i=i+1;}}
+  }r=r+1;
+ }report(sum,perf_now()-start,mem.alloc_count()-c,mem.free_count()-f);
+}
+
+struct Row8 { words:[u64;8], }
+struct Scalar8 { f0:u64, f1:u64, f2:u64, f3:u64, f4:u64, f5:u64, f6:u64, f7:u64, }
+function named8(i:usize):Row8 {
+ let words:[u64;8]=[0, 0, 0, 0, 0, 0, 0, 0]; let j:usize=0;
+ while(j<8) {words[j]=z(i%251);j=j+1;}
+ return Row8(words);
+}
+function literal8(i:usize):Row8 {let value=z(i%251);return Row8([value, value, value, value, value, value, value, value]);}
+function scalar8(i:usize):Scalar8 {let value=z(i%251);let row=Scalar8(value, value, value, value, value, value, value, value);return row;}
+function fill8(write row:Row8,value:u64):void {let j:usize=0;while(j<8) {row.words[j]=value;j=j+1;}}
+function grow8(kind:usize,n:usize,rounds:usize,variant:usize,verify:bool):void {
+ let c=mem.alloc_count();let f=mem.free_count();let start=perf_now();let sum:u64=0;
+ let r:usize=0;while(r<rounds) {
+  {let cap:usize=0;if(kind==10) {cap=n;} if(kind==11) {cap=n/8;}
+   let a=array.Array<Row8>.with_capacity(cap);
+   if(variant==3) {
+    let row=Row8([0, 0, 0, 0, 0, 0, 0, 0]);let i:usize=0;
+    while(i<n) {fill8(write row,z(i%251));a.push(row);i=i+1;}
+   } else {
+    let i:usize=0;while(i<n) {
+     if(variant==0) {a.push(named8(i));}
+     else if(variant==1) {a.push(literal8(i));}
+     else {let value=z(i%251);a.push(Row8([value, value, value, value, value, value, value, value]));}
+     i=i+1;
+    }
+   }
+   expose_buffer(write a);
+   {let data=a.slice();let i:usize=0;while(i<n) {let j:usize=0;while(j<8) {sum=sum+data[i].words[j];j=j+1;}i=i+1;}}
+   if(verify) {let data=a.slice();let i:usize=0;while(i<n) {let j:usize=0;
+    while(j<8) {testing.assert_eq(data[i].words[j],z(i%251));j=j+1;}i=i+1;
+   }}
+  } r=r+1;
+ } report(sum,perf_now()-start,mem.alloc_count()-c,mem.free_count()-f);
+}
+function scalar_growth8(kind:usize,n:usize,rounds:usize,verify:bool):void {
+ let c=mem.alloc_count();let f=mem.free_count();let start=perf_now();let sum:u64=0;
+ let r:usize=0;while(r<rounds) {
+  {let cap:usize=0;if(kind==10) {cap=n;}if(kind==11) {cap=n/8;}
+   let a=array.Array<Scalar8>.with_capacity(cap);let i:usize=0;
+   while(i<n) {a.push(scalar8(i));i=i+1;}expose_buffer(write a);
+   {let data=a.slice();i=0;while(i<n) {sum=sum+data[i].f0;sum=sum+data[i].f1;sum=sum+data[i].f2;sum=sum+data[i].f3;sum=sum+data[i].f4;sum=sum+data[i].f5;sum=sum+data[i].f6;sum=sum+data[i].f7;i=i+1;}}
+   if(verify) {let data=a.slice();i=0;while(i<n) {testing.assert_eq(data[i].f0,z(i%251));testing.assert_eq(data[i].f1,z(i%251));testing.assert_eq(data[i].f2,z(i%251));testing.assert_eq(data[i].f3,z(i%251));testing.assert_eq(data[i].f4,z(i%251));testing.assert_eq(data[i].f5,z(i%251));testing.assert_eq(data[i].f6,z(i%251));testing.assert_eq(data[i].f7,z(i%251));i=i+1;}}
+  }r=r+1;
+ }report(sum,perf_now()-start,mem.alloc_count()-c,mem.free_count()-f);
+}
+function main():void {
+ let kind=u(perf_case());let n=u(perf_n());let rounds=u(perf_rounds());let width=u(perf_width());
+ let hint=u(perf_hint());let variant=hint%10;let verify=hint>=10;
+ testing.assert(variant<=4);testing.assert(kind>=9 && kind<=11);
+ if(width==1) {if(variant==4) {scalar_growth1(kind,n,rounds,verify);}else {grow1(kind,n,rounds,variant,verify);}}
+ else {testing.assert_eq(width,8);if(variant==4) {scalar_growth8(kind,n,rounds,verify);}else {grow8(kind,n,rounds,variant,verify);}}
+}

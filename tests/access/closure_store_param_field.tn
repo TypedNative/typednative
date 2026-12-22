@@ -1,0 +1,17 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (d): a closure that captures a view of a local and is stored in a field of a parameter outlives that local.
+struct Cb {
+    f: function() -> void,
+}
+function keep(write c: Cb): void {
+    let write x: Slice<u8> = [1, 2]; //~ ERROR E5410
+    let read v = x[0..2];
+    c.f = () => {
+        print(v[0]);
+    };
+}
+function main(): void {
+    let write c = Cb(() => { print(0); });
+    keep(c);
+    c.f();
+}

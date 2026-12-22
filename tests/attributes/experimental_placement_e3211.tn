@@ -1,0 +1,4 @@
+//@ compile-fail
+@experimental_opt(dynamic_loop) //~ ERROR E3211
+struct Pair {x:i32,}
+function main():void {}

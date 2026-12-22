@@ -1,0 +1,11 @@
+// A39-06 (impl-defect, media): `struct == struct` was accepted and broke clang
+// (E0803). Defect outcome (while open): `accepts`; now `rejects:E0301`
+// (A24-01, e6560cc).
+struct P { x: i32 }
+
+function main(): i32 {
+    let a = P(1);
+    let b = P(2);
+    print(a == b);
+    return 0;
+}

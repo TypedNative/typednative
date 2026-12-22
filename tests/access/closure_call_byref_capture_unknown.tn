@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 23 closure-target union (G04): the resolved target mutates a
+// by-reference capture (caller memory through the environment), so the union
+// bails out and the live `read` access still conflicts.
+
+function main(): void {
+    let count = 0;
+    let read r = count;
+    let inc = () => { count += 1; };
+    inc();
+    print(r);
+}

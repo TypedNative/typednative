@@ -1,0 +1,25 @@
+//@ run-pass
+// Nested optionals (A03-21): a generic `T?` composes with an optional `T`
+// instead of failing at instantiation. `pick<T>` returns `T?`; with
+// `T = i32?` it returns `i32??`, and the element at index 1 stays distinct from
+// an index out of range.
+function pick<T>(read xs: [T], i: usize): T? {
+    if (i < xs.len()) { return xs[i]; }
+    return none;
+}
+
+function main(): void {
+    let a: [i32?] = [1, none, 3];
+    match (pick(a, 0)) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+    match (pick(a, 1)) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+    match (pick(a, 9)) {
+        some(inner) => { if (let q = inner) { print(q); } else { print(-5); } },
+        none => { print(-9); },
+    }
+}

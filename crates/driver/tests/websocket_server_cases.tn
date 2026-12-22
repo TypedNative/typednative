@@ -1,0 +1,102 @@
+import alloc.array as arrays;
+import alloc.string as strings;
+import core.cancellation as cancel;
+import std.context;
+import std.env;
+import std.http as http;
+import std.net as net;
+import std.stdio;
+import std.time as time;
+
+function failed_as_expected(read error: http.HttpError<net.NetError>, scenario: u16): bool {
+    match (error) {
+        .InvalidRequest => { return scenario == 1 || scenario == 2 || scenario == 4 || scenario == 5; },
+        .InvalidFrame => { return scenario == 3; },
+        .Cancelled => { return scenario == 7 || scenario == 9; },
+        .HeaderLimit => { return scenario == 8; },
+        .TimedOut => { return scenario == 6; },
+        .Transport(error) => {
+            match (error) { .TimedOut => { return scenario == 6; }, _ => { return false; } }
+        },
+        _ => { return false; },
+    }
+}
+
+function text_ok(read msg: http.WebSocketMessage): bool {
+    match (msg) {
+        .Text(value) => { return value.as_slice().equals(strings.string_view("olá")); },
+        _ => { return false; },
+    }
+}
+
+function binary_ok(read msg: http.WebSocketMessage): bool {
+    match (msg) {
+        .Binary(value) => {
+            if (value.len() != 65536) { return false; }
+            for byte of value.slice() { if (byte != 255) { return false; } }
+            return true;
+        },
+        _ => { return false; },
+    }
+}
+
+function closed_ok(read msg: http.WebSocketMessage): bool {
+    match (msg) { .Closed => { return true; }, _ => { return false; } }
+}
+
+function blocking(write listener: net.TcpListener, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    let duration = time.Duration(4000000000);
+    if (scenario == 6) { duration = time.Duration(900000000); }
+    let header_limit: usize = 4096;
+    if (scenario == 8) { header_limit = 256; }
+    if (scenario == 7) { token.cancel(); }
+    let ws = try http.accept_websocket(write listener, "/ws", "https://localhost",
+        header_limit, 65536, token, time.Deadline.after(duration))
+        else (let err) { return scenario != 3 && scenario != 9 && failed_as_expected(err, scenario); };
+    if (scenario == 9) { token.cancel(); }
+    let text = try ws.receive() else (let err) { return failed_as_expected(err, scenario); };
+    if (scenario != 0 || !text_ok(text)) { return false; }
+    let sent_text = try ws.send_text("oi") else { return false; };
+    let binary = try ws.receive() else { return false; };
+    if (!binary_ok(binary)) { return false; }
+    let bytes = arrays.Array<u8>.new(); bytes.resize(130, 127);
+    let sent_binary = try ws.send_binary(bytes.slice()) else { return false; };
+    let last = try ws.receive() else { return false; };
+    return closed_ok(last);
+}
+
+async function asynchronous(write listener: net.TcpListener, scenario: u16): bool {
+    let token = cancel.CancelToken.new();
+    let duration = time.Duration(4000000000);
+    if (scenario == 6) { duration = time.Duration(900000000); }
+    let header_limit: usize = 4096;
+    if (scenario == 8) { header_limit = 256; }
+    if (scenario == 7) { token.cancel(); }
+    let ws = try await http.accept_websocket_async(write listener, "/ws", "https://localhost",
+        header_limit, 65536, token, time.Deadline.after(duration))
+        else (let err) { return scenario != 3 && scenario != 9 && failed_as_expected(err, scenario); };
+    if (scenario == 9) { token.cancel(); }
+    let text = try await ws.receive() else (let err) { return failed_as_expected(err, scenario); };
+    if (scenario != 0 || !text_ok(text)) { return false; }
+    let sent_text = try await ws.send_text("oi") else { return false; };
+    let binary = try await ws.receive() else { return false; };
+    if (!binary_ok(binary)) { return false; }
+    let bytes = arrays.Array<u8>.new(); bytes.resize(130, 127);
+    let sent_binary = try await ws.send_binary(bytes.slice()) else { return false; };
+    let last = try await ws.receive() else { return false; };
+    return closed_ok(last);
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let scenario = try std.env.var_as<u16>(ctx.environment, "TN_WS_CASE") else { return 2; };
+    let listener = try ctx.net.listen(net.SocketAddr.loopback_v4(0), 4) else { return 3; };
+    let address = try listener.local_addr() else { return 4; };
+    println(address.port);
+    let ready = try ctx.stdio.stdout().flush() else { return 6; };
+    let ok = false;
+    if (scenario >= 100) { ok = await asynchronous(write listener, scenario - 100); }
+    else { ok = blocking(write listener, scenario); }
+    if (!ok) { return 5; }
+    return 0;
+}

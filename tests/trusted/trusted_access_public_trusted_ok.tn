@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 40 §7 rev 9 (D8 pre-check b): the collections' public `trusted
+// function`s (`Set.insert`/`Set.contains`, `Map.insert`/`Map.contains_key`,
+// declared `trusted function` in their `implements` blocks) do NOT carry
+// `@trusted_access`, so ordinary code keeps calling them.
+import alloc.collections;
+import core.hash;
+import core.cmp;
+import core.ops;
+
+function main(): void {
+    let write s = alloc.collections.Set<i32>.new();
+    print(s.insert(1));
+    print(s.insert(1));
+    print(s.contains(1));
+    print(s.len());
+    let write m = alloc.collections.Map<i32, i32>.new();
+    m.insert(1, 10);
+    m.insert(1, 11);
+    print(m.contains_key(1));
+    print(m.len());
+}

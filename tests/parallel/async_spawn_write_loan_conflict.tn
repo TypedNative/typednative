@@ -1,0 +1,4 @@
+//@ compile-fail
+//~ ERROR E1102
+import core.task.yield_now;
+function main(): void { let total = 0; concurrent { spawn { total += 1; await yield_now(); total += 10; }; total += 100; } println(total); }

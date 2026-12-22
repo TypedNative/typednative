@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: emission-only: checks the --emit-c declarator text of a function-pointer foreign global; the main is empty, so there is no runtime output to assert
+//@ compile-flags: --emit-c
+// Phase 49 §2.6/§2.7: a foreign global of function-pointer type emits a valid
+// C declarator (`extern void (*handler)(int32_t);`).
+
+extern(C) let handler: extern(C) function(i32) -> void;
+
+function main(): void {}

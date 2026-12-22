@@ -1,0 +1,37 @@
+//@ run-pass
+// Heterogeneous interface values: struct and class implementers both flow
+// through the same interface value type and dispatch through their itables.
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+struct Rect {
+    w: i32,
+    h: i32,
+}
+
+class Circle {
+    r: i32,
+}
+
+Rect implements Shape {
+    function area(read self): i32 {
+        return self.w * self.h;
+    }
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+function describe(read s: Shape): i32 {
+    return s.area();
+}
+
+function main(): void {
+    print(describe(Rect(2, 3)));
+    print(describe(Circle(2)));
+}

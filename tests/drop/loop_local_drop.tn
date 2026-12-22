@@ -1,0 +1,25 @@
+//@ run-pass
+// Phase 16 §5.1 (rev 9): a loop-local drops at the end of each iteration, so
+// the destructor runs once per loop — not once at the function's return. Before
+// rev 9 the single `let a` local was reassigned each iteration with no drop of
+// the previous value and dropped once at the return. Now: "012" (one per
+// iteration) then "9".
+
+import core.ops;
+
+struct Handle { id: i32 }
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let i = 0;
+    while (i < 3) {
+        let a = Handle(i);
+        i = i + 1;
+    }
+    print(9);
+}

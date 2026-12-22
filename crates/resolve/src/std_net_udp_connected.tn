@@ -1,0 +1,92 @@
+@effect_ceiling("may_suspend,opaque_io")
+extern(native) function tn_net_udp_associate(handle: i64, addr: usize, family: i64, port: i64, scope: i64): i64;
+
+export extension NetAuthorityConnectedUdp for NetAuthority {
+    trusted function udp_connect(read self, local: SocketAddr, remote: SocketAddr): Result<ConnectedUdpSocket, NetError> {
+        let normalized = policy_address(remote);
+        let family = family_code(remote.family);
+        if (family_code(local.family) != family || remote.port == 0 ||
+            !canonical_address(local) || !canonical_address(remote) || (normalized.high == 0 && normalized.low == 0) ||
+            is_multicast_address(normalized) ||
+            (family_code(normalized.family) == 4 && normalized.high >> 32 == 4294967295)) {
+            return Err(NetError.InvalidInput);
+        }
+        let allowed = try check_endpoint(self.policy, 4, remote, false) else (let error) { return Err(error); };
+        let socket = try self.udp_bind(local) else (let error) { return Err(error); };
+        let bytes = remote.address_bytes();
+        let view = bytes.slice();
+        let associated = tn_net_udp_associate(net_value(socket.handle), address_of(view[0]), family, remote.port, remote.scope);
+        if (associated < 0) { return Err(net_error(associated)); }
+        return Ok(ConnectedUdpSocket(move socket, remote));
+    }
+}
+
+function udp_same_peer(from: SocketAddr, remote: SocketAddr): bool {
+    return family_code(from.family) == family_code(remote.family) &&
+        from.high == remote.high && from.low == remote.low && from.port == remote.port;
+}
+
+@trusted_access
+export struct ConnectedUdpSocket {
+    socket: UdpSocket,
+    remote: SocketAddr,
+
+    function local_addr(read self): Result<SocketAddr, NetError> { return self.socket.local_addr(); }
+    trusted function peer_addr(read self): Result<SocketAddr, NetError> { return address_of_handle(self.socket.handle, 1); }
+    trusted function close(move self): Result<void, NetError> { return close_stream_socket(write self.socket.handle); }
+
+    function send(write self, read data: Slice<u8>): Result<usize, NetError> {
+        return self.socket.send_to(data, self.remote);
+    }
+    function send_until(write self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return self.socket.send_to_until(data, self.remote, deadline);
+    }
+    function send_cancellable(write self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return self.socket.send_to_cancellable(data, self.remote, token, deadline);
+    }
+
+    trusted function recv(write self, write data: Slice<u8>): Result<usize, NetError> {
+        return self.recv_connected(write data, time.Deadline.never(), 0);
+    }
+    trusted function recv_until(write self, write data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return self.recv_connected(write data, deadline, 0);
+    }
+    trusted function recv_cancellable(write self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return self.recv_connected(write data, deadline, token.handle);
+    }
+    @trusted_access
+    trusted function recv_connected(write self, write data: Slice<u8>, deadline: time.Deadline, token: i64): Result<usize, NetError> {
+        while (true) {
+            let packet = try self.socket.recv_with(write data, deadline_millis(deadline), token) else (let error) { return Err(error); };
+            // Some providers can retain datagrams queued between bind and connect.
+            if (udp_same_peer(packet.from, self.remote)) { return Ok(packet.len); }
+        }
+    }
+
+    async function send_async(write self, read data: Slice<u8>): Result<usize, NetError> {
+        return await self.socket.send_to_async(data, self.remote);
+    }
+    async function send_async_until(write self, read data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return await self.socket.send_to_async_until(data, self.remote, deadline);
+    }
+    async function send_async_cancellable(write self, read data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return await self.socket.send_to_async_cancellable(data, self.remote, token, deadline);
+    }
+
+    trusted async function recv_async(write self, write data: Slice<u8>): Result<usize, NetError> {
+        return await self.recv_connected_async(write data, time.Deadline.never(), 0);
+    }
+    trusted async function recv_async_until(write self, write data: Slice<u8>, deadline: time.Deadline): Result<usize, NetError> {
+        return await self.recv_connected_async(write data, deadline, 0);
+    }
+    trusted async function recv_async_cancellable(write self, write data: Slice<u8>, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, NetError> {
+        return await self.recv_connected_async(write data, deadline, token.handle);
+    }
+    @trusted_access
+    trusted async function recv_connected_async(write self: Self, write data: Slice<u8>, deadline: time.Deadline, token: i64): Result<usize, NetError> {
+        while (true) {
+            let packet = try await self.socket.recv_from_async_with(write data, deadline, token) else (let error) { return Err(error); };
+            if (udp_same_peer(packet.from, self.remote)) { return Ok(packet.len); }
+        }
+    }
+}

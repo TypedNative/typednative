@@ -1,0 +1,452 @@
+// Lifecycle for a persistent TCP HTTP/1.1 listener. Connections carry
+// ownership of admission independently of the listener and stop handles.
+export struct ListenerOptions {
+    connections: usize,
+    exchange_timeout: time.Duration,
+    request: ServerOptions,
+}
+
+export enum ListenerError {
+    InvalidOptions,
+    InvalidAccepted,
+    ResourceLimit,
+    Stopping,
+    TimedOut,
+    Network(net.NetError),
+    RequestFailed(HttpError<net.NetError>),
+}
+
+@trusted_access
+export struct ListenerState {
+    storage: PoolPrivate<ListenerFields>,
+}
+
+@trusted_access
+export struct ListenerFields {
+    active: usize,
+    capacity: usize,
+    stop: cancel.CancelToken,
+    change: PoolWaitQueue,
+}
+
+@trusted_access
+export struct ListenerControl {
+    owner: arc.Arc<ListenerState>,
+
+    trusted function active(read self): usize {
+        return listener_socket_count(pool_atomic.load_usize(listener_word(self.owner)));
+    }
+
+    trusted function stopping(read self): bool {
+        return pool_atomic.load_usize(listener_word(self.owner)) >= listener_stop_bit();
+    }
+
+    trusted function stop(read self): void {
+        let read owner = self.owner;
+        let word = listener_word(owner);
+        let active = pool_atomic.load_usize(word);
+        while (active < listener_stop_bit()) {
+            if (pool_atomic.cas_usize(word, active, active + listener_stop_bit())) { break; }
+            active = pool_atomic.load_usize(word);
+        }
+        let read state = owner.deref().storage.read_state();
+        state.stop.cancel();
+        tn_pool_wait_notify(state.change.handle);
+    }
+
+    function drain(read self, deadline: time.Deadline): Result<void, ListenerError> {
+        self.stop();
+        return drain_listener(self, deadline);
+    }
+
+    async function drain_async(read self, deadline: time.Deadline): Result<void, ListenerError> {
+        self.stop();
+        return await drain_listener_async(self, deadline);
+    }
+}
+
+// One atomic transition reserves capacity and observes the stop flag.
+function listener_worker_unit(): usize { return 2048; }
+function listener_stop_bit(): usize { return 4194304; }
+function listener_socket_count(word: usize): usize { return word % listener_worker_unit(); }
+function listener_worker_count(word: usize): usize { return word / listener_worker_unit() % listener_worker_unit(); }
+
+trusted function listener_busy(read control: ListenerControl): bool {
+    return pool_atomic.load_usize(listener_word(control.owner)) % listener_stop_bit() != 0;
+}
+
+trusted function listener_word(read owner: arc.Arc<ListenerState>): Ptr<usize> {
+    // The first native field holds two 11-bit counts and the stop bit.
+    return Ptr<usize>.from_address(owner.deref().storage.ptr.address());
+}
+
+@trusted_access
+export struct ListenerPermit {
+    owner: arc.Arc<ListenerState>,
+    units: usize,
+}
+
+ListenerPermit implements ops.Drop {
+    trusted function drop(read self): void {
+        let previous = pool_atomic.fetch_sub_usize(listener_word(self.owner), self.units);
+        tn_pool_wait_notify(self.owner.deref().storage.read_state().change.handle);
+    }
+}
+
+@trusted_access
+export struct ListenerConnection<R> {
+    permit: ListenerPermit,
+    request: R,
+    timeout: time.Duration,
+
+    function exchange(read self): read R { return self.request; }
+
+    trusted function exchange_mut(write self): write R {
+        return place(Ptr<R>.from_address(address_of(self.request)));
+    }
+
+    trusted function stopping(read self): bool {
+        return pool_atomic.load_usize(listener_word(self.permit.owner)) >= listener_stop_bit();
+    }
+
+    function exchange_deadline(read self): time.Deadline {
+        return time.Deadline.after(self.timeout);
+    }
+}
+
+@trusted_access
+export struct HttpListener {
+    listener: net.TcpListener,
+    control: ListenerControl,
+    options: ListenerOptions,
+    timeouts: ServerTimeouts?,
+
+    function local_addr(read self): Result<net.SocketAddr, net.NetError> {
+        return self.listener.local_addr();
+    }
+
+    function control_handle(read self): ListenerControl {
+        return ListenerControl(self.control.owner.clone());
+    }
+}
+
+HttpListener implements ops.Drop {
+    function drop(read self): void { self.control.stop(); }
+}
+
+export function new_http_listener(move listener: net.TcpListener,
+        read options: ListenerOptions): Result<HttpListener, ListenerError> {
+    return create_http_listener(move listener, options, none);
+}
+
+export function new_http_listener_with_timeouts(move listener: net.TcpListener,
+        read options: ListenerOptions, read timeouts: ServerTimeouts): Result<HttpListener, ListenerError> {
+    if (timeouts.idle.as_nanos() == 0 || timeouts.headers.as_nanos() == 0 ||
+            timeouts.read_body.as_nanos() == 0 || timeouts.write_response.as_nanos() == 0) {
+        return Err(ListenerError.InvalidOptions);
+    }
+    return create_http_listener(move listener, options, timeouts);
+}
+
+trusted function create_http_listener(move listener: net.TcpListener,
+        read options: ListenerOptions, read timeouts: ServerTimeouts?): Result<HttpListener, ListenerError> {
+    if (options.connections == 0 || options.connections > 1024 ||
+            options.exchange_timeout.as_nanos() == 0 || options.request.header_limit < 16 ||
+            options.request.header_limit > 1048576) {
+        return Err(ListenerError.InvalidOptions);
+    }
+    // One accept can own the listener. Separate control handles can also drain.
+    let handle = tn_pool_wait_queue_new(16);
+    if (handle == 0) { return Err(ListenerError.ResourceLimit); }
+    let wait_queue = PoolWaitQueue(handle);
+    let token = cancel.CancelToken.signaled();
+    if (token.handle == 0) { return Err(ListenerError.ResourceLimit); }
+    let fields = ListenerFields(0, options.connections, move token, move wait_queue);
+    let state = try pool_private<ListenerFields, u8>(move fields) else { return Err(ListenerError.ResourceLimit); };
+    let owner = try arc.Arc<ListenerState>.try_new(ListenerState(move state)) else { return Err(ListenerError.ResourceLimit); };
+    return Ok(HttpListener(move listener, ListenerControl(move owner), options, timeouts));
+}
+
+trusted function claim_listener(read control: ListenerControl, deadline: time.Deadline, dispatch: bool): i64 {
+    let read owner = control.owner;
+    let word = listener_word(owner);
+    let limit = owner.deref().storage.read_state().capacity;
+    let active = pool_atomic.load_usize(word);
+    while (active < listener_stop_bit()) {
+        if (deadline.expired()) { return 0 - 9; }
+        if (listener_socket_count(active) >= limit) { return 0; }
+        let units: usize = 1;
+        if (dispatch) {
+            if (listener_worker_count(active) >= limit) { return 0; }
+            units = units + listener_worker_unit();
+        }
+        if (pool_atomic.cas_usize(word, active, active + units)) { return 1; }
+        active = pool_atomic.load_usize(word);
+    }
+    return 0 - 10;
+}
+
+trusted function listener_registration(read control: ListenerControl): Result<PoolWaitRegistration, ListenerError> {
+    let handle: usize = 0;
+    let queue = control.owner.deref().storage.read_state().change.handle;
+    let joined = tn_pool_wait_join(queue, Ptr<usize>.from_address(address_of(handle)));
+    if (joined != 1) { return Err(ListenerError.ResourceLimit); }
+    return Ok(PoolWaitRegistration(handle, 0));
+}
+
+function listener_wait_error(value: i64): ListenerError {
+    if (value == 0 - 9) { return ListenerError.TimedOut; }
+    if (value == 0 - 10) { return ListenerError.Stopping; }
+    return ListenerError.ResourceLimit;
+}
+
+trusted function admit_listener(read control: ListenerControl,
+        deadline: time.Deadline): Result<ListenerPermit, ListenerError> {
+    let status = claim_listener(control, deadline, false);
+    while (status == 0) {
+        let registration = try listener_registration(control) else (let err) { return Err(err); };
+        status = claim_listener(control, deadline, false);
+        if (status == 0) {
+            let result = tn_pool_wait_sync(registration.local, deadline.nanos, 0);
+            if (result != 1) { return Err(listener_wait_error(result)); }
+            status = claim_listener(control, deadline, false);
+        }
+    }
+    if (status != 1) { return Err(listener_wait_error(status)); }
+    return Ok(ListenerPermit(control.owner.clone(), 1));
+}
+
+trusted async function wait_listener_event(read registration: PoolWaitRegistration, deadline: time.Deadline): i64 {
+    let handle = tn_pool_wait_task(registration.local, deadline.nanos, 0);
+    if (handle == 0) { return 0 - 99; }
+    let pending = pool_task.Task<PoolWaitOutcome>(Ptr<u8>.from_address(handle));
+    let result = await pending;
+    return result.value;
+}
+
+trusted async function admit_listener_async(read control: ListenerControl,
+        deadline: time.Deadline, dispatch: bool): Result<ListenerPermit, ListenerError> {
+    let status = claim_listener(control, deadline, dispatch);
+    while (status == 0) {
+        let registration = try listener_registration(control) else (let err) { return Err(err); };
+        status = claim_listener(control, deadline, dispatch);
+        if (status == 0) {
+            let result = await wait_listener_event(registration, deadline);
+            if (result != 1) { return Err(listener_wait_error(result)); }
+            status = claim_listener(control, deadline, dispatch);
+        }
+    }
+    if (status != 1) { return Err(listener_wait_error(status)); }
+    let units: usize = 1;
+    if (dispatch) { units = units + listener_worker_unit(); }
+    return Ok(ListenerPermit(control.owner.clone(), units));
+}
+
+trusted function drain_listener(read control: ListenerControl, deadline: time.Deadline): Result<void, ListenerError> {
+    while (listener_busy(control)) {
+        if (deadline.expired()) { return Err(ListenerError.TimedOut); }
+        let registration = try listener_registration(control) else (let err) { return Err(err); };
+        if (!listener_busy(control)) { break; }
+        let result = tn_pool_wait_sync(registration.local, deadline.nanos, 0);
+        if (result != 1) { return Err(listener_wait_error(result)); }
+    }
+    return Ok(());
+}
+
+trusted async function drain_listener_async(read control: ListenerControl, deadline: time.Deadline): Result<void, ListenerError> {
+    while (listener_busy(control)) {
+        if (deadline.expired()) { return Err(ListenerError.TimedOut); }
+        let registration = try listener_registration(control) else (let err) { return Err(err); };
+        if (!listener_busy(control)) { break; }
+        let result = await wait_listener_event(registration, deadline);
+        if (result != 1) { return Err(listener_wait_error(result)); }
+    }
+    return Ok(());
+}
+
+function listener_accept_error(read control: ListenerControl, error: net.NetError): ListenerError {
+    if (control.stopping()) { return ListenerError.Stopping; }
+    match (error) { .TimedOut => { return ListenerError.TimedOut; }, _ => {}, }
+    return ListenerError.Network(error);
+}
+
+@trusted_access
+export struct AcceptedConnection {
+    // Dispose of the socket before releasing its admission.
+    permits: arrays.Array<ListenerPermit>,
+    streams: arrays.Array<net.TcpStream>,
+    options: ListenerOptions,
+    timeouts: ServerTimeouts?,
+}
+
+internal function listener_permit_stopped(read permit: ListenerPermit): bool {
+    return pool_atomic.load_usize(listener_word(permit.owner)) >= listener_stop_bit();
+}
+
+@trusted_access
+internal trusted function take_listener_permit(write accepted: AcceptedConnection): ListenerPermit? {
+    return accepted.permits.pop();
+}
+
+@trusted_access
+internal trusted function take_listener_stream(write accepted: AcceptedConnection): net.TcpStream? {
+    return accepted.streams.pop();
+}
+
+trusted function package_accepted(move permit: ListenerPermit, move stream: net.TcpStream,
+        read options: ListenerOptions, read timeouts: ServerTimeouts?): Result<AcceptedConnection, ListenerError> {
+    let permit_capacity: usize = 1;
+    if (permit.units != 1) { permit_capacity = 2; }
+    let permits = try arrays.Array<ListenerPermit>.try_with_capacity(permit_capacity) else { return Err(ListenerError.ResourceLimit); };
+    let streams = try arrays.Array<net.TcpStream>.try_with_capacity(1) else { return Err(ListenerError.ResourceLimit); };
+    if (permit_capacity == 2) {
+        let worker = ListenerPermit(permit.owner.clone(), listener_worker_unit());
+        permit.units = 1;
+        permits.push(move permit);
+        permits.push(move worker);
+    } else {
+        permits.push(move permit);
+    }
+    streams.push(move stream);
+    return Ok(AcceptedConnection(move permits, move streams, options, timeouts));
+}
+
+export trusted function accept_socket(write server: HttpListener,
+        deadline: time.Deadline): Result<AcceptedConnection, ListenerError> {
+    let permit = try admit_listener(server.control, deadline) else (let err) { return Err(err); };
+    let read stop = permit.owner.deref().storage.read_state().stop;
+    let stream = try server.listener.accept_cancellable(stop, deadline)
+        else (let err) { return Err(listener_accept_error(server.control, err)); };
+    if (server.control.stopping()) { return Err(ListenerError.Stopping); }
+    return package_accepted(move permit, move stream, server.options, server.timeouts);
+}
+
+export function accept_socket_async(write server: HttpListener,
+        deadline: time.Deadline): pool_task.Task<Result<AcceptedConnection, ListenerError>> {
+    return accept_socket_for_async(write server, deadline, false);
+}
+
+trusted async function accept_socket_for_async(write server: HttpListener,
+        deadline: time.Deadline, dispatch: bool): Result<AcceptedConnection, ListenerError> {
+    let permit = try await admit_listener_async(server.control, deadline, dispatch) else (let err) { return Err(err); };
+    let read stop = permit.owner.deref().storage.read_state().stop;
+    let stream = try await server.listener.accept_async_cancellable(stop, deadline)
+        else (let err) { return Err(listener_accept_error(server.control, err)); };
+    if (server.control.stopping()) { return Err(ListenerError.Stopping); }
+    return package_accepted(move permit, move stream, server.options, server.timeouts);
+}
+
+export trusted function open_connection(move accepted: AcceptedConnection,
+        read token: cancel.CancelToken): Result<ListenerConnection<Request<net.TcpStream, net.NetError>>, ListenerError> {
+    let permit = try take_listener_permit(write accepted) else { return Err(ListenerError.InvalidAccepted); };
+    let stream = try take_listener_stream(write accepted) else { return Err(ListenerError.InvalidAccepted); };
+    if (listener_permit_stopped(permit)) { return Err(ListenerError.Stopping); }
+    let timeout = accepted.options.exchange_timeout;
+    let request = try open_server_request<net.TcpStream, net.NetError>(move stream,
+        accepted.options.request, token, time.Deadline.after(timeout), true, accepted.timeouts) else (let err) { return Err(ListenerError.RequestFailed(err)); };
+    return Ok(ListenerConnection<Request<net.TcpStream, net.NetError>>(move permit, move request, timeout));
+}
+
+export trusted async function open_connection_async(move accepted: AcceptedConnection,
+        read token: cancel.CancelToken): Result<ListenerConnection<AsyncRequest<net.TcpStream, net.NetError>>, ListenerError> {
+    let permit = try take_listener_permit(write accepted) else { return Err(ListenerError.InvalidAccepted); };
+    let stream = try take_listener_stream(write accepted) else { return Err(ListenerError.InvalidAccepted); };
+    if (listener_permit_stopped(permit)) { return Err(ListenerError.Stopping); }
+    let timeout = accepted.options.exchange_timeout;
+    let request = try await open_server_request_async<net.TcpStream, net.NetError>(move stream,
+        accepted.options.request, token, time.Deadline.after(timeout), true, accepted.timeouts) else (let err) { return Err(ListenerError.RequestFailed(err)); };
+    return Ok(ListenerConnection<AsyncRequest<net.TcpStream, net.NetError>>(move permit, move request, timeout));
+}
+
+export function accept_connection(write server: HttpListener, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<ListenerConnection<Request<net.TcpStream, net.NetError>>, ListenerError> {
+    let accepted = try accept_socket(write server, deadline) else (let err) { return Err(err); };
+    return open_connection(move accepted, token);
+}
+
+export async function accept_connection_async(write server: HttpListener, read token: cancel.CancelToken,
+        deadline: time.Deadline): Result<ListenerConnection<AsyncRequest<net.TcpStream, net.NetError>>, ListenerError> {
+    let accepted = try await accept_socket_async(write server, deadline) else (let err) { return Err(err); };
+    return await open_connection_async(move accepted, token);
+}
+
+export function next_connection_exchange(write connection: ListenerConnection<Request<net.TcpStream, net.NetError>>,
+        read token: cancel.CancelToken): Result<void, ListenerError> {
+    if (connection.stopping()) { return Err(ListenerError.Stopping); }
+    let deadline = connection.exchange_deadline();
+    let write request = connection.exchange_mut();
+    let next = try request.next_request(token, deadline) else (let err) { return Err(ListenerError.RequestFailed(err)); };
+    return Ok(());
+}
+
+export async function next_connection_exchange_async(write connection: ListenerConnection<AsyncRequest<net.TcpStream, net.NetError>>,
+        read token: cancel.CancelToken): Result<void, ListenerError> {
+    if (connection.stopping()) { return Err(ListenerError.Stopping); }
+    let deadline = connection.exchange_deadline();
+    let write request = connection.exchange_mut();
+    let next = try await request.next_request(token, deadline) else (let err) { return Err(ListenerError.RequestFailed(err)); };
+    return Ok(());
+}
+
+// The handler owns the socket and its admission permit. It can open the
+// connection as HTTP or HTTPS, and handle further requests in wire order.
+export interface ConnectionHandler {
+    @effect_ceiling("may_suspend,opaque_io") function handle(read self: Self, move accepted: AcceptedConnection): void;
+}
+
+export interface AsyncConnectionHandler {
+    @effect_ceiling("none", "may_suspend,opaque_io")
+    function handle_async(read self: Self, move accepted: AcceptedConnection): pool_task.Task<void>;
+}
+
+// Serve one connection at a time on the calling thread. A stop request ends
+// admission; the current handler is allowed to finish.
+export function serve<H: ConnectionHandler>(write server: HttpListener, read handler: H,
+        admission_timeout: time.Duration): Result<void, ListenerError> {
+    if (admission_timeout.as_nanos() == 0) { return Err(ListenerError.InvalidOptions); }
+    while (!server.control.stopping()) {
+        let accepted = try accept_socket(write server, time.Deadline.after(admission_timeout))
+            else (let err) {
+                match (err) {
+                    .Stopping => { return Ok(()); },
+                    .TimedOut => { continue; },
+                    _ => { server.control.stop(); return Err(err); },
+                }
+            };
+        handler.handle(move accepted);
+    }
+    return Ok(());
+}
+
+async function run_connection_handler<H: AsyncConnectionHandler>(read handler: H,
+        move accepted: AcceptedConnection, move worker: ListenerPermit): void {
+    await handler.handle_async(move accepted);
+}
+
+// Every callback owns a worker permit until it returns. Full admission waits
+// before the next accept.
+// On stop, the structured scope joins the handlers before returning.
+export trusted async function serve_async<H: AsyncConnectionHandler>(write server: HttpListener, read handler: H,
+        admission_timeout: time.Duration): Result<void, ListenerError> {
+    if (admission_timeout.as_nanos() == 0) { return Err(ListenerError.InvalidOptions); }
+    let outcome: Result<void, ListenerError> = Ok(());
+    concurrent {
+        while (!server.control.stopping()) {
+            let accepted = try await accept_socket_for_async(write server, time.Deadline.after(admission_timeout), true)
+                else (let err) {
+                    match (err) {
+                        .Stopping => { break; },
+                        .TimedOut => { await pool_task.yield_now(); continue; },
+                        _ => { server.control.stop(); outcome = Err(err); break; },
+                    }
+                };
+            let worker = try take_listener_permit(write accepted) else {
+                server.control.stop();
+                outcome = Err(ListenerError.InvalidAccepted);
+                break;
+            };
+            spawn run_connection_handler<H>(handler, move accepted, move worker);
+        }
+    }
+    return outcome;
+}

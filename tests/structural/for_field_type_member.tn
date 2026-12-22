@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 55 §2.1 item 4: `f.Type` is valid wherever a type is valid, including as a
+// type receiver (`f.Type.Size`) and in a structural property (`f.Type.Copyable`).
+struct P { x: i32, y: string }
+
+function main(): void {
+    for field f of P.Fields {
+        print(f.name);
+        print(" ");
+        print(f.Type.Size);
+        print(" ");
+        if (f.Type.Copyable) { println("copy"); } else { println("move"); }
+    }
+}

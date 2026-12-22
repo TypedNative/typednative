@@ -1,0 +1,18 @@
+//@ run-pass
+// E1501 control: the managed aggregate never escapes its frame, so it dies
+// together with the slice it holds — no lifetime inversion, no error.
+
+struct H {
+    s: Slice<i32>,
+}
+
+function f(): void {
+    let a = [1, 2, 3];
+    let v = a[0..2];
+    let managed m = H(v);
+    print(m.s[0]);
+}
+
+function main(): void {
+    f();
+}

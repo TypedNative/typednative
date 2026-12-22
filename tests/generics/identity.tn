@@ -1,0 +1,19 @@
+//@ run-pass
+// Generic functions are monomorphized per concrete instantiation.
+
+struct User {
+    name: string,
+}
+
+function identity<T>(value: T): T {
+    return value;
+}
+
+function main(): void {
+    let x = identity(5);
+    let s = identity("hi");
+    let u = identity(User("dan"));
+    print(x);
+    print(s);
+    print(u.name);
+}

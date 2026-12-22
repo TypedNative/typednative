@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E2406
+// Phase 50 §5.8: `Map<K, V>` requires `K: Hashable` (which implies
+// `K: Equatable`). The bound is on the type's own parameter, so a key type with
+// no conformance is a bound violation rather than a silent fallback hasher. It is
+// reported at the type argument as the generic-bound error E2406 (Phase 24 rev 17).
+// Until A50-owning-storage-11 the only enforcement was the ordinary unresolved-bound
+// error E9002, raised when the monomorphized `hash`/`equals` bound call found no
+// implementer; this fixture pinned that stopgap.
+import alloc.collections;
+
+struct Plain {
+    v: i32,
+}
+
+function main(): void {
+    let write m = alloc.collections.Map<Plain, i32>.new();
+    m.insert(Plain(1), 5);
+    print(m.len());
+}

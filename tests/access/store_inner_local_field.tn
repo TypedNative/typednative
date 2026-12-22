@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 54 rev 9, condition 7 (c): a view is stored into a field of a local declared after its owner (it ends first): accepted. Output: `1`.
+struct Holder {
+    v: Slice<u8>,
+}
+
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    {
+        let __h0 = [0, 0]; let h = Holder(__h0);
+        h.v = x[0..2];
+        print(h.v[0]);
+    }
+}

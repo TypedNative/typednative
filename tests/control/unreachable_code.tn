@@ -1,0 +1,23 @@
+//@ run-pass
+//~ WARN E0501
+// Phase 05 §7 (E0501): a statement that follows one which never completes (a `return`,
+// a `break`, a `continue`, or an infinite `while (true)`) is unreachable. That is a warning, not
+// an error: the program builds, and the unreachable statement never runs.
+
+function early(): i32 {
+    return 7;
+    print(99);
+    return 8;
+}
+
+function spin(): void {
+    while (true) {
+        break;
+    }
+    print(1);
+}
+
+function main(): void {
+    print(early());
+    spin();
+}

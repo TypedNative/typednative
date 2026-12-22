@@ -1,0 +1,30 @@
+//@ run-pass
+// Phase 22 class monomorphization C5a (P22.2.c2, S4): a chain of three classes,
+// `B<T>` <- `M<U> extends B<U>` <- `L extends M<i32>`. The inherited fields come
+// from every level with the arguments substituted through the chain.
+
+class B<T> {
+    a: T,
+    function get(read self): T { return self.a; }
+}
+
+class M<U> extends B<U> {
+    m: U,
+}
+
+class L extends M<i32> {
+    l: i32,
+}
+
+function main(): void {
+    let l = L(1, 2, 3);
+    print(l.a);
+    print(l.m);
+    print(l.l);
+    l.a = 4;
+    print(l.get());
+    let mid: M<i32> = l;
+    print(mid.get());
+    let base: B<i32> = mid;
+    print(base.get());
+}

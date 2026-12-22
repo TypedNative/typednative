@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 23 closure-target union (G04): the closure call resolves to a single
+// statically-known target whose effects modify only `t.w`, so the call is
+// disjoint from the live `write` access on `p.v`. Previously E1102 under the
+// blanket `Unknown` fallback for `CallClosure`.
+
+struct P { v: i32, w: i32, }
+
+function main(): void {
+    let p = P(0, 0);
+    let write a = p.v;
+    let bump_w = (write t: P) => { t.w = 1; };
+    bump_w(p);
+    print(a);
+}

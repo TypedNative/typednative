@@ -1,0 +1,77 @@
+name: Linux Channel, ConcurrentMap and Array
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/collections-linux.yml"
+      - "crates/resolve/src/stdlib.rs"
+      - "crates/resolve/src/std_concurrent_map.tn"
+      - "crates/resolve/src/std_channel.tn"
+      - "crates/resolve/src/std_sync_wait.tn"
+      - "crates/resolve/src/alloc_ordered.tn"
+      - "crates/runtime-c/src/pool_wait.c"
+      - "crates/analyses/src/mir_parallel.rs"
+      - "crates/analyses/src/queries/retention.rs"
+      - "crates/runtime-c/src/lib.rs"
+      - "crates/runtime-c/src/channel_wait.c"
+      - "crates/runtime-c/tests/channel.rs"
+      - "crates/driver/tests/array_*.tn"
+      - "crates/driver/tests/channel_*.tn"
+      - "crates/driver/tests/concurrent_map*.tn"
+      - "crates/driver/tests/stdlib_ownership.rs"
+      - "tests/layers/sync_channel_*"
+      - "tests/layers/collections_*"
+      - "tests/layers/core_collections_*"
+      - "tests/nested_optional/channel_try_receive.*"
+      - "scripts/linux_matrix.py"
+      - "scripts/map_linux/**"
+      - "scripts/test_map_linux.py"
+      - "scripts/test_platform_linux.py"
+      - "scripts/test_math_linux.py"
+      - "scripts/cargo_checkout.py"
+      - "crates/driver/tests/shared_*.tn"
+      - "crates/driver/tests/sync_closure_slots.tn"
+      - "crates/driver/tests/iterator_ownership.tn"
+      - "crates/driver/tests/string_view_*.tn"
+      - "crates/driver/tests/cli_watch_options.tn"
+      - "crates/resolve/src/*io*.tn"
+      - "crates/resolve/src/*path*.tn"
+      - "crates/analyses/src/**"
+      - "tests/layers/core_io_*"
+      - "tests/layers/alloc_io_*"
+      - "tests/layers/path_*"
+      - "tests/layers/std_io_error_is_not_forked.tn"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collections-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  collections:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Exercise blocked senders, receivers and cancellation
+        run: |
+          clang --version
+          ulimit -c 0
+          cargo test --locked -p runtime-c --test channel -- --nocapture
+      - name: Build the compiler
+        run: cargo build --locked --release -p driver --bin tn
+      - name: Check ownership and contention in all four LLVM modes
+        run: |
+          python3 scripts/test_map_linux.py --tn target/release/tn --out "$RUNNER_TEMP/collections" --min-workers 2
+          sh "$RUNNER_TEMP/collections/run.sh"
+
+      - name: Check Linux ownership, rejection diagnostics, I/O and paths
+        run: |
+          python3 scripts/test_platform_linux.py --tn target/release/tn --out "$RUNNER_TEMP/platform"
+          sh "$RUNNER_TEMP/platform/run.sh"

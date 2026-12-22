@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E0311
+// Phase 46 A46-11: a literal sub-pattern in a payload covers only the values it
+// names. `.Pair(a, 0)` misses `Pair(_, 1)`, so `Pair` is not covered.
+
+enum Shape {
+    Pair(i32, i32),
+    Circle,
+}
+
+function f(read s: Shape): i32 {
+    match (s) {
+        .Pair(a, 0) => { return a; },
+        .Circle => { return 0; },
+    }
+}
+
+function main(): void {
+    print(f(Shape.Pair(3, 0)));
+}

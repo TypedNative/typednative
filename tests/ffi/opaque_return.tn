@@ -1,0 +1,18 @@
+//@ compile-fail
+// Phase 49 §3.7: a by-value return of an @opaque record is by-value storage (E4908).
+@opaque
+@repr(C)
+struct Opaque { }
+
+//~ ERROR E4908
+function make(): Opaque {
+    return make_ptr();
+}
+
+function make_ptr(): Opaque {
+    return make_ptr();
+}
+
+function main(): i32 {
+    return 0;
+}

@@ -1,0 +1,23 @@
+//@ run-pass
+// `extension` methods are resolved statically and called with the receiver as the
+// first argument (`u.greet()` -> `greet(u)`).
+
+struct User {
+    name: string,
+}
+
+extension User {
+    function greeted(read self): string {
+        return `hi ${self.name}`;
+    }
+
+    function label(read self, tag: string): string {
+        return `${tag}:${self.name}`;
+    }
+}
+
+function main(): void {
+    let u = User("dan");
+    print(u.greeted());
+    print(u.label("id"));
+}

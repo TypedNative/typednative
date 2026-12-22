@@ -1,0 +1,25 @@
+//@ compile-fail
+//~ ERROR E2101
+// RC-06 / A21-02: storing a region value into a place that outlives the region
+// is rejected (Phase 21 §5.5). `outer` lives outside the arena, so `outer = s`
+// would leave `outer` dangling after the region exits. (S17: the value is a
+// destructor-carrying struct - a `string` is a copyable handle to a buffer the
+// allocator owns, so storing one is a copy that moves nothing out of the region;
+// `region_store_string_copy_ok.tn` shows the accepted form.)
+import core.ops;
+
+struct Name { text: string }
+
+Name implements ops.Drop {
+    function drop(read self): void { }
+}
+
+function main(): i32 {
+    let outer = Name("x");
+    region {
+        let s = Name("abc");
+        outer = s;
+    }
+    print(outer.text);
+    return 0;
+}

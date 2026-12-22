@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (d), the pool sink: a `parallel for` body stores a view of a local of `keep` into a
+// slice element of its parameter. The parameter outlives `keep`, so the view outlives its owner: E5410.
+//~ ERROR E5410
+function keep(write rows: Slice<Slice<i32>>): void {
+    let write base: Slice<i32> = [4, 5, 6, 7];
+    let read v = base[0..4];
+    let hi: i64 = 1;
+    parallel for i in 0..hi {
+        rows[i] = v;
+    }
+}
+function main(): void {
+    let write rows: Slice<Slice<i32>> = [[1, 2], [3, 4]];
+    keep(rows);
+}

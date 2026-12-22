@@ -1,0 +1,6 @@
+//@ run-pass
+import alloc.array;
+struct Owner {rows:array.Array<u64>,pad:[u64;506],extra:array.Array<u64>,}
+function make(x:u64):Owner {let rows=array.Array<u64>.with_capacity(1);rows.push(x);return Owner(rows,[x+1;506],array.Array<u64>.with_capacity(1));}
+@experimental_opt(owner_return_slots)
+function main():void {let a=make(7);println(a.rows.len());}

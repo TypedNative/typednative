@@ -1,0 +1,10 @@
+//@ run-pass
+// Phase 54 symbolic-const: a const parameter used as a fixed-array field length
+// (`data: [i32; N]`) becomes concrete at the instantiation `Buf<3>`.
+
+struct Buf<const N: usize> { data: [i32; N] }
+
+function main(): void {
+    let b = Buf<3>([1, 2, 3]);
+    print(b.data[2]);
+}

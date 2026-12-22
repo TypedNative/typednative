@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 47 §5/§21 (increment E): `let reduce` — a region accumulator
+// combined with an explicitly associative operator. v1 lowers the region to the
+// legal sequential schedule, so there is one accumulation view (design §46) and an
+// update inside the region is the declared combine — which is why the
+// saturating case saturates instead of trapping the way checked `+` would.
+function main(): void {
+    let reduce total: i32 = 0 with saturating_add;
+    let __owner_items: [i32] = [1, 2, 3]; let write items: Slice<i32> = __owner_items;
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    parallel for i in lo..hi {
+        total += items[i];
+    }
+    print(total);
+    // The saturating combine does not trap where checked `+` would.
+    let reduce capped: i32 = 2147483647 with saturating_add;
+    parallel for i in lo..hi {
+        capped += items[i];
+    }
+    print(capped);
+    // `min`/`max` have no compound operator, so they take the explicit form.
+    let reduce smallest: i32 = 100 with min;
+    parallel for i in lo..hi {
+        smallest = min(smallest, items[i]);
+    }
+    print(smallest);
+    let reduce bitwise: i32 = 7 with &;
+    parallel for i in lo..hi {
+        bitwise &= items[i];
+    }
+    print(bitwise);
+}

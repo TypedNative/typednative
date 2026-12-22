@@ -1,0 +1,24 @@
+// A47-17: `try e else return` in the body of a `parallel for` is the function-return residual, and the
+// body is outlined, so the error was lost and the loop went on: the failure at iteration 2 is not
+// reported and the function returns Ok (this prints `013ok`).
+function work(i: i32): Result<i32, i32> {
+    if (i == 2) {
+        return Err(i);
+    }
+    return Ok(i);
+}
+
+function run(): Result<void, i32> {
+    parallel for i in 0..4 {
+        let v = try work(i) else return;
+        print(v);
+    }
+    return Ok(());
+}
+
+function main(): void {
+    match (run()) {
+        Ok(_) => print("ok"),
+        Err(e) => print(e),
+    }
+}

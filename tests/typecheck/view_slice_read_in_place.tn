@@ -1,0 +1,29 @@
+//@ run-pass
+// A41-13 control: a view of an array is fine to read in place, bind and pass to a `read`
+// parameter; only copying it into an owner is E2510. The element drops exactly once.
+import alloc.array;
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+function total(read s: Slice<H>): u64 {
+    return s.len();
+}
+
+function main(): void {
+    let a = array.Array<H>.with_capacity(2);
+    a.push(H(1));
+    a.push(H(2));
+    let s = a.slice();
+    print(total(s));
+    print(total(a.slice()));
+    print(" | ");
+}

@@ -1,0 +1,28 @@
+//@ compile-fail
+// Phase 48 §5.3/§5.4: a candidate that matches the receiver pattern but fails
+// an extension-level predicate is unavailable and is reported with the failed
+// predicate (**E4803**), not "method not found".
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Plain {
+    v: i32,
+}
+
+struct Wrap<T> {
+    value: T,
+}
+
+extension<T: Drawable> Wrap<T> {
+    function render(read self): i32 {
+        return self.value.draw();
+    }
+}
+
+function main(): void {
+    let w = Wrap(Plain(1));
+    print(w.render());
+}
+//~ ERROR E4803

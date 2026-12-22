@@ -1,0 +1,19 @@
+//@ compile-fail
+// Phase 41 rev 13 (BLK-3 slice 1, P41.3.8): a place is not a value. It may only be
+// the initializer of a `let write` binding or the `return` of a `-> write T`
+// function; any other position is E4110, so no program reaches lowering with a
+// place where a value is expected.
+struct Cell {
+    id: i32,
+}
+
+trusted function misplaced(write c: Cell): i32 {
+    let p = Ptr<i32>.from_address(address_of(c.id));
+    let x = place(p); //~ ERROR E4110
+    return x;
+}
+
+function main(): void {
+    let c = Cell(1);
+    print(misplaced(write c));
+}

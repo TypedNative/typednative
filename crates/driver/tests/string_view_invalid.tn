@@ -1,0 +1,105 @@
+import alloc.string as strs;
+import alloc.array as arrays;
+import std.text as text;
+
+function main(): void {}
+
+function direct(): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice();
+    s.push_str(strs.string_view("abcdefghijklmnopqrstuvwxyz")); // E1101
+    print(a.len());
+}
+
+function alias(): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice();
+    let b = a;
+    s.clear(); // E1101
+    print(b.len());
+}
+
+function sub(): void {
+    let s: strs.String = "abc";
+    let a = try s.as_slice().slice(0, 2) else { return; };
+    s.clear(); // E1101
+    print(a.len());
+}
+
+function bytes(): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice().as_bytes();
+    text.push_char(write s, 'x'); // E1101
+    print(a[0]);
+}
+
+function consume(): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice(); // E1103
+    let move b = s;
+    print(a.len());
+}
+
+function helper(read s: strs.String): read strs.StringSlice { return s.as_slice(); }
+
+function indirect(): void {
+    let s: strs.String = "abc";
+    let a = helper(s);
+    s.clear(); // E1101
+    print(a.len());
+}
+
+function escape(): strs.StringSlice {
+    let s: strs.String = "abc"; // E5410
+    return s.as_slice();
+}
+
+function consumed(move s: strs.String): strs.StringSlice { return s.as_slice(); } // E5410
+
+function stored(): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice();
+    let held = arrays.Array<strs.StringSlice>.new();
+    held.push(a); // E5410
+}
+
+function surviving_alias(flag: bool): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice();
+    s.push_str(a); // E1101
+    if (flag) { print(a.len()); }
+}
+
+function write_binding(): void {
+    let s: strs.String = "abc";
+    let write a = s.as_slice();
+    s.clear(); // E1101
+    print(a.len());
+}
+
+function push_str(write s: strs.String, read v: strs.StringSlice): void {
+    s.clear();
+    print(v.len());
+}
+
+function unrelated_append(): void {
+    let s: strs.String = "abc";
+    let v = s.as_slice();
+    push_str(write s, v); // E1101
+}
+
+function optional_subslice(): void {
+    let s: strs.String = "abc";
+    let part = s.as_slice().slice(0, 2);
+    s.clear(); // E1101
+    let a = try part else { return; };
+    print(a.len());
+}
+
+function alias_after_append(): void {
+    let s: strs.String = "abc";
+    let a = s.as_slice();
+    let b = a;
+    s.push_str(a); // E1101
+    print(b.len());
+}

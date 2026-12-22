@@ -1,0 +1,63 @@
+//@ run-pass
+// A54-16 / aggregate construction: the same partial-construction rule applies to
+// every aggregate form and to an argument list, because they all evaluate their
+// components left to right. A component built before a later one exits is owned
+// by the temporary that holds it and must be destroyed when the function leaves.
+//
+// Each `build_*` returns `Err(7)`: the component's destructor prints first, then
+// the error. Expected `172737`.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+struct P {
+    a: H,
+    b: i32,
+}
+
+function fail(): Result<i32, i32> {
+    return Err(7);
+}
+
+function take(move a: H, b: i32): void {
+    print(a.id);
+    print(b);
+}
+
+function build_struct(): Result<i32, i32> {
+    let p: P = P { a: H(1), b: try fail() else return };
+    return Ok(p.b);
+}
+
+function build_tuple(): Result<i32, i32> {
+    let p: (H, i32) = (H(2), try fail() else return);
+    return Ok(p.1);
+}
+
+function build_call(): Result<i32, i32> {
+    take(H(3), try fail() else return);
+    return Ok(0);
+}
+
+function main(): void {
+    match (build_struct()) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+    match (build_tuple()) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+    match (build_call()) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+}

@@ -1,0 +1,42 @@
+// The ECS library is copied unchanged from --project by bench_ecs_memory.py.
+// Each call owns and drops its world and cached query before the next call.
+import ecs;
+import std.time;
+import core.mem;
+
+const ENTITIES: usize = 50000;
+const ROUNDS: usize = 80;
+
+function cycle(): f32 {
+    let w = ecs.build_world(ENTITIES);
+    let q = w.query_pv();
+    ecs.movement_place(write q);
+    return ecs.position_xy(w);
+}
+
+function main(): void {
+    let t0 = time.Instant.now();
+    let c1 = mem.alloc_count();
+    let f1 = mem.free_count();
+    let checksum = 0.0;
+    let i = 0;
+    while (i < ROUNDS) {
+        checksum = checksum + cycle();
+        i = i + 1;
+    }
+    let t2 = time.Instant.now();
+    let c2 = mem.alloc_count();
+    let f2 = mem.free_count();
+    print("ecs_churn worlds=");
+    print(ROUNDS);
+    print(" entities=");
+    print(ENTITIES * ROUNDS);
+    print(" checksum=");
+    println(checksum);
+    print("time setup_us=0 work_us=");
+    print(t2.since(t0).as_micros());
+    print(" allocs=");
+    println(c2 - c1);
+    print("frees work=");
+    println(f2 - f1);
+}

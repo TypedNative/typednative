@@ -1,0 +1,47 @@
+//@ run-pass
+// Phase 41 rev 8 (P41.3.5): a `: read T` return yields a **view**. Reading it,
+// binding it with `let`, passing it on as a view and putting it in an aggregate
+// are all non-owning uses, so the payload is destroyed exactly once - by the
+// value the view came from. Only an owning destination (a store, a `return` of
+// an owned type) is refused, with E2510.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+struct Box {
+    h: H,
+}
+
+trusted function view(read p: Ptr<H>): read H {
+    return p.raw_read();
+}
+
+// A view may be forwarded as a view: the callee's declared return access is
+// `read`, so the result stays non-owning.
+function passthrough(read p: Ptr<H>): read H {
+    return view(p);
+}
+
+trusted function main(): void {
+    let h = H(1);
+    let p = Ptr<H>.from_address(address_of(h));
+    let v = view(p);
+    print(v.id);
+    print(" ");
+    print(passthrough(p).id);
+    print(" ");
+    // An aggregate built from a view inherits the view's non-ownership.
+    let b = Box(view(p));
+    print(b.h.id);
+    print(" | ");
+}

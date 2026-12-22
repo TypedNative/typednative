@@ -1,0 +1,12 @@
+// A49-17: a bodyful extern(C) definition was emitted under its internal tn_f name
+// and ignored @symbol, so it occupied no linker symbol and E4903 never saw it.
+// This probe uses the observable consequence: a definition and an import that
+// share `@symbol("dup")` were accepted (defect outcome `prints:3`). After rev 19
+// the pair is E4903 (outcome `rejects:E4903`).
+@symbol("dup")
+extern(C) function bodyful(read x: i32): i32 { return x; }
+
+@symbol("dup")
+extern(C) function import_dup(read x: i32): i32;
+
+function main(): void { print(bodyful(3)); }

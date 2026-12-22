@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E2510
+// Phase 54 rev 17 (54-B1): the owned `[T]` is not a view; returning it from a
+// `read` parameter moves the owner out of a borrowed binding (E2510).
+
+function ret(read xs: [i32]): [i32] {
+    return xs;
+}
+
+function main(): void { }

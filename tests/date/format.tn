@@ -1,0 +1,52 @@
+//@ run-pass
+// Phase 58 section 2.5: LDML formatting and ISO 8601 output.
+import std.date as dt;
+import std.date.Date;
+import std.date.DateTime;
+import std.date.DateError;
+import alloc.string as text;
+import std.context;
+import std.stdio;
+
+function day(y: i32, m: u8, d: u8): Date {
+    let r = try dt.date(y, m, d) else { return day(1970, 1, 1); };
+    return r;
+}
+
+function at(y: i32, mo: u8, d: u8, h: u8, mi: u8, s: u8, n: u32): DateTime {
+    let r = try dt.date_time_nanos(day(y, mo, d), h, mi, s, n) else { return at(1970, 1, 1, 0, 0, 0, 0); };
+    return r;
+}
+
+function show(write out: stdio.Stdout, move r: Result<text.String, DateError>): void {
+    let s = try r else (let e) {
+        match (e) {
+            .Parse(i) => { println(`Parse(${i})`); },
+            _ => { println("other"); },
+        }
+        return;
+    };
+    try out.write_bytes(s.as_slice().as_bytes()) else { return; };
+    println("");
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let write out = ctx.stdio.stdout();
+    let v = at(2026, 12, 4, 9, 5, 7, 0);
+    show(write out, dt.format(v, "EEEE, d MMMM yyyy 'at' h:mm a"));
+    show(write out, dt.format(v, "yyyy-MM-dd HH:mm:ss"));
+    show(write out, dt.format(v, "EEE MMM dd yy"));
+    show(write out, dt.format(at(2026, 1, 1, 0, 0, 0, 123456789), "HH:mm:ss.SSS hh a"));
+    show(write out, dt.format(at(2026, 1, 1, 13, 0, 0, 123456789), "h a SSSSSSSSS 'o''clock'"));
+    show(write out, dt.format(day(2026, 12, 4), "Q"));
+    show(write out, dt.format(day(2026, 12, 4), "yyyy HH"));
+    show(write out, dt.format(day(-1, 3, 9), "yyyy/M/d"));
+    show(write out, dt.format(day(12026, 3, 9), "yyyy"));
+    show(write out, dt.format(day(2026, 12, 4), "'unterminated"));
+    let t = try dt.timestamp_from_unix_millis(-1) else { return; };
+    show(write out, dt.format_iso(t));
+    show(write out, dt.format(t, "yyyy-MM-dd'T'HH:mm:ssXXX X XX"));
+    show(write out, dt.format_iso(day(2026, 12, 4)));
+    show(write out, dt.format_iso(at(2026, 12, 4, 9, 5, 7, 500000000)));
+    show(write out, dt.format_iso(at(2026, 12, 4, 9, 5, 7, 0)));
+}

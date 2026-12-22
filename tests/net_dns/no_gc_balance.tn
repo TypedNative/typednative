@@ -1,0 +1,51 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+import std.context;
+
+import std.net;
+
+import std.time;
+
+import core.cancellation;
+
+import alloc.array;
+
+import core.mem;
+
+function main(ctx: std.context.ProcessContext): void {
+    let allocated = core.mem.alloc_count();
+    let freed = core.mem.free_count();
+    {
+        let token = core.cancellation.CancelToken.signaled();
+        let never = std.time.Deadline.never();
+        // All three cold constructors are discarded without polling.
+        {
+            let cold = ctx.net.resolve_dns_async("unanswered.test", 1);
+        }
+        {
+            let cold = ctx.net.resolve_dns_async_until("unanswered.test", 1, never);
+        }
+        {
+            let cold = ctx.net.resolve_dns_async_cancellable("unanswered.test", 1, token, never);
+        }
+        let write i: usize = 0;
+        while (i < 32) {
+            let sync = try ctx.net.resolve_dns("127.0.0.1", 7) else {
+                println("sync-error");
+                return;
+            };
+            let resolved = try await ctx.net.resolve_dns_async_cancellable("::1", 8, token, never) else {
+                println("async-error");
+                return;
+            };
+            if (sync.len() != 1 || resolved.len() != 1) {
+                println("wrong-count");
+                return;
+            }
+            i += 1;
+        }
+        token.cancel();
+        let stopped = await ctx.net.resolve_dns_async_cancellable("example.test", 1, token, never);
+    }
+    println(core.mem.alloc_count() - allocated == core.mem.free_count() - freed);
+}

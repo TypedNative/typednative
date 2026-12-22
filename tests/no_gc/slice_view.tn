@@ -1,0 +1,23 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 41 rev 16 (A41-09): a `Slice<T>` returned by a library function is a
+// view of its receiver. Binding it must not release the receiver's buffer: the
+// drop glue's `tn_dealloc` is a real free under `TN_NO_GC`, so treating the
+// view as an owner freed the `Array`'s block and the array's own drop then
+// freed it again (STATUS_HEAP_CORRUPTION).
+import alloc.array;
+
+function main(): void {
+    let xs = array.Array<u32>.new();
+    xs.push(1);
+    xs.push(2);
+    xs.push(3);
+
+    let read s = xs.slice();
+    println(s.len());
+
+    let write m = xs.slice_mut();
+    m[0] = 9;
+    println(m[0]);
+    println(xs.len());
+}

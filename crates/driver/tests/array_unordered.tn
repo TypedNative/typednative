@@ -1,0 +1,8 @@
+import alloc.array;
+struct Unordered { value: i32 }
+function main(): void {
+    let write a = array.Array<Unordered>.new();
+    a.push(Unordered(1));
+    a.sort(); // E4803
+    let _ = a.binary_search(Unordered(1)); // E4803
+}

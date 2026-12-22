@@ -1,0 +1,27 @@
+import std.text as text;
+import alloc.string as strs;
+import alloc.array as arrays;
+import std.text.StringText;
+
+function same(read s: strs.String, read value: string): bool {
+    return s.as_slice().equals(strs.string_view(value));
+}
+
+function main(): i32 {
+    let fields = text.split_whitespace(" \u{a0}a\tb  c\u{3000}");
+    if (!same(text.join(fields, ":"), "a:b:c")) { return 1; }
+    let rows = text.lines("a\r\n\nb\r\n");
+    if (!same(text.join(rows, ":"), "a::b")) { return 2; }
+    if (!same(text.join(text.lines("x\r"), ""), "x\r")) { return 3; }
+    if (!same(text.trim("\u{a0} ç \t"), "ç")) { return 4; }
+    if (!same(text.trim_start("  a  "), "a  ")) { return 5; }
+    if (!same(text.trim_end("  a  "), "  a")) { return 6; }
+    if (!text.trim("  ").is_empty() || !text.trim_end("\n").is_empty()) { return 7; }
+    if (!same(text.reverse("A👩‍💻e\u{301}"), "e\u{301}👩‍💻A")) { return 8; }
+    if (!same(text.pad_start("👩‍💻", 3, '0'), "00👩‍💻")) { return 9; }
+    if (!same(text.pad_end("a", 3), "a  ")) { return 10; }
+    let repeated = text.repeat("ab", 3);
+    if (!same(repeated.reverse(), "bababa") || !same(text.repeat("abc", 0), "")) { return 11; }
+    if (text.lines("").len() != 0 || text.split_whitespace("  ").len() != 0) { return 12; }
+    return 0;
+}

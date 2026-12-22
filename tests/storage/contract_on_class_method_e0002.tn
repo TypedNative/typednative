@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E0002
+// A45-08 (phase 45 rev 18): a contract on a class method is deferred and is a syntax error.
+let db: i32 = 0;
+class C { function f(read self): void ensures db is live { } }
+function main(): void { }

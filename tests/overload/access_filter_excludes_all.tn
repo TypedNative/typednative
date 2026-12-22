@@ -1,0 +1,19 @@
+//@ compile-fail
+//~ ERROR E2803
+// Phase 24 rev 4 (G08): when access-compatibility eliminates every overload
+// candidate, the method call reports E2803 (not E2701): no member accepts a
+// read-bound receiver when all members demand `write self`.
+
+struct S { v: i32, }
+
+extension S {
+    function get_a(write self): i32 { return self.v; }
+    function get_b(write self): i32 { return self.v + 1; }
+    function get = overload { get_a, get_b };
+}
+
+function main(): void {
+    let s = S(5);
+    let read r = s;
+    print(r.get());
+}

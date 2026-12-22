@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E4603
+// Phase 46 rev 13: a conditional extraction whose rejected set intersects
+// `H(T)` (the `@must_handle` variants) needs an explicit rejection path. The
+// target is `Good`, so rejecting `Bad` is a `@must_handle` obligation, and
+// there is no `else`.
+
+enum Res {
+    @extraction_target Good(i32),
+    @must_handle Bad(i32),
+}
+
+function main(): void {
+    let r = Res.Good(1);
+    if (let value = r) {
+        print(value);
+    }
+}

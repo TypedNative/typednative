@@ -1,0 +1,27 @@
+//@ compile-fail
+//~ ERROR E4602
+// Phase 46 rev 12: a fully-covering nested variant arm (`.Wrap(x)` binds the
+// whole payload) still makes a later arm on the same variant unreachable, even
+// when the later arm nests deeper (`.Wrap(.A())`). Only a *partially* covering
+// nested arm leaves a later same-variant arm reachable.
+
+enum Inner {
+    A,
+}
+
+enum Outer {
+    Wrap(Inner),
+    Done,
+}
+
+function f(read o: Outer): i32 {
+    match (o) {
+        .Wrap(x) => { return 1; },
+        .Wrap(.A()) => { return 2; },
+        .Done() => { return 3; },
+    }
+}
+
+function main(): void {
+    print(f(Outer.Wrap(Inner.A)));
+}

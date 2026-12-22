@@ -1,0 +1,18 @@
+//@ compile-fail
+//~ ERROR E2702
+// Phase 24 rev 4 (G08): access filtering does not silently pick. A
+// write-bound receiver satisfies both members, so the tie stays E2702.
+
+struct S { v: i32, }
+
+extension S {
+    function get_ro(read self): i32 { return self.v; }
+    function get_rw(write self): i32 { return self.v; }
+    function get = overload { get_ro, get_rw };
+}
+
+function main(): void {
+    let s = S(5);
+    let write w = s;
+    print(w.get());
+}

@@ -1,0 +1,36 @@
+import std.sync;
+import core.mem;
+import alloc.string as s;
+struct Value { text: s.String, tail: [i32;64] }
+let slot: usize = 0;
+let buffer: usize = 0;
+let visits: i32 = 0;
+trusted function check(): void {
+    let m = sync.ConcurrentMap<i32,Value>.new();
+    let text: s.String = "owned";
+    buffer = text.base.address();
+    m.insert(1, Value(move text, [9;64]));
+    let before = mem.alloc_count();
+    m.update(1, (write v) => { slot = address_of(v); });
+    let expected: usize = 5;
+    if (!m.inspect(1, (read v) => {
+        if (v.text.len() != expected || v.text.base.address() != buffer) { print("copy"); }
+        visits = visits + 1;
+    })) { print("absent"); }
+    if (!m.inspect_view(1, (read view) => {
+        if (slot == 0 || slot != address_of(view[0])) { print("copied slot"); }
+        if (view.len() != 1 || view[0].tail[63] != 9 || view[0].text.len() != expected) { print("bad"); }
+        if (view[0].text.base.address() != buffer) { print("new"); }
+        visits = visits + 1;
+    })) { print("absent"); }
+    if (m.inspect(2, (read v) => { print("missing"); })) { print("found"); }
+    if (m.inspect_view(2, (read v) => { print("missing"); })) { print("found"); }
+    if (mem.alloc_count() != before) { print("allocated"); }
+    if (visits != 2 || !m.remove(1)) { print("wrong"); }
+}
+function main(): void {
+    let a = mem.alloc_count();
+    let f = mem.free_count();
+    check();
+    print("ok|"); print(mem.alloc_count() - a); print("/"); print(mem.free_count() - f);
+}

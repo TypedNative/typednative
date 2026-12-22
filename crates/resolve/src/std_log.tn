@@ -1,0 +1,882 @@
+import core.io as io;
+import core.ops as ops;
+import core.cancellation as cancel;
+import std.time as time;
+import alloc.collections as collections;
+import alloc.array as arrays;
+import alloc.allocator;
+import alloc.string as strings;
+import std.date as date;
+import std.fs as fs;
+import std.json as json;
+import std.path as paths;
+import std.stdio as stdio;
+import std.sync as sync;
+
+export enum Level { Trace, Debug, Info, Warn, Error, Off }
+
+function rank(level: Level): i32 {
+    match (level) {
+        .Trace => { return 0; },
+        .Debug => { return 1; },
+        .Info => { return 2; },
+        .Warn => { return 3; },
+        .Error => { return 4; },
+        .Off => { return 5; },
+    }
+}
+
+// Labels are fixed ASCII. Include the JSON key and quotes in the same
+// append so the writer checks capacity only once for the entire member.
+function label(level: Level, structured: bool): string {
+    match (level) {
+        .Trace => { return if (structured) { "\"level\":\"TRACE\"" } else { "TRACE" }; },
+        .Debug => { return if (structured) { "\"level\":\"DEBUG\"" } else { "DEBUG" }; },
+        .Info => { return if (structured) { "\"level\":\"INFO\"" } else { "INFO" }; },
+        .Warn => { return if (structured) { "\"level\":\"WARN\"" } else { "WARN" }; },
+        .Error => { return if (structured) { "\"level\":\"ERROR\"" } else { "ERROR" }; },
+        .Off => { return if (structured) { "\"level\":\"OFF\"" } else { "OFF" }; },
+    }
+}
+
+export enum LogError { Rejected, Timestamp, DepthLimit, WriteZero, Io(fs.OsError) }
+
+export interface Sink {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    function emit(write self, read line: strings.StringSlice): Result<void, LogError>;
+}
+
+export struct Memory {
+    buffer: strings.String,
+}
+
+Memory implements Sink {
+    function emit(write self, read line: strings.StringSlice): Result<void, LogError> {
+        self.buffer.push_str(line);
+        return Ok(());
+    }
+}
+
+// Store field names and values separately from the envelope. A user field
+// named "level" cannot replace the severity of the record.
+export struct Fields {
+    members: arrays.Array<json.JsonMember>,
+
+    function put<T: json.ToJson>(move self, key: string, read value: T): Fields {
+        self.members.push(json.JsonMember(own_text(key), json.to_value<T>(value)));
+        return move self;
+    }
+
+    function text(move self, key: string, read value: string): Fields {
+        store_text(write self.members, key, value);
+        return move self;
+    }
+}
+
+export function fields(): Fields {
+    return Fields(arrays.Array<json.JsonMember>.new());
+}
+
+export enum Field { Text(string, string), Int(string, i64), Bool(string, bool) }
+
+export struct Logger<S: Sink> {
+    sink: S,
+    minimum: Level,
+    structured: bool,
+    timed: bool,
+
+    function shared(move self): sync.Shared<Logger<S>, sync.Mutex> {
+        return sync.Shared<Logger<S>, sync.Mutex>(0, move self);
+    }
+
+    function level(move self, minimum: Level): Logger<S> {
+        self.minimum = minimum;
+        return move self;
+    }
+
+    function enabled(read self, level: Level): bool {
+        let severity = rank(level);
+        return severity != rank(Level.Off) && severity >= rank(self.minimum);
+    }
+
+    function format(move self, style: Format): Logger<S> {
+        match (style) {
+            .Text => { self.structured = false; },
+            .JsonLines => { self.structured = true; },
+        }
+        return move self;
+    }
+
+    function json_lines(move self): Logger<S> {
+        self.structured = true;
+        return move self;
+    }
+
+    function timestamps(move self): Logger<S> {
+        self.timed = true;
+        return move self;
+    }
+
+    function enabled_for(read self, read ctx: Context, level: Level): bool {
+        let severity = rank(level);
+        return severity != rank(Level.Off) && severity >= rank(ctx.threshold(self.minimum));
+    }
+
+    function lazy(write self, read ctx: Context, level: Level, read build: function() -> LogRecord): Result<Delivery, RecordError> {
+        if (!self.enabled_for(ctx, level)) { return Ok(Delivery.Filtered); }
+        let entry = build();
+        return emit_record(write self, ctx, level, entry);
+    }
+
+    function emit(write self, read ctx: Context, level: Level, read entry: LogRecord): Result<Delivery, RecordError> {
+        if (!self.enabled_for(ctx, level)) { return Ok(Delivery.Filtered); }
+        return emit_record(write self, ctx, level, entry);
+    }
+
+    function emit_into(write self, write buf: Buffer, read ctx: Context, level: Level, read entry: LogRecord): Result<Delivery, RecordError> {
+        if (!self.enabled_for(ctx, level)) { return Ok(Delivery.Filtered); }
+        return deliver(write self, write buf, ctx, level, entry);
+    }
+
+    function lazy_into(write self, write buf: Buffer, read ctx: Context, level: Level, read build: function() -> LogRecord): Result<Delivery, RecordError> {
+        if (!self.enabled_for(ctx, level)) { return Ok(Delivery.Filtered); }
+        let entry = build();
+        return deliver(write self, write buf, ctx, level, entry);
+    }
+
+    function event(write self, level: Level, read message: string): Result<void, LogError> {
+        if (!self.enabled(level)) { return Ok(()); }
+        return render_message(write self, level, strings.string_view(message));
+    }
+
+    function record(write self, level: Level, read message: string, read data: Fields): Result<void, LogError> {
+        if (!self.enabled(level)) { return Ok(()); }
+        return render(write self, level, strings.string_view(message), data);
+    }
+
+    function record_slice(write self, level: Level, read message: strings.StringSlice, read data: Fields): Result<void, LogError> {
+        if (!self.enabled(level)) { return Ok(()); }
+        return render(write self, level, message, data);
+    }
+
+    function trace(write self, read message: string): Result<void, LogError> {
+        return self.event(Level.Trace, message);
+    }
+
+    function debug(write self, read message: string): Result<void, LogError> {
+        return self.event(Level.Debug, message);
+    }
+
+    function info(write self, read message: string): Result<void, LogError> {
+        return self.event(Level.Info, message);
+    }
+
+    function warn(write self, read message: string): Result<void, LogError> {
+        return self.event(Level.Warn, message);
+    }
+
+    function error(write self, read message: string): Result<void, LogError> {
+        return self.event(Level.Error, message);
+    }
+}
+
+// Filter before allocating a line or reading the clock. Emit only complete records.
+function render_message<S: Sink>(write logger: Logger<S>, level: Level, read message: strings.StringSlice): Result<void, LogError> {
+    let line = strings.String.with_capacity(128);
+    try prefix(write line, logger.structured, logger.timed, level) else return;
+    write_message(write line, logger.structured, message);
+    if (logger.structured) { append_literal(write line, ",\"fields\":{}"); }
+    finish_line(write line, logger.structured);
+    return logger.sink.emit(line.as_slice());
+}
+
+function render<S: Sink>(write logger: Logger<S>, level: Level, read message: strings.StringSlice, read data: Fields): Result<void, LogError> {
+    let line = strings.String.with_capacity(128);
+    try prefix(write line, logger.structured, logger.timed, level) else return;
+    write_message(write line, logger.structured, message);
+    if (logger.structured || data.members.len() != 0) {
+        if (logger.structured) { append_literal(write line, ",\"fields\":"); }
+        else { append_literal(write line, " "); }
+        if (!json.write_object(write line, data.members, 1)) { return Err(LogError.DepthLimit); }
+    }
+    finish_line(write line, logger.structured);
+    return logger.sink.emit(line.as_slice());
+}
+
+export function to<S: Sink>(move sink: S): Logger<S> {
+    return Logger<S>(move sink, Level.Info, false, false);
+}
+
+export function memory(): Logger<Memory> {
+    return to(Memory(strings.String.new()));
+}
+
+export struct Output<W: io.Writer<fs.OsError>> {
+    writer: W,
+}
+
+Output<W> implements Sink {
+    function emit(write self, read line: strings.StringSlice): Result<void, LogError> {
+        return write_output<W>(write self.writer, line);
+    }
+}
+
+function write_output<W: io.Writer<fs.OsError>>(write writer: W, read line: strings.StringSlice): Result<void, LogError> {
+    try io.write_all<W, fs.OsError>(write writer, line.as_bytes()) else (let e) {
+        match (e) {
+            .WriteZero => { return Err(LogError.WriteZero); },
+            .Source(cause) => { return Err(LogError.Io(cause)); },
+        }
+    };
+    return Ok(());
+}
+
+export function writer<W: io.Writer<fs.OsError>>(move dest: W): Logger<Output<W>> {
+    return to(Output<W>(move dest));
+}
+
+export function stderr(read authority: stdio.StdioAuthority): Logger<Output<stdio.Stderr>> {
+    return writer(authority.stderr());
+}
+
+export function file<P: paths.AsPath>(read dir: fs.Dir, read path: P): Result<Logger<Output<fs.File>>, fs.OsError> {
+    let dest = try dir.open(path, fs.Mode.Write { writes: .AtEnd, existing: .Keep, absent: .Create })
+        else (let e) { return Err(e); };
+    return Ok(writer(move dest));
+}
+
+// Only static UTF-8 literals and level labels enter this helper. Their
+// bytes are disjoint from the line and live through a possible resize.
+// The string implementation handles growth and copies the bytes once.
+trusted function append_literal(write line: strings.String, text: string): void {
+    let view = strings.string_view(text);
+    strings.push_bytes_unchecked(write line, view.bytes, view.len());
+}
+
+function prefix(write line: strings.String, structured: bool, timed: bool, level: Level): Result<void, LogError> {
+    if (structured) { append_literal(write line, "{"); }
+    if (timed) {
+        // ISO UTC timestamps only contain ASCII digits and punctuation
+        // that are safe inside JSON quotes.
+        if (structured) { append_literal(write line, "\"timestamp\":\""); }
+        try date.append_iso_timestamp(write line, date.now()) else { return Err(LogError.Timestamp); };
+        if (structured) { append_literal(write line, "\","); }
+        else { append_literal(write line, " "); }
+    }
+    append_literal(write line, label(level, structured));
+    return Ok(());
+}
+
+function write_message(write line: strings.String, structured: bool, read message: strings.StringSlice): void {
+    if (structured) { append_literal(write line, ",\"message\":"); }
+    else { append_literal(write line, " "); }
+    json.write_string(write line, message);
+}
+
+function finish_line(write line: strings.String, structured: bool): void {
+    if (structured) { append_literal(write line, "}\n"); }
+    else { append_literal(write line, "\n"); }
+}
+
+// A record is a payload. The severity is supplied separately so a filter
+// can decide whether to call a deferred builder without constructing it.
+export enum Delivery { Filtered, Written }
+export enum RecordError { DeliveryFailed(LogError), DepthLimit, FieldLimit, ByteLimit, DuplicateKey, NonFinite }
+
+export enum Duplicates { Preserve, Reject, LastWins }
+export enum Protection { Mask, Omit }
+export struct FieldRule { path: string, action: Protection }
+
+export enum Bound { Unlimited, AtMost(usize) }
+
+export struct Limits {
+    max_bytes: Bound,
+    max_fields: Bound,
+    max_depth: Bound,
+}
+
+function store_field<T: json.ToJson>(write data: Fields, key: string, read value: T): bool {
+    let tree = json.to_value<T>(value);
+    // Check the original typed value before a non-finite float loses its
+    // identity as JSON null. Use the same hook as json.encode_with.
+    let finite = json.finite_leaf<T>(tree, value);
+    data.members.push(json.JsonMember(own_text(key), tree));
+    return finite;
+}
+
+// Copy each built-in string directly into its final owned allocation.
+// The view is validated UTF-8 and remains live until the copy completes.
+trusted function own_text(read value: string): strings.String {
+    let view = strings.string_view(value);
+    return strings.copy_utf8(view.bytes, view.len());
+}
+
+function store_text(write members: arrays.Array<json.JsonMember>, key: string, read value: string): void {
+    members.push(json.JsonMember(own_text(key), json.JsonValue.String(own_text(value))));
+}
+
+export struct LogRecord {
+    finite: bool,
+    message: string,
+    name: string,
+    data: Fields,
+
+    function duration(move self, span: time.Duration): LogRecord {
+        return self.put("duration_ns", span.as_nanos());
+    }
+
+    function elapsed(move self, start: time.Instant): LogRecord {
+        return self.duration(start.elapsed());
+    }
+
+    function failure(move self, code: string, cause: string): LogRecord {
+        return self.text("error_code", code).text("cause", cause);
+    }
+
+    function named(move self, name: string): LogRecord {
+        self.name = name;
+        return move self;
+    }
+
+    function put<T: json.ToJson>(move self, key: string, read value: T): LogRecord {
+        if (!store_field<T>(write self.data, key, value)) { self.finite = false; }
+        return move self;
+    }
+
+    function text(move self, key: string, read value: string): LogRecord {
+        store_text(write self.data.members, key, value);
+        return move self;
+    }
+}
+
+export function message(text: string): LogRecord {
+    // Start with room for a small event instead of allocating twice
+    // for an empty array followed by the first push.
+    return LogRecord(true, text, "", Fields(arrays.Array<json.JsonMember>.with_capacity(4)));
+}
+
+export struct CategoryRule {
+    prefix: string,
+    minimum: Level,
+}
+
+function matches_category(read category: strings.StringSlice, prefix: string): bool {
+    return category_prefix(category, strings.string_view(prefix));
+}
+
+function category_prefix(read category: strings.StringSlice, read prefix: strings.StringSlice): bool {
+    let name = category.as_bytes();
+    let key = prefix.as_bytes();
+    if (key.len() == 0 || key.len() > name.len()) { return false; }
+    if (key.len() < name.len() && name[key.len()] != 46) { return false; }
+    for i of 0..key.len() {
+        if (key[i] != name[i]) { return false; }
+    }
+    return true;
+}
+
+export struct Context {
+    category: strings.String,
+    data: Fields,
+    filters: arrays.Array<CategoryRule>,
+    finite: bool,
+    duplicate_policy: Duplicates,
+    float_policy: json.NonFinitePolicy,
+    limits: Limits,
+    rules: arrays.Array<FieldRule>,
+    allowed: arrays.Array<string>,
+
+    // Use ordinary fields so inheritance, duplicate checks and redaction
+    // apply to correlation data exactly as they do to application data.
+    function request_id(move self, id: string): Context { return self.text("request_id", id); }
+    function operation(move self, name: string): Context { return self.text("operation", name); }
+    function component(move self, name: string): Context { return self.text("component", name); }
+    function version(move self, value: string): Context { return self.text("version", value); }
+    function trace_id(move self, id: string): Context { return self.text("trace_id", id); }
+    function span_id(move self, id: string): Context { return self.text("span_id", id); }
+
+    function duplicates(move self, policy: Duplicates): Context {
+        self.duplicate_policy = policy;
+        return move self;
+    }
+
+    function non_finite(move self, policy: json.NonFinitePolicy): Context {
+        self.float_policy = policy;
+        return move self;
+    }
+
+    function protect(move self, path: string, action: Protection): Context {
+        self.rules.push(FieldRule(path, action));
+        return move self;
+    }
+
+    // The first allow switches the top-level fields to an explicit list.
+    function allow(move self, key: string): Context {
+        self.allowed.push(key);
+        return move self;
+    }
+
+    function max_bytes(move self, bytes: usize): Context {
+        self.limits.max_bytes = Bound.AtMost(bytes);
+        return move self;
+    }
+
+    function max_fields(move self, fields: usize): Context {
+        self.limits.max_fields = Bound.AtMost(fields);
+        return move self;
+    }
+
+    function max_depth(move self, depth: usize): Context {
+        self.limits.max_depth = Bound.AtMost(depth);
+        return move self;
+    }
+
+    function filter(move self, prefix: string, minimum: Level): Context {
+        self.filters.push(CategoryRule(prefix, minimum));
+        return move self;
+    }
+
+    function threshold(read self, fallback: Level): Level {
+        let best: usize = 0;
+        let minimum = fallback;
+        for rule of self.filters.slice() {
+            let size = strings.string_view(rule.prefix).len();
+            if (size >= best && matches_category(self.category.as_slice(), rule.prefix)) {
+                best = size;
+                minimum = rule.minimum;
+            }
+        }
+        return minimum;
+    }
+
+    function put<T: json.ToJson>(move self, key: string, read value: T): Context {
+        if (!store_field<T>(write self.data, key, value)) { self.finite = false; }
+        return move self;
+    }
+
+    function text(move self, key: string, read value: string): Context {
+        store_text(write self.data.members, key, value);
+        return move self;
+    }
+
+    // Snapshot only the metadata. Neither the destination nor its lock is cloned.
+    function child(read self, suffix: string): Result<Context, RecordError> {
+        let child = context("");
+        child.finite = self.finite;
+        child.duplicate_policy = self.duplicate_policy;
+        child.float_policy = self.float_policy;
+        child.limits = self.limits;
+        for rule of self.rules.slice() { child.rules.push(FieldRule(rule.path, rule.action)); }
+        for key of self.allowed.slice() { child.allowed.push(key); }
+        child.category.push_str(self.category.as_slice());
+        if (suffix != "" && !self.category.is_empty()) { child.category.push_str(strings.string_view(".")); }
+        child.category.push_str(strings.string_view(suffix));
+        for rule of self.filters.slice() {
+            child.filters.push(CategoryRule(rule.prefix, rule.minimum));
+        }
+        // Copy the key before constructing the tagged value. A GC triggered
+        // by the key allocation must not lose a temporary payload at -O2.
+        for field of self.data.members.slice() {
+            let key = field.key.as_slice().to_string();
+            let value = try duplicate(field.value, 2) else return;
+            child.data.members.push(json.JsonMember(key, value));
+        }
+        return Ok(child);
+    }
+}
+
+export function context(category: string): Context {
+    return Context(strings.string_view(category).to_string(), fields(), arrays.Array<CategoryRule>.new(),
+        true, Duplicates.Preserve, json.NonFinitePolicy.Null, Limits(Bound.Unlimited, Bound.Unlimited, Bound.Unlimited),
+        arrays.Array<FieldRule>.new(), arrays.Array<string>.new());
+}
+
+trusted function duplicate(read value: json.JsonValue, depth: usize): Result<json.JsonValue, RecordError> {
+    match (value) {
+        .Null => { return Ok(json.JsonValue.Null); },
+        .Bool(b) => { return Ok(json.JsonValue.Bool(b)); },
+        .Number(n) => { return Ok(json.JsonValue.Number(json.JsonNumber(n.lexeme.as_slice().to_string()))); },
+        .String(s) => { return Ok(json.JsonValue.String(s.as_slice().to_string())); },
+        .Array(a) => {
+            if (depth >= 128) { return Err(RecordError.DepthLimit); }
+            let result = arrays.Array<json.JsonValue>.with_capacity(a.len());
+            for item of a.slice() {
+                let copy = try duplicate(item, depth + 1) else return;
+                result.push(copy);
+            }
+            return Ok(json.JsonValue.Array(result));
+        },
+        .Object(o) => {
+            if (depth >= 128) { return Err(RecordError.DepthLimit); }
+            let result = arrays.Array<json.JsonMember>.with_capacity(o.len());
+            for item of o.slice() {
+                let key = item.key.as_slice().to_string();
+                let copy = try duplicate(item.value, depth + 1) else return;
+                result.push(json.JsonMember(key, copy));
+            }
+            return Ok(json.JsonValue.Object(result));
+        },
+    }
+}
+
+// Each synchronous call owns two disjoint byte ranges. The first allocation
+// of each range comes from this frame. A larger replacement uses the
+// program allocator and is released by the normal String/Array drop glue.
+struct InlineBytes {
+    base: usize,
+    available: bool,
+    size: usize,
+}
+
+InlineBytes implements allocator.Allocator {
+    trusted function allocate(write self, layout: allocator.Layout): Result<NonNull<u8>, allocator.AllocError> {
+        if (self.available && layout.align == 1 && layout.size == self.size) {
+            self.available = false;
+            return Ok(NonNull<u8>.from_ptr(Ptr<u8>.from_address(self.base)));
+        }
+        let write fallback = allocator.DefaultAllocator();
+        return fallback.allocate_atomic(layout);
+    }
+
+    trusted function deallocate(write self, ptr: NonNull<u8>, layout: allocator.Layout): void {
+        if (ptr.address() != self.base) {
+            let write fallback = allocator.DefaultAllocator();
+            fallback.deallocate(ptr, layout);
+        }
+    }
+}
+
+@trusted_access
+export struct Buffer {
+    line: strings.String,
+    path: arrays.Array<u8>,
+    count: usize,
+    retention: Bound,
+
+    trusted function retain_bytes(move self, limit: usize): Buffer {
+        self.retention = Bound.AtMost(limit);
+        reset_buffer(write self);
+        return move self;
+    }
+
+    trusted function retained_bytes(read self): usize {
+        return self.line.capacity() + self.path.capacity();
+    }
+}
+
+export function buffer(): Buffer {
+    return Buffer(strings.String.with_capacity(256), arrays.Array<u8>.with_capacity(128), 0, Bound.Unlimited);
+}
+
+trusted function emit_record<S: Sink>(write logger: Logger<S>, read ctx: Context, level: Level, read entry: LogRecord): Result<Delivery, RecordError> {
+    // Both backing arrays and both allocator receivers outlive buf. The
+    // erased handles must never escape this frame, including on errors.
+    let text: [u8; 256] = [0; 256];
+    let path: [u8; 128] = [0; 128];
+    let write lines = InlineBytes(address_of(text), true, 256);
+    let write keys_alloc = InlineBytes(address_of(path), true, 128);
+    let line = strings.with_allocator_capacity(write lines, 256);
+    let keys = arrays.with_allocator_capacity<u8>(write keys_alloc, 128);
+    let buf = Buffer(line, keys, 0, Bound.Unlimited);
+    return deliver(write logger, write buf, ctx, level, entry);
+}
+
+trusted function reset_buffer(write buf: Buffer): void {
+    buf.path.clear();
+    buf.count = 0;
+    buf.line.clear();
+    match (buf.retention) {
+        .Unlimited => {},
+        .AtMost(limit) => {
+            if (buf.line.capacity() > limit) { buf.line = strings.String.new(); }
+            if (buf.path.capacity() > limit - buf.line.capacity()) { buf.path = arrays.Array<u8>.new(); }
+        },
+    }
+}
+
+trusted function deliver<S: Sink>(write logger: Logger<S>, write buf: Buffer, read ctx: Context, level: Level, read entry: LogRecord): Result<Delivery, RecordError> {
+    let result = format_record(write buf, logger.structured, logger.timed, ctx, level, entry);
+    // A traversal error can leave the path in the middle of an object.
+    match (result) {
+        Err(e) => { reset_buffer(write buf); return Err(e); },
+        Ok(_) => {},
+    }
+    let sent = logger.sink.emit(buf.line.as_slice());
+    reset_buffer(write buf);
+    try sent else (let e) { return Err(RecordError.DeliveryFailed(e)); };
+    return Ok(Delivery.Written);
+}
+
+export function lazy_fields<S: Sink, const N: usize>(write logger: Logger<S>, read ctx: Context, level: Level, message: string,
+    read build: function() -> [Field; N]): Result<Delivery, RecordError> {
+    if (!logger.enabled_for(ctx, level)) { return Ok(Delivery.Filtered); }
+    let items = build();
+    return emit_fields<S, N>(write logger, ctx, level, message, items);
+}
+
+// Use the ordinary record visitor whenever fields must be combined or
+// inspected. In particular a category filter never disables redaction.
+function owned_fields<const N: usize>(message: string, read items: [Field; N]): LogRecord {
+    let data = arrays.Array<json.JsonMember>.with_capacity(items.len());
+    for i of 0..items.len() {
+        match (items[i]) {
+            .Text(key, text) => { store_text(write data, key, text); },
+            .Int(key, n) => { data.push(json.JsonMember(own_text(key), json.to_value<i64>(n))); },
+            .Bool(key, flag) => { data.push(json.JsonMember(own_text(key), json.JsonValue.Bool(flag))); },
+        }
+    }
+    return LogRecord(true, message, "", Fields(data));
+}
+
+function write_key(write line: strings.String, key: string): void {
+    json.write_string(write line, strings.string_view(key));
+    append_literal(write line, ":");
+}
+
+trusted function emit_fields<S: Sink, const N: usize>(write logger: Logger<S>, read ctx: Context,
+    level: Level, message: string, read items: [Field; N]): Result<Delivery, RecordError> {
+    if (!ctx.data.members.is_empty() || !ctx.finite || !unrestricted(ctx)) {
+        let entry = owned_fields<N>(message, items);
+        return emit_record(write logger, ctx, level, entry);
+    }
+    // As in emit_record, storage and allocator outlive both the line and
+    // the synchronous sink borrow. No user callback gets a mutable view.
+    let text: [u8; 256] = [0; 256];
+    let write lines = InlineBytes(address_of(text), true, 256);
+    let line = strings.with_allocator_capacity(write lines, 256);
+    let show_fields = try header(write line, logger.structured, logger.timed, ctx, level, message, "", items.len() != 0) else return;
+    if (show_fields) {
+        append_literal(write line, "{");
+        for i of 0..items.len() {
+            if (i != 0) { append_literal(write line, ","); }
+            match (items[i]) {
+                .Text(key, value) => {
+                    write_key(write line, key);
+                    json.write_string(write line, strings.string_view(value));
+                },
+                .Int(key, n) => {
+                    write_key(write line, key);
+                    json.write_integer(write line, n);
+                },
+                .Bool(key, flag) => {
+                    write_key(write line, key);
+                    if (flag) { append_literal(write line, "true"); }
+                    else { append_literal(write line, "false"); }
+                },
+            }
+        }
+        append_literal(write line, "}");
+    }
+    finish_line(write line, logger.structured);
+    try logger.sink.emit(line.as_slice()) else (let e) { return Err(RecordError.DeliveryFailed(e)); };
+    return Ok(Delivery.Written);
+}
+
+function unrestricted(read ctx: Context): bool {
+    if (!ctx.rules.is_empty() || !ctx.allowed.is_empty()) { return false; }
+    match (ctx.duplicate_policy) { .Preserve => {}, _ => { return false; } }
+    match (ctx.limits.max_depth) { .Unlimited => {}, _ => { return false; } }
+    match (ctx.limits.max_fields) { .Unlimited => {}, _ => { return false; } }
+    match (ctx.limits.max_bytes) { .Unlimited => {}, _ => { return false; } }
+    return true;
+}
+
+function header(write line: strings.String, structured: bool, timed: bool, read ctx: Context,
+    level: Level, message: string, name: string, has_fields: bool): Result<bool, RecordError> {
+    try prefix(write line, structured, timed, level) else (let e) { return Err(RecordError.DeliveryFailed(e)); };
+    if (!ctx.category.is_empty()) {
+        if (structured) { append_literal(write line, ",\"category\":"); }
+        else { append_literal(write line, " category="); }
+        json.write_string(write line, ctx.category.as_slice());
+    }
+    if (name != "") {
+        if (structured) { append_literal(write line, ",\"event\":"); }
+        else { append_literal(write line, " event="); }
+        json.write_string(write line, strings.string_view(name));
+    }
+    write_message(write line, structured, strings.string_view(message));
+    let show_fields = structured || !ctx.data.members.is_empty() || has_fields;
+    if (show_fields) {
+        if (structured) { append_literal(write line, ",\"fields\":"); }
+        else { append_literal(write line, " "); }
+    }
+    return Ok(show_fields);
+}
+
+function format_record(write buf: Buffer, structured: bool, timed: bool,
+    read ctx: Context, level: Level, read entry: LogRecord): Result<void, RecordError> {
+    match (ctx.float_policy) {
+        .Reject => { if (!ctx.finite || !entry.finite) { return Err(RecordError.NonFinite); } },
+        .Null => {},
+    }
+    let show_fields = try header(write buf.line, structured, timed, ctx, level, entry.message, entry.name, !entry.data.members.is_empty()) else return;
+    if (show_fields) {
+        if (ctx.data.members.is_empty() && unrestricted(ctx)) {
+            if (!json.write_object(write buf.line, entry.data.members, 1)) { return Err(RecordError.DepthLimit); }
+        } else {
+            append_literal(write buf.line, "{");
+            let comma = false;
+            try members_into(write buf, ctx, ctx.data.members, entry.data.members, Part.Inherited, 0, write comma) else return;
+            try members_into(write buf, ctx, entry.data.members, entry.data.members, Part.Local, 0, write comma) else return;
+            append_literal(write buf.line, "}");
+        }
+    }
+    finish_line(write buf.line, structured);
+    if (exceeds(ctx.limits.max_bytes, buf.line.len())) { return Err(RecordError.ByteLimit); }
+    return Ok(());
+}
+
+// The scratch path contains object keys only, so one rule covers all
+// elements of an array. A literal dot also matches its dotted spelling.
+enum Selection { Keep, Masked, Skip }
+
+// Compare the pending leaf against the rule in place. Only container names
+// need to be retained while visiting children.
+function matches_path(read path: arrays.Array<u8>, read key: strings.StringSlice, rule: string): bool {
+    let want = strings.string_view(rule).as_bytes();
+    if (want.len() != path.len() + 1 + key.len() || want[path.len()] != 46) { return false; }
+    for i of 0..path.len() {
+        if (path.slice()[i] != want[i]) { return false; }
+    }
+    let leaf = key.as_bytes();
+    for i of 0..leaf.len() {
+        if (leaf[i] != want[path.len() + 1 + i]) { return false; }
+    }
+    return true;
+}
+
+function container(read value: json.JsonValue): bool {
+    match (value) {
+        .Array(_) => { return true; },
+        .Object(_) => { return true; },
+        _ => { return false; },
+    }
+}
+
+function select_field(read ctx: Context, read path: arrays.Array<u8>, read key: strings.StringSlice, depth: usize): Selection {
+    if (depth == 0 && !ctx.allowed.is_empty()) {
+        let found = false;
+        for name of ctx.allowed.slice() {
+            if (key.equals(strings.string_view(name))) { found = true; break; }
+        }
+        if (!found) { return Selection.Skip; }
+    }
+    let result = Selection.Keep;
+    for rule of ctx.rules.slice() {
+        if (key.equals(strings.string_view(rule.path)) || (depth > 0 && matches_path(path, key, rule.path))) {
+            match (rule.action) {
+                .Omit => { return Selection.Skip; },
+                .Mask => { result = Selection.Masked; },
+            }
+        }
+    }
+    return result;
+}
+
+function exceeds(limit: Bound, size: usize): bool {
+    match (limit) {
+        .AtMost(n) => { return size > n; },
+        .Unlimited => { return false; },
+    }
+}
+
+function has_key(read members: arrays.Array<json.JsonMember>, read key: strings.StringSlice, start: usize): bool {
+    for i of start..members.len() {
+        if (members.slice()[i].key.as_slice().equals(key)) { return true; }
+    }
+    return false;
+}
+
+enum Part { Inherited, Local, Nested }
+
+// Treat context and event fields as adjacent ranges. No temporary merged
+// object is needed. Only opt-in collision policies scan later entries.
+function members_into(write buf: Buffer, read ctx: Context,
+    read members: arrays.Array<json.JsonMember>, read following: arrays.Array<json.JsonMember>, part: Part, depth: usize, write comma: bool): Result<void, RecordError> {
+    for i of 0..members.len() {
+        let items = members.slice();
+        let key = items[i].key.as_slice();
+        buf.count += 1;
+        if (exceeds(ctx.limits.max_fields, buf.count)) { return Err(RecordError.FieldLimit); }
+        match (ctx.duplicate_policy) {
+            .Preserve => {},
+            _ => {
+                let repeated = has_key(members, key, i + 1);
+                match (part) {
+                    .Inherited => { repeated = repeated || has_key(following, key, 0); },
+                    _ => {},
+                }
+                if (repeated) {
+                    match (ctx.duplicate_policy) {
+                        .Reject => { return Err(RecordError.DuplicateKey); },
+                        _ => { continue; },
+                    }
+                }
+            },
+        }
+        let action = select_field(ctx, buf.path, key, depth);
+        let masked = false;
+        match (action) {
+            .Skip => { continue; },
+            .Masked => { masked = true; },
+            .Keep => {},
+        }
+        if (comma) { append_literal(write buf.line, ","); }
+        comma = true;
+        json.write_string(write buf.line, key);
+        append_literal(write buf.line, ":");
+        if (masked) { append_literal(write buf.line, "\"[REDACTED]\""); }
+        else if (!ctx.rules.is_empty() && container(items[i].value)) {
+            let saved = buf.path.len();
+            if (depth > 0) { buf.path.push(46); }
+            for b of key.as_bytes() { buf.path.push(b); }
+            try value_into(write buf, ctx, items[i].value, depth) else return;
+            buf.path.truncate(saved);
+        } else {
+            try value_into(write buf, ctx, items[i].value, depth) else return;
+        }
+        if (exceeds(ctx.limits.max_bytes, buf.line.len())) { return Err(RecordError.ByteLimit); }
+    }
+    return Ok(());
+}
+
+function check_depth(read ctx: Context, depth: usize): Result<void, RecordError> {
+    if (depth >= 126 || exceeds(ctx.limits.max_depth, depth + 1)) { return Err(RecordError.DepthLimit); }
+    return Ok(());
+}
+
+function value_into(write buf: Buffer, read ctx: Context,
+    read value: json.JsonValue, depth: usize): Result<void, RecordError> {
+    match (value) {
+        .Array(items) => {
+            try check_depth(ctx, depth) else return;
+            append_literal(write buf.line, "[");
+            for i of 0..items.len() {
+                if (i != 0) { append_literal(write buf.line, ","); }
+                try value_into(write buf, ctx, items.slice()[i], depth + 1) else return;
+                if (exceeds(ctx.limits.max_bytes, buf.line.len())) { return Err(RecordError.ByteLimit); }
+            }
+            append_literal(write buf.line, "]");
+        },
+        .Object(items) => {
+            try check_depth(ctx, depth) else return;
+            append_literal(write buf.line, "{");
+            let comma = false;
+            try members_into(write buf, ctx, items, items, Part.Nested, depth + 1, write comma) else return;
+            append_literal(write buf.line, "}");
+        },
+        _ => {
+            if (!json.write_value(write buf.line, value, depth + 2)) { return Err(RecordError.DepthLimit); }
+        },
+    }
+    return Ok(());
+}
+
+// Writer and Flush are independent core.io capabilities. Sinks that only
+// implement emit continue to work. No file synchronization is implied.
+export extension<W: io.Writer<fs.OsError> + io.Flush<fs.OsError>> FlushWriter for Logger<Output<W>> {
+    function flush(write self): Result<void, LogError> {
+        try self.sink.writer.flush() else (let e) { return Err(LogError.Io(e)); };
+        return Ok(());
+    }
+}

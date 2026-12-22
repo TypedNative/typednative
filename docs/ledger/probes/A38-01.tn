@@ -1,0 +1,35 @@
+// G38-1: `ReflectionData.attributes` is always empty (the emitted descriptor hardcodes 0), so `@component` on a `@reflect` struct reports 0 attributes.
+@reflect
+@component(storage = sparse)
+struct Entity {
+    id: i64,
+    name: i32,
+}
+
+trusted function rf(p: Ptr<i64>, i: i64): usize {
+    return Ptr<usize>.from_ptr(p.raw_offset(i)).raw_read();
+}
+
+trusted function rf_name(p: usize, i: usize): string {
+    return string.raw_read(p + i * 16);
+}
+
+trusted function rf_size(ptr: usize): usize {
+    return Ptr<usize>.from_address(ptr).raw_offset(1).raw_read();
+}
+
+trusted function rf_elem(p: usize, i: i64): usize {
+    return Ptr<usize>.from_address(p).raw_offset(i).raw_read();
+}
+
+function main(): void {
+    let d = Entity.reflection();
+    print(rf(d, 0));
+    let names = rf(d, 1);
+    print(rf_name(names, 0));
+    print(rf_name(names, 1));
+    let types = rf(d, 2);
+    let field0 = rf_elem(types, 0);
+    print(rf_size(field0));
+    print(rf(d, 3));
+}

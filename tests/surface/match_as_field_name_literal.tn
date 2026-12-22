@@ -1,0 +1,9 @@
+//@ run-pass
+// A01-18: any keyword may name a field (`match` included), and the named struct literal
+// recognizes `match: value` the way it recognizes `region: value`.
+struct S { match: i32, region: i32 }
+
+function main(): void {
+    let s = S { match: 3, region: 4 };
+    print(s.match + s.region);
+}

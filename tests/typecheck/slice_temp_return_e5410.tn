@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E5410
+// Phase 54 rev 17 (54-B1): returning a view that carries a literal temporary's
+// loan out of the statement is E5410.
+
+function head(read s: Slice<i32>): Slice<i32> {
+    return s;
+}
+
+function leak(): Slice<i32> {
+    return head([1, 2, 3]);
+}
+
+function main(): void {
+    let v = leak();
+    print(v[0]);
+}

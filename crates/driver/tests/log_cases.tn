@@ -1,0 +1,103 @@
+import alloc.array;
+import std.sync;
+import std.json as json;
+import std.log as log;
+import alloc.string as strings;
+import core.mem;
+import std.context;
+import std.path.Path;
+
+struct Probe {
+    calls: i32,
+}
+
+Probe implements log.Sink {
+    function emit(write self, read line: strings.StringSlice): Result<void, log.LogError> {
+        self.calls += 1;
+        return Err(log.LogError.Rejected);
+    }
+}
+
+function destinations(ctx: std.context.ProcessContext): i32 {
+    let reject = log.to(Probe(0));
+    try reject.debug("skip") else { return 23; };
+    match (reject.info("fail")) {
+        Err(e) => { match (e) { .Rejected => {}, _ => { return 24; } } },
+        _ => { return 25; },
+    }
+    if (reject.sink.calls != 1) { return 26; }
+    let console = log.stderr(ctx.stdio);
+    try console.warn("diagnostic") else { return 27; };
+    let args = ctx.environment.args();
+    let host = Path.from_text(args.slice()[1].as_slice());
+    let root = try ctx.filesystem.open_root(host.as_slice()) else { return 28; };
+    let name = Path.from_str("events.log");
+    let output = try log.file(root, name.as_slice()) else { return 29; };
+    try output.info("first") else { return 30; };
+    try output.error("last") else { return 31; };
+    let write group = output.shared();
+    parallel for i in 0..64 {
+        group.write((write logger) => {
+            let status = logger.record(log.Level.Info, "task", log.fields().put("id", i));
+        });
+    }
+    let reader = try root.open_read(name.as_slice()) else { return 33; };
+    let readonly = log.writer(move reader);
+    match (readonly.info("must fail")) {
+        Err(e) => { match (e) { .Io(cause) => {}, _ => { return 34; } } },
+        _ => { return 35; },
+    }
+    return 0;
+}
+
+function concurrent(): i32 {
+    let write shared = log.to(Probe(0)).shared();
+    parallel for i in 0..128 {
+        shared.write((write logger) => {
+            let status = logger.info("line");
+        });
+    }
+    if (shared.value.sink.calls != 128) { return 32; }
+    return 0;
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let logger = log.memory();
+    if (logger.enabled(log.Level.Debug) || !logger.enabled(log.Level.Info)) { return 1; }
+    let ignored = "ignored";
+    let before = mem.alloc_count();
+    try logger.trace(ignored) else { return 2; };
+    try logger.debug(ignored) else { return 3; };
+    if (mem.alloc_count() != before) { return 4; }
+    try logger.info("hello\nworld") else { return 5; };
+    try logger.warn("warning") else { return 6; };
+    try logger.error("error") else { return 7; };
+    if (!logger.sink.buffer.as_slice().equals(strings.string_view("INFO \"hello\\nworld\"\nWARN \"warning\"\nERROR \"error\"\n"))) { return 8; }
+    let verbose = log.memory().level(log.Level.Trace);
+    try verbose.trace("a") else { return 9; };
+    try verbose.debug("b") else { return 10; };
+    if (!verbose.sink.buffer.as_slice().equals(strings.string_view("TRACE \"a\"\nDEBUG \"b\"\n"))) { return 11; }
+    let silent = log.memory().level(log.Level.Off);
+    try silent.error(ignored) else { return 12; };
+    if (silent.enabled(log.Level.Off) || silent.sink.buffer.len() != 0) { return 13; }
+    let data = log.fields().put("count", 42).put("ok", true).text("level", "hé\n\"x\"");
+    let structured = log.memory().json_lines();
+    try structured.record(log.Level.Info, "a\nb", data) else { return 14; };
+    let row = structured.sink.buffer.as_slice();
+    if (!row.equals(strings.string_view("{\"level\":\"INFO\",\"message\":\"a\\nb\",\"fields\":{\"count\":42,\"ok\":true,\"level\":\"hé\\n\\\"x\\\"\"}}\n"))) { return 15; }
+    let parsed = try json.parse_slice(row) else { return 16; };
+    let message = try json.required_field<strings.String>(parsed, "message") else { return 17; };
+    if (!message.as_slice().equals(strings.string_view("a\nb"))) { return 18; }
+    let dated = log.memory().timestamps().json_lines();
+    try dated.info("now") else { return 19; };
+    let obj = try json.parse_slice(dated.sink.buffer.as_slice()) else { return 20; };
+    let stamp = try json.required_field<strings.String>(obj, "timestamp") else { return 21; };
+    if (stamp.len() < 20 || stamp.as_slice().as_bytes()[stamp.len() - 1] != 90) { return 22; }
+    let sliced = log.memory().level(log.Level.Warn);
+    try sliced.record_slice(log.Level.Info, message.as_slice(), data) else { return 36; };
+    try sliced.record_slice(log.Level.Error, message.as_slice(), log.fields().put("code", 500)) else { return 37; };
+    if (!sliced.sink.buffer.as_slice().equals(strings.string_view("ERROR \"a\\nb\" {\"code\":500}\n"))) { return 38; }
+    let rc = concurrent();
+    if (rc != 0) { return rc; }
+    return destinations(ctx);
+}

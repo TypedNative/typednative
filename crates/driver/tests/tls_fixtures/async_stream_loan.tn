@@ -1,0 +1,16 @@
+import std.net as net;
+import std.net.tls as tls;
+struct Memory { }
+Memory implements net.AsyncTransport<i32> {
+ async function read_async_cancellable(write self, write buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize,i32> { return Ok(0); }
+ async function write_async_cancellable(write self, read buffer: Slice<u8>, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<usize,i32> { return Ok(0); }
+ async function shutdown_write_async_cancellable(write self, read token: core.cancellation.CancelToken, deadline: std.time.Deadline): Result<void,i32> { return Ok(()); }
+}
+function wrong(write stream: tls.AsyncTlsStream<Memory, i32>): void {
+    let bytes: [u8] = [0];
+    let pending = stream.read_async(write bytes);
+    let second = stream.shutdown_write_async();
+    let done = await pending;
+    let closed = await second;
+}
+function main(): void { }

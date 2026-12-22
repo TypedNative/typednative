@@ -1,0 +1,21 @@
+//@ run-pass
+// A11-04 (accept): a per-iteration `read` binding is dead after its last use on the path to
+// `continue`; the write before `continue` is not a conflict with it.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let i = 0;
+    while (i < 3) {
+        i = i + 1;
+        let read r = s;
+        print(r.x);
+        if (i == 1) {
+            s.x = 5;
+            continue;
+        }
+        print(0);
+    }
+    print(s.x);
+}

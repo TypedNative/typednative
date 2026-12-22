@@ -1,0 +1,43 @@
+import std.locale as locale;
+import std.date as dt;
+import alloc.string as text;
+
+function equals(read value: text.String, read expected: string): bool {
+    return value.as_slice().equals(text.string_view(expected));
+}
+
+function main(): i32 {
+    let br = locale.format(.PtBR);
+    let us = locale.format(.EnUS);
+    let t = try dt.parse_iso_timestamp("2026-03-08T02:05:06.123Z") else { return 1; };
+    let zone = try dt.utc_offset(-4) else { return 2; };
+    let local = dt.to_zoned(t, zone);
+    let day = dt.date_of(local);
+    let a = try br.format_in_zone(t, zone, "dd/MM/yyyy HH:mm:ss.SSS XXX") else { return 3; };
+    if (!equals(a, "07/03/2026 22:05:06.123 -04:00")) { return 4; }
+    let b = try us.format_date_time(local, "MM/dd/yyyy 'at' h:mm a") else { return 5; };
+    if (!equals(b, "03/07/2026 at 10:05 PM")) { return 6; }
+    let c = try br.format_timestamp(t, "yyyy-MM-dd'T'HH:mm:ssXXX") else { return 7; };
+    if (!equals(c, "2026-03-08T02:05:06Z")) { return 8; }
+    let d = try us.format_date(day, "MM/dd/yy") else { return 9; };
+    if (!equals(d, "03/07/26")) { return 10; }
+    match (br.format_date(day, "dd HH")) {
+        Err(e) => { match (e) { .Parse(pos) => { if (pos != 3) { return 11; } }, _ => { return 12; } } },
+        _ => { return 13; },
+    }
+    match (us.format_date_time(local, "XXX")) { Err(_) => {}, _ => { return 14; } }
+    let named = try br.format_in_zone(t, zone, "EEEE, d 'de' MMMM 'de' yyyy 'às' HH:mm XXX") else { return 15; };
+    if (!equals(named, "sábado, 7 de março de 2026 às 22:05 -04:00")) { return 16; }
+    let short = try br.format_date(day, "EEE, d MMM") else { return 17; };
+    if (!equals(short, "sáb, 7 mar")) { return 18; }
+    let english = try us.format_date(day, "EEEE, MMMM d, yyyy") else { return 19; };
+    if (!english.equals(us.full_date(day))) { return 20; }
+    let original = try dt.format_date(day, "EEEE, MMMM d, yyyy") else { return 21; };
+    if (!original.equals(english)) { return 22; }
+    let iana = try dt.zone("America/Cuiaba") else { return 23; };
+    let city = try br.format_in_zone(t, iana, "EEE dd/MM/yyyy HH:mm XXX") else { return 24; };
+    if (!equals(city, "sáb 07/03/2026 22:05 -04:00")) { return 25; }
+    let literal = try br.format_date(day, "'MMMM' '' MMMM") else { return 26; };
+    if (!equals(literal, "MMMM ' março")) { return 27; }
+    return 0;
+}

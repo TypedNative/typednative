@@ -1,0 +1,21 @@
+//@ run-pass
+// G05 remainder (rev 4): a generic struct whose field is a slice of its type
+// parameter (`items: [T]`). Only the substituted field types of `Bag<string>`
+// / `Bag<i32>` may reach codegen; the declared parametric `[T]` must not.
+// Previously both backends reported E0701/E0801 for `T`. The codegen
+// differential is `generic_struct_slice_field`.
+
+struct Bag<T> {
+    items: [T],
+}
+
+function bag<T>(a: T): Bag<T> {
+    return Bag([a]);
+}
+
+function main(): void {
+    let b: Bag<string> = bag("z");
+    print(b.items[0]);
+    let c: Bag<i32> = bag(5);
+    print(c.items[0]);
+}

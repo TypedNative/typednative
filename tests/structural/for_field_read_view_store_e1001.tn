@@ -1,0 +1,14 @@
+//@ compile-fail
+// C9 (phase 55 §2.1 item 6): a projection grants no access the named access
+// would not, so a store through a `read` parameter is E1001, as `p.x = 9` is.
+struct P { x: i32 }
+
+function overwrite(read p: P): void {
+    for field f of P.Fields {
+        p.(f) = 9; //~ ERROR E1001
+    }
+}
+
+function main(): void {
+    overwrite(P(1));
+}

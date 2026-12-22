@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4902
+// Phase 49 §2.3: `@repr(C)` is valid only on a record or a fieldless enum; an
+// enum with a payload variant is neither.
+
+@repr(C)
+enum Shape {
+    Circle(f64),
+    Empty,
+}
+
+function main(): void {}

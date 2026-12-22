@@ -1,0 +1,23 @@
+//@ run-pass
+// Rev82: CPU work records values; output runs after the join, preserving the oracle.
+// Phase 47 §23 (increment E): `let local` — one private instance for the
+// region's execution slots (not thread-local storage). v1 has one slot, so the
+// scratch buffer is one instance, and a nested `parallel for` may write it: a
+// write to a slot-local is that slot's own mutation, not a conflicting
+// cross-iteration write (E4701).
+function main(): void {
+    let __owner_vals: [i32] = [1, 2, 3]; let write vals: Slice<i32> = __owner_vals;
+    let write lo: i32 = 0;
+    let write hi: i32 = 3;
+    let observed: [i32] = [0, 0, 0];
+    parallel {
+        let local scratch = [0, 0, 0];
+        parallel for i in lo..hi {
+            scratch[i] = vals[i] * 2;
+        }
+        observed[0] = scratch[0];
+        observed[1] = scratch[1];
+        observed[2] = scratch[2];
+    }
+    print(observed[0]); print(observed[1]); print(observed[2]);
+}

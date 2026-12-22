@@ -1,0 +1,18 @@
+//@ run-pass
+import core.task.yield_now;
+struct Value { n: i32 }
+async function work(read a: Value, write b: Value, read n: i32): i32 {
+    await yield_now();
+    return a.n + b.n + n;
+}
+function main(): void {
+    let a = Value { n: 1 };
+    let b = Value { n: 2 };
+    let n = 3;
+    let t = work(a, write b, n);
+    println(a.n);
+    n = 4;
+    println(await t);
+    b.n = 5;
+    println(b.n);
+}

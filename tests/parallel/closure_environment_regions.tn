@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 47 rev 79: a closure that borrows its environment is ordered by the locals it captured.
+function main(): void {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    let bump = () => { x = x + 1; };
+    let peek = () => { z = y; };
+    parallel {
+        bump();
+        y = 2;
+    }
+    parallel {
+        bump();
+        x = x * 10;
+    }
+    parallel {
+        peek();
+        y = 7;
+    }
+    print(x + y + z);
+}

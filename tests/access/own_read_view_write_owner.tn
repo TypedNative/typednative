@@ -1,0 +1,8 @@
+//@ compile-fail
+// Phase 54 rev 10 (owned value with a live read view): a write to the owner while the `read` view is live conflicts (E1101).
+function main(): void {
+    let x: [u8] = [1, 2]; //~ ERROR E1101
+    let read r = x; //~ ERROR E1101
+    x[0] = 3;
+    print(r[0]);
+}

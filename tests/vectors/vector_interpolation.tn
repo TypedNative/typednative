@@ -1,0 +1,25 @@
+//@ run-pass
+
+import std.math;
+
+function main(): void {
+    let a = vec3(-2.0, 3.0, 4.0);
+    let b = vec3(2.0, 6.0, -4.0);
+    println(math.lerp(a, b, 0.5) == vec3(0.0, 4.5, 0.0));
+    println(math.lerp(a, b, vec3(0.0, 1.0, 1.5)) == vec3(-2.0, 6.0, -8.0));
+    let big = math.F32_MAX;
+    println(math.lerp(vec2(-big), vec2(big), 0.5) == vec2(0.0));
+    let inf = big * 2.0;
+    println(math.signbit(math.lerp(vec2(-0.0), vec2(inf), 0.0).x));
+    let start = vec<f64, 4>(1.0, 2.0, 3.0, 4.0);
+    println(math.lerp(start, -start, 0.25) == start * 0.5);
+    println(math.approx_equal(a, a + math.F32_EPSILON));
+    println(!math.approx_equal(a, vec3(-2.0, 3.0, 4.01)));
+    let tolerance = math.tolerance().absolute(0.02);
+    println(math.approx_equal(a, vec3(-2.0, 3.0, 4.01), tolerance));
+    println(!math.approx_equal(start, start, math.tolerance().relative(-1.0)));
+    println(math.approx_equal(start, start * 1.001, math.tolerance().relative(0.01)));
+    println(math.approx_equal(vec2(inf, -0.0), vec2(inf, 0.0)));
+    let nan = inf - inf;
+    println(!math.approx_equal(vec2(0.0, nan), vec2(0.0, nan)));
+}

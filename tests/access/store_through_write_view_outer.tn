@@ -1,0 +1,16 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (c): a store through a write view of an outer struct writes the storage the view denotes,
+// not the view's own (block) lifetime. The block-local view stored there outlives its owner: E5410.
+//~ ERROR E5410
+struct H {
+    s: Slice<u8>,
+}
+function main(): void {
+    let write h = H([0, 0]);
+    {
+        let write x: Slice<u8> = [1, 2];
+        let write hv = h;
+        hv.s = x[0..2];
+    }
+    print(h.s[0]);
+}

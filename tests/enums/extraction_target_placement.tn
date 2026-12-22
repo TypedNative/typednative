@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E4606
+// Phase 46 rev 13: `@extraction_target`/`@must_handle` are variant-only. Placed
+// on a non-variant declaration the compiler reports E4606.
+
+@extraction_target
+struct S {
+    x: i32,
+}
+
+function main(): void {}

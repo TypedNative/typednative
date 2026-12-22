@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 42 Layer A: interface-satisfaction predicate operands
+// (`T.Implements(I)`) composed into a `type predicate` and used in `where`.
+
+interface Drawable {
+    function draw(read self): i32;
+}
+
+struct Sprite {
+    tex: i32,
+}
+
+Sprite implements Drawable {
+    function draw(read self): i32 {
+        return self.tex;
+    }
+}
+
+type predicate Renderable<T> = T.Implements(Drawable);
+
+function render<T>(value: T) where Renderable<T> {
+    let keep = value;
+    print(T.type_name());
+}
+
+function main(): void {
+    render(Sprite(7));
+}

@@ -1,0 +1,10 @@
+//@ run-pass
+import core.task;
+import core.ops;
+let drops:i32=0;
+struct Value { n:i32 }
+Value implements ops.Drop { trusted function drop(read self):void { drops += 1; } }
+async function borrow(read v:Value):read Value { await task.yield_now(); return v; }
+function extract<T>(move t:task.Task<T>):T { return await t; }
+function work():void { let v=Value(41); let read r=extract(borrow(v)); println(r.n); }
+function main():void { work(); println(drops); }

@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E4302
+// Module names are identifiers separated by `.`, never filesystem or string
+// paths; a string-literal path is rejected at parse time (design §26).
+import "a/b";

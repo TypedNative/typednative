@@ -1,0 +1,23 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    println(math.fma(3.0, 4.0, 5.0) == 17.0);
+    // Rounding the product separately would give zero after cancellation.
+    let eps = math.F64_EPSILON;
+    println(math.fma(1.0 + eps, 1.0 - eps, -1.0) == -eps * eps);
+    let big = math.F64_MAX;
+    println(math.fma(big, 2.0, -big) == big);
+    // lerp(-MAX, MAX, 0.5) needs exact cancellation in both directions.
+    let half = big * 0.5;
+    println(math.fma(0.5, big, -half) == 0.0 && math.fma(0.5, -big, half) == 0.0);
+    let inf = big * 2.0;
+    println(math.is_nan(math.fma(inf, 0.0, 1.0)) && math.is_nan(math.fma(inf, 1.0, -inf)));
+    println(math.signbit(math.fma(-0.0, 3.0, -0.0)));
+    let one: f32 = 1.0;
+    let e = math.F32_EPSILON;
+    let result: f32 = math.fma(one + e, one - e, -one);
+    println(result == -e * e);
+    let two: f32 = 2.0;
+    println(math.fma(math.F32_MAX, two, -math.F32_MAX) == math.F32_MAX);
+}

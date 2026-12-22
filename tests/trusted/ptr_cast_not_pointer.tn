@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 50 P50-I3-R1 (§4.2): `cast<U>` requires a `Ptr<T>`/`NonNull<T>` receiver.
+
+function f(): void {
+    let x: i32 = 1;
+    let y = x.cast<u8>();
+}
+
+function main(): void {}

@@ -1,0 +1,33 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Returning a value narrowed by `if (x is T)` moves the payload out of an owned optional. Before
+// the fix the callee still dropped the optional at scope exit, which under `--no-gc` freed the
+// buffer it had just returned (`std.env.scope_base()` ended with heap corruption).
+import alloc.array;
+
+function make(): array.Array<i32>? {
+    let a = array.Array<i32>.new();
+    a.push(7);
+    a.push(8);
+    let o: array.Array<i32>? = a;
+    return o;
+}
+
+function pick(): array.Array<i32>? {
+    let found = make();
+    if (found is array.Array<i32>) {
+        if (found.len() > 0) {
+            return found;
+        }
+    }
+    return none;
+}
+
+function main() {
+    let b = pick();
+    if (b is array.Array<i32>) {
+        println(b.len());
+    } else {
+        println("none");
+    }
+}

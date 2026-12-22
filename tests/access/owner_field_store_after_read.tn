@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 11 (A11-03): a mutation of the owner *after* the read's last use is
+// accepted — the E1001 conflict is bounded by the read region (`access.end`),
+// so it does not extend to every later store.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    print(r.x);
+    s.x = 5;
+    print(s.x);
+}

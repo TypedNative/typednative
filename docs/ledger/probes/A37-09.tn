@@ -1,0 +1,20 @@
+// A37-09: a `@fixed_after_pin` type with a `@fixed_address` component reports
+// `Movable = true` because the fixed_after_pin arm of derive_relocation_inner
+// returns before inspecting the inline representation; P37.5.5 (rev 9) requires
+// pre-pin Movable from the components, so a fixed-address component must make it
+// non-movable. Defect-time outcome: `true|true`.
+@fixed_address
+struct F {
+    v: i32,
+}
+
+@fixed_after_pin
+struct H {
+    f: F,
+}
+
+function main(): void {
+    print(H.Movable);
+    print("|");
+    print(H.FixedAddress);
+}

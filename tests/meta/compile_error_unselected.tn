@@ -1,0 +1,23 @@
+//@ run-pass
+// Phase 42 rev 25: an unselected arm never fires, and a generic nothing instantiates reports
+// nothing - the diagnostic belongs to the instantiation that selects the arm.
+function first<T>(read x: T): void {
+    when (T.Size > 4) {
+        compile_error("a value this large has no first byte");
+    } else {
+        print(1);
+    }
+}
+
+function never<T>(read x: T): void {
+    when (T.Size > 0) {
+        compile_error("no instantiation selects this");
+    } else {
+        print(9);
+    }
+}
+
+function main(): void {
+    first<i32>(1);
+    first<u8>(2);
+}

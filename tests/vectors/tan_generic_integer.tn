@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E3001
+
+function wave<T>(x: T): T { return tan(x); }
+function forwarded<T>(x: T): T { return wave(x); }
+function main(): void { println(forwarded(9)); }

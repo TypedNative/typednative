@@ -1,0 +1,32 @@
+//@ run-pass
+// Phase 13 §5.4b (rev 4, A13-02): the `try ... else return` residual writes
+// every enclosing `for write ... of` element back before the function returns.
+
+function pick(i: i32): i32? {
+    if (i == 2) {
+        return none;
+    }
+    return i;
+}
+
+function scan(write xs: [i32]): i32? {
+    for write x of xs {
+        x = x + 10;
+        let v = try pick(x - 10) else return;
+        print(v);
+    }
+    return 0;
+}
+
+function main(): void {
+    let xs = [1, 2, 3];
+    let r = scan(xs);
+    if (let v = r) {
+        print(v);
+    } else {
+        print(9);
+    }
+    for v of xs {
+        print(v);
+    }
+}

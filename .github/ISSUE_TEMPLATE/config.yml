@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ask a question
+    url: https://github.com/TypedNative/typednative/discussions
+    about: Get help with installation, language features or project design.
+  - name: Report a possible vulnerability privately
+    url: https://github.com/TypedNative/typednative/blob/main/SECURITY.md
+    about: Read the private reporting instructions before sharing any details.

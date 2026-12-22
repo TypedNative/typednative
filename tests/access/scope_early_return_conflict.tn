@@ -1,0 +1,20 @@
+//@ compile-fail
+// On the fallthrough path keep still borrows outer. Writing through
+// the owner before the last use of the view must remain a conflict.
+function f(c: bool): u8 {
+    let outer: [u8] = [0, 0];
+    let write keep: Slice<u8> = outer; //~ ERROR E1101
+    {
+        let inner: [u8] = [1, 2];
+        let write x: Slice<u8> = inner;
+        if (c) {
+            keep = x[0..2];
+            return keep[0];
+        }
+    }
+    outer[0] = 5;
+    return keep[0];
+}
+function main(): void {
+    print(f(false));
+}

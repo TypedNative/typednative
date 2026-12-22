@@ -1,0 +1,16 @@
+//@ run-pass
+// A22-08 (phase-22 §8): a generic instance nested inside another instance of the
+// same generic type (`Box<Box<i32>>`) is registered and laid out from its
+// *concrete* field types at the use site, not from the parametric declaration.
+// The size is the same 4 bytes at both levels (a single `i32` field, no padding),
+// which is what a per-instance layout must produce.
+
+struct Box<T> {
+    item: T,
+}
+
+function main(): void {
+    let nested = Box(Box(7));
+    print(nested.item.item);
+    print(size_of<Box<Box<i32>>>());
+}

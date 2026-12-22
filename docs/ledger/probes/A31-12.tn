@@ -1,0 +1,13 @@
+// A31-12: a `mask<9>` element of a fixed array has stride 9 (spec P31.2.12a): size 18,
+// element 1 starts at byte 9. Open defect (LLVM): elements were bit-packed `<9 x i1>`,
+// so the bytes read 0 0 and the defect printed "1800" (C prints "1811").
+trusted function main(): i32 {
+    let full: mask<9> = simd(1, 2, 3, 4, 5, 6, 7, 8, 9) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let one: mask<9> = simd(1, 0, 0, 0, 0, 0, 0, 0, 0) > simd(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let a: [mask<9>; 2] = [full, one];
+    let base = address_of(a);
+    print(size_of(a));
+    print(Ptr<u8>.from_address(base + 8).raw_read());
+    print(Ptr<u8>.from_address(base + 9).raw_read());
+    return 0;
+}

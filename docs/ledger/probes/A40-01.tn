@@ -1,0 +1,25 @@
+// A40-01 probe: `raw_write` stores its value, so the value is consumed in every
+// body, including a generic one. (S17, 2026-11-12: the stored value is a
+// destructor-carrying struct - a `string` is `Copyable` now and the store would
+// be a copy, so it could not show the consumption.)
+import core.ops;
+
+struct Res {
+    v: i32,
+    s: string,
+}
+
+Res implements ops.Drop {
+    function drop(read self): void { }
+}
+
+trusted function store<T>(addr: usize, move r: Res, marker: T): void {
+    Res.raw_write(addr, r);
+    print(r.v);
+}
+
+function main(): i32 {
+    let r = Res(7, "x");
+    store(address_of(r), r, 0);
+    return 0;
+}

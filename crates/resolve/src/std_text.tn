@@ -1,0 +1,483 @@
+// Phase 59: Unicode text foundations. Scalars, iteration by scalar, one-scalar UTF-8 and UCD 18.0.0
+// character properties. The property tables live in a runtime fragment linked only when a program body
+// reaches a `tn_uc_*` entry (section 2.4 item 5); everything else here is pure TypedNative.
+
+import alloc.string as strs;
+import alloc.array as arrays;
+import alloc.allocator as allocator;
+import alloc.arc as arc;
+
+// ---- Scalars (section 2.1) --------------------------------------------------------------------------
+
+// A `char` is the 4-byte scalar value; these read and write that representation.
+export trusted function scalar(read c: char): u32 {
+    return Ptr<u32>.from_address(address_of(c)).raw_read();
+}
+
+export function is_scalar(read n: u32): bool {
+    return n < 0xD800 || (n > 0xDFFF && n <= 0x10FFFF);
+}
+
+export trusted function from_scalar(read n: u32): char? {
+    if (!is_scalar(n)) {
+        return none;
+    }
+    let write out: char = 'a';
+    Ptr<u32>.from_address(address_of(out)).raw_write(n);
+    return out;
+}
+
+export function utf8_len(read c: char): usize {
+    let n = scalar(c);
+    if (n < 0x80) {
+        return 1;
+    }
+    if (n < 0x800) {
+        return 2;
+    }
+    if (n < 0x10000) {
+        return 3;
+    }
+    return 4;
+}
+
+// ---- ASCII (section 2.5) ----------------------------------------------------------------------------
+// Only `char` comparisons and literals; they never reach the property tables.
+
+export function is_ascii(read c: char): bool {
+    return c <= '\u{7F}';
+}
+
+export function is_ascii_uppercase(read c: char): bool {
+    return c >= 'A' && c <= 'Z';
+}
+
+export function is_ascii_lowercase(read c: char): bool {
+    return c >= 'a' && c <= 'z';
+}
+
+export function is_ascii_alphabetic(read c: char): bool {
+    return is_ascii_uppercase(c) || is_ascii_lowercase(c);
+}
+
+export function is_ascii_digit(read c: char): bool {
+    return c >= '0' && c <= '9';
+}
+
+export function is_ascii_alphanumeric(read c: char): bool {
+    return is_ascii_alphabetic(c) || is_ascii_digit(c);
+}
+
+export function is_ascii_whitespace(read c: char): bool {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u{C}';
+}
+
+export function ascii_to_upper(read c: char): char {
+    match (c) {
+        'a' => { return 'A'; },
+        'b' => { return 'B'; },
+        'c' => { return 'C'; },
+        'd' => { return 'D'; },
+        'e' => { return 'E'; },
+        'f' => { return 'F'; },
+        'g' => { return 'G'; },
+        'h' => { return 'H'; },
+        'i' => { return 'I'; },
+        'j' => { return 'J'; },
+        'k' => { return 'K'; },
+        'l' => { return 'L'; },
+        'm' => { return 'M'; },
+        'n' => { return 'N'; },
+        'o' => { return 'O'; },
+        'p' => { return 'P'; },
+        'q' => { return 'Q'; },
+        'r' => { return 'R'; },
+        's' => { return 'S'; },
+        't' => { return 'T'; },
+        'u' => { return 'U'; },
+        'v' => { return 'V'; },
+        'w' => { return 'W'; },
+        'x' => { return 'X'; },
+        'y' => { return 'Y'; },
+        'z' => { return 'Z'; },
+        _ => { return c; },
+    }
+}
+
+export function ascii_to_lower(read c: char): char {
+    match (c) {
+        'A' => { return 'a'; },
+        'B' => { return 'b'; },
+        'C' => { return 'c'; },
+        'D' => { return 'd'; },
+        'E' => { return 'e'; },
+        'F' => { return 'f'; },
+        'G' => { return 'g'; },
+        'H' => { return 'h'; },
+        'I' => { return 'i'; },
+        'J' => { return 'j'; },
+        'K' => { return 'k'; },
+        'L' => { return 'l'; },
+        'M' => { return 'm'; },
+        'N' => { return 'n'; },
+        'O' => { return 'o'; },
+        'P' => { return 'p'; },
+        'Q' => { return 'q'; },
+        'R' => { return 'r'; },
+        'S' => { return 's'; },
+        'T' => { return 't'; },
+        'U' => { return 'u'; },
+        'V' => { return 'v'; },
+        'W' => { return 'w'; },
+        'X' => { return 'x'; },
+        'Y' => { return 'y'; },
+        'Z' => { return 'z'; },
+        _ => { return c; },
+    }
+}
+
+export function ascii_digit_value(read c: char): u32? {
+    match (c) {
+        '0' => { return 0; },
+        '1' => { return 1; },
+        '2' => { return 2; },
+        '3' => { return 3; },
+        '4' => { return 4; },
+        '5' => { return 5; },
+        '6' => { return 6; },
+        '7' => { return 7; },
+        '8' => { return 8; },
+        '9' => { return 9; },
+        _ => { return none; },
+    }
+}
+
+// ---- Iteration (section 2.2) ------------------------------------------------------------------------
+// A `string` and a `StringSlice` are valid UTF-8 by construction, so the iterators decode without
+// validating and without allocating. They hold the source's base pointer (a traced `Ptr`, so the
+// collector keeps the text alive while an iterator refers to it) and byte length.
+
+
+@trusted_access
+@borrowed_resource("cursor")
+export struct Chars {
+    base: Ptr<u8>,
+    length: usize,
+    at: usize,
+}
+
+export struct CharIndex {
+    offset: usize,
+    value: char,
+}
+
+@trusted_access
+@borrowed_resource("cursor")
+export struct CharIndices {
+    inner: Chars,
+}
+
+// A `string` is two words (pointer, byte length).
+internal trusted function string_base(read s: string): Ptr<u8> {
+    return Ptr<u8>.from_address(Ptr<usize>.from_address(address_of(s)).raw_read());
+}
+
+internal trusted function string_length(read s: string): usize {
+    return Ptr<usize>.from_address(address_of(s)).raw_offset(1).raw_read();
+}
+
+internal trusted function slice_base(read s: strs.StringSlice): Ptr<u8> {
+    return s.bytes;
+}
+
+internal trusted function byte_at(base: Ptr<u8>, i: usize): u8 {
+    return base.raw_offset(wrapping_cast<i64>(i)).raw_read();
+}
+
+// A scalar value known to be valid (decoded from valid UTF-8) as a `char`.
+internal trusted function char_of(n: u32): char {
+    let write out: char = 'a';
+    Ptr<u32>.from_address(address_of(out)).raw_write(n);
+    return out;
+}
+
+// The scalar at `at` of valid UTF-8 and its length.
+internal function decode_valid(base: Ptr<u8>, at: usize): CharIndex {
+    let b = byte_at(base, at);
+    if (b < 0x80) {
+        return CharIndex(1, char_of(wrapping_cast<u32>(b)));
+    }
+    let write length: usize = 2;
+    let write value: u32 = wrapping_cast<u32>(b & 0x1F);
+    if (b >= 0xF0) {
+        length = 4;
+        value = wrapping_cast<u32>(b & 0x07);
+    } else if (b >= 0xE0) {
+        length = 3;
+        value = wrapping_cast<u32>(b & 0x0F);
+    }
+    let write k: usize = 1;
+    while (k < length) {
+        value = (value << 6) | wrapping_cast<u32>(byte_at(base, at + k) & 0x3F);
+        k = k + 1;
+    }
+    // `offset` carries the encoded length here; callers turn it back into a position.
+    return CharIndex(length, char_of(value));
+}
+
+Chars implements Iterator<char> {
+    function next(write self): char? {
+        if (self.at >= self.length) {
+            return none;
+        }
+        let one = decode_valid(self.base, self.at);
+        self.at = self.at + one.offset;
+        return one.value;
+    }
+}
+
+CharIndices implements Iterator<CharIndex> {
+    function next(write self): CharIndex? {
+        if (self.inner.at >= self.inner.length) {
+            return none;
+        }
+        let start = self.inner.at;
+        let one = decode_valid(self.inner.base, start);
+        self.inner.at = start + one.offset;
+        return CharIndex(start, one.value);
+    }
+}
+
+export function chars_string(read s: string): Chars {
+    return Chars(string_base(s), string_length(s), 0);
+}
+
+export function chars_slice(read s: strs.StringSlice): read Chars {
+    return Chars(slice_base(s), s.len(), 0);
+}
+
+export function chars = overload { chars_string, chars_slice };
+
+export function char_indices_string(read s: string): CharIndices {
+    return CharIndices(chars_string(s));
+}
+
+export function char_indices_slice(read s: strs.StringSlice): read CharIndices {
+    return CharIndices(chars_slice(s));
+}
+
+export function char_indices = overload { char_indices_string, char_indices_slice };
+
+internal function count_chars(read it: Chars): usize {
+    let write n: usize = 0;
+    let write at = it.at;
+    while (at < it.length) {
+        at = at + decode_valid(it.base, at).offset;
+        n = n + 1;
+    }
+    return n;
+}
+
+export function scalar_count_string(read s: string): usize {
+    return count_chars(chars_string(s));
+}
+
+export function scalar_count_slice(read s: strs.StringSlice): usize {
+    return count_chars(chars_slice(s));
+}
+
+export function scalar_count = overload { scalar_count_string, scalar_count_slice };
+
+// ---- UTF-8 (section 2.3) ----------------------------------------------------------------------------
+
+export struct Decoded {
+    value: char,
+    length: usize,
+}
+
+export function decode_utf8(read bytes: Slice<u8>, at: usize): Result<Decoded, strs.Utf8Error> {
+    let one = try strs.utf8_decode_at(bytes, at) else (let e) { return Err(e); };
+    return Ok(Decoded(char_of(one.value), one.length));
+}
+
+internal trusted function push_one(write out: strs.String, b: u32): void {
+    let one = wrapping_cast<u8>(b);
+    strs.push_bytes_unchecked(write out, Ptr<u8>.from_address(address_of(one)), 1);
+}
+
+export function push_char(write out: strs.String, read c: char): void {
+    let n = scalar(c);
+    if (n < 0x80) {
+        push_one(write out, n);
+    } else if (n < 0x800) {
+        push_one(write out, 0xC0 | (n >> 6));
+        push_one(write out, 0x80 | (n & 0x3F));
+    } else if (n < 0x10000) {
+        push_one(write out, 0xE0 | (n >> 12));
+        push_one(write out, 0x80 | ((n >> 6) & 0x3F));
+        push_one(write out, 0x80 | (n & 0x3F));
+    } else {
+        push_one(write out, 0xF0 | (n >> 18));
+        push_one(write out, 0x80 | ((n >> 12) & 0x3F));
+        push_one(write out, 0x80 | ((n >> 6) & 0x3F));
+        push_one(write out, 0x80 | (n & 0x3F));
+    }
+}
+
+// ---- Character properties (section 2.4) ------------------------------------------------------------
+// ASCII is answered here; anything else asks the Unicode fragment, which is linked only when a program
+// reaches one of these entries (section 2.4 item 5).
+
+@effect_ceiling("none")
+extern(native) function tn_uc_general_category(read cp: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_uc_property(read cp: i64, read which: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_uc_digit_value(read cp: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_uc_map(read cp: i64, read which: i64): i64;
+@effect_ceiling("none")
+extern(native) function tn_uc_version_ptr(): usize;
+@effect_ceiling("none")
+extern(native) function tn_uc_version_len(): usize;
+
+export enum GeneralCategory {
+    Lu, Ll, Lt, Lm, Lo, Mn, Mc, Me, Nd, Nl, No, Pc, Pd, Ps, Pe, Pi, Pf, Po, Sm, Sc, Sk, So, Zs, Zl, Zp, Cc, Cf, Cs, Co, Cn
+}
+
+internal function category_of(read index: i64): GeneralCategory {
+    match (index) {
+        0 => { return GeneralCategory.Lu; },
+        1 => { return GeneralCategory.Ll; },
+        2 => { return GeneralCategory.Lt; },
+        3 => { return GeneralCategory.Lm; },
+        4 => { return GeneralCategory.Lo; },
+        5 => { return GeneralCategory.Mn; },
+        6 => { return GeneralCategory.Mc; },
+        7 => { return GeneralCategory.Me; },
+        8 => { return GeneralCategory.Nd; },
+        9 => { return GeneralCategory.Nl; },
+        10 => { return GeneralCategory.No; },
+        11 => { return GeneralCategory.Pc; },
+        12 => { return GeneralCategory.Pd; },
+        13 => { return GeneralCategory.Ps; },
+        14 => { return GeneralCategory.Pe; },
+        15 => { return GeneralCategory.Pi; },
+        16 => { return GeneralCategory.Pf; },
+        17 => { return GeneralCategory.Po; },
+        18 => { return GeneralCategory.Sm; },
+        19 => { return GeneralCategory.Sc; },
+        20 => { return GeneralCategory.Sk; },
+        21 => { return GeneralCategory.So; },
+        22 => { return GeneralCategory.Zs; },
+        23 => { return GeneralCategory.Zl; },
+        24 => { return GeneralCategory.Zp; },
+        25 => { return GeneralCategory.Cc; },
+        26 => { return GeneralCategory.Cf; },
+        27 => { return GeneralCategory.Cs; },
+        28 => { return GeneralCategory.Co; },
+        _ => { return GeneralCategory.Cn; },
+    }
+}
+
+internal function code(read c: char): i64 {
+    return wrapping_cast<i64>(scalar(c));
+}
+
+export function general_category(read c: char): GeneralCategory {
+    if (is_ascii_uppercase(c)) {
+        return GeneralCategory.Lu;
+    }
+    if (is_ascii_lowercase(c)) {
+        return GeneralCategory.Ll;
+    }
+    if (is_ascii_digit(c)) {
+        return GeneralCategory.Nd;
+    }
+    return category_of(tn_uc_general_category(code(c)));
+}
+
+export function is_alphabetic(read c: char): bool {
+    if (is_ascii(c)) {
+        return is_ascii_alphabetic(c);
+    }
+    return tn_uc_property(code(c), 0) != 0;
+}
+
+// ASCII White_Space is tab, line feed, vertical tab, form feed, carriage return and space.
+export function is_whitespace(read c: char): bool {
+    if (is_ascii(c)) {
+        return is_ascii_whitespace(c) || scalar(c) == 11;
+    }
+    return tn_uc_property(code(c), 1) != 0;
+}
+
+export function is_uppercase(read c: char): bool {
+    if (is_ascii(c)) {
+        return is_ascii_uppercase(c);
+    }
+    return tn_uc_property(code(c), 2) != 0;
+}
+
+export function is_lowercase(read c: char): bool {
+    if (is_ascii(c)) {
+        return is_ascii_lowercase(c);
+    }
+    return tn_uc_property(code(c), 3) != 0;
+}
+
+export function digit_value(read c: char): u32? {
+    if (is_ascii(c)) {
+        return ascii_digit_value(c);
+    }
+    let d = tn_uc_digit_value(code(c));
+    if (d < 0) {
+        return none;
+    }
+    return wrapping_cast<u32>(d);
+}
+
+internal function mapped(read c: char, read which: i64): char {
+    return char_of(wrapping_cast<u32>(tn_uc_map(code(c), which)));
+}
+
+export function to_upper(read c: char): char {
+    if (is_ascii(c)) {
+        return ascii_to_upper(c);
+    }
+    return mapped(c, 0);
+}
+
+export function to_lower(read c: char): char {
+    if (is_ascii(c)) {
+        return ascii_to_lower(c);
+    }
+    return mapped(c, 1);
+}
+
+export function to_title(read c: char): char {
+    if (is_ascii(c)) {
+        return ascii_to_upper(c);
+    }
+    return mapped(c, 2);
+}
+
+export function fold_case(read c: char): char {
+    if (is_ascii(c)) {
+        return ascii_to_lower(c);
+    }
+    return mapped(c, 3);
+}
+
+// The tables are static for the whole run, so the version is a `string` over their bytes.
+internal trusted function static_text(ptr: usize, len: usize): string {
+    let out = "";
+    let words = Ptr<usize>.from_address(address_of(out));
+    words.raw_write(ptr);
+    words.raw_offset(1).raw_write(len);
+    return out;
+}
+
+export function unicode_version(): string {
+    return static_text(tn_uc_version_ptr(), tn_uc_version_len());
+}

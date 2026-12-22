@@ -1,0 +1,231 @@
+import alloc.array;
+import std.archive;
+import std.context;
+import std.fs;
+import core.io;
+
+// Python zipfile, DOS date 1980-01-01, Unix regular files 0100644.
+// one.txt = stored "abc", two.txt = raw DEFLATE "xyz".
+// Local records at 0 and 40, central records at 82 and 135, EOCD at 188.
+function sample(): [u8; 210] {
+    return [
+        80,75,3,4,20,0,0,0,0,0,0,0,33,0,194,65,36,53,3,0,0,0,3,0,0,0,7,0,0,0,
+        111,110,101,46,116,120,116,97,98,99,
+        80,75,3,4,20,0,0,0,8,0,0,0,33,0,103,186,142,235,5,0,0,0,3,0,0,0,7,0,0,0,
+        116,119,111,46,116,120,116,171,168,172,2,0,
+        80,75,1,2,20,3,20,0,0,0,0,0,0,0,33,0,194,65,36,53,3,0,0,0,3,0,0,0,
+        7,0,0,0,0,0,0,0,0,0,0,0,164,129,0,0,0,0,111,110,101,46,116,120,116,
+        80,75,1,2,20,3,20,0,0,0,8,0,0,0,33,0,103,186,142,235,5,0,0,0,3,0,0,0,
+        7,0,0,0,0,0,0,0,0,0,0,0,164,129,40,0,0,0,116,119,111,46,116,120,116,
+        80,75,5,6,0,0,0,0,2,0,2,0,106,0,0,0,82,0,0,0,0,0
+    ];
+}
+
+function contains_bytes(read dir: fs.Dir, name: string, first: u8): bool {
+    let data = try dir.read_file(name, io.ByteLimit.Limited(3)) else { return false; };
+    return data.len() == 3 && data.slice()[0] == first &&
+        data.slice()[1] == first + 1 && data.slice()[2] == first + 2;
+}
+
+function count_is(read dir: fs.Dir, n: usize): bool {
+    let list = try dir.read_dir() else { return false; };
+    return list.len() == n;
+}
+
+function same_error(a: archive.ZipError, b: archive.ZipError): bool {
+    match (a) {
+        .InvalidFormat => { return b is .InvalidFormat; },
+        .Truncated => { return b is .Truncated; },
+        .Integrity => { return b is .Integrity; },
+        .OutputLimit => { return b is .OutputLimit; },
+        .MemoryLimit => { return b is .MemoryLimit; },
+        .EntryLimit => { return b is .EntryLimit; },
+        .EntrySizeLimit => { return b is .EntrySizeLimit; },
+        .InvalidPath => { return b is .InvalidPath; },
+        .AlreadyExists => { return b is .AlreadyExists; },
+        .Unsupported => { return b is .Unsupported; },
+        .Io => { return b is .Io; },
+    }
+}
+
+function refuses(read dir: fs.Dir, read data: Slice<u8>, read limits: archive.Limits,
+                 reason: archive.ZipError, completed: u64): bool {
+    match (archive.extract_zip(data, dir, limits)) {
+        Ok(_) => { return false; },
+        Err(e) => { return same_error(e.reason, reason) && e.completed == completed; },
+    }
+}
+
+function bad_path(read dir: fs.Dir, name: [u8; 7]): bool {
+    let bytes = sample();
+    for i of 0..7 {
+        bytes[30+i] = name[i];
+        bytes[128+i] = name[i];
+    }
+    return refuses(dir, bytes[..], archive.Limits.default(), archive.ZipError.InvalidPath, 0);
+}
+
+function security(read dir: fs.Dir): i32 {
+    // ../keep, /escape, C:/file, alt:ads, NUL.txt, embedded NUL, trailing dot.
+    if (!bad_path(dir, [46,46,47,107,101,101,112])) { return 10; }
+    if (!bad_path(dir, [47,101,115,99,97,112,101])) { return 11; }
+    if (!bad_path(dir, [67,58,47,102,105,108,101])) { return 12; }
+    if (!bad_path(dir, [97,108,116,58,97,100,115])) { return 13; }
+    if (!bad_path(dir, [78,85,76,46,116,120,116])) { return 14; }
+    if (!bad_path(dir, [97,0,98,46,116,120,116])) { return 15; }
+    if (!bad_path(dir, [97,98,99,100,101,102,46])) { return 16; }
+    let l = archive.Limits.default();
+    let bytes = sample();
+    if (!refuses(dir, bytes[0..0], l, archive.ZipError.Truncated, 0)) { return 24; }
+    bytes[204] = 83; // central directory offset
+    if (!refuses(dir, bytes[..], l, archive.ZipError.InvalidFormat, 0)) { return 25; }
+    bytes[204] = 82;
+    bytes[198] = 255;
+    bytes[199] = 255; // ZIP64 marker
+    if (!refuses(dir, bytes[..], l, archive.ZipError.Unsupported, 0)) { return 26; }
+    bytes[198] = 2;
+    bytes[199] = 0;
+    bytes[123] = 161; // Unix symlink
+    if (!refuses(dir, bytes[..], l, archive.ZipError.InvalidPath, 0)) { return 17; }
+    bytes[123] = 129;
+    bytes[121] = 4; // Windows reparse point
+    if (!refuses(dir, bytes[..], l, archive.ZipError.InvalidPath, 0)) { return 18; }
+    bytes[121] = 0;
+    bytes[30] = 120; // local and central names disagree
+    if (!refuses(dir, bytes[..], l, archive.ZipError.InvalidFormat, 0)) { return 19; }
+    bytes[30] = 111;
+    bytes[143] = 1; // encrypted second entry, before any publication
+    bytes[46] = 1;
+    if (!refuses(dir, bytes[..], l, archive.ZipError.Unsupported, 0)) { return 20; }
+    bytes[143] = 0;
+    bytes[46] = 0;
+    bytes[145] = 99;
+    bytes[48] = 99;
+    if (!refuses(dir, bytes[..], l, archive.ZipError.Unsupported, 0)) { return 21; }
+    bytes[145] = 8;
+    bytes[48] = 8;
+    for i of 0..7 {
+        bytes[70+i] = bytes[30+i];
+        bytes[181+i] = bytes[30+i];
+    }
+    if (!refuses(dir, bytes[..], l, archive.ZipError.AlreadyExists, 0)) { return 22; }
+    if (!count_is(dir, 0)) { return 23; }
+    return 0;
+}
+
+// Exercise an actual link in a parent component when the host permits
+// link creation. The target is also private to this fixture.
+function link_check(read dir: fs.Dir): i32 {
+    let created = try dir.create_dir("safe") else { return 60; };
+    match (dir.symlink("safe", "up", fs.LinkKind.DirectoryLink)) {
+        Err(e) => {
+            if (e is .PermissionDenied || e is .Unsupported) { return 0; }
+            return 61;
+        },
+        Ok(_) => { },
+    }
+    if (!bad_path(dir, [117,112,47,108,101,97,107])) { return 62; } // up/leak
+    let target = try dir.open_dir("safe") else { return 63; };
+    if (!count_is(target, 0)) { return 64; }
+    return 0;
+}
+
+function creation(read dir: fs.Dir): i32 {
+    let first: [u8; 5] = [100,47,111,110,101]; // d/one
+    let second: [u8; 3] = [116,119,111]; // two
+    let plain: [u8; 3] = [97,98,99];
+    let folder: [u8; 2] = [100,47]; // d/
+    let entries: [archive.ZipEntry; 3] = [
+        archive.ZipEntry(folder[..], plain[0..0], archive.ZipMethod.Stored),
+        archive.ZipEntry(first[..], plain[..], archive.ZipMethod.Stored),
+        archive.ZipEntry(second[..], plain[..], archive.ZipMethod.Deflate)
+    ];
+    let l = archive.Limits.default();
+    let empty = try archive.create_zip(entries[0..0], l) else { return 55; };
+    let zero = try archive.extract_zip(empty.slice(), dir, l) else { return 56; };
+    if (zero != 0 || empty.len() != 22) { return 57; }
+    match (archive.create_zip(entries[0..0], l.max_output_bytes(21))) {
+        Ok(_) => { return 58; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 59; } },
+    }
+    let data = try archive.create_zip(entries[..], l) else { return 50; };
+    // Local method fields, including the empty directory and stored file.
+    if (data.len() < 79 || data.slice()[8] != 0 || data.slice()[40] != 0 || data.slice()[78] != 8) { return 65; }
+    let count = try archive.extract_zip(data.slice(), dir, l) else { return 51; };
+    if (count != 3 || !contains_bytes(dir, "d/one", 97) || !contains_bytes(dir, "two", 97)) { return 52; }
+    match (archive.create_zip(entries[..], l.max_entries(1))) {
+        Ok(_) => { return 53; },
+        Err(e) => { if (!(e is .EntryLimit)) { return 54; } },
+    }
+    return 0;
+}
+
+function exercise(read dir: fs.Dir): i32 {
+    let check = security(dir);
+    if (check != 0) { return check; }
+    let bytes = sample();
+    let l = archive.Limits.default();
+    if (!refuses(dir, bytes[..], l.max_entries(1), archive.ZipError.EntryLimit, 0)) { return 30; }
+    if (!refuses(dir, bytes[..], l.max_entry_bytes(2), archive.ZipError.EntrySizeLimit, 0)) { return 31; }
+    if (!refuses(dir, bytes[..], l.max_output_bytes(5), archive.ZipError.OutputLimit, 0)) { return 32; }
+    if (!refuses(dir, bytes[..], l.max_working_bytes(0), archive.ZipError.MemoryLimit, 0)) { return 33; }
+    if (!count_is(dir, 0)) { return 34; }
+    // Matching but false CRC in both records of the second entry.
+    bytes[54] = 104;
+    bytes[151] = 104;
+    if (!refuses(dir, bytes[..], l, archive.ZipError.Integrity, 0)) { return 35; }
+    if (!count_is(dir, 0)) { return 36; }
+    bytes[54] = 103;
+    bytes[151] = 103;
+    // Unlike validation errors, a collision at publication keeps the first file.
+    let prior: [u8; 3] = [65,66,67];
+    let saved = try dir.write_file("two.txt", prior[..]) else { return 44; };
+    if (!refuses(dir, bytes[..], l, archive.ZipError.AlreadyExists, 1)) { return 45; }
+    if (!count_is(dir, 2) || !contains_bytes(dir, "one.txt", 97) ||
+        !contains_bytes(dir, "two.txt", 65)) { return 46; }
+    let removed = try dir.remove("one.txt", fs.Removal.FileOnly) else { return 37; };
+    let cleared = try dir.remove("two.txt", fs.Removal.FileOnly) else { return 47; };
+    let exact = l.max_entries(2).max_entry_bytes(3).max_output_bytes(6);
+    let done = try archive.extract_zip(bytes[..], dir, exact) else { return 38; };
+    if (done != 2 || !count_is(dir, 2)) { return 39; }
+    if (!contains_bytes(dir, "one.txt", 97) || !contains_bytes(dir, "two.txt", 120)) { return 40; }
+    let changed: [u8; 3] = [65,66,67];
+    let written = try dir.write_file("one.txt", changed[..]) else { return 41; };
+    if (!refuses(dir, bytes[..], l, archive.ZipError.AlreadyExists, 0)) { return 42; }
+    if (!contains_bytes(dir, "one.txt", 65) || !count_is(dir, 2)) { return 43; }
+    let made = creation(dir);
+    if (made != 0) { return made; }
+    return link_check(dir);
+}
+
+function sandbox(read area: fs.Dir): i32 {
+    let sentinel: [u8; 3] = [65,66,67];
+    let written = try area.write_file("keep", sentinel[..]) else { return 3; };
+    let created = try area.create_dir("out") else { return 4; };
+    let dir = try area.open_dir("out") else { return 5; };
+    let result = exercise(dir);
+    if (!contains_bytes(area, "keep", 65) || !count_is(area, 2)) { return 6; }
+    return result;
+}
+
+function run(read root: fs.Dir): i32 {
+    let area = try root.open_dir("phase63-zip-test") else { return 7; };
+    return sandbox(area);
+}
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let root = try ctx.filesystem.open_root(".") else { return 1; };
+    // Never reuse or clean up a pre-existing workspace.
+    let created = try root.create_dir("phase63-zip-test") else { return 2; };
+    let result = run(root);
+    // A bounded retry on Windows must never consume a nonempty directory.
+    if (result == 0) {
+        match (root.remove("phase63-zip-test", fs.Removal.EmptyDirOnly)) {
+            Ok(_) => { return 65; },
+            Err(e) => { if (!(e is .DirectoryNotEmpty)) { return 66; } },
+        }
+    }
+    let removed = try root.remove_all("phase63-zip-test") else { return 8; };
+    if (result == 0) { print("ok"); }
+    return result;
+}

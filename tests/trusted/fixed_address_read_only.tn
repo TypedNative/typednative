@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 40 P40.4.10 / design §13: a live `@fixed_address` value that is only
+// read is not moved. A `read` parameter borrows it, a field read is not a move,
+// a `Copyable` type is copied normally, and a non-escaping read-only closure
+// captures by reference (Phase 17 §5.2).
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+struct Pair {
+    v: i32,
+}
+
+function read_only(read f: Fixed): i32 {
+    return f.v;
+}
+
+function main(): void {
+    let n = Fixed(7);
+    print(read_only(n));
+    print("|");
+    print(n.v);
+    print("|");
+    let p = Pair(3);
+    let q = p;
+    print(q.v);
+    print("|");
+    let show = () => {
+        print(n.v);
+    };
+    show();
+}

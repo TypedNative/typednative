@@ -1,0 +1,113 @@
+//@ run-pass
+// Phase 50 section 5.13 (rev 116): `core.parse.FromText` accepts the strict decimal grammar and
+// reports `Empty`, `Invalid` or `OutOfRange` (printed as E, I, R) for everything else, never aborting.
+import core.parse;
+import core.parse.FromText;
+import core.parse.ParseError;
+
+function code(read e: ParseError): string {
+    match (e) {
+        .Empty => { return "E"; },
+        .Invalid => { return "I"; },
+        .OutOfRange => { return "R"; },
+    }
+}
+
+function show_i64(text: string): void {
+    match (i64.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+function show_i8(text: string): void {
+    match (i8.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+function show_u8(text: string): void {
+    match (u8.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+function show_u64(text: string): void {
+    match (u64.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+function show_f64(text: string): void {
+    match (f64.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+function show_f32(text: string): void {
+    match (f32.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+function show_bool(text: string): void {
+    match (bool.from_text(text)) {
+        Ok(v) => { println(v); },
+        Err(e) => { println(code(e)); },
+    }
+}
+
+// Through a bound: the generic caller names only the interface.
+function twice<T: FromText>(text: string): i64 {
+    match (T.from_text(text)) {
+        Ok(_) => { return 2; },
+        Err(_) => { return 0; },
+    }
+}
+
+function main(): void {
+    show_i64("42");
+    show_i64("-0");
+    show_i64("9223372036854775807");
+    show_i64("-9223372036854775808");
+    show_i64("9223372036854775808");
+    show_i64("");
+    show_i64("-");
+    show_i64("+5");
+    show_i64(" 5");
+    show_i64("1_000");
+    show_i64("0x10");
+    show_i64("12a99999999999999999999");
+    show_i8("-128");
+    show_i8("127");
+    show_i8("128");
+    show_i8("-129");
+    show_u8("255");
+    show_u8("256");
+    show_u8("-1");
+    show_u64("18446744073709551615");
+    show_u64("18446744073709551616");
+    show_f64("1.5");
+    show_f64("-2.25e2");
+    show_f64("1E-2");
+    show_f64("1e999");
+    show_f64("nan");
+    show_f64("inf");
+    show_f64(".5");
+    show_f64("5.");
+    show_f64("1e");
+    show_f64("1e+");
+    show_f64("");
+    show_f32("0.5");
+    show_f32("1e39");
+    show_bool("true");
+    show_bool("false");
+    show_bool("True");
+    show_bool("");
+    println(twice<u16>("65535") + twice<u16>("65536"));
+}

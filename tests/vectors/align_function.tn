@@ -1,0 +1,28 @@
+//@ run-pass
+// Phase 32 §2 (A32-12): `@align(N)` on a function item is the minimum
+// alignment of its entry address. `collect_alignments` used to validate it and
+// discard the value, so neither backend emitted anything. The entry alignment
+// is asserted from the emitted C (`__attribute__((aligned(N)))`) and LLVM
+// (`align N` on the `define`) by
+// `crates/driver/tests/codegen.rs::function_item_carries_explicit_alignment`;
+// this fixture pins the source form and that both backends run it.
+
+@align(64)
+extern(C) function aligned_entry(): i32 {
+    return 7;
+}
+
+@align(32)
+function plain_entry(): i32 {
+    return aligned_entry() + 2;
+}
+
+function unaligned_entry(): i32 {
+    return 1;
+}
+
+function main(): void {
+    print(aligned_entry());
+    print(plain_entry());
+    print(unaligned_entry());
+}

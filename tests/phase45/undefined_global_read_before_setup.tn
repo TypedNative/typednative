@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4505
+// Phase 45 increment 4: reading program storage before it is set up is
+// rejected. Both spellings participate: an `undefined` initializer and a
+// missing initializer (which is equivalent to `undefined`).
+
+let counter: i32 = undefined;
+let pending: i32;
+
+function main(): void {
+    print(counter);
+    print(pending);
+}

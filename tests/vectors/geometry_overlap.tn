@@ -1,0 +1,32 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let gl = math.camera(math.GraphicsApi.OpenGL);
+    let f = try math.Frustum.from_matrix(gl, mat4(1.0)) else { return; };
+    let touch = try math.Aabb.from_corners(vec3(1.0), vec3(2.0)) else { return; };
+    let far = try math.Aabb.from_corners(vec3(1.1), vec3(2.0)) else { return; };
+    let outer = try math.Aabb.from_corners(vec3(-2.0), vec3(2.0)) else { return; };
+    let inner = try math.Aabb.from_corners(vec3(-0.1), vec3(0.1)) else { return; };
+    let crossing = try math.Aabb.from_corners(vec3(-3.0, -0.1, -0.2), vec3(3.0, 0.1, 0.2)) else { return; };
+    println(f.intersects_aabb(touch) && !f.intersects_aabb(far));
+    println(f.intersects_aabb(outer) && f.intersects_aabb(inner) && f.intersects_aabb(crossing));
+    let p = try math.perspective(gl, math.Perspective.vertical(math.PI_F32 * 0.5, 1.0).planes(1.0, 4.0)) else { return; };
+    let cone = try math.Frustum.from_matrix(gl, p) else { return; };
+    let beyond = try math.Aabb.from_corners(vec3(5.0, -1.0, -7.0), vec3(6.0, 1.0, -2.0)) else { return; };
+    println(!cone.intersects_aabb(beyond));
+    let x = vec3(1.0, 0.0, 0.0);
+    let a = try math.Plane.from_point(x, x) else { return; };
+    let b = try math.Plane.from_point(x, -x) else { return; };
+    let c = try math.Plane.from_point(vec3(0.0), x) else { return; };
+    let d = try math.Plane.from_point(x, vec3(0.0, 1.0, 0.0)) else { return; };
+    println(a.intersects_plane(b) && !a.intersects_plane(c) && a.intersects_plane(d));
+}

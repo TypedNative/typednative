@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 24 rev 23 (A24-04): UFCS tier 3. `x.f(args)` with no method `f` on the receiver resolves to a
+// visible free function `f` whose first parameter accepts the receiver: `f(x, args)`. The parameter's
+// access mode applies (`write`), generic functions infer as usual, and a primitive receiver works.
+struct S {
+    x: i32,
+}
+
+function show(read s: S): i32 {
+    return s.x + 1;
+}
+
+function add(read s: S, n: i32): i32 {
+    return s.x + n;
+}
+
+function bump(write s: S, by: i32): void {
+    s.x = s.x + by;
+}
+
+function ident<T>(read v: T): T {
+    return v;
+}
+
+function main(): void {
+    let s = S(4);
+    print(s.show());
+    print(s.add(10));
+    s.bump(5);
+    print(s.x);
+    print(s.ident().x);
+    print(7.ident());
+}

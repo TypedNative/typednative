@@ -1,0 +1,29 @@
+import std.context;
+import std.net;
+import std.crypto;
+import std.archive;
+import alloc.array;
+import core.result;
+
+// Numeric loopback exercises the explicit DNS provider without network access.
+function main(ctx: std.context.ProcessContext): void {
+    let addresses = try ctx.net.resolve_dns("127.0.0.1", 43210) else { return; };
+    if (addresses.len() != 1) { return; }
+    for addr of addresses.slice() {
+        if (addr.port != 43210 || !addr.is_loopback()) { return; }
+    }
+    let data: [u8; 3] = [97, 98, 99];
+    let gzip = archive.Compression.Gzip;
+    let packed = try archive.compress(data[..], gzip) else { return; };
+    let limits = archive.Limits.default().max_output_bytes(3);
+    let plain = try archive.decompress(packed.slice(), gzip, limits) else { return; };
+    if (plain.len() != 3) { return; }
+    let key = try crypto.Key.generate() else { return; };
+    let message = try key.encrypt(plain.slice(), data[..]) else { return; };
+    let opened = try key.decrypt(message, data[..]) else { return; };
+    if (opened.len() != 3) { return; }
+    for i of 0..3 {
+        if (opened.slice()[i] != data[i]) { return; }
+    }
+    print("ok");
+}

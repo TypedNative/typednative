@@ -1,0 +1,33 @@
+// A54-16 (phase 54 §2.6.2): a failed partial construction must destroy the live
+// elements in reverse initialization order.
+//
+// Defect outcome (while open): the constructed prefix is never destroyed, so the
+// program prints only the error `7`. After the fix: `prints:217` - H(2), H(1) in
+// reverse order, then the propagated error.
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function fail(): Result<H, i32> {
+    return Err(7);
+}
+
+function build(): Result<i32, i32> {
+    let a: [H; 3] = [H(1), H(2), try fail() else return];
+    return Ok(a[0].id);
+}
+
+function main(): void {
+    match (build()) {
+        Ok(v) => { print(v); },
+        Err(e) => { print(e); },
+    }
+}

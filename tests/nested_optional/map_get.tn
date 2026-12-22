@@ -1,0 +1,57 @@
+//@ run-pass
+// Nested optionals (A03-21): `Map<K, V>.get` returns `V?`, so a map of optional
+// values answers three different things: a key mapped to a value, a key mapped to
+// `none`, and a missing key. Kotlin's `Map.get` cannot tell the last two apart and
+// documents `containsKey` as the workaround; here the type does it.
+import alloc.collections;
+
+import core.hash;
+
+import core.cmp;
+
+function main(): void {
+
+    let write m = alloc.collections.Map<i32, i32?>.new();
+    let hole: i32? = none;
+    let five: i32? = 5;
+    m.insert(1, hole);
+    m.insert(2, five);
+    match (m.get(1)) {
+        some(inner) => {
+            if (let q = inner) {
+                print(q);
+            } else {
+                print(-5);
+            }
+        },
+        none => {
+            print(-9);
+        },
+    }
+    match (m.get(2)) {
+        some(inner) => {
+            if (let q = inner) {
+                print(q);
+            } else {
+                print(-5);
+            }
+        },
+        none => {
+            print(-9);
+        },
+    }
+    match (m.get(3)) {
+        some(inner) => {
+            if (let q = inner) {
+                print(q);
+            } else {
+                print(-5);
+            }
+        },
+        none => {
+            print(-9);
+        },
+    }
+    print(m.contains_key(1));
+    print(m.contains_key(3));
+}

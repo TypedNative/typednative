@@ -1,0 +1,42 @@
+//@ run-pass
+// Access-qualified type-pack elements: `read`/`write`/`move` qualifiers are
+// preserved per element and reported by `pack_access()` inside `for type`.
+// Access is part of type identity, so `Query<read Position>` and
+// `Query<write Position>` are distinct instances.
+
+struct Query<...Ts> {}
+
+struct Position {
+    x: i32,
+    y: i32,
+}
+
+struct Velocity {
+    dx: i32,
+}
+
+function describe<...Ts>(q: Query<Ts>): void {
+    for type T of Ts {
+        print(T.type_name());
+        print(pack_access());
+    }
+}
+
+function total<...Ts>(q: Query<Ts>): i64 {
+    let n = 0;
+    for type T of Ts {
+        n = n + T.Size;
+    }
+    return n;
+}
+
+function main(): void {
+    let q = Query<read Position, write Velocity, move i32>();
+    describe(q);
+    print(total(q));
+
+    let a = Query<read Position>();
+    let b = Query<write Position>();
+    print(total(a));
+    print(total(b));
+}

@@ -1,0 +1,16 @@
+//@ run-pass
+// C13 (phase 55 §2.1 items 2 and 4): a generic instantiation is a valid domain,
+// `f.Type` is the field type after substitution, and it is usable as an explicit
+// type argument (`size_of<f.Type>()`).
+struct Box<T> { value: T }
+
+function main(): void {
+    let b = Box<i32>(9);
+    for field f of Box<i32>.Fields {
+        print(f.name);
+        print(" ");
+        print(size_of<f.Type>());
+        print(" ");
+        println(b.(f));
+    }
+}

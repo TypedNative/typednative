@@ -1,0 +1,6 @@
+//@ compile-fail
+//~ ERROR E4214
+function main(): void {
+    let a: [i32; missing] = [1, 2];
+    print(a[0]);
+}

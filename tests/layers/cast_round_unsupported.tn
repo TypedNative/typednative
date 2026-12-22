@@ -1,0 +1,10 @@
+//@ compile-fail
+//~ ERROR E0302
+// Phase 52 52B §33: `round_cast` is not float-to-int rounding. Its target must be a
+// floating-point type — `round_cast<i32>(3.9)` is deliberately not the form; the
+// composition `try_cast<i32>(3.9.round())` (or `saturating_cast`) is, which keeps the
+// mathematical rounding and the destination conversion separate. This fixture locks that
+// rejection.
+function main(): void {
+    let rounded = round_cast<i32>(3.9);
+}

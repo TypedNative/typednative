@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E0801
+// A37-04 (Phase 37 rev 11): `relocate` moves the source, so using it afterwards is the
+// ordinary use-after-move. This is the double-ownership the reserved E3702 described; it is
+// diagnosed at the user level (E0801), with E0903 as the verifier's backstop.
+import core.ops;
+
+struct Handle {
+    id: i32,
+}
+
+Handle implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function main(): void {
+    let h = Handle(1);
+    let r = relocate(h);
+    print(h.id);
+}

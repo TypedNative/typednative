@@ -1,0 +1,15 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 54 rev 17 (54-B1): a struct that owns a `[T]` field is a drop
+// obligation, but its `string` field is drop-free (S17). The aggregate glue must
+// not free the string's buffer (a static literal here): before the fix the
+// explicit `Str` release leaked into the field glue and `--no-gc` freed the
+// literal (heap corruption). The `[T]` field is still released exactly once.
+struct S { name: string, items: [i32] }
+
+function main(): void {
+    println("0123456789ABCDEF");
+    let s = S { name: "hi", items: [1, 2] };
+    println(s.name);
+    println(s.items.len());
+}

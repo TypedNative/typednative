@@ -1,0 +1,12 @@
+//@ compile-fail
+//@ compile-flags: --strict-memory
+//~ ERROR E2001
+// Strict memory forbids the implicit GC fallback an escaping closure requires.
+
+function makeCounter(): function() -> i32 {
+    let count = 0;
+    return () => {
+        count += 1;
+        return count;
+    };
+}

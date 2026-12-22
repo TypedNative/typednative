@@ -1,0 +1,40 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+//@ compile-flags: -O2
+// The widest variant and the most aligned one can be different.
+// Check actual embedded offsets and array strides, not just size_of.
+enum Odd { Wide([u8; 9]), Word(i64) }
+enum Vector { Empty, Lanes(vec4) }
+struct Holder { before: u8, middle: Odd, after: u8 }
+struct Envelope { before: u8, middle: Vector, after: u8 }
+
+function round_trip(read v: Vector): Result<Vector, i32> {
+    match (v) {
+        .Lanes(x) => { return Ok(Vector.Lanes(x)); },
+        .Empty => { return Err(1); },
+    }
+}
+
+function main(): i32 {
+    let data: [u8; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 99];
+    let small = Holder(1, Odd.Wide(data), 2);
+    if (address_of(small.middle) - address_of(small.before) != 8 ||
+        address_of(small.after) - address_of(small.before) != 32) { return 1; }
+    match (small.middle) {
+        .Wide(xs) => { if (xs[8] != 99) { return 2; } },
+        _ => { return 3; },
+    }
+    let nested = [Envelope(3, Vector.Lanes(vec4(1.0, 2.0, 3.0, 4.0)), 4),
+                  Envelope(5, Vector.Empty, 6)];
+    let row = nested[0];
+    if (address_of(row.middle) - address_of(row.before) != 16 ||
+        address_of(row.after) - address_of(row.before) != 48 ||
+        address_of(nested[1]) - address_of(nested[0]) != 64) { return 4; }
+    let copied = try round_trip(nested[0].middle) else { return 5; };
+    match (copied) {
+        .Lanes(x) => { if (x.w != 4.0) { return 6; } },
+        _ => { return 7; },
+    }
+    println(42);
+    return 0;
+}

@@ -1,0 +1,15 @@
+//@ compile-fail
+// Phase 55 §2.1 item 4 / P55-07: the predicate grammar accepts no call, so
+// `when (f.has_attr("x"))` is one E0002 with a note naming the deferred line
+// (it works in an `if`), not E0002 plus a cascade at the `;`.
+struct P { x: i32 }
+
+function main(): void {
+    for field f of P.Fields {
+        when (f.has_attr("x")) { //~ ERROR E0002
+            print(1);
+        } else {
+            print(0);
+        }
+    }
+}

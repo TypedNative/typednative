@@ -1,0 +1,14 @@
+//@ run-pass
+//@ check-only: declaration-only module; no main
+// Phase 48 I2: a named exported extension providing the `for...in` index
+// protocol (`len`). `Row` and `RowLen` share this module, so an importer
+// activates the hook with no separate import (Phase 48 rev 15, S20).
+export struct Row {
+    n: i32
+}
+
+export extension RowLen for Row {
+    function len(read self): i32 {
+        return self.n;
+    }
+}

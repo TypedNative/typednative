@@ -1,0 +1,5 @@
+//@ compile-fail
+//~ ERROR E5006
+interface SmartPtr extends Ptr<i32> {}
+
+function main(): void {}

@@ -1,0 +1,30 @@
+import std.net.http as http;
+import std.net.http.tls as https;
+import std.net.http.tls.ClientSecurity;
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let pem = engine_ca_pem();
+    let trust = try tls.TrustStore.from_pem(pem.as_slice().as_bytes()) else { return 2; };
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return 4; };
+    let client = try http.Client.builder(ctx.net).timeout(std.time.Duration(8000000000))
+        .decompress(true).tls(https.ClientTls.new(move trust, at, none, false)).build() else { return 5; };
+    let token = core.cancellation.CancelToken.new();
+    let mode = try std.env.var_as<u16>(ctx.environment, "ROLE") else { return 1; };
+    let start: i64 = 0;
+    let i: i32 = 0;
+    while (i < 144) {
+        if (i == 16) { start = std.time.Instant.now().nanos; }
+        if (mode == 0) {
+            let reply = try client.get("https://127.0.0.1:H2_PORT/bench").send(token) else { return 6; };
+            let body = try reply.read_all(2) else { return 7; };
+            if (!reply.is_http2() || reply.status() != 200 || body.len() != 2) { return 8; }
+        } else {
+            let reply = try await client.get("https://127.0.0.1:H2_PORT/bench").send_async(token) else { return 9; };
+            let body = try await reply.read_all(2) else { return 10; };
+            if (!reply.is_http2() || reply.status() != 200 || body.len() != 2) { return 11; }
+        }
+        i = i + 1;
+    }
+    println(std.time.Instant.now().nanos - start);
+    return 0;
+}

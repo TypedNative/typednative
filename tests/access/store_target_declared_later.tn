@@ -1,0 +1,13 @@
+//@ run-pass
+// Phase 54 rev 9 condition 7 (b)/(c): the target is declared after the owner, so it dies first: the store is sound. Output: `1`.
+struct H {
+    s: Slice<u8>,
+}
+function main(): void {
+    let __owner_x: [u8] = [1, 2]; let write x: Slice<u8> = __owner_x;
+    {
+        let __h0 = [0, 0]; let h = H(__h0);
+        h.s = x[0..2];
+        print(h.s[0]);
+    }
+}

@@ -1,0 +1,13 @@
+//@ compile-fail
+//~ ERROR E4806
+// `main` imports `mid`, and `mid` explicitly imports `extend_owner.CounterExt`;
+// extension activation is not transitive, so `c.bumped()` in `main` is not
+// active (Phase 48 §5.6, invariant 10). Activation requires a direct explicit
+// import of the named extension in `main` itself.
+import extend_chain_mid;
+
+function main(): void {
+    let c: extend_owner.Counter = extend_owner.Counter(1);
+    print(extend_chain_mid.call(c));
+    print(c.bumped());
+}

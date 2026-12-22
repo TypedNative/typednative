@@ -1,0 +1,21 @@
+//@ run-pass
+// Copy types are never moved; a move parameter consumes its argument once.
+// `print` takes a scalar or a string (phase-07 §4.9), so the struct's field is printed.
+
+struct User {
+    name: string,
+}
+
+function consume(move u: User): void {
+    print(u.name);
+}
+
+function f(a: i32, move u: User): void {
+    let read view = u;
+    print(view.name);
+    consume(move u);
+}
+
+function main(): void {
+    f(1, User("Ana"));
+}

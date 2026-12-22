@@ -1,0 +1,24 @@
+// A54-18 (phase 54 2.6.3): a generic body that repeats a bare type parameter
+// must require `T.Copyable`. Defect outcome: `accepts` - `fill(H(1))` built
+// three elements from one owning value (a hidden clone; the value then dropped
+// three times, printing 1 four times over).
+import core.ops;
+
+struct H {
+    id: i32,
+}
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print(self.id);
+    }
+}
+
+function fill<T>(x: T): [T; 3] {
+    return [x; 3];
+}
+
+function main(): void {
+    let a = fill(H(1));
+    print(a[0].id);
+}

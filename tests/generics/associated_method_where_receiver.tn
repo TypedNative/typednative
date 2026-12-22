@@ -1,0 +1,9 @@
+//@ compile-fail
+// Phase 48 P48.5.4.d: receiver-bound method predicates apply to associated functions.
+struct Box<T> { value: T }
+extension<T> Box<T> {
+    function echo(value: T): T where T.Size == 4 { return value; }
+}
+function main(): void {
+    let v = Box<bool>.echo(true); //~ ERROR E4804
+}

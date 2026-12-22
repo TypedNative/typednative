@@ -1,0 +1,3 @@
+//@ run-pass
+//@ check-only: no main entry point - an empty translation unit
+// An empty translation unit (only comments) must check successfully in Phase 0.

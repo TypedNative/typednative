@@ -1,0 +1,33 @@
+//@ run-pass
+// Phase 53 §2.15: `T?` crosses the boundary as `{ tag: u8, value }`: a
+// parameter is the pair of arguments (tag, value), a result is written through
+// a leading out-pointer. The C caller in crates/driver/tests/public_abi.rs
+// exercises the wire form; here the internal calls keep the internal layout.
+
+@abi("demo.maybe", major = 1)
+extern(public) function or_zero(read x: i32?): i32 {
+    return x ?? 0;
+}
+
+@abi("demo.maybe", major = 1)
+extern(public) function positive(read x: i32): i32? {
+    if (x > 0) {
+        return x;
+    }
+    return none;
+}
+
+@abi("demo.maybe", major = 1)
+extern(public) function flip(read b: bool?): bool? {
+    return b;
+}
+
+function main(): void {
+    print(or_zero(5));
+    print("\n");
+    print(or_zero(none));
+    print("\n");
+    print(positive(7) ?? -1);
+    print("\n");
+    print(positive(-3) ?? -1);
+}

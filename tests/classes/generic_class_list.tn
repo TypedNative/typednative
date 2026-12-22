@@ -1,0 +1,23 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 22 class monomorphization C4: a self-referential generic class
+// (`next: Node<T>?`) builds and walks a list. Run with a collection on every
+// allocation, so the per-instance trace functions must keep the list alive.
+
+class Node<T> { v: T, next: Node<T>? }
+
+function main(): void {
+    let head: Node<i32>? = none;
+    let i = 0;
+    while (i < 3) {
+        head = Node<i32>(i * 10, head);
+        i = i + 1;
+    }
+    let sum = 0;
+    let cur = head;
+    while (let n = cur) {
+        sum = sum + n.v;
+        cur = n.next;
+    }
+    print(sum);
+}

@@ -1,0 +1,7 @@
+//@ compile-fail
+//~ ERROR E4901
+// Phase 49 §2.1: an unknown `extern(ABI)` name is E4901.
+
+extern(Foo) function f(): void;
+
+function main(): void {}

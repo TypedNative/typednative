@@ -1,0 +1,48 @@
+// 163840 copies of a 64-byte UTF-8 record. Each run uses a fresh process.
+import std.locale as locale;
+import std.context;
+import alloc.string as text;
+import alloc.array;
+import core.mem;
+
+struct Totals { count: usize, bytes: usize, first: bool }
+
+function main(ctx: std.context.ProcessContext): i32 {
+    let args = ctx.environment.args();
+    if (args.len() != 3) { return 1; }
+    let mode = if (args.slice()[1].as_slice().equals(text.string_view("words"))) {
+        locale.Segmentation.Words
+    } else { locale.Segmentation.Sentences };
+    let action = args.slice()[2].as_slice();
+    let region = locale.format(.PtBR);
+    let input = text.String.with_capacity(10485760);
+    let line = text.string_view("Olá mundo! Café, banana e laranja. aaaaaaaaaaaaaaaaaaaaaaaaa. ");
+    if (line.len() != 64) { return 2; }
+    for i of 0..163840 { input.push_str(line); }
+    let before = mem.alloc_count();
+    let count: usize = 0;
+    let bytes: usize = 0;
+    if (action.equals(text.string_view("owned"))) {
+        let parts = try region.segments_slice(input.as_slice(), mode) else { return 3; };
+        for part of parts.slice() {
+            count = count + 1;
+            bytes = bytes + part.len();
+        }
+    } else {
+        let first = action.equals(text.string_view("first"));
+        if (!first && !action.equals(text.string_view("ranges"))) { return 4; }
+        let totals = Totals(0, 0, first);
+        try region.visit_segments_slice(input.as_slice(), mode, write totals,
+            (write state: Totals, span: locale.SegmentRange) => {
+                state.count = state.count + 1;
+                state.bytes = state.bytes + (span.end - span.start);
+                if (state.first) { return locale.SegmentAction.Stop; }
+                return locale.SegmentAction.Continue;
+            }) else { return 5; };
+        count = totals.count;
+        bytes = totals.bytes;
+    }
+    let allocs = mem.alloc_count() - before;
+    print(count); print(" "); print(bytes); print(" "); println(allocs);
+    return 0;
+}

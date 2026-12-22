@@ -1,0 +1,20 @@
+//@ compile-fail
+//~ ERROR E4601
+// Phase 46 rev 15: the same ambiguous-looking variant name applies to a
+// `match` arm — a bare `Empty` binding where `.Empty` was intended.
+
+enum Slot {
+    Filled(i32),
+    Empty,
+}
+
+function probe(read s: Slot): void {
+    match (s) {
+        .Filled(v) => { print(v); },
+        Empty => { print(0); },
+    }
+}
+
+function main(): void {
+    probe(Slot.Empty);
+}

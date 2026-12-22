@@ -1,0 +1,50 @@
+//@ run-pass
+// Phase 53 section 2.18 (I3c): a public interface method may take and return cells
+// (`T?`, `Result`, public records), and an interface may be the payload of `T?` and
+// of a `Result`. A cell result of a vtable thunk goes through a leading out-pointer
+// before the receiver. An absent interface pins nothing. The C host in
+// crates/driver/tests/public_abi.rs drives the thunks.
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+interface Store {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function get(read self, read k: i32): i32?;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function origin(read self): Pair;
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function check(read self, read k: i32): Result<i32, u8>;
+}
+
+class Box1 implements Store {
+    n: i32,
+    function get(read self, read k: i32): i32? {
+        if (k == self.n) { return self.n; }
+        return none;
+    }
+    function origin(read self): Pair { return Pair(self.n, 2); }
+    function check(read self, read k: i32): Result<i32, u8> {
+        if (k > 0) { return Ok(self.n + k); }
+        return Err(7);
+    }
+}
+
+@abi("demo.ifaces", major = 1)
+extern(public) function maybe(read n: i32): Store? {
+    if (n > 0) {
+        let s: Store = Box1(n);
+        return s;
+    }
+    return none;
+}
+
+function main(): void {
+    match (maybe(4)) {
+        some(s) => { print(s.origin().a); },
+        none => { print(0); },
+    }
+    print("\n");
+    match (maybe(0)) {
+        some(s) => { print(1); },
+        none => { print(0); },
+    }
+    print("\n");
+}

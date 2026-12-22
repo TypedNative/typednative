@@ -1,0 +1,237 @@
+import alloc.array;
+import core.io;
+import core.cancellation as cancel;
+import std.time as time;
+import std.fs as fs;
+import core.ops;
+import core.result;
+
+export enum Compression { Gzip, Deflate, Zlib, Zstd, Lz4, Brotli }
+
+function codec_mode(format: Compression, direction: i32): i32 {
+    match (format) {
+        .Gzip => { return direction; },
+        .Deflate => { return 2 + direction; },
+        .Zlib => { return 4 + direction; },
+        .Zstd => { return 6 + direction; },
+        .Lz4 => { return 8 + direction; },
+        .Brotli => { return 10 + direction; },
+    }
+}
+
+export enum ArchiveError { InvalidFormat, Truncated, Integrity, OutputLimit, MemoryLimit }
+
+// Single members have no directory entries. Both entry budgets are reserved
+// for containers. The default allows 64 MiB output and 16 MiB working space.
+export struct Limits {
+    output: u64,
+    memory: u64,
+    entries: u64,
+    entry_bytes: u64,
+
+    function default(): Limits { return Limits(67108864, 16777216, 1024, 67108864); }
+    function max_output_bytes(read self, n: u64): Limits {
+        return Limits(n, self.memory, self.entries, self.entry_bytes);
+    }
+    function max_working_bytes(read self, n: u64): Limits {
+        return Limits(self.output, n, self.entries, self.entry_bytes);
+    }
+    function max_entries(read self, n: u64): Limits {
+        return Limits(self.output, self.memory, n, self.entry_bytes);
+    }
+    function max_entry_bytes(read self, n: u64): Limits {
+        return Limits(self.output, self.memory, self.entries, n);
+    }
+}
+
+extern(native) function tn_codec_open(encode: i32, output: u64, memory: u64): usize;
+extern(native) function tn_codec_scratch(handle: usize, output: i32): usize;
+extern(native) function tn_codec_close(handle: usize): void;
+extern(native) function tn_codec_step(handle: usize, src: usize, n: usize, dst: usize, used: usize, made: usize): i32;
+
+struct Codec { handle: usize }
+Codec implements ops.Drop {
+    trusted function drop(read self): void { tn_codec_close(self.handle); }
+}
+
+struct Progress { used: usize, made: usize, done: bool }
+
+trusted function step(read codec: Codec, read input: Slice<u8>, write output: Slice<u8>): Result<Progress, ArchiveError> {
+    let src: usize = 0;
+    if (input.len() != 0) { src = address_of(input[0]); }
+    let used: usize = 0;
+    let made: usize = 0;
+    let rc = tn_codec_step(codec.handle, src, input.len(), address_of(output[0]), address_of(used), address_of(made));
+    if (rc == 0 || rc == 1) { return Ok(Progress(used, made, rc == 1)); }
+    if (rc == 3) { return Err(ArchiveError.Truncated); }
+    if (rc == 4) { return Err(ArchiveError.Integrity); }
+    if (rc == 5) { return Err(ArchiveError.OutputLimit); }
+    if (rc == 6) { return Err(ArchiveError.MemoryLimit); }
+    return Err(ArchiveError.InvalidFormat);
+}
+
+trusted function transform(read data: Slice<u8>, mode: i32, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    let codec = Codec(tn_codec_open(mode, limits.output, limits.memory));
+    if (codec.handle == 0) { return Err(ArchiveError.MemoryLimit); }
+    let bytes = array.Array<u8>.new();
+    let write output = from_raw_parts(Ptr<u8>.from_address(tn_codec_scratch(codec.handle, 1)), 4128);
+    let pos: usize = 0;
+    while (true) {
+        let n = data.len() - pos;
+        if (n > 4096) { n = 4096; }
+        match (step(codec, data[pos..pos+n], write output)) {
+            Err(e) => { return Err(e); },
+            Ok(p) => {
+                pos = pos + p.used;
+                for i of 0..p.made {
+                    match (bytes.try_push(output[i])) {
+                        Err(_) => { return Err(ArchiveError.MemoryLimit); },
+                        Ok(_) => { },
+                    }
+                }
+                if (p.done) { return Ok(bytes); }
+            },
+        }
+    }
+}
+
+export function compress(read data: Slice<u8>, format: Compression): Result<array.Array<u8>, ArchiveError> {
+    return transform(data, codec_mode(format, 1), Limits.default());
+}
+
+export function compress_with_limits(read data: Slice<u8>, format: Compression, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    return transform(data, codec_mode(format, 1), limits);
+}
+
+export function decompress(read data: Slice<u8>, format: Compression, read limits: Limits): Result<array.Array<u8>, ArchiveError> {
+    return transform(data, codec_mode(format, 0), limits);
+}
+
+// The reader and writer retain their own cancellation and deadline context.
+// Preserve the exact provider error and count only acknowledged writes.
+export enum StreamError<RE, WE> {
+    Source(RE), Destination(WE), WriteZero, CodecError(ArchiveError),
+}
+
+// Controlled calls distinguish pump termination from the original provider
+// or codec failure. Existing callers keep their exhaustive StreamError matches.
+export enum ControlledError<RE, WE> {
+    Cancelled, TimedOut, Stream(StreamError<RE, WE>),
+}
+
+interface StreamControl<RE, WE, E> {
+    function poll(read self): Result<void, E>;
+    function failure(read self, move cause: StreamError<RE, WE>): E;
+}
+
+struct ProviderControl<RE, WE> { }
+ProviderControl<RE, WE> implements StreamControl<RE, WE, StreamError<RE, WE>> {
+    function poll(read self): Result<void, StreamError<RE, WE>> { return Ok(()); }
+    function failure(read self, move cause: StreamError<RE, WE>): StreamError<RE, WE> {
+        return cause;
+    }
+}
+
+struct TimedControl<RE, WE> { token: cancel.CancelToken, deadline: time.Deadline }
+TimedControl<RE, WE> implements StreamControl<RE, WE, ControlledError<RE, WE>> {
+    function poll(read self): Result<void, ControlledError<RE, WE>> {
+        if (self.token.is_cancelled()) { return Err(ControlledError.Cancelled); }
+        if (self.deadline.expired()) { return Err(ControlledError.TimedOut); }
+        return Ok(());
+    }
+    function failure(read self, move cause: StreamError<RE, WE>): ControlledError<RE, WE> {
+        return ControlledError.Stream(cause);
+    }
+}
+
+trusted function pump<R: io.Reader<RE>, W: io.Writer<WE>, RE, WE, C: StreamControl<RE, WE, E>, E>(
+    read control: C,
+    write reader: R, write writer: W, mode: i32, read limits: Limits, write progress: u64
+): Result<u64, E> {
+    progress = 0;
+    try control.poll() else return;
+    let codec = Codec(tn_codec_open(mode, limits.output, limits.memory));
+    if (codec.handle == 0) { return Err(control.failure(StreamError.CodecError(ArchiveError.MemoryLimit))); }
+    let write buffer = from_raw_parts(Ptr<u8>.from_address(tn_codec_scratch(codec.handle, 0)), 4096);
+    let write output = from_raw_parts(Ptr<u8>.from_address(tn_codec_scratch(codec.handle, 1)), 4128);
+    let pos: usize = 0;
+    let end: usize = 0;
+    let eof = false;
+    while (true) {
+        if (pos == end && !eof) {
+            try control.poll() else return;
+            let write view: Slice<u8> = buffer[..];
+            match (reader.read_bytes(write view)) {
+                Err(e) => { return Err(control.failure(StreamError.Source(e))); },
+                Ok(n) => {
+                    if (n > 4096) { return Err(control.failure(StreamError.CodecError(ArchiveError.InvalidFormat))); }
+                    pos = 0;
+                    end = n;
+                    eof = n == 0;
+                },
+            }
+        }
+        try control.poll() else return;
+        match (step(codec, buffer[pos..end], write output)) {
+            Err(e) => { return Err(control.failure(StreamError.CodecError(e))); },
+            Ok(p) => {
+                pos = pos + p.used;
+                let sent: usize = 0;
+                while (sent < p.made) {
+                    try control.poll() else return;
+                    let rest = output[sent..p.made];
+                    match (writer.write_bytes(rest)) {
+                        Err(e) => { return Err(control.failure(StreamError.Destination(e))); },
+                        Ok(n) => {
+                            if (n == 0) {
+                                try control.poll() else return;
+                                return Err(control.failure(StreamError.WriteZero));
+                            }
+                            if (n > p.made - sent) { return Err(control.failure(StreamError.CodecError(ArchiveError.InvalidFormat))); }
+                            sent = sent + n;
+                            progress = progress + wrapping_cast<u64>(n);
+                        },
+                    }
+                }
+                try control.poll() else return;
+                if (p.done) { return Ok(progress); }
+            },
+        }
+    }
+}
+
+export function decompress_stream<R: io.Reader<RE>, W: io.Writer<WE>, RE, WE>(
+    write reader: R, write writer: W, format: Compression, read limits: Limits, write progress: u64
+): Result<u64, StreamError<RE, WE>> {
+    let control = ProviderControl<RE, WE>();
+    return pump<R, W, RE, WE, ProviderControl<RE, WE>, StreamError<RE, WE>>(
+        control, write reader, write writer, codec_mode(format, 0), limits, write progress);
+}
+
+export function compress_stream<R: io.Reader<RE>, W: io.Writer<WE>, RE, WE>(
+    write reader: R, write writer: W, format: Compression, read limits: Limits, write progress: u64
+): Result<u64, StreamError<RE, WE>> {
+    let control = ProviderControl<RE, WE>();
+    return pump<R, W, RE, WE, ProviderControl<RE, WE>, StreamError<RE, WE>>(
+        control, write reader, write writer, codec_mode(format, 1), limits, write progress);
+}
+
+// The same token state and absolute deadline cover all reads, codec steps,
+// partial writes and finalization. Blocking providers must also observe them.
+export function decompress_stream_controlled<R: io.Reader<RE>, W: io.Writer<WE>, RE, WE>(
+    write reader: R, write writer: W, format: Compression, read limits: Limits, write progress: u64,
+    read token: cancel.CancelToken, deadline: time.Deadline
+): Result<u64, ControlledError<RE, WE>> {
+    let control = TimedControl<RE, WE>(token.clone(), deadline);
+    return pump<R, W, RE, WE, TimedControl<RE, WE>, ControlledError<RE, WE>>(
+        control, write reader, write writer, codec_mode(format, 0), limits, write progress);
+}
+
+export function compress_stream_controlled<R: io.Reader<RE>, W: io.Writer<WE>, RE, WE>(
+    write reader: R, write writer: W, format: Compression, read limits: Limits, write progress: u64,
+    read token: cancel.CancelToken, deadline: time.Deadline
+): Result<u64, ControlledError<RE, WE>> {
+    let control = TimedControl<RE, WE>(token.clone(), deadline);
+    return pump<R, W, RE, WE, TimedControl<RE, WE>, ControlledError<RE, WE>>(
+        control, write reader, write writer, codec_mode(format, 1), limits, write progress);
+}

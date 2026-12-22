@@ -1,0 +1,64 @@
+function doh_peer(write listener: std.net.TcpListener, read config: tls.TlsServerConfig,
+                  read token: core.cancellation.CancelToken, deadline: std.time.Deadline, family: u8, chunked: bool): bool {
+    let raw = try listener.accept_until(deadline) else { return false; };
+    let stream = try tls.handshake_server_until<std.net.TcpStream, std.net.NetError>(raw, config, deadline) else { return false; };
+    let head = alloc.array.Array<u8>.new();
+    let one = alloc.array.Array<u8>.new(); one.push(0);
+    let tail: u32 = 0;
+    while (tail != 218762506 && head.len() < 1024) {
+        if (!dot_read(write stream, write one.slice_mut(), token, deadline)) { return false; }
+        let byte: u32 = one.slice()[0];
+        tail = (tail << 8) | byte;
+        head.push(one.slice()[0]);
+    }
+    let first: alloc.string.String = "POST /custom-dns?fixture=1 HTTP/1.1";
+    let header = head.slice();
+    let prefix = first.as_slice().as_bytes();
+    if (tail != 218762506 || header.len() < prefix.len()) { return false; }
+    let offset: usize = 0;
+    while (offset < prefix.len()) {
+        if (header[offset] != prefix[offset]) { return false; }
+        offset = offset + 1;
+    }
+    let query = alloc.array.Array<u8>.new();
+    query.resize(36, 0);
+    if (!dot_read(write stream, write query.slice_mut(), token, deadline)) { return false; }
+    let q = query.slice();
+    if (q[0] != 0 || q[1] != 0 || q[2] != 1 || q[5] != 1 || q[33] != family || q[35] != 1) { return false; }
+    let name: [u8] = [13,120,110,45,45,98,99,104,101,114,45,107,118,97,4,116,101,115,116,0];
+    let index: usize = 0;
+    while (index < 20) {
+        if (q[index + 12] != name[index]) { return false; }
+        index = index + 1;
+    }
+
+    let reply = alloc.array.Array<u8>.new();
+    for byte of q { reply.push(byte); }
+    {
+        let write bytes = reply.slice_mut();
+        bytes[2] = 129; bytes[3] = 128;
+        if (family == 1) { bytes[7] = 1; }
+    }
+    if (family == 1) {
+        let addr: [u8] = [192,12,0,1,0,1,0,0,0,60,0,4,127,0,0,9];
+        for byte of addr { reply.push(byte); }
+    }
+    let text: string = "";
+    if (chunked) {
+        text = "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nTransfer-Encoding: chunked\r\n\r\n24\r\n";
+    } else {
+        text = "HTTP/1.1 200 OK\r\nContent-Type: application/dns-message\r\nContent-Length: 52\r\n\r\n";
+    }
+    let response = owned(text);
+    let headers = response.as_slice().as_bytes();
+    let a = try stream.write_cancellable(headers, token, deadline) else { return false; };
+    let b = try stream.write_cancellable(reply.slice(), token, deadline) else { return false; };
+    if (a != headers.len() || b != reply.len()) { return false; }
+    if (chunked) {
+        let ending: alloc.string.String = "\r\n0\r\nX-Trailer: yes\r\n\r\n";
+        let trailer = ending.as_slice().as_bytes();
+        let c = try stream.write_cancellable(trailer, token, deadline) else { return false; };
+        if (c != trailer.len()) { return false; }
+    }
+    return true;
+}

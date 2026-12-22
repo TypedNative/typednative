@@ -1,0 +1,12 @@
+//@ run-pass
+interface Hidden {
+    @trusted_access
+    trusted function value(read self): i32 { return 99; }
+}
+interface Open { function value(read self): i32 { return 0; } }
+struct Owner {}
+Owner implements Hidden, Open {
+    function value(read self): i32 { return 42; }
+}
+function invoke<T: Open>(read owner: T): i32 { return owner.value(); }
+function main(): void { println(invoke<Owner>(Owner())); }

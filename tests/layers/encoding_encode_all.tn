@@ -1,0 +1,63 @@
+//@ run-pass
+// Phase 51 51C / Design 8.2: the write side of the inventory, the same one-shot
+// shape as decode_all - the contextual value names the codec and the codec stays
+// in the call's own frame.
+import alloc.encoding.WriterEncoding;
+import core.encoding.EncodeError;
+import core.io;
+import core.io.Writer;
+
+struct Sink {
+    n: usize,
+}
+
+Sink implements io.Writer<EncodeError> {
+    function write_bytes(write self, read data: Slice<u8>): Result<usize, EncodeError> {
+        self.n = self.n + data.len();
+        return Ok(data.len());
+    }
+
+    function write_vectored(write self, read buffers: Slice<Slice<u8>>): Result<usize, EncodeError> {
+        return Ok(0);
+    }
+}
+
+function main(): void {
+    let __owner_payload: [u8] = [102, 111, 111, 98, 97, 114]; let payload: Slice<u8> = __owner_payload;
+
+    match (Sink(0).encode_all(.base64, 8, payload)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    match (Sink(0).encode_all(.hex, 8, payload)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    match (Sink(0).encode_all(.utf8, 8, payload)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+
+    match (Sink(0).encode_all(.utf16_le, 8, payload)) {
+        Ok(n) => {
+            print(n);
+        },
+        Err(e) => {
+            print(9);
+        },
+    }
+}

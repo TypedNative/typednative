@@ -1,0 +1,11 @@
+//@ compile-fail
+//~ ERROR E3701
+@fixed_address
+struct Fixed {
+    v: i32,
+}
+
+function main(): void {
+    let f = Fixed(1);
+    print(relocate(f).v);
+}

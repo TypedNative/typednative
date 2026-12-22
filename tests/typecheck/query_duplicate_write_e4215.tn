@@ -1,0 +1,32 @@
+//@ compile-fail
+// BLK-3 slice 3 (design 11.5.6): a `Query` that names one component twice is rejected where it is
+// opened. Two `write` accesses to the same column would alias, so the library refuses the pack
+// with `compile_error` (Phase 42 rev 25) using type identity and the element index (rev 26/27).
+struct Pos {
+    x: i32,
+}
+
+struct Vel {
+    x: i32,
+}
+
+struct Query<...Cs> {
+    index: usize,
+}
+
+function open<...Cs>(): Query<Cs> {
+    for type A of Cs.Elements {
+        for type B of Cs.Elements {
+            when (A == B && A.index < B.index) {
+                compile_error("a component is named twice in a Query"); //~ ERROR E4215
+            } else {
+            }
+        }
+    }
+    return Query<Cs>(0);
+}
+
+function main(): void {
+    let q = open<Pos, Vel, Pos>();
+    print(q.index);
+}

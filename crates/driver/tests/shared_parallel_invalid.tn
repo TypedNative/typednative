@@ -1,0 +1,39 @@
+import alloc.collections as c;
+import alloc.allocator;
+import std.sync;
+
+@thread_bound
+struct Bound { n: i32 }
+
+function custom(): void {
+    let write sys = allocator.SystemAllocator();
+    let m = c.Map<i32,i32>.with_allocator(write sys);
+    let x = sync.Shared<c.Map<i32,i32>,sync.Mutex>.new(move m); // E4703
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { x.read((v) => { print(v.len()); }); }
+}
+
+function bound(): void {
+    let x = sync.Shared<c.Map<i32,Bound>,sync.RwLock>.new(c.Map<i32,Bound>.new()); // E4703
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { x.read((v) => { print(v.len()); }); }
+}
+
+function unprotected(): void {
+    let x = sync.Shared<c.Map<i32,i32>,sync.Mutex>.new(c.Map<i32,i32>.new()); // E4703
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { print(x.value.len()); }
+}
+
+function replace_payload(): void {
+    let x = sync.Shared<c.Map<i32,i32>,sync.Mutex>.new(c.Map<i32,i32>.new()); // E4703
+    x.write((write m) => { m = c.Map<i32,i32>.new(); });
+    let write lo: i64 = 0;
+    let write hi: i64 = 4;
+    parallel (grainsize: 1) for i in lo..hi { x.read((v) => { print(v.len()); }); }
+}
+
+function main(): void {}

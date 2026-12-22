@@ -1,0 +1,32 @@
+//@ run-pass
+import std.math;
+
+function main(): void {
+    let n: u8 = 129;
+    println(math.count_ones(n) == 2 && math.count_zeros(n) == 6);
+    println(math.rotate_left(n, 1) == 3 && math.rotate_right(n, 1) == 192);
+    println(math.rotate_left(n, 8) == n && math.rotate_right(n, 9) == 192);
+    println(math.reverse_bits(n) == n && math.swap_bytes(n) == n);
+    let signed: i8 = -128;
+    println(math.reverse_bits(signed) == 1 && math.rotate_left(signed, 1) == 1);
+    println(math.leading_zeros(signed) == 0 && math.trailing_zeros(signed) == 7);
+    let zero: i16 = 0;
+    println(math.leading_zeros(zero) == 16 && math.trailing_zeros(zero) == 16);
+    println(math.count_zeros(zero) == 16 && math.count_ones(~zero) == 16);
+    let big: u64 = 9223372036854775808;
+    println(math.reverse_bits(big) == 1 && math.trailing_zeros(big) == 63);
+    println(math.rotate_right(big, 63) == 1 && math.rotate_left(big, 65) == 1);
+    let word: u32 = 0x01020304;
+    println(math.swap_bytes(word) == 0x04030201 && math.reverse_bits(word) == 0x20c04080);
+    println(math.leading_zeros(word) == 7 && math.trailing_zeros(word) == 2);
+    let neg: i64 = -1;
+    println(math.count_ones(neg) == 64 && math.reverse_bits(neg) == neg);
+    let ptr: usize = 1;
+    let width = math.count_zeros(ptr) + 1;
+    println(width == 64 || width == 32);
+    println(math.rotate_right(math.rotate_left(ptr, 17), 17) == ptr);
+    let v: isize = -2;
+    println(math.swap_bytes(math.swap_bytes(v)) == v && math.count_zeros(v) == 1);
+    println(math.rotate_left(1, 3) == 8 && math.rotate_right(8, 3) == 1);
+    println(math.count_ones(15) == 4 && math.reverse_bits(1) == -2147483648);
+}

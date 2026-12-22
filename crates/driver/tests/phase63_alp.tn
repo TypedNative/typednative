@@ -1,0 +1,85 @@
+import std.archive;
+import alloc.array;
+import core.encoding;
+import core.result;
+
+// Compare the complete representation, including the sign of zero and
+// the payload and quiet bit of each NaN. No floating-point comparison.
+function same_bits(read a: Slice<f64>, read b: Slice<f64>): bool {
+    if (a.len() != b.len()) { return false; }
+    let order = encoding.ByteOrder.Little;
+    for i of 0..a.len() {
+        let left = encoding.encode_f64(a[i], order);
+        let right = encoding.encode_f64(b[i], order);
+        for j of 0..8 {
+            if (left[j] != right[j]) { return false; }
+        }
+    }
+    return true;
+}
+
+function main(): i32 {
+    let limits = archive.Limits.default();
+    let order = encoding.ByteOrder.Little;
+    let neg_zero: [u8; 8] = [0,0,0,0,0,0,0,128];
+    let quiet: [u8; 8] = [1,2,3,4,5,6,248,127];
+    let signaling: [u8; 8] = [7,0,0,0,0,0,240,255];
+    let tiny: [u8; 8] = [1,0,0,0,0,0,0,0];
+    let infinity: [u8; 8] = [0,0,0,0,0,0,240,127];
+    let huge: [u8; 8] = [255,255,255,255,255,255,239,127];
+    let special: [f64; 6] = [
+        encoding.decode_f64(neg_zero, order), encoding.decode_f64(quiet, order),
+        encoding.decode_f64(signaling, order), encoding.decode_f64(tiny, order),
+        encoding.decode_f64(infinity, order), encoding.decode_f64(huge, order)
+    ];
+    let empty = try archive.pack_f64(special[0..0], limits) else { return 1; };
+    let none_left = try archive.unpack_f64(empty.slice(), limits) else { return 2; };
+    if (none_left.len() != 0) { return 3; }
+    let unusual = try archive.pack_f64(special[..], limits) else { return 4; };
+    let restored = try archive.unpack_f64(unusual.slice(), limits) else { return 5; };
+    if (!same_bits(special[..], restored.slice())) { return 6; }
+
+    // Cross a 1024-element boundary, then mix regular decimals and exceptions.
+    let data = array.Array<f64>.new();
+    let prices: [f64; 4] = [12.34, 12.35, 12.36, 12.37];
+    for i of 0..257 {
+        for j of 0..4 { data.push(prices[j]); }
+    }
+    for k of 0..6 { data.push(special[k]); }
+    data.push(0.0);
+    data.push(-12.34);
+    let packed = try archive.pack_f64(data.slice(), limits) else { return 7; };
+    if (packed.len() >= 2048) { return 8; }
+    let bytes = wrapping_cast<u64>(packed.len());
+    let exact = limits.max_output_bytes(bytes);
+    let again = try archive.pack_f64(data.slice(), exact) else { return 9; };
+    if (again.len() != packed.len()) { return 10; }
+    let decoded_bytes = wrapping_cast<u64>(data.len()) * 8;
+    let decoded = try archive.unpack_f64(packed.slice(), limits.max_output_bytes(decoded_bytes)) else { return 11; };
+    if (!same_bits(data.slice(), decoded.slice())) { return 12; }
+    match (archive.pack_f64(data.slice(), limits.max_output_bytes(bytes - 1))) {
+        Ok(_) => { return 13; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 14; } },
+    }
+    match (archive.unpack_f64(packed.slice(), limits.max_output_bytes(decoded_bytes - 1))) {
+        Ok(_) => { return 15; },
+        Err(e) => { if (!(e is .OutputLimit)) { return 16; } },
+    }
+    match (archive.pack_f64(data.slice(), limits.max_working_bytes(0))) {
+        Ok(_) => { return 17; },
+        Err(e) => { if (!(e is .MemoryLimit)) { return 18; } },
+    }
+    let last = packed.len() - 1;
+    match (archive.unpack_f64(packed.slice()[0..last], limits)) {
+        Ok(_) => { return 19; },
+        Err(_) => { },
+    }
+    let write wire = packed.slice_mut();
+    wire[last] = wire[last] ^ 1;
+    match (archive.unpack_f64(wire, limits)) {
+        Ok(_) => { return 20; },
+        Err(_) => { },
+    }
+    print("ok");
+    return 0;
+}

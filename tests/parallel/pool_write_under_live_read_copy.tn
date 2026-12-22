@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 6 (concurrency): a `parallel for` body writes the owner of a live `read` copy. The copy is
+// a read access that conflicts with the body's write (the serial form of the same write is E1101 too).
+//~ ERROR E1101
+function main(): void {
+    let __owner_buffer: [u8] = [1, 2]; let write buffer: Slice<u8> = __owner_buffer;
+    let read c = buffer;
+    let hi: i64 = 2;
+    parallel for i in 0..hi {
+        buffer[i] = 5;
+    }
+    print(c[0]);
+}

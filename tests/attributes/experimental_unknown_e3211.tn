@@ -1,0 +1,3 @@
+//@ compile-fail
+@experimental_opt(unknown) //~ ERROR E3211
+function main():void {}

@@ -1,0 +1,15 @@
+//@ run-pass
+// A01-07 (P01.11.9) required a comma after every arm; Phase 46 rev 25 (surface review A4) makes the
+// comma after an arm whose body is a block optional. An expression arm still needs it
+// (`tests/surface/match_expr_arm_needs_comma_e0002.tn`).
+enum E { A, B }
+
+function main(): i32 {
+    let e = E.A;
+    let x = match (e) {
+        .A => { 1 }
+        .B => { 2 },
+    };
+    print(x);
+    return 0;
+}

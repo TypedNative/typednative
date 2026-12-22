@@ -1,0 +1,134 @@
+import std.json as j;
+import std.toml as t;
+import alloc.string as s;
+import core.mem;
+
+@derive(Json, Toml)
+@serde(tag="kind", deny_unknown_fields)
+enum Internal { Ready, Count(i32) }
+
+@derive(Json, Toml)
+@serde(tag="type", content="body", deny_unknown_fields)
+enum Adj<T> { Stop, @serde(alias="old") Item { name: s.String, value: T } }
+
+@derive(Json, Toml)
+@serde(external)
+enum External { Idle, @serde(rename="go", alias="start") Start(s.String) }
+
+@derive(Json, Toml)
+@serde(untagged, deny_unknown_fields)
+enum Plain { Left { label: s.String, left: i32 }, Right { label: s.String, right: bool } }
+
+@derive(FromJson, FromToml)
+@serde(untagged)
+enum Ambiguous { One(s.String), Two(s.String) }
+
+@derive(Json, Toml)
+@serde(tag="kind", deny_unknown_fields)
+enum Policy {
+    User {
+        @serde(rename="name", alias="legacy") label: s.String,
+        @serde(default=7) age: i32,
+        @serde(skip_serializing, default=2) input: i32,
+        @serde(skip_deserializing, default=4) output: i32,
+        @serde(skip, default=3) hidden: i32
+    }
+}
+
+@derive(Json, Toml)
+@serde(external)
+enum Envelope { Item { @serde(rename="id", alias="old") index: i32 } }
+
+@derive(Json, Toml)
+@serde(untagged)
+enum Bare { Item { @serde(alias="old") index: i32 } }
+
+struct Opaque { value: i32 }
+
+@derive(Json, Toml)
+@serde(tag="type", content="data")
+enum Wrap<T> { Item { @serde(alias="old") n: i32, @serde(skip) state: T? } }
+
+function policies(): i32 {
+    let user = try j.decode<Policy>("{\"kind\":\"User\",\"legacy\":\"Ana\",\"input\":9}") else { return 41; };
+    let wire = try j.encode<Policy>(user) else { return 42; };
+    if (!wire.as_slice().equals(s.string_view("{\"kind\":\"User\",\"name\":\"Ana\",\"age\":7,\"output\":4}"))) { return 43; }
+    let other = try t.decode<Policy>("kind='User'\nlegacy='Ana'\ninput=9") else { return 44; };
+    let text = try t.encode<Policy>(other) else { return 45; };
+    if (text.len() == 0) { return 46; }
+    match (other) {
+        .User { age: let a, input: let b, output: let c, hidden: let d, label: let label } => {
+            if (a != 7 || b != 9 || c != 4 || d != 3 || label.len() != 3) { return 47; }
+        },
+    }
+    match (j.decode<Policy>("{\"kind\":\"User\",\"legacy\":\"Ana\",\"name\":\"dup\"}")) {
+        Err(_) => {}, _ => { return 48; }
+    }
+    match (t.decode<Policy>("kind='User'\nname='owned'\nage='bad'")) {
+        Err(_) => {}, _ => { return 49; }
+    }
+    match (j.decode<Policy>("{\"kind\":\"User\",\"name\":\"owned\",\"age\":false}")) {
+        Err(_) => {}, _ => { return 50; }
+    }
+    match (t.decode<Policy>("kind='User'\nname='owned'\noutput=1")) {
+        Err(_) => {}, _ => { return 51; }
+    }
+    let ext = try t.decode<Envelope>("[Item]\nold=8") else { return 52; };
+    let enc = try j.encode<Envelope>(ext) else { return 53; };
+    if (!enc.as_slice().equals(s.string_view("{\"Item\":{\"id\":8}}"))) { return 54; }
+    let plain = try j.decode<Bare>("{\"old\":8}") else { return 55; };
+    let round = try t.encode<Bare>(plain) else { return 56; };
+    let wrap = try t.decode<Wrap<Opaque>>("type='Item'\n[data]\nold=8") else { return 57; };
+    let named = try j.encode<Wrap<Opaque>>(wrap) else { return 58; };
+    if (!named.as_slice().equals(s.string_view("{\"type\":\"Item\",\"data\":{\"n\":8}}"))) { return 59; }
+    return 0;
+}
+
+function exercise(): i32 {
+    let policies_result = policies();
+    if (policies_result != 0) { return policies_result; }
+    let nonfinite = try t.decode<Adj<f64>>("type='Item'\n[body]\nname='owned'\nvalue=nan") else { return 29; };
+    match (j.encode_with<Adj<f64>>(nonfinite, .Reject)) { Err(.NonFinite) => {}, _ => { return 30; } }
+    let left = try j.decode<Plain>("{\"label\":\"owned\",\"left\":42}") else { return 31; };
+    let left_doc = try t.encode<Plain>(left) else { return 32; };
+    let a = try j.decode<Internal>("{\"kind\":\"Count\",\"value0\":4}") else { return 1; };
+    let s1 = try t.encode<Internal>(a) else { return 2; };
+    let aa = try t.decode_slice<Internal>(s1.as_slice()) else { return 3; };
+    match (aa) { .Count(n) => { if (n != 4) { return 4; } }, _ => { return 5; } }
+    let b = try t.decode<Adj<i32>>("type='old'\n[body]\nname='abc'\nvalue=3") else { return 6; };
+    let s2 = try j.encode<Adj<i32>>(b) else { return 7; };
+    if (!s2.as_slice().equals(s.string_view("{\"type\":\"Item\",\"body\":{\"name\":\"abc\",\"value\":3}}"))) { return 8; }
+    let bb = try j.decode_slice<Adj<i32>>(s2.as_slice()) else { return 9; };
+    let bdoc = try t.encode<Adj<i32>>(bb) else { return 10; };
+    match (t.decode<Adj<i32>>("type='Stop'\nextra=1\n[body]")) { Err(_) => {}, _ => { return 11; } }
+    match (t.decode<Adj<i32>>("type='Item'\n[body]\nname='abc'\nvalue=false")) {
+        Err(.Conversion(e)) => { if (!e.path.as_slice().equals(s.string_view("body.value"))) { return 12; } },
+        _ => { return 13; }
+    }
+    let c = try j.decode<External>("{\"start\":{\"value0\":\"abc\"}}") else { return 14; };
+    let s3 = try t.encode<External>(c) else { return 15; };
+    let cc = try t.decode_slice<External>(s3.as_slice()) else { return 16; };
+    let s4 = try j.encode<External>(cc) else { return 17; };
+    if (!s4.as_slice().equals(s.string_view("{\"go\":{\"value0\":\"abc\"}}"))) { return 18; }
+    match (j.decode<External>("{\"Idle\":{},\"go\":{}}")) { Err(_) => {}, _ => { return 19; } }
+    let d = try j.decode<Plain>("{\"label\":\"owned\",\"right\":true}") else { return 20; };
+    let s5 = try t.encode<Plain>(d) else { return 21; };
+    let dd = try t.decode_slice<Plain>(s5.as_slice()) else { return 22; };
+    let s6 = try j.encode<Plain>(dd) else { return 23; };
+    if (!s6.as_slice().equals(s.string_view("{\"label\":\"owned\",\"right\":true}"))) { return 24; }
+    match (j.decode<Plain>("{\"label\":\"bad\"}")) { Err(_) => {}, _ => { return 25; } }
+    match (j.decode<Ambiguous>("{\"value0\":\"dup\"}")) {
+        Err(.Conversion(e)) => { if (e.actual != "ambiguous") { return 26; } }, _ => { return 27; }
+    }
+    match (t.decode<Ambiguous>("value0='dup'")) { Err(_) => {}, _ => { return 28; } }
+    return 0;
+}
+function main(): i32 {
+    let a0 = mem.alloc_count();
+    let f = mem.free_count();
+    let status = exercise();
+    let allocated = mem.alloc_count() - a0;
+    let freed = mem.free_count() - f;
+    if (allocated > 0 && allocated == freed) { print("balanced"); }
+    return status;
+}

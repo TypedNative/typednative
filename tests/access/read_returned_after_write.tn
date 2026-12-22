@@ -1,0 +1,22 @@
+//@ compile-fail
+//~ ERROR E1001
+// A11-04 (true positive, terminator last use): the handle is defined in the entry block and
+// used by a statement in the join block; its last use is the `return r;` terminator, which
+// comes after the write. The terminator must count as the last use.
+
+struct P { x: i32 }
+
+function f(c: bool): P {
+    let s = P(1);
+    let read r = s;
+    if (c) {
+        print(0);
+    }
+    print(r.x);
+    s.x = 5;
+    return r;
+}
+
+function main(): void {
+    print(f(true).x);
+}

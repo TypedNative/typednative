@@ -1,0 +1,41 @@
+//@ run-pass
+// Custom iteration protocol: a type participates in `for...of` by providing a
+// `next(write self): E?` method that returns `none` to stop.
+
+class Countdown {
+    n: i32,
+
+    function next(write self): i32? {
+        if (self.n <= 0) {
+            return none;
+        }
+        self.n = self.n - 1;
+        return self.n;
+    }
+}
+
+struct Stepper {
+    i: i32,
+}
+
+extension Stepper {
+    function next(write self): i32? {
+        if (self.i >= 3) {
+            return none;
+        }
+        let v = self.i;
+        self.i = self.i + 1;
+        return v;
+    }
+}
+
+function main(): void {
+    let c = Countdown(3);
+    for v of c {
+        print(v);
+    }
+    let s = Stepper(0);
+    for x of s {
+        print(x);
+    }
+}

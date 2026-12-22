@@ -1,0 +1,13 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Promoting a returned owning Array to Some transfers its one drop obligation.
+import alloc.array;
+function bytes(): alloc.array.Array<u8>? {
+    let result = alloc.array.Array<u8>.new();
+    result.push(104); result.push(50);
+    return result;
+}
+function main(): void {
+    let result = try bytes() else { println("none"); return; };
+    println(result.len()); println(result.slice()[0]); println(result.slice()[1]);
+}

@@ -1,0 +1,20 @@
+//@ run-pass
+// Phase 54, condition 7(b). The inner view dies on the returning path.
+// Only the original view can reach the read after the block.
+function f(c: bool): u8 {
+    let outer: [u8] = [0, 0];
+    let write keep: Slice<u8> = outer;
+    {
+        let inner: [u8] = [1, 2];
+        let write x: Slice<u8> = inner;
+        if (c) {
+            keep = x[0..2];
+            return keep[0];
+        }
+    }
+    return keep[0];
+}
+function main(): void {
+    println(f(true));
+    println(f(false));
+}

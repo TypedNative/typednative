@@ -1,0 +1,13 @@
+//@ run-pass
+// Template-string interpolation converts primitive values to text.
+
+function tag(move s: string): string {
+    return s;
+}
+
+function main(): void {
+    let n = 5;
+    let ok = true;
+    let x = 1.5;
+    print(tag(`n=${n} ok=${ok} x=${x} s=${"z"}`));
+}

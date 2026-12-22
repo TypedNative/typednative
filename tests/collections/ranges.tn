@@ -1,0 +1,13 @@
+//@ run-pass
+// Range literals and iteration: `for...of` yields the elements, `for...in`
+// yields the indices; `..=` is inclusive.
+
+function main(): void {
+    let r = 1..4;
+    for i in r {
+        print(i);
+    }
+    for x of 0..=2 {
+        print(x);
+    }
+}

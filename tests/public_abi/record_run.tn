@@ -1,0 +1,22 @@
+//@ run-pass
+// Phase 53 §2.15: a `@repr(public)` struct crosses the boundary as a pointer to
+// its C layout (fields in declaration order, natural alignment): a `read`
+// parameter is read through the pointer, a result is written through a leading
+// out-pointer. The C host in crates/driver/tests/public_abi.rs reads the bytes.
+
+@repr(public)
+struct Pair { a: i32, b: i64 }
+
+@abi("demo.records", major = 1)
+extern(public) function sum(read p: Pair): i64 { return p.b + p.a; }
+
+@abi("demo.records", major = 1)
+extern(public) function make(read a: i32, read b: i64): Pair { return Pair(a, b); }
+
+function main(): void {
+    let p: Pair = make(2, 40);
+    print(sum(p));
+    print("\n");
+    print(p.a);
+    print("\n");
+}

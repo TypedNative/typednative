@@ -1,0 +1,5 @@
+//@ run-pass
+import core.task.yield_now;
+async function leaf(x: i32): i32 { await yield_now(); return x * 2; }
+async function sum(n: i32): i32 { let i = 0; let total = 0; while (i < n) { if (i == 3) { await yield_now(); i += 1; continue; } total += await leaf(i); if (i == 5) { break; } i += 1; } return total; }
+function main(): void { println(await sum(8)); println(await sum(0)); }

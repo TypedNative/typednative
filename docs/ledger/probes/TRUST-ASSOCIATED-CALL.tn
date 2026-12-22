@@ -1,0 +1,5 @@
+struct Factory {
+    @trusted_access
+    trusted function make(): i32 { return 42; }
+}
+function main(): void { println(Factory.make()); }

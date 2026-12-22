@@ -1,0 +1,28 @@
+import std.cli as cli;
+import std.fs as fs;
+import std.path.Path;
+import alloc.array;
+
+function main(): i32 {
+    let parser = cli.Parser.new("tool").flag("quiet").option("jobs").flag("verbose", "v");
+    let args = array.Array<Path>.new();
+    args.push(Path.from_str("tool"));
+    args.push(Path.from_str("--quiet"));
+    args.push(Path.from_str("--jobs=4"));
+    args.push(Path.from_str("-v"));
+    let m = try parser.parse_from(args) else { return 1; };
+    let n = try cli.value_as<i64>(m, "jobs") else { return 2; };
+    if (!m.flag("quiet") || !m.flag("verbose") || n != 4) { return 3; }
+    match (cli.Parser.new("tool").flag("dup").option("dup").parse_from(args)) {
+        Err(.BadDeclaration(_)) => {},
+        _ => { return 4; },
+    }
+    match (cli.Parser.new("tool").flag("").parse_from(args)) {
+        Err(.BadDeclaration(_)) => {},
+        _ => { return 5; },
+    }
+    if (fs.WatchOptions.default().recursive || fs.WatchOptions.scope(.Direct).recursive) { return 6; }
+    if (!fs.WatchOptions.scope(.Recursive).recursive || !fs.WatchOptions(true).recursive) { return 7; }
+    print("ok");
+    return 0;
+}

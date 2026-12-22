@@ -1,0 +1,36 @@
+//@ run-pass
+// Native vectors: construction, splat, component access, component-wise
+// arithmetic, scalar broadcasting, swizzles, and indexing.
+
+function main(): void {
+    let a = vec3(1.0, 2.0, 3.0);
+    let b = vec3(4.0, 5.0, 6.0);
+    let c = a + b;
+    print(c.x);
+    print(c.y);
+    print(c.z);
+
+    let d = a * 2.0;
+    print(d.x);
+    print(d.y);
+    print(d.z);
+
+    let s = c.zyx;
+    print(s.x);
+    print(s.y);
+    print(s.z);
+
+    let v = vec4(2.0);
+    let w = v + vec4(1.0, 2.0, 3.0, 4.0);
+    print(w.x);
+    print(w.y);
+    print(w.z);
+    print(w.w);
+    print(w[0]);
+    print(w[3]);
+
+    let i = ivec3(1, 2, 3) + ivec3(10, 20, 30);
+    print(i.x);
+    print(i.y);
+    print(i.z);
+}

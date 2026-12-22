@@ -1,0 +1,7 @@
+// A31-07 (impl-defect, media): no upper lane bound for `simd<T, N>`. Defect
+// outcome (while open): `accepts`; now `rejects:E3003` (A34-03, 875ef92).
+function main(): i32 {
+    let v = simd<i32, 100000>(1);
+    print(v[0]);
+    return 0;
+}

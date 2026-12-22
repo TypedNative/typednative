@@ -1,0 +1,13 @@
+//@ compile-fail
+// Phase 55 §2.2 item 5: an item-level block may not contribute an `import`.
+for type T of [i32] {
+    import core.ops; //~ ERROR E5507
+
+    function f(): i32 {
+        return 1;
+    }
+}
+
+function main(): void {
+    println(f());
+}

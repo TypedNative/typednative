@@ -1,0 +1,12 @@
+//@ run-pass
+// Phase 22 rev 10 (A22-03): a generic instantiation nested exactly to the
+// ceiling (64) is accepted - Box<...64...<i32>> is the boundary; 65 is E2204.
+struct Box<T> { v: T }
+
+function depth_at_limit(read x: Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<i32>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>): i32 {
+    return 1;
+}
+
+function main(): void {
+    print(1);
+}

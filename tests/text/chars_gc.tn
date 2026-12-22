@@ -1,0 +1,42 @@
+//@ run-pass
+//@ run-env: TN_GC_THRESHOLD=1
+// Phase 59 section 2.2: an iterator keeps its source alive. `Chars` stored in a heap container must keep
+// the text it reads reachable for the collector, even when nothing else refers to that text.
+import std.text as text;
+import alloc.array as array;
+
+function fresh(read n: i32): string {
+    return `v${n}é${n}`;
+}
+
+function main(): void {
+    let held = array.Array<text.Chars>.new();
+    let write i = 0;
+    while (i < 8) {
+        held.push(text.chars(fresh(1000 + i)));
+        i = i + 1;
+    }
+    let write junk = 0;
+    while (junk < 2000) {
+        let s = `noise ${junk} noise ${junk} noise`;
+        if (text.scalar_count(s) == 0) {
+            println("never");
+        }
+        junk = junk + 1;
+    }
+    let write k = 0;
+    while (k < 8) {
+        match (held.pop()) {
+            some(stored) => {
+                let it = stored;
+                let write sum: u32 = 0;
+                for c of it {
+                    sum = sum + text.scalar(c);
+                }
+                println(sum);
+            },
+            none => { println("missing"); },
+        }
+        k = k + 1;
+    }
+}

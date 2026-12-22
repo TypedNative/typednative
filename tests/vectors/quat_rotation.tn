@@ -1,0 +1,53 @@
+//@ run-pass
+
+import std.math;
+
+function missing<T>(v: T?): bool {
+    match (v) {
+        some(_) => { return false; },
+        none => { return true; },
+    }
+}
+
+function main(): void {
+    let id = math.Quat.identity();
+    let x = vec3(1.0, 0.0, 0.0);
+    let y = vec3(0.0, 1.0, 0.0);
+    let z = vec3(0.0, 0.0, 1.0);
+    println(id.xyzw() == vec4(0.0, 0.0, 0.0, 1.0) && id.rotate(x) == x);
+    let q = math.Quat.from_axis_angle(z * 5.0, math.PI_F32 / 2.0) ?? id;
+    println(math.approx_equal(q.rotate(x), y));
+    println(math.approx_equal(q.inverse().rotate(y), x));
+    println(q.conjugate().xyzw() == q.inverse().xyzw());
+    println(math.approx_equal(q.to_mat3() * x, y));
+    let t = math.Quat.from_to(x * 4.0, y * 8.0) ?? id;
+    println(math.approx_equal(t.rotate(x), y));
+    let a = vec3(1.0, -2.0, 3.0);
+    let flip = math.Quat.from_to(a, -a) ?? id;
+    println(math.approx_equal(flip.rotate(a), -a, math.tolerance().absolute(0.000002)));
+    println((math.Quat.from_to(y, y) ?? flip).xyzw() == id.xyzw());
+    let raw = math.Quat.from_xyzw(vec4(math.F32_MAX)) ?? id;
+    println(raw.normalized().xyzw() == vec4(0.5));
+    println(missing(math.Quat.from_xyzw(vec4(0.0))));
+    println(missing(math.Quat.from_to(x, vec3(0.0))));
+    println(missing(math.Quat.from_axis_angle(vec3(0.0), 1.0)));
+    let inf = math.F32_MAX * 2.0;
+    println(missing(math.Quat.from_axis_angle(x, inf)));
+    println(missing(math.Quat.from_to(vec3(inf), y)));
+    println(missing(math.Quat.from_xyzw(vec4(inf - inf))));
+    let reverse = math.Quat.from_axis_angle(z, math.PI_F32) ?? id;
+    println(reverse.rotate(x * math.F32_MAX) == -x * math.F32_MAX);
+    let almost = -a + x * 0.00001;
+    let arc = math.Quat.from_to(a, almost) ?? id;
+    println(length(arc.rotate(normalize_or_zero(a)) - normalize_or_zero(almost)) < 0.000002);
+    let dx = vec<f64, 3>(1.0, 0.0, 0.0);
+    let dy = vec<f64, 3>(0.0, 1.0, 0.0);
+    let dz = vec<f64, 3>(0.0, 0.0, 1.0);
+    let q64 = math.Quat64.from_axis_angle(dz * 1.0e-280, math.PI / 2.0) ?? math.Quat64.identity();
+    println(length(q64.rotate(dx) - dy) < 1.0e-14);
+    let half = math.Quat64.from_axis_angle(dy, math.PI) ?? math.Quat64.identity();
+    println(half.rotate(dx * math.F64_MAX) == -dx * math.F64_MAX);
+    let near = -dx + dy * 1.0e-10;
+    let u = math.Quat64.from_to(dx, near) ?? math.Quat64.identity();
+    println(length(u.rotate(dx) - near) < 1.0e-14);
+}

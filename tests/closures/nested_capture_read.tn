@@ -1,0 +1,14 @@
+//@ run-pass
+// Phase 17, Phase 54 rev 9 condition 7 (d): a nested closure reads a variable that the enclosing closure
+// captured.
+function main(): void {
+    let __owner_base: [i32] = [4, 5, 6, 7]; let write base: Slice<i32> = __owner_base;
+    let read v = base[0..4];
+    let run = () => {
+        let inner = () => {
+            print(v[0]);
+        };
+        inner();
+    };
+    run();
+}

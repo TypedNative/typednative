@@ -1,0 +1,9 @@
+//@ compile-fail
+//~ ERROR E4004
+// Phase 53 section 2.26: a public function pointer is never null.
+
+trusted function build(): extern(public) function(i32) -> i32 {
+    return function_at<extern(public) function(i32) -> i32>(0);
+}
+
+function main(): void { }

@@ -1,0 +1,11 @@
+//@ compile-fail
+// Phase 54 rev 9 condition 7 (a): a `for ... of` loop writes the array of views element by element; the owner written after the loop, while the array is still read, conflicts: E1101.
+function main(): void {
+    let write inner: Slice<u8> = [1, 2];
+    let write grid: Slice<Slice<u8>> = [inner[0..2]];
+    for g of grid {
+        g[0] = 9;
+    }
+    inner[1] = 4;
+    print(grid[0][1]);
+}

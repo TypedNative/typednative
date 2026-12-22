@@ -1,0 +1,17 @@
+//@ compile-fail
+//~ ERROR E1101
+// Phase 23 rev 2 (G04): a call whose resolved effects modify a place with a
+// live `read` access is an E1101 conflict. (E1103 also fires here on the
+// by-value call argument: pre-existing move-during-access conservatism for
+// `Move` operands, independent of call-effect checking.)
+
+struct P { v: i32, w: i32, }
+
+function bump(p: P): void { p.v = 1; }
+
+function main(): void {
+    let p = P(0, 0);
+    let read x = p;
+    bump(p);
+    print(x.v);
+}

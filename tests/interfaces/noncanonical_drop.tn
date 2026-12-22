@@ -1,0 +1,11 @@
+//@ run-pass
+interface Drop { function drop(read self): void; }
+struct Value { n: i32 }
+Value implements Drop {
+    function drop(read self): void { println(self.n); }
+}
+function invoke<T: Drop>(read value: T): void { value.drop(); }
+function main(): void {
+    let value = Value(42);
+    invoke<Value>(value);
+}

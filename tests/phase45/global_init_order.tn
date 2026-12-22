@@ -1,0 +1,15 @@
+//@ run-pass
+// Phase 45 increment 8 (G12): initialization order across globals is
+// declarative — initializers fold on demand through `decl_inits`, so a
+// global may forward-reference one declared later and derived values see
+// the declared initializer, not any runtime mutation.
+
+let first = second + 1;
+let second: i32 = 40;
+let third = first + second;
+
+function main(): void {
+    print(first);
+    print(second);
+    print(third);
+}

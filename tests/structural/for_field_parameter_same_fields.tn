@@ -1,0 +1,22 @@
+//@ run-pass
+// The \u00a77 generic-equality example, now concrete under P55-11: `==` on `a.(f)`
+// dispatches to `Equatable.equals` for the field's own type.
+struct Point { x: i32, y: i32 }
+
+function same_fields<T>(read a: T, read b: T): bool {
+    for field f of T.Fields {
+        if (!(a.(f) == b.(f))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function main(): void {
+    let p = Point(1, 2);
+    let q = Point(1, 2);
+    let r = Point(1, 3);
+    if (same_fields(p, q)) { print("same "); }
+    if (!same_fields(p, r)) { print("different"); }
+    println("");
+}

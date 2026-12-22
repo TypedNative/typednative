@@ -1,0 +1,17 @@
+//@ run-pass
+// A11-04 (accept): the read's last use comes before the loop, so the writes inside the
+// loop, in later-numbered blocks, are not conflicts.
+
+struct P { x: i32 }
+
+function main(): void {
+    let s = P(1);
+    let read r = s;
+    print(r.x);
+    let i = 0;
+    while (i < 2) {
+        s.x = 5;
+        i = i + 1;
+    }
+    print(s.x);
+}

@@ -1,0 +1,47 @@
+//@ run-pass
+// Phase 52 52B §19: the float half of the exact conversion. `try_cast<T>(value)`
+// succeeds only where `T` holds the value unchanged, so a float source needs
+//
+//   - an integer target: an *integral* value inside the target's range, which is why
+//     `try_cast<i32>(3.0)` is `3` and `try_cast<i32>(3.5)` is `none` (the fraction
+//     policy is the caller's, via §26's `trunc`/`floor`/`round`/`ceil`), and
+//   - a float target: a resize that reproduces the value, so `try_cast<f32>(1.5_f64)`
+//     succeeds while `0.1_f64` in `f32` does not.
+//
+// A NaN is equal to nothing, so every comparison below rejects it — the `none` the
+// design lists for `try_cast<i32>(NaN)`, and the same reading for a NaN resize.
+function main(): void {
+    // integral, inside i32's range
+    match (try_cast<i32>(3.0)) { some(v) => { print(v); }, none => { print(0); }, }
+    // a fraction is not representable: none, never a truncation
+    match (try_cast<i32>(3.5)) { some(v) => { print(9); }, none => { print(1); }, }
+    match (try_cast<i32>(-3.0)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<i32>(-3.5)) { some(v) => { print(9); }, none => { print(2); }, }
+
+    // NaN and infinity are not representable in any integer
+    let nan = sqrt(-1.0);
+    match (try_cast<i32>(nan)) { some(v) => { print(9); }, none => { print(3); }, }
+    let inf = 1.0e308 * 10.0;
+    match (try_cast<i32>(inf)) { some(v) => { print(9); }, none => { print(4); }, }
+
+    // the target's bounds: its maximum and minimum are representable, one past is not
+    match (try_cast<i8>(127.0)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<i8>(128.0)) { some(v) => { print(9); }, none => { print(5); }, }
+    match (try_cast<i8>(-128.0)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<i8>(-129.0)) { some(v) => { print(9); }, none => { print(6); }, }
+    match (try_cast<u8>(255.0)) { some(v) => { print(v); }, none => { print(0); }, }
+    // an unsigned target cannot hold a negative value
+    match (try_cast<u8>(-1.0)) { some(v) => { print(9); }, none => { print(7); }, }
+    match (try_cast<i32>(2.0e9)) { some(v) => { print(v); }, none => { print(0); }, }
+    match (try_cast<i32>(3.0e9)) { some(v) => { print(9); }, none => { print(8); }, }
+
+    // a float target: the resize must reproduce the value
+    match (try_cast<f32>(1.5)) { some(v) => { print(v); }, none => { print(0.0); }, }
+    match (try_cast<f32>(0.1)) { some(v) => { print(9); }, none => { print(9); }, }
+    let small: f32 = 1.5;
+    match (try_cast<f64>(small)) { some(v) => { print(v); }, none => { print(0.0); }, }
+
+    // the widest targets: zero is representable, a negative is not
+    match (try_cast<u64>(0.0)) { some(v) => { print(v); }, none => { print(9); }, }
+    match (try_cast<u64>(-1.0)) { some(v) => { print(9); }, none => { print(10); }, }
+}

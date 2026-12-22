@@ -1,0 +1,19 @@
+//@ run-pass
+// Distinct components pass the duplicate check silently.
+struct Query<...Cs> {}
+
+function check<...Cs>(q: Query<Cs>): void {
+    for type A of Cs.Elements {
+        for type B of Cs.Elements {
+            when (A == B && A.index < B.index) {
+                compile_error("a component is listed twice");
+            } else {
+            }
+        }
+    }
+}
+
+function main(): void {
+    check(Query<i32, i64, u8>());
+    print(5);
+}

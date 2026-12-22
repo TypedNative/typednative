@@ -1,0 +1,18 @@
+//@ compile-fail
+import core.ops;
+
+struct Owner { value: i32 }
+Owner implements core.ops.Drop {
+    function drop(read self): void {}
+}
+interface OwnerDrop extends core.ops.Drop {}
+function release<T: core.ops.Drop>(read owner: T): void {
+    owner.drop(); //~ ERROR E4009
+}
+function release_inherited<T: OwnerDrop>(read owner: T): void {
+    owner.drop(); //~ ERROR E4009
+}
+function main(): void {
+    let owner = Owner(42);
+    owner.drop(); //~ ERROR E4009
+}

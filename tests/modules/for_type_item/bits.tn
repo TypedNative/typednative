@@ -1,0 +1,9 @@
+//@ run-pass
+//@ check-only: no main; helper module using an item-level `for type`
+// Phase 55 §2.2: the contribution is an ordinary declaration of its module, so
+// another module imports it like any other.
+for type T of [i32] {
+    export function word_bits(): i32 {
+        return 64;
+    }
+}

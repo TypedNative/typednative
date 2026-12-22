@@ -1,0 +1,24 @@
+//@ run-pass
+// BLK-3 slice 2 (Phase 24 rev 27; Phase 50 rev 104): `for write v of a` over the library `Array`
+// goes through `iter_mut`, whose cursor returns each element as a place. `break` keeps the
+// elements already written and leaves the rest alone (`11 12 3`).
+import alloc.array;
+
+function main(): void {
+    let write a = alloc.array.Array<i32>.new();
+    a.push(1);
+    a.push(2);
+    a.push(3);
+    for write v of a {
+        v = v + 10;
+        if (v == 12) {
+            break;
+        }
+    }
+    let s = a.slice();
+    print(s[0]);
+    print(" ");
+    print(s[1]);
+    print(" ");
+    print(s[2]);
+}

@@ -1,0 +1,28 @@
+// A41-13: an aggregate that holds a view of a `read` parameter is returned and its element is
+// destroyed twice (the Holder and the Array). Fixed = rejected (E2510) or one destructor.
+import alloc.array;
+import core.ops;
+
+struct H { id: i32 }
+
+H implements ops.Drop {
+    function drop(read self): void {
+        print("d");
+        print(self.id);
+        print(" ");
+    }
+}
+
+struct Holder { s: [H] }
+
+function mk(read a: array.Array<H>): Holder {
+    return Holder(a.slice());
+}
+
+function main(): void {
+    let a = array.Array<H>.with_capacity(1);
+    a.push(H(1));
+    let h = mk(a);
+    print(h.s.len());
+    print(" | ");
+}

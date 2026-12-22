@@ -1,0 +1,43 @@
+//@ run-pass
+// Phase 50 §5.2/P50.5.2.4 (A50-owning-storage-02, Phase 47 rev 59 `@thread_follows`):
+// `UniquePtr<T>`'s thread properties follow the *corresponding* property of `T` —
+// transferable iff `T` is, shareable iff `T` is — in both directions. The structural
+// derivation read the `NonNull<T>` field as transferable-but-not-shareable and
+// discarded `T`, so a `UniquePtr<@thread_bound>` was wrongly transferable (accepted
+// in a `spawn`) and a `UniquePtr<i32>` was wrongly not shareable.
+import alloc.unique;
+
+@thread_bound
+struct UiContext {
+    id: i64,
+}
+
+struct HoldsPtr {
+    p: Ptr<i32>,
+}
+
+struct HoldsUniquePtr {
+    u: alloc.unique.UniquePtr<i32>,
+}
+
+struct HoldsUniquePtrBound {
+    u: alloc.unique.UniquePtr<HoldsPtr>,
+}
+
+function main(): void {
+    // `T` is both: the handle is both (the `UniquePtr<i32>` over-rejection fix).
+    print(alloc.unique.UniquePtr<i32>.ThreadTransferable);
+    print(alloc.unique.UniquePtr<i32>.ThreadShareable);
+    // `T` is neither (`@thread_bound`): the handle is neither.
+    print(alloc.unique.UniquePtr<UiContext>.ThreadTransferable);
+    print(alloc.unique.UniquePtr<UiContext>.ThreadShareable);
+    // `T` is transferable but not shareable: the handle follows each property
+    // independently — transferable, not shareable (not `@thread_safe`'s both-or-neither).
+    print(alloc.unique.UniquePtr<HoldsPtr>.ThreadTransferable);
+    print(alloc.unique.UniquePtr<HoldsPtr>.ThreadShareable);
+    // Containment propagates the property through ordinary derivation.
+    print(HoldsUniquePtr.ThreadTransferable);
+    print(HoldsUniquePtr.ThreadShareable);
+    print(HoldsUniquePtrBound.ThreadTransferable);
+    print(HoldsUniquePtrBound.ThreadShareable);
+}

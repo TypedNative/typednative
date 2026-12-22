@@ -1,0 +1,16 @@
+//@ compile-fail
+//~ ERROR E4201
+type predicate Small<T> = T.Size <= 8;
+
+struct Big {
+    a: i64,
+    b: i64,
+}
+
+function keep<T>(value: T) where Small<T> {
+    let v = value;
+}
+
+function main(): void {
+    keep(Big(1, 2));
+}

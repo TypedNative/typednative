@@ -1,0 +1,21 @@
+//@ run-pass
+// Phase 31 §3: a `simd` defines the bitwise operators over integer lanes, and a
+// `mask<N>` defines them too. LLVM already emitted `and <N x i1>` for a mask and
+// `xor <N x i32> v, -1` for `~` — the latter with a *scalar* `-1` (invalid IR) —
+// while C emitted `&`/`~` on the aggregate struct (a C error). Both are now
+// lane-wise on both backends.
+
+function main(): void {
+    let a = simd(1, 2, 3);
+    let b = simd(2, 2, 1);
+    let m = a > b;
+    print(any(m & m));
+    print(all(m | m));
+    print(none(m ^ m));
+
+    let c = simd(6, 3);
+    let d = ~c;
+    print(d[0]);
+    print(d[1]);
+    print(~6);
+}

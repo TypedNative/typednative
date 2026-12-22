@@ -1,0 +1,12 @@
+//@ compile-fail
+//~ ERROR E4915
+// Phase 49 §2.7 (A49-10): `move(GLOBAL)` as an aggregate element moves foreign-owned
+// storage out and is rejected by the move half of E4915.
+
+@symbol("global_counter")
+extern(C) let global_counter: i32;
+
+function main(): void {
+    let pair = (move(global_counter), 2);
+    print(pair.1);
+}

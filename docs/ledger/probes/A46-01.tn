@@ -1,0 +1,12 @@
+// `match` over a tuple of bools is non-exhaustive (only `(true, true)`) and is accepted; expected E0311.
+function pick(read t: (bool, bool)): i32 {
+    match (t) {
+        (true, true) => { return 1; },
+    }
+    return 0;
+}
+
+function main(): i32 {
+    print(pick((true, false)));
+    return 0;
+}

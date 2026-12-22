@@ -1,0 +1,23 @@
+//@ run-pass
+// G07 rev 7: a guard that is true selects the arm; a guard that is false
+// falls through to the next arm. The unguarded `Small` arm keeps the match
+// exhaustive (the guarded `Small` arm does not contribute coverage).
+
+enum Num {
+    Small(i32),
+    Large(i32),
+}
+
+function classify(read n: Num): i32 {
+    match (n) {
+        .Small(v) if v > 5 => { return 100; },
+        .Small(v) => { return v; },
+        .Large(v) => { return 200 + v; },
+    }
+}
+
+function main(): void {
+    print(classify(Num.Small(3)));
+    print(classify(Num.Small(9)));
+    print(classify(Num.Large(1)));
+}

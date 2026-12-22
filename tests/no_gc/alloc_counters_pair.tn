@@ -1,0 +1,24 @@
+//@ run-pass
+//@ compile-flags: --no-gc
+// Phase 18 section 14: under `TN_NO_GC` `tn_dealloc` really frees, so the counters pair:
+// allocations minus frees over a scope is the number of blocks still live, and an owner that
+// is dropped returns the difference to zero.
+import alloc.array;
+import core.mem;
+
+function fill(): void {
+    let a = array.Array<i32>.with_capacity(4);
+    a.push(1);
+    a.push(2);
+}
+
+function main(): void {
+    let allocs = mem.alloc_count();
+    let frees = mem.free_count();
+    fill();
+    let delta_allocs = mem.alloc_count() - allocs;
+    let delta_frees = mem.free_count() - frees;
+    print(delta_allocs > 0);
+    print(` `);
+    print(delta_allocs == delta_frees);
+}

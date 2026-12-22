@@ -1,0 +1,61 @@
+//@ compile-fail
+//~ ERROR E2511
+// Phase 51 rev 12 / Design 8.2: the streaming codec shape stays refused. A
+// codec held as an *erased* interface value cannot escape the frame that backs
+// it - returning one is E2511 (Phase 27 rev 8; its `data` would point at frame
+// storage that dies with the call), so streaming stays on the typed generic
+// constructor.
+// The control below (the in-frame one-shot `decode_all`, same shape as
+// `tests/layers/encoding_decode_all.tn`) passes `check` in this same file, so
+// the refusal pins the escape, not the codec or the call.
+import alloc.encoding.Base64Decoder;
+import alloc.encoding.ReaderDecoding;
+import core.encoding.Bytes;
+import core.encoding.DecodeCodec;
+import core.encoding.DecodeError;
+import core.io;
+
+struct Drip {
+    data: Slice<u8>,
+    at: usize,
+}
+
+Drip implements io.Reader<DecodeError> {
+    function read_bytes(write self, write buffer: Slice<u8>): Result<usize, DecodeError> {
+        if (buffer.len() == 0 || self.at >= self.data.len()) {
+            return Ok(0);
+        }
+        buffer[0] = self.data[self.at];
+        self.at = self.at + 1;
+        return Ok(1);
+    }
+
+    function read_vectored(write self, write buffers: Slice<Slice<u8>>): Result<usize, DecodeError> {
+        return Ok(0);
+    }
+}
+
+// Refusal (gap c): the erased codec is sound in-frame but cannot be returned.
+function make_codec(): DecodeCodec<DecodeError, Bytes> {
+    let write c: DecodeCodec<DecodeError, Bytes> = Base64Decoder.new();
+    return c;
+}
+
+// Control: the codec lives in this call's own frame, which is what makes the
+// one-shot shape sound today.
+function control_oneshot(): usize {
+    let write out: Slice<u8> = [0, 0, 0, 0, 0, 0, 0, 0];
+    let text: Slice<u8> = [90, 109, 57, 118, 89, 109, 70, 121];
+    match (Drip(text, 0).decode_all(.base64, 4, out)) {
+        Ok(n) => {
+            return n;
+        },
+        Err(e) => {
+            return 999;
+        },
+    }
+}
+
+function main(): void {
+    print(control_oneshot());
+}

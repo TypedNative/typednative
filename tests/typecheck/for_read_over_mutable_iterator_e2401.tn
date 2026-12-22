@@ -1,0 +1,27 @@
+//@ compile-fail
+// BLK-3 slice 2 (Phase 24 rev 27): a mutable-protocol iterator has no by-value `next`, so
+// `for x of` over it is E2401 (the note points at `for write`).
+struct Cell {
+    id: i32,
+}
+
+struct Walker {
+    cell: Cell,
+}
+
+extension Walker {
+    function has_next(read self): bool {
+        return false;
+    }
+
+    trusted function next(write self): write i32 {
+        return place(Ptr<i32>.from_address(address_of(self.cell.id)));
+    }
+}
+
+function main(): void {
+    let write w = Walker(Cell(1));
+    for x of w { //~ ERROR E2401
+        print(x);
+    }
+}

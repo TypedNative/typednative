@@ -1,0 +1,19 @@
+//@ run-pass
+//@ compile-flags: --partial-moves
+// design-alignment §14 / Phase 03 §5.4n (rev 21): `user.nickname ?? "Anonymous"`
+// consumes the field — a partial move under `--partial-moves`, not a borrow —
+// so reading a *different* field afterwards is legal.
+struct User {
+    nickname: string?,
+    age: i32,
+}
+
+function main(): void {
+    let u = User("bob", 42);
+    let name = u.nickname ?? "Anonymous";
+    print(name);
+    print(u.age);
+    let v = User(none, 7);
+    print(v.nickname ?? "Anonymous");
+    print(v.age);
+}

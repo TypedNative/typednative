@@ -1,0 +1,31 @@
+//@ run-pass
+//@ compile-flags: --explain-memory
+//@ expect-stdout: lifetime: traced
+// Phase 27 rev 5 (G08): an interface value is a fat pointer whose `data` may be
+// a class handle, so an `owner` binding is classified `Heap + Traced`; the
+// class object and the itable stay reachable (Phase 18 precise tracing).
+
+interface Shape {
+    @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io") function area(read self): i32;
+}
+
+class Circle {
+    r: i32,
+}
+
+Circle implements Shape {
+    function area(read self): i32 {
+        return 3 * self.r * self.r;
+    }
+}
+
+function make(): Shape {
+    let c = Circle(2);
+    let s: Shape = c;
+    return s;
+}
+
+function main(): void {
+    let x = make();
+    print(x.area());
+}
