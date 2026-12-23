@@ -8,12 +8,13 @@ TypedNative is a statically typed language that compiles to native executables
 through LLVM. It combines TypeScript-inspired syntax with explicit ownership,
 borrowed views and an optional garbage collector.
 
-[Install the SDK](RELEASE_NOTES.md) · [Build from source](manual/tutorials/getting-started.md) · [Language manual](manual/README.md) · [Examples](manual/examples/) · [Status and limitations](manual/10-status.md)
+[Install the SDK](scripts/phase66/README.md) · [Build from source](manual/tutorials/getting-started.md) · [Language manual](manual/README.md) · [Examples](manual/examples/) · [Status and limitations](manual/10-status.md)
 
 **v0.0.1 Developer Preview** targets Windows x64 and Linux x86-64 with
 glibc. Follow the [SDK installation and release notes](RELEASE_NOTES.md)
-to verify a signed download, create a project and run a test. Until the
-release is published, use the source build below. APIs and ABI may change.
+to verify a signed download, create a project and run a test. The
+[per-user installers](scripts/phase66/README.md) also support updates and
+removal. APIs and ABI may change.
 
 ## Run your first program
 

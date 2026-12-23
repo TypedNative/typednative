@@ -23,7 +23,12 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
    with a fallback to its tests directory for directive suites. Keep the
    tests directory default outside packages. Explicit paths take precedence.
    See [Phase 44 §22](phase-44-build-packages.md#P44.22.1) for starter files.
-3. **I3.** Verified per-user SDK installation, PATH setup and guided repairs.
+3. **I3, implemented.** [Per-user installers](../../scripts/phase66/README.md)
+   authenticate the Minisign checksum inventory and the SSH tag, verify the
+   selected SDK, configure PATH and check the host toolchain. Reuse the
+   Phase 64 lifecycle checks for managed updates and removal. Installation
+   targets one SDK at a time. No system packages are installed automatically.
+   I12 covers multi-version selection and migration between installation formats.
 4. **I4.** SDK-first README, setup instructions and troubleshooting.
 5. **I5.** Package and test platform VSIX files with bundled language server.
 6. **I6.** SDK discovery, environment checks and project creation in VS Code.
@@ -35,7 +40,7 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
 9. Generate module reference pages and editor documentation from one source.
 10. Improve editor refactorings and align build and analysis settings.
 11. Validate native debugging and improve value inspection.
-12. Manage SDK versions, upgrades and uninstall.
+12. Manage multiple SDK versions and migrate older installation formats.
 13. Evaluate a bundled native toolchain, including size and licensing.
 
 ## P2 — Further evaluation

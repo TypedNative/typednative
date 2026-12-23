@@ -1,0 +1,104 @@
+# Install TypedNative for your user account
+
+Use a trusted copy of this repository that contains the installers. Run the
+commands from its root. Keep the scripts and the pinned public keys together.
+The installers download a prebuilt SDK. No Rust build or administrator
+access is required. The shell scripts are entry points into the same Python
+installer. Do not pipe an unverified download into a shell.
+
+## Windows x64
+
+Install Python 3.12 or newer (with `py` or `python`), Minisign and the OpenSSH
+Client with `ssh-keygen` available on PATH. For compilation, install LLVM
+with Clang, Visual Studio C++ Build Tools and the Windows SDK. Open x64
+Developer PowerShell.
+
+```powershell
+.\install.ps1 install --version v0.0.1
+```
+
+Open a new terminal that has inherited the updated **user** PATH. If necessary,
+restart the terminal application. The default compiler is
+`%LOCALAPPDATA%\TypedNative\managed\sdk\bin\tn.exe`.
+
+## Linux x86-64 with glibc
+
+Use Python 3.12 or newer, Minisign and OpenSSH client tools.
+For example, on Ubuntu 24.04 with the universe repository enabled, the packages
+are `python3 minisign openssh-client clang build-essential`.
+
+```sh
+sh install.sh install --version v0.0.1
+. ~/.profile
+```
+
+The installer adds a guarded PATH block to `~/.profile`. For shells that do
+not read this file, add `$HOME/.local/share/typednative/managed/sdk/bin` to
+your shell's PATH manually and use `--no-path` during installation.
+
+## Check your installation
+
+```sh
+tn --version
+tn init hello
+cd hello
+tn run src/main.tn
+```
+
+The installer runs `tn doctor --verbose` when supported. The published
+v0.0.1 SDK predates this command, so it compiles a small program instead.
+Neither check executes the resulting program. Exit 0 means success, 1 means
+the SDK is installed but the native environment check failed, and 2 means
+an installer or usage error. On exit 1, check `clang --version`, your native
+linker and development headers, then repeat the same install command.
+See the [release notes](../../RELEASE_NOTES.md) for extra TLS prerequisites.
+
+## Update or uninstall
+
+Close programs using this SDK first. From the checkout root, choose **one**
+operation. Use the same `--prefix` on each invocation if you changed it.
+
+| Operation | Windows | Linux |
+| --- | --- | --- |
+| Update | `.\install.ps1 update` | `sh install.sh update` |
+| Remove | `.\install.ps1 uninstall` | `sh install.sh uninstall` |
+
+Without `--version` the installer selects the highest numeric `vX.Y.Z` from
+the most recent 100 published GitHub releases, including Developer Previews.
+Pin a tag for repeatability. Automatic downgrades are refused. A same-version
+update checks existing contents and signatures without extracting another SDK.
+
+Use `--prefix PATH` for a dedicated, initially absent directory. It contains
+`sdk/` and `receipt.json`. Use `--no-path` at first installation to opt out
+of PATH management. Updates retain that choice. Removal preserves user
+projects and external caches. A modified or unrecognized installation blocks
+replacement and removal. Back up your files before restoring the original
+contents. After an interrupted operation inspect any adjacent installation
+lock or previous backup before retrying.
+
+## Offline installation
+
+Copy `SHA256SUMS`, `SHA256SUMS.minisig`, `verified.json` and your target's
+tar file from the [release](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
+into one directory. The checkout must include the annotated Git tag or you
+can supply the raw tag object in that directory. For example, from a trusted
+checkout containing the tag, run the following in Bash, preserving LF bytes.
+
+```sh
+git cat-file tag refs/tags/v0.0.1 > /media/sdk/v0.0.1.tag
+sh install.sh install --offline /media/sdk --version v0.0.1
+```
+
+On Windows use `.\install.ps1 install --offline D:\sdk --version v0.0.1`.
+Offline updates accept the same flags. Uninstallation requires no download.
+
+Both modes verify the signed checksum file with [Minisign](../phase65/release.pub),
+bind its digest and the report revision to the [SSH signer](../phase65/allowed_signers),
+then check the archive, extracted manifest and compiler version before activation.
+The installer uses the local release format and provider pins. If these change,
+obtain a matching trusted checkout. Keep the checkout used for each SDK.
+
+## Regression tests
+
+Run `python -I -B scripts/phase66/test_sdk.py` with the same dependencies.
+The tests use disposable keys, temporary prefixes and isolated PATH settings.
