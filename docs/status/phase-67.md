@@ -1,11 +1,11 @@
-# Phase 67 — I1 native toolchain evaluation
+# Phase 67 — Native toolchain qualification
 
-## Decision
+## I1 decision
 
 Keep MSVC as the Windows default. Advance LLVM-MinGW UCRT as the first
 Windows GNU candidate for I2, with Zig cc as the cross-target candidate.
 The smaller full Zig distribution and its Linux support are useful when a
-single download needs multiple targets. Neither candidate is integrated
+single download needs multiple targets. At I1 neither candidate had been integrated
 into the production driver or approved for redistribution.
 
 ## Method
@@ -609,3 +609,75 @@ selection, rollback and update to the only published version. The fixture
 was never executed. Unit tests cover failed activation, exclusive selection
 and the I8 native hard-link restrictions. The Windows build imports
 VCRUNTIME140.dll. The Linux manager uses the system glibc loader.
+
+## I10 standalone qualification
+
+Local x86-64 SDKs use a `bin/native/<abi>/default` marker. Explicit
+`--toolchain` and `TN_TOOLCHAIN` selections take priority. Unmarked installs
+keep their previous defaults. The toolchain manifest participates in the cache
+identity. Format 6 keeps the toolchain and audit files in the verified inventory.
+The native manager ships separately with its own digest.
+
+| Clean guest | Bundled toolchain | Build and execute | Run | Final TAR bytes |
+| --- | --- | --- | --- | ---: |
+| [Windows Server 2025 Evaluation](https://www.microsoft.com/en-us/evalcenter/download-windows-server-2025) Core, QEMU WHPX | I4 LLVM-MinGW UCRT | 4/4 | 4/4 | 221665280 |
+| Ubuntu Base 24.04.5, glibc 2.39, QEMU TCG | [Zig 0.17.1](https://ziglang.org/download/index.json), GNU 2.28 | 4/4 | 4/4 | 463800320 |
+
+Each guest ran `tn-sdk --help` and `tn doctor --json` and checked the exact
+output of the runtime example with GC and without GC at -O0 and -O2. The SDK
+path included a space. No developer tools were installed. Windows compares
+bytes because the example emits no trailing newline. The separate I9 signed
+0.0.1 manager regression passed all four modes on both platforms.
+
+After the guest runs, nested ring notices were added. A per-entry comparison
+confirmed identical code, modes and payloads apart from manager notices,
+component inventory and the derived integrity manifest. Final TAR SHA-256
+
+- Windows `4a2e771689bdca925f96efcb49a4531eaa8c1e6895abf70a18c6b789d83b0317`
+- Linux `6d36be2e5fefa91da9e8c5ac61607b9616627389576a4e69bd5e0218da4d7cab`
+
+### Dependency review
+
+The initial OSV run matched four advisories across crypto-bigint, rsa and
+curve25519-dalek. Only the latter was active in the manager graph. Updating
+ssh-key from 0.6.7 to 0.7.1 brought in curve25519-dalek 5.1.0. The Phase 65
+scan of 353 coordinates then reported zero unresolved matches. The existing
+LibYAML emitter exception still applies. This scan does not cover arbitrary
+prebuilt binaries.
+
+The audit verifies locked crate archives and license expressions for the
+manager's normal dependency graphs (72 external packages on Windows, 70 on
+Linux), preserves project and vendor notices, and includes Rust library
+attribution, ring notices and [CDLA terms](https://cdla.dev/permissive-2-0/)
+for webpki-roots. See `share/typednative/audit/` inside each SDK. Windows
+retains the I4 [LLVM](https://llvm.org/docs/DeveloperPolicy.html) and MinGW
+notices and checks PE imports including the driver and manager. Linux checks
+ELF dependencies and symbol versions, requires a static Zig executable and
+preserves upstream licenses including glibc, musl, MinGW, libc++ and unwind.
+
+### Repeating the gate
+
+Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles
+(opt-level 1, strip symbols). Link the MSVC driver and manager with
+`-C target-feature=+crt-static`. Use the I5 GNU 2.28 Zig linker and C compiler
+for Linux, including ring. Keep generated files under target. From the root
+
+```
+python scripts/phase67/standalone.py windows TN_EXE MANAGER_EXE I4.zip WIN.tar
+python scripts/phase67/standalone_windows.py WIN.tar MANAGER_EXE VM.iso
+python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER zig-x86_64-linux-0.17.1.tar.xz LINUX.tar
+python scripts/phase67/standalone_linux.py VM LINUX.tar GNU_MANAGER
+```
+
+Attach the test ISO read-only to a clean Server Core guest and run `GATE.CMD`.
+Require four passes and `TN_I10_PASS`. Linux uses the existing QEMU base and
+requires four passes and `TN_VM_EXIT=0`.
+
+### Recorded deferrals
+
+The standalone gate covers core executable builds. OpenSSL, c-ares and
+general external C linking still need a supported host setup with
+`--toolchain clang`. TLS, std.crypto, explicit DNS and a bundled debugger
+are outside this result. Direct LLVM/LLD integration remains a follow-up.
+Review redistribution and source obligations separately before publishing
+third-party binaries. These local archives are unsigned test artifacts.

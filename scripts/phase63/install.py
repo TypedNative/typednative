@@ -185,6 +185,8 @@ def manifest(compiler_hash, provider, binary=TN):
         version = 4
     if NATIVE + "/index" in files:
         version = 5
+    if any(name.startswith("bin/native/") for name in files):
+        version = 6
     record = {"format": version, "providers": ["OpenSSL 3.5.9", "c-ares 1.34.9"], "sha256": files}
     return (json.dumps(record, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
@@ -221,6 +223,16 @@ def verify(out, expected=None):
     if root != LEGACY and (out / NATIVE).exists():
         native = out / NATIVE
         provider.update((name, sha) for name, _, sha in native_files(native, digest(native / "index")))
+    if (out / "bin/native").exists():
+        # Only allow extra paths explicitly covered by the release inventory.
+        signed = json.loads((out / MANIFEST).read_bytes())
+        if signed["format"] != 6:
+            raise ValueError("missing standalone inventory")
+        for name in actual:
+            if name.startswith(("bin/native/", "share/typednative/audit/")):
+                if name not in signed["sha256"]:
+                    raise ValueError(f"unlisted standalone member: {name}")
+                provider[name] = signed["sha256"][name]
     record = manifest(digest(out / TN), provider)
     if (out / MANIFEST).read_bytes() != record or (expected is not None and record != expected):
         raise ValueError("installation manifest mismatch")

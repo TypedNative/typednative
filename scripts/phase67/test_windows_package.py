@@ -20,19 +20,21 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def audit_imports(native, program):
+def audit_imports(native, program, manager=None):
     # Run only on the packaging host. A clean installation needs no LLVM utilities.
     system = set("advapi32 bcryptprimitives kernel32 ntdll ole32 shell32 userenv version ws2_32".split())
     binaries = sorted(p for p in (native / "bin").iterdir() if p.suffix in (".dll", ".exe"))
     bundled = {p.name.lower() for p in binaries if p.suffix == ".dll"}
-    for path in [program, *binaries]:
+    for path in [program, *binaries, *([manager] if manager else [])]:
         report = subprocess.check_output(["llvm-readobj", "--coff-imports", path], text=True)
         names = set(re.findall(r"(?im)^\s*Name: (\S+\.dll)\s*$", report.lower()))
         require(names, f"missing import report for {path}")
         for name in names:
             if name.startswith(("api-ms-win-crt-", "api-ms-win-core-")) or name[:-4] in system:
                 continue
-            require(path != program and name in bundled, f"{path.name} needs external {name}")
+            if path == manager and name in {"user32.dll", "bcrypt.dll"}:
+                continue
+            require(path in binaries and name in bundled, f"{path.name} needs external {name}")
         print(path.name, "imports checked", len(names), flush=True)
 
 

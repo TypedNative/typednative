@@ -28,7 +28,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def package(root, binary, target, dest, native=None, *, baseline=None):
+def package(root, binary, target, dest, native=None, *, baseline=None, extra=()):
     """Use the installer's pinned inventory. Ignore host times, uid and mode."""
     name = "bin/tn.exe" if target == WINDOWS else "bin/tn"
     providers = {}
@@ -71,6 +71,13 @@ def package(root, binary, target, dest, native=None, *, baseline=None):
                 path = f"{EXAMPLES}/{stem}.{ext}"
                 providers[path] = sha(data)
                 add(path, data)
+        for path, data, mode in extra:
+            if (path in providers or not path.startswith(("bin/native/", "share/typednative/audit/"))
+                    or any(part in ("", ".", "..") for part in path.split("/"))
+                    or "\\" in path or ":" in path):
+                raise ValueError(f"invalid standalone member: {path}")
+            providers[path] = sha(data)
+            add(path, data, mode)
         record = manifest(sha(compiler), providers, name)
         add(MANIFEST, record)
     return {"compiler": sha(compiler), "manifest": sha(record), "tar": digest(dest),

@@ -1,6 +1,6 @@
 # Phase 67 — Self-contained native toolchain
 
-> **Revision:** 2 · **Implementation status:** Partial
+> **Revision:** 3 · **Implementation status:** Done (with recorded deferrals)
 
 ## Scope
 
@@ -21,7 +21,7 @@ default changes during evaluation.
 4. **I4 complete** ([package and audit](../status/phase-67.md#i4-windows-gnu-companion)).
    Local Windows GNU companion validated on clean Windows Server 2025 Core
    without Visual Studio. Includes component notices and import checks.
-   Final SDK distribution clearance remains in I10.
+   I10 audits the SDK. Publication requires separate clearance.
 5. **I5 complete** ([Linux libc matrix](../status/phase-67.md#i5-linux-libc-matrix)).
    Zig x86-64 GNU targets glibc 2.28. Linux musl uses a separate ABI key
    and dynamic musl loader. Tests cover four glibc releases and musl 1.2.5.
@@ -38,7 +38,10 @@ default changes during evaluation.
 9. **I9 implemented** ([native SDK manager](../status/phase-67.md#i9-native-sdk-manager)).
    Install and manage signed releases without Python or external verifiers.
    Preserve explicit rollback and migration from both legacy layouts.
-10. Audit licensing and test clean systems without developer tools.
+10. **I10 implemented** ([standalone qualification](../status/phase-67.md#i10-standalone-qualification)).
+    Audit licenses and dependencies and test core builds on clean Windows and
+    Linux. Only marked SDKs opt into bundled compilers. Provider parity and
+    debugger packaging remain deferred.
 
 Follow-up from the original I7 scope: evaluate direct LLVM and LLD integration
 against the qualified baseline. This remains separate from packaging.

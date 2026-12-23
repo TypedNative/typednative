@@ -9,9 +9,34 @@ pub enum Toolchain {
     Mingw,
 }
 
+fn bundled_root(kind: Toolchain) -> Option<PathBuf> {
+    let name = match kind {
+        Toolchain::Mingw if cfg!(windows) => "windows-gnu",
+        Toolchain::Zig if cfg!(all(target_os = "linux", target_env = "gnu")) => "linux-gnu",
+        _ => return None,
+    };
+    let exe = env::current_exe().ok()?;
+    let root = exe.parent()?.join("native").join(name);
+    root.exists().then_some(root)
+}
+
 impl Toolchain {
     pub fn select(option: Option<&str>) -> Result<Self, String> {
         let setting = env::var("TN_TOOLCHAIN").ok();
+        if option.is_none() && setting.is_none() {
+            let kind = if cfg!(windows) {
+                Self::Mingw
+            } else {
+                Self::Zig
+            };
+            if let Some(root) = bundled_root(kind) {
+                // The I10 marker opts in. Preserve the I4 companion and
+                // source checkout defaults unless explicitly selected.
+                if root.join("default").is_file() {
+                    return Ok(kind);
+                }
+            }
+        }
         match option.or(setting.as_deref()).unwrap_or("clang") {
             "clang" => Ok(Self::Clang),
             "zig" => Ok(Self::Zig),
@@ -70,25 +95,21 @@ impl Toolchain {
             }
             path
         } else {
-            let bundled = if cfg!(windows) && self == Self::Mingw {
-                env::current_exe().ok().and_then(|exe| {
-                    let root = exe.parent()?.join("native/windows-gnu");
-                    root.exists().then_some(root)
-                })
-            } else {
-                None
-            };
-            if let Some(root) = bundled {
+            if let Some(root) = bundled_root(self) {
                 // The compiler version alone does not identify the packaged
                 // headers, CRT and linker. Include the inventory in cache keys.
                 let manifest = std::fs::read(root.join("manifest.json")).map_err(|e| {
                     format!(
-                        "incomplete Windows GNU bundle at {}: {e}. Run tn doctor",
+                        "incomplete {self:?} bundle at {}: {e}. Run tn doctor",
                         root.display()
                     )
                 })?;
                 bundle_id = span::hash::file_hash(&manifest);
-                root.join("bin/clang-23.exe")
+                if self == Self::Mingw {
+                    root.join("bin/clang-23.exe")
+                } else {
+                    root.join("zig")
+                }
             } else {
                 find(name).ok_or_else(|| format!("{name} not found on PATH. Run tn doctor"))?
             }

@@ -1,0 +1,53 @@
+"""I10 checks with local fixtures, without a network or a VM."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from standalone import imports, audit_imports
+from install import MANIFEST, TN, digest, manifest, verify
+
+
+class Standalone(unittest.TestCase):
+    def test_external_imports(self):
+        with patch("standalone.output", return_value="NeededLibraries [\n  libLLVM.so\n]"):
+            with self.assertRaises(ValueError):
+                imports("tn")
+        with patch("standalone.output", return_value=""):
+            with self.assertRaises(ValueError):
+                imports("zig")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            with patch("subprocess.check_output", side_effect=["  Name: kernel32.dll\n",
+                                                             "  Name: VCRUNTIME140.dll\n"]):
+                with self.assertRaisesRegex(RuntimeError, "tn-sdk.exe needs external"):
+                    audit_imports(root, Path("tn.exe"), Path("tn-sdk.exe"))
+
+    def test_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("install.sources", return_value=[]):
+            root = Path(tmp)
+            entry = root / TN
+            entry.parent.mkdir()
+            entry.write_bytes(b"tn")
+            entry.chmod(0o755)
+            name = "bin/native/linux-gnu/zig"
+            tool = root / name
+            tool.parent.mkdir(parents=True)
+            tool.write_bytes(b"zig")
+            record = manifest(digest(entry), {name: digest(tool)})
+            self.assertEqual(json.loads(record)["format"], 6)
+            (root / MANIFEST).write_bytes(record)
+            self.assertEqual(verify(root, record), record)
+            tool.write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                verify(root, record)
+            tool.write_bytes(b"zig")
+            (tool.parent / "extra").touch()
+            with self.assertRaises(ValueError):
+                verify(root, record)
+
+
+if __name__ == "__main__":
+    unittest.main()
