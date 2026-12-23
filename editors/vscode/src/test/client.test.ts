@@ -29,7 +29,8 @@ function clientHarness(settings: Record<string, unknown> = {}) {
     EventEmitter: class { event = () => ({ dispose() {} }); fire() {} dispose() {} },
     window: {
       createOutputChannel: () => ({ ...disposable, appendLine() {} }),
-      createStatusBarItem: () => ({ ...disposable, show() {} }),
+      onDidChangeActiveTextEditor: () => disposable, onDidChangeWindowState: () => disposable,
+      createStatusBarItem: () => ({ ...disposable, show() {}, hide() {} }),
       showErrorMessage() {},
     },
     StatusBarAlignment: { Right: 1 },
@@ -39,6 +40,7 @@ function clientHarness(settings: Record<string, unknown> = {}) {
     workspace: {
       textDocuments: [],
       getConfiguration: () => ({ get: (key: string, fallback: unknown) => key in settings ? settings[key] : fallback }),
+      onDidChangeConfiguration: () => disposable, onDidSaveTextDocument: () => disposable,
       registerTextDocumentContentProvider: () => disposable,
       onDidOpenTextDocument: () => disposable,
       createFileSystemWatcher: () => {

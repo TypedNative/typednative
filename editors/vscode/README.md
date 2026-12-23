@@ -27,6 +27,20 @@ if startup fails and check the TypedNative output channel. You only need the
 [SDK](https://github.com/TypedNative/typednative/blob/main/manual/tutorials/installation.md)
 for compiler tasks such as running programs or tests. The VSIX does not include `tn`.
 
+## Select an SDK
+
+Click the SDK version in the status bar or run **TypedNative: Select SDK Version...**
+in a trusted workspace. Choose an installed default or install, update or remove
+a version. The active file’s nearest package pin wins over the global default.
+A missing version is marked in the status bar and requires explicit installation.
+Use `tn sdk list --json` to inspect this choice in a terminal.
+
+At startup or after changing SDKs with the picker, the extension prefers an
+explicit server path, then a server supplied by the selected SDK, then its
+bundled server. The v0.0.1 SDK has no language server. After changing a pin
+on disk, restart the language server to refresh the workspace-wide selection.
+See [installer instructions](https://github.com/TypedNative/typednative/blob/main/scripts/phase66/README.md#manage-versions).
+
 ## Create a project in VS Code
 
 Open the Command Palette (`Ctrl+Shift+P`) in a trusted window.

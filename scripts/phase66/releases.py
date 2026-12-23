@@ -26,13 +26,17 @@ def fetch(url):
         return response.read(2**20)
 
 
-def newest():
+def available():
     releases = json.loads(fetch(API + "/releases?per_page=100"))
     tags = [r["tag_name"] for r in releases
             if not r["draft"] and re.fullmatch(VERSION, r["tag_name"], re.ASCII)]
     if not tags:
         raise ValueError("no published SDK found, specify --version")
-    return max(tags, key=version)
+    return sorted(tags, key=version, reverse=True)
+
+
+def newest():
+    return available()[0]
 
 
 def signed_tag(tag, offline):

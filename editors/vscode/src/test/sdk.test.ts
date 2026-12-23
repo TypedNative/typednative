@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import { execFileSync } from "node:child_process";
-import { discover, createProject, nameError, diagnose, parseTemplates, projectTemplates, type ProjectTemplate } from "../sdk";
+import { versions, discover, createProject, nameError, diagnose, parseTemplates, projectTemplates, type ProjectTemplate } from "../sdk";
 import { registerSdk } from "../sdkCommands";
 
 test("compiler lookup respects explicit choice, absolute PATH entries and managed installs", (t) => {
@@ -121,4 +121,20 @@ test("the SDK template picker rejects malformed or duplicate catalog entries", (
   for (const data of ["", "demo", line + "\n" + line, "../" + line, line + "\textra"]) {
     assert.throws(() => parseTemplates(data), /Invalid template/);
   }
+});
+
+test("managed SDK exposes effective pins and missing versions to the editor", {
+  skip: !process.env.TN_TEST_MANAGER,
+}, async t => {
+  const sdk = discover(process.env.TN_TEST_MANAGER!)!;
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "sdk selection "));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  const global = await versions(sdk, project);
+  assert.ok(global.installed.includes(global.active));
+  fs.writeFileSync(path.join(project, "package.tn.json"), JSON.stringify({sdk: "999.0.0"}));
+  const pin = await versions(sdk, project);
+  assert.equal(pin.selected, "999.0.0");
+  assert.equal(pin.source, "project");
+  assert.equal(pin.active, global.active);
+  await assert.rejects(diagnose(sdk, project), /tn sdk install 999.0.0/);
 });

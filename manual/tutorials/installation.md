@@ -82,6 +82,15 @@ The pinned compiler prints `tn 0.0.1`. To check which executable your shell
 selected, run `Get-Command tn` in PowerShell or `command -v tn` on Linux.
 Continue with [your first project](getting-started.md).
 
+## Select an SDK
+
+The per-user launcher supports `tn sdk list`, `tn sdk available` and
+`tn sdk install latest`. Use `tn sdk use 0.0.1` to switch the default, or
+`tn +0.0.1 check src/main.tn` for one invocation. Run `tn sdk update` to
+install and activate the newest signed release. Older managed installations
+can keep their PATH by running `.\install.ps1 migrate` or `sh install.sh migrate`
+from the updated checkout. See [project pins and migration](../../scripts/phase66/README.md#manage-versions).
+
 ## Update or remove
 
 For a managed SDK, close programs using it and return to the installer checkout.

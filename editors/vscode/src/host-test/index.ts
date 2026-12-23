@@ -89,6 +89,7 @@ export async function run(): Promise<void> {
     await check("SDK commands and toolchain check", async () => {
       const commands = await vscode.commands.getCommands();
       assert.ok(commands.includes("typednative.newProject"));
+      assert.ok(commands.includes("typednative.selectSdk"));
       assert.equal(await vscode.commands.executeCommand("typednative.doctor"), true);
     });
     await check("hover and definition through VS Code providers", async () => {

@@ -10,6 +10,11 @@
       "type": "string",
       "description": "The package name. A reserved layer name (`core`, `alloc`, `std`) needs the matching `layer`."
     },
+    "sdk": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "description": "Exact SDK version selected by the managed launcher."
+    },
     "version": {
       "type": "string",
       "description": "The package version."

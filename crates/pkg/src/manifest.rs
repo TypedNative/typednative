@@ -208,6 +208,19 @@ pub(crate) fn parse_manifest(src: SourceId, text: &str) -> Result<Manifest, Vec<
             "license" => fields.license = fields.optional_string("license", value),
             "repository" => fields.repository = fields.optional_string("repository", value),
             "private" => fields.private = fields.optional_bool("private", value),
+            // The launcher selects this pin before parsing. Explicit +VERSION
+            // overrides it, unlike the independent compiler compatibility check.
+            "sdk" => {
+                if !value.string().is_some_and(|s| {
+                    s.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                        && Version::parse(s).is_ok_and(|v| v.to_string() == s)
+                }) {
+                    fields.invalid_metadata(
+                        fields.span(value),
+                        "expected an exact SDK version X.Y.Z".into(),
+                    );
+                }
+            }
             "compiler" => fields.compiler = fields.compiler_field(value),
             "layer" => fields.layer = fields.layer_field(value),
             "semantics" => fields.semantics = fields.semantics_field(value),
@@ -1325,6 +1338,25 @@ fn collect_source_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sdk_pin_requires_three_numeric_components() {
+        for (value, valid) in [
+            ("0.1.2", true),
+            ("latest", false),
+            ("1.2", false),
+            ("01.2.3", false),
+            ("1.2.3-alpha", false),
+            ("../1.2.3", false),
+        ] {
+            let json = format!(r#"{{"name":"app","version":"0.0.1","sdk":"{value}"}}"#);
+            assert_eq!(
+                parse_manifest(span::SourceId(0), &json).is_ok(),
+                valid,
+                "{value}"
+            );
+        }
+    }
 
     /// Phase 44 rev 32: the `tests` block is read key by key.
     #[test]

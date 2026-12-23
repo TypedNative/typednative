@@ -58,6 +58,53 @@ an installer or usage error. On exit 1, check `clang --version`, your native
 linker and development headers, then repeat the same install command.
 See the [release notes](../../RELEASE_NOTES.md) for extra TLS prerequisites.
 
+## Manage versions
+
+Use the managed `tn` on PATH. A compiler from a manual archive or Cargo
+does not include the manager. Keep Python installed at its original path.
+Windows builds the small console launcher with Clang and the Windows SDK.
+Linux runs an executable shell wrapper. Both invoke the installed Python
+manager in isolated mode. No background service or automatic download runs.
+
+```sh
+tn sdk list
+tn sdk available
+tn sdk install 0.0.1
+tn sdk use 0.0.1
+tn +0.0.1 --version
+tn doctor --json
+```
+
+`install` adds a signed SDK without switching an existing default.
+`tn sdk update` installs the latest release and switches to it. Use an exact
+version or `latest` with either command. Update refuses downgrades. Use
+`tn sdk use X.Y.Z` to roll back, then `tn sdk uninstall X.Y.Z` to remove
+an inactive SDK. Keep versions needed by other projects. An offline
+`tn sdk install 0.0.1 --offline DIR` needs the signed tag file in DIR.
+
+`tn sdk list --json` reports installed, active and selected versions and
+the selection source. A leading `+X.Y.Z` overrides the nearest
+`package.tn.json` pin for one command. The global default applies otherwise.
+A missing pin produces an install hint. For new SDKs use this metadata:
+
+```json
+{ "name": "app", "version": "0.1.0", "sdk": "0.0.1" }
+```
+
+The original v0.0.1 compiler predates `sdk`. For projects compiled with
+that release, replace the `sdk` property with `"compiler": "=0.0.1"`.
+An exact compiler requirement also selects a version. Ranges only check
+compatibility. The compiler still enforces its requirement after an override.
+
+## Migrate an existing installation
+
+Run `.\install.ps1 migrate` or `sh install.sh migrate` from the trusted
+checkout with the same `--prefix` as before. Close running compilers first.
+This verifies the original receipt and files, stages the existing SDK using
+hard links where possible, then switches directories. Migration is offline
+and repeatable. The original PATH entry stays in place. A manual archive
+without a receipt must remain separate. Install into a fresh prefix instead.
+
 ## Update or uninstall
 
 Close programs using this SDK first. From the checkout root, choose **one**
@@ -74,7 +121,7 @@ Pin a tag for repeatability. Automatic downgrades are refused. A same-version
 update checks existing contents and signatures without extracting another SDK.
 
 Use `--prefix PATH` for a dedicated, initially absent directory. It contains
-`sdk/` and `receipt.json`. Use `--no-path` at first installation to opt out
+`sdk/bin/`, `manager/`, `versions/`, `active` and `receipt.json`. Use `--no-path` at first installation to opt out
 of PATH management. Updates retain that choice. Removal preserves user
 projects and external caches. A modified or unrecognized installation blocks
 replacement and removal. Back up your files before restoring the original
@@ -107,3 +154,5 @@ obtain a matching trusted checkout. Keep the checkout used for each SDK.
 
 Run `python -I -B scripts/phase66/test_sdk.py` with the same dependencies.
 The tests use disposable keys, temporary prefixes and isolated PATH settings.
+Run `python -I -B scripts/phase66/test_migration.py DIR` with the signed
+v0.0.1 files to exercise a real legacy installation through removal.

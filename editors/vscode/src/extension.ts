@@ -1,6 +1,8 @@
 import { analysisSettings } from "./compilerSettings";
+import { discover, managed, selectedServer, versions } from "./sdk";
 import { registerSdk } from "./sdkCommands";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   LanguageClient,
@@ -19,6 +21,7 @@ let client: LanguageClient | undefined;
 let fileWatcher: vscode.FileSystemWatcher | undefined;
 let remoteWorkspace: vscode.Disposable | undefined;
 let output: vscode.OutputChannel | undefined;
+let sdkStatus: vscode.Disposable | undefined;
 let status: vscode.StatusBarItem | undefined;
 
 function updateStatus(): void {
@@ -85,7 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.tasks.registerTaskProvider("typednative", new TypedNativeTaskProvider()),
   );
-  registerSdk(vscode, context);
+  sdkStatus = registerSdk(vscode, context);
   registerTesting(context);
   registerDebugging(context);
   for (const scheme of ["typednative-stdlib", "typednative-generated"]) {
@@ -162,10 +165,24 @@ function bundledServer(context: vscode.ExtensionContext): string | undefined {
 async function startClient(context: vscode.ExtensionContext): Promise<void> {
   const configuration = vscode.workspace.getConfiguration("typednative");
   const configured = configuration.get<string>("server.path", "typednative-lsp");
-  const command =
-    configured === "typednative-lsp"
-      ? (bundledServer(context) ?? configured)
-      : configured;
+  let command = configured;
+  if (configured === "typednative-lsp") {
+    command = bundledServer(context) ?? configured;
+    if (vscode.workspace.isTrusted) {
+      const sdk = discover(configuration.get<string>("tn.path", "tn"));
+      if (sdk && managed(sdk)) {
+        const uri = vscode.window.activeTextEditor?.document.uri;
+        const cwd = uri?.scheme === "file" ? path.dirname(uri.fsPath)
+          : vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
+        try {
+          const info = await versions(sdk, cwd);
+          const server = selectedServer(sdk, info.selected);
+          if (server) command = server;
+          else output?.appendLine("SDK " + info.selected + " has no language server. Using " + command);
+        } catch (error) { output?.appendLine(String(error)); }
+      }
+    }
+  }
   const args = configuration.get<string[]>("server.args", []);
   const renameOutsideRootPackage = configuration.get<boolean>(
     "rename.outsideRootPackage",
@@ -279,5 +296,7 @@ async function stopClient(): Promise<void> {
 }
 
 export async function deactivate(): Promise<void> {
+  sdkStatus?.dispose();
+  sdkStatus = undefined;
   await stopClient();
 }

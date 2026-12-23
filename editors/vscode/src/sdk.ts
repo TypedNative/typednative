@@ -61,19 +61,43 @@ async function run(sdk: Sdk, cwd: string, args: string[], doctor = false) {
   }
 }
 
-export async function diagnose(sdk: Sdk) {
+export function managed(sdk: Sdk): boolean {
+  return fs.existsSync(path.resolve(path.dirname(sdk.executable), "../../manager/phase66/manager.py"));
+}
+
+export async function sdkCommand(sdk: Sdk, cwd: string, args: string[]) {
+  if (!managed(sdk)) throw new Error("Run the TypedNative installer with migrate to enable SDK management.");
+  return (await run(sdk, cwd, ["sdk", ...args])).stdout;
+}
+
+export async function versions(sdk: Sdk, cwd: string) {
+  const info = JSON.parse(await sdkCommand(sdk, cwd, ["list", "--json"]));
+  if (!Array.isArray(info.installed) || ![info.selected, info.active, ...info.installed]
+    .every(v => typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v))) throw new Error("Invalid SDK inventory");
+  return info as {installed: string[]; selected: string; active: string; source: string};
+}
+
+export function selectedServer(sdk: Sdk, version: string): string | undefined {
+  if (!managed(sdk) || !/^\d+\.\d+\.\d+$/.test(version)) return undefined;
+  const file = path.resolve(path.dirname(sdk.executable), "../../versions", version, "sdk/bin",
+    windows ? "typednative-lsp.exe" : "typednative-lsp");
+  return executable(file) ? file : undefined;
+}
+
+export async function diagnose(sdk: Sdk, project = process.cwd()) {
+  const flags = managed(sdk) ? ["+" + (await versions(sdk, project)).selected] : [];
   const cwd = await fs.promises.mkdtemp(path.join(os.tmpdir(), "tn doctor "));
   try {
-    const help = await run(sdk, cwd, ["--help"]);
+    const help = await run(sdk, cwd, [...flags, "--help"]);
     if (!/^\s*doctor\s/m.test(help.stdout)) {
-      const version = (await run(sdk, cwd, ["--version"])).stdout.trim();
+      const version = (await run(sdk, cwd, [...flags, "--version"])).stdout.trim();
       if (!/^tn \S+/.test(version)) throw new Error("Expected a TypedNative SDK.");
       await fs.promises.writeFile(path.join(cwd, "probe.tn"), "function main(): void {}\n");
-      await run(sdk, cwd, ["build", "probe.tn", "-o", "probe.exe"]);
+      await run(sdk, cwd, [...flags, "build", "probe.tn", "-o", "probe.exe"]);
       await fs.promises.access(path.join(cwd, "probe.exe"));
       return { ok: true, details: version + " lacks tn doctor. Native compilation succeeded." };
     }
-    const result = await run(sdk, cwd, ["doctor", "--json"], true);
+    const result = await run(sdk, cwd, [...flags, "doctor", "--json"], true);
     const d = JSON.parse(result.stdout);
     if (typeof d?.ok !== "boolean" || d.ok !== result.success) throw new Error("Invalid tn doctor report.");
     return {

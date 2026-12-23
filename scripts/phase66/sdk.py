@@ -181,16 +181,17 @@ def main():
         return 2
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("install", "update", "uninstall"):
+    for action in ("install", "update", "migrate", "uninstall"):
         cmd = commands.add_parser(action)
         cmd.add_argument("--prefix", type=Path, default=default_prefix())
-        if action != "uninstall":
+        if action in ("install", "update"):
             cmd.add_argument("--version", help="exact tag, default newest published vX.Y.Z including previews")
             cmd.add_argument("--offline", type=Path, help="directory containing signed release files")
         if action == "install":
             cmd.add_argument("--no-path", action="store_true", help="leave PATH unchanged")
     try:
-        return manage(parser.parse_args())
+        import bootstrap
+        return bootstrap.manage(parser.parse_args())
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as err:
         print(f"TypedNative SDK: {err}", file=sys.stderr)
         return 2

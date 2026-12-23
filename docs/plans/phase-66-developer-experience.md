@@ -62,7 +62,12 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
     The driver regression suite checks native stops, parameters, optimized
     frames and worker threads. Use the native extension host fixture to test
     the installed adapter with a real breakpoint.
-12. Manage multiple SDK versions and migrate older installation formats.
+12. **I12, implemented.** The [managed launcher](../../scripts/phase66/README.md#manage-versions)
+    selects an explicit version, nearest project pin or global default. Signed
+    installs coexist, updates switch the active version atomically, and migration
+    preserves the verified legacy SDK and PATH. VS Code shows the effective SDK
+    and offers installation, selection, updates and removal. Exercise
+    `test_sdk.py` and `test_migration.py` on Windows and Linux with glibc.
 13. Evaluate a bundled native toolchain, including size and licensing.
 
 ## P2 — Further evaluation

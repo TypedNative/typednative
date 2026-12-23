@@ -408,6 +408,10 @@
     ],
     "commands": [
       {
+        "command": "typednative.selectSdk",
+        "title": "TypedNative: Select SDK Version..."
+      },
+      {
         "command": "typednative.doctor",
         "title": "TypedNative: Check SDK and Toolchain"
       },
