@@ -275,3 +275,58 @@ about these four DLLs. Neither strings nor PE imports reconstruct every
 linked object. No upstream linker map was available. Recheck sources,
 notices, imports and markers before changing the pin. This local test does
 not authorize signing or public redistribution.
+
+## I5 Linux libc matrix
+
+The experimental Zig path pins x86-64 GNU output to glibc 2.28, matching
+the distribution linker. With Zig 0.17.1 the previous unversioned target
+required GLIBC_2.29 for a basic program. The reference executable failed
+the new ELF check. The normal Clang path still uses its configured sysroot.
+
+The Linux musl target has a distinct ABI key with LP64 widths. The native
+musl driver uses Rust's self-contained static startup objects and rust-lld.
+Passing the same objects to Zig cc -static duplicated _start and _start_c.
+Applications built with Zig for musl link dynamically so they exercise the
+guest libc. A static driver alone cannot establish that compatibility.
+
+| Guest userspace | Executions | Native IR checks |
+| --- | ---: | ---: |
+| Debian glibc 2.28 | 12 | 4 |
+| Debian glibc 2.31 | 12 | 4 |
+| Debian glibc 2.36 | 12 | 4 |
+| Ubuntu glibc 2.39 | 12 | 4 |
+| Alpine musl 1.2.5 | 12 | 4 |
+
+[Host harness](../../scripts/phase67/linux_libc.py) and
+[guest checks](../../scripts/phase67/linux_libc.sh). Use a prepared
+linux-vm as in I1 with the Alpine 3.23.2 minirootfs, llvm-readelf on PATH,
+Zig 0.17.1 and both Linux Rust targets installed. From the checkout on
+Windows, with TN_ZIG set to the absolute executable path, run
+
+```powershell
+./scripts/build-env.ps1
+$vm = (Resolve-Path target/tls-toolchain/linux-vm).Path
+$env:TN_GATE_ZIG = $env:TN_ZIG
+rustc --edition=2021 scripts/phase64/gnu_link.rs -o target/gnu_link.exe
+$env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = (Resolve-Path target/gnu_link.exe).Path
+cargo build --locked -p driver --bin tn
+cargo build --locked -p driver --bin tn --target x86_64-unknown-linux-gnu
+cargo rustc --locked -p driver --bin tn --target x86_64-unknown-linux-musl -- -C linker=rust-lld -C linker-flavor=ld.lld
+py -3 -B scripts/phase67/linux_libc.py $vm target/debug/tn.exe
+```
+
+The first run caches three SHA-256 pinned libc6 packages in target/phase67/libc.
+It extracts them only inside the guest. The Alpine loader is read from the
+existing verified archive. No packages are installed on the host. One
+network-disabled QEMU boot reuses the Ubuntu base and Linux 6.18.60 kernel.
+Debian and Alpine use minimal chroots, not independent OS installations.
+
+The host cross-compiles 24 applications. The same 12 GNU files run unchanged
+on all four glibc versions. Each environment checks GC and --no-gc at O0
+and O2 against the repository's expected output for control flow, pooled
+parallel reduction and strings. The GC case stresses collection and the
+no-GC case uses an owned UTF-8 string. Each native driver also checks and
+emits LLVM IR with its default host triple in all four modes.
+The matrix covers x86-64 user-space compatibility. It does not establish
+a kernel minimum, native linking inside every chroot, or compatibility
+of arbitrary foreign libraries and optional providers.

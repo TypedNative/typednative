@@ -1,7 +1,7 @@
 # Phase 49 — FFI, Native ABI, Linkage & C Interop
 
-> **Revision:** 22 · **Spec:** frozen
-> **Implementation status:** Partial (rev 22 Windows GNU, Phase 67 I3) — detalhes e histórico: [`docs/status/phase-49.md`](../status/phase-49.md)
+> **Revision:** 23 · **Spec:** frozen
+> **Implementation status:** Partial (rev 23 Linux musl, Phase 67 I5) — detalhes e histórico: [`docs/status/phase-49.md`](../status/phase-49.md)
 
 <!-- revision-notes -->
 <details><summary>Notas de revisão (histórico; podem conter regras normativas — texto original preservado, ver também o status file §8)</summary>
@@ -426,18 +426,20 @@ A `read` or `write` parameter or view return borrows and is not by-value storage
 
 <a id="P49.3.8.1"></a>
 
-v1 supports the following three x86-64 profiles; any other target that reaches an FFI boundary is **E4909** (Plan P49-15):
+v1 supports the following four x86-64 profiles; any other target that reaches an FFI boundary is **E4909** (Plan P49-15):
 
 ```text
 x86_64-pc-windows-msvc
 x86_64-w64-windows-gnu
 x86_64-unknown-linux-gnu
+x86_64-unknown-linux-musl
 ```
 
 Windows GNU accepts the vendor aliases `pc` and `unknown` for `w64`.
 They share one GNU native ABI key, distinct from MSVC. The Windows column
 applies to both for C scalar widths. For in-range nonnegative C enums the
-GNU profiles use unsigned int while MSVC uses int. The foreign exception
+GNU and musl profiles use unsigned int while MSVC uses int. Linux musl
+shares LP64 scalar widths with Linux GNU and uses a separate ABI key. The foreign exception
 boundary and restrictions on aggregate values remain unchanged.
 
 Table 3.8 — profile constants and C integer/alias mapping. All profiles are little-endian, two's-complement; pointer/isize/usize are 64-bit.
@@ -951,7 +953,7 @@ A new **E49xx** range is allocated (verified unused across `docs/` and `crates/`
 5. **P49-10f.** Direct `bool`/`char` are rejected at the C v1 boundary; bindings use explicit target-correct `c_*` aliases plus explicit conversion. Exact `bool`/`char` mappings are a future extension.
 6. **P49-11a.** Strict translation examines the primary header plus the selected declarations and the types they require transitively; unsupported **unused** declarations do not fail; a **required** unsupported declaration fails deterministically.
 7. **P49-11b.** Anonymous C structs are explicitly unsupported in v1 (precise diagnostic + named-wrapper recommendation); the `--allow-unsupported` best-effort mode is deferred; integrated 49C stays strict.
-8. **P49-15.** v1 supports `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu` and `x86_64-unknown-linux-gnu`; other targets get a defined unsupported-target diagnostic; direct classes are scalars, `Ptr<T>`, and compatible `extern(C)` function pointers (plus conditional fieldless enums); aggregate by value rejected; inbound callbacks are nullable raw values. The full table is §3.4/§3.8.
+8. **P49-15.** v1 supports `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu`, `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl`; other targets get a defined unsupported-target diagnostic; direct classes are scalars, `Ptr<T>`, and compatible `extern(C)` function pointers (plus conditional fieldless enums); aggregate by value rejected; inbound callbacks are nullable raw values. The full table is §3.4/§3.8.
 9. **P49-16.** `import c` runs a restricted pre-discovery generation stage before `ModuleGraph` freeze; the canonical provider is `GeneratedSource(ProductId)`; failure/cycles/collisions are deterministic and generation is transactional; clean/incremental results are equivalent. **G11 wiring realized at Revision 5** (§7.7, §12.2 I4); the frozen cross-phase revision text stays with P49-14.
 10. Internal ABI, Native ABI, and C ABI are distinct; ABI compatibility is target- and position-dependent.
 11. Function-pointer calling convention participates in type identity.
@@ -1066,7 +1068,7 @@ These are the open items that keep Phase 49 **Partial**. Each is recorded with i
 ## 13. Acceptance (DoD)
 
 1. §2–§5 are specified with positive, negative, and boundary cases at the condition/stage/subject level.
-2. The target-by-type-by-position-by-direction table (§3.4) and the three v1 target profiles (§3.8) are complete and self-consistent.
+2. The target-by-type-by-position-by-direction table (§3.4) and the four v1 target profiles (§3.8) are complete and self-consistent.
 3. `NativeAbiKey` fields, carrier, check timing, and absent/mismatch behavior are fixed (§5).
 4. Translation reachability (P49-11a), the supported mapping, incomplete-record handling, and strict 49B diagnostics are specified (§6).
 5. 49C grammar, Layer C identity, pre-discovery order, provider spelling, capabilities, invalidation, and transactional/deterministic failure are specified, with the G11 block recorded (§7).

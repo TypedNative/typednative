@@ -182,7 +182,10 @@ impl Resolver {
         // the host profile rather than leaving the aliases unnameable.
         let profile = pkg::native::TargetAbi::of_triple(self.target_triple.as_deref())
             .or_else(pkg::native::TargetAbi::host);
-        let lp64 = matches!(profile, Some(pkg::native::TargetAbi::LinuxGnu));
+        let lp64 = matches!(
+            profile,
+            Some(pkg::native::TargetAbi::LinuxGnu | pkg::native::TargetAbi::LinuxMusl)
+        );
         let aliases: &[(&str, &str)] = &[
             ("c_char", "i8"),
             ("c_schar", "i8"),

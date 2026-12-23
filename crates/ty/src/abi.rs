@@ -39,8 +39,9 @@ use crate::tables::{StructInstance, TypeTables};
 pub const TARGET_WINDOWS_MSVC: &str = "x86_64-pc-windows-msvc";
 pub const TARGET_WINDOWS_GNU: &str = "x86_64-w64-windows-gnu";
 pub const TARGET_LINUX_GNU: &str = "x86_64-unknown-linux-gnu";
+pub const TARGET_LINUX_MUSL: &str = "x86_64-unknown-linux-musl";
 
-/// The selected v1 target profile (spec §3.8). v1 supports the three
+/// The selected v1 target profile (spec §3.8). v1 supports the four
 /// x86-64 profiles; every other target that reaches an FFI
 /// boundary is **E4909** (P49-15).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,6 +50,7 @@ pub enum TargetProfile {
     /// Windows GNU has LLP64 widths and a distinct ABI identity.
     WindowsGnu,
     LinuxGnu,
+    LinuxMusl,
 }
 
 impl TargetProfile {
@@ -58,13 +60,14 @@ impl TargetProfile {
             TargetProfile::WindowsGnu => TARGET_WINDOWS_GNU,
             TargetProfile::WindowsMsvc => TARGET_WINDOWS_MSVC,
             TargetProfile::LinuxGnu => TARGET_LINUX_GNU,
+            TargetProfile::LinuxMusl => TARGET_LINUX_MUSL,
         }
     }
 
     /// Resolves the v1 profile for a `--target-triple` value.
     ///
     /// An absent or empty triple means the host default. The host is one of the
-    /// three v1 profiles when the compiler is built for a supported host and
+    /// four v1 profiles when the compiler is built for a supported host and
     /// unsupported otherwise, so an FFI boundary on a non-v1 host is **E4909**
     /// exactly as an explicit unsupported triple would be.
     pub fn of_triple(triple: Option<&str>) -> Option<TargetProfile> {
@@ -74,6 +77,7 @@ impl TargetProfile {
             }
             Some(TARGET_WINDOWS_MSVC) => Some(TargetProfile::WindowsMsvc),
             Some(TARGET_LINUX_GNU) => Some(TargetProfile::LinuxGnu),
+            Some(TARGET_LINUX_MUSL | "x86_64-pc-linux-musl") => Some(TargetProfile::LinuxMusl),
             Some("") | None => host_profile(),
             Some(_) => None,
         }
@@ -93,7 +97,11 @@ pub fn host_profile() -> Option<TargetProfile> {
     } else if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
         Some(TargetProfile::WindowsMsvc)
     } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
-        Some(TargetProfile::LinuxGnu)
+        if cfg!(target_env = "musl") {
+            Some(TargetProfile::LinuxMusl)
+        } else {
+            Some(TargetProfile::LinuxGnu)
+        }
     } else {
         None
     }
@@ -634,7 +642,7 @@ pub fn validate_extern_global(
 }
 
 /// Builds the **E4909** diagnostic for an `extern(ABI)` boundary reached on a
-/// target outside the three v1 profiles (spec §3.4/§3.8, P49-15).
+/// target outside the four v1 profiles (spec §3.4/§3.8, P49-15).
 pub fn unsupported_target(triple: Option<&str>, span: Span) -> Diagnostic {
     let target = match triple {
         Some(t) if !t.is_empty() => t.to_string(),
@@ -644,7 +652,7 @@ pub fn unsupported_target(triple: Option<&str>, span: Span) -> Diagnostic {
         "E4909",
         format!(
             "target `{target}` is not a supported v1 FFI profile; v1 supports \
-             exactly `{TARGET_WINDOWS_MSVC}`, `{TARGET_WINDOWS_GNU}` and `{TARGET_LINUX_GNU}` (Phase 49 §3.8)"
+             exactly `{TARGET_WINDOWS_MSVC}`, `{TARGET_WINDOWS_GNU}`, `{TARGET_LINUX_GNU}` and `{TARGET_LINUX_MUSL}` (Phase 49 §3.8)"
         ),
     )
     .with_primary(span, "unsupported `TargetAbi` profile at this FFI boundary")

@@ -7630,7 +7630,11 @@ fn llvm_module_carries_the_configured_target_layout() {
     } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
         let host = emit(&[]);
         assert!(
-            host.contains("target triple = \"x86_64-unknown-linux-gnu\""),
+            host.contains(if cfg!(target_env = "musl") {
+                "target triple = \"x86_64-unknown-linux-musl\""
+            } else {
+                "target triple = \"x86_64-unknown-linux-gnu\""
+            }),
             "host default triple missing:\n{host}"
         );
     }

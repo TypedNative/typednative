@@ -77,7 +77,11 @@ fn host_triple() -> Option<&'static str> {
     if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
         Some("x86_64-pc-windows-msvc")
     } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
-        Some("x86_64-unknown-linux-gnu")
+        Some(if cfg!(target_env = "musl") {
+            "x86_64-unknown-linux-musl"
+        } else {
+            "x86_64-unknown-linux-gnu"
+        })
     } else if cfg!(all(target_arch = "x86_64", target_os = "macos")) {
         Some("x86_64-apple-darwin")
     } else if cfg!(all(target_arch = "aarch64", target_os = "windows")) {

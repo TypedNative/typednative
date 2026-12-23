@@ -28,7 +28,7 @@ use diag::Diagnostic;
 /// behavior changes; v1 has exactly one epoch.
 pub const NATIVE_ABI_EPOCH_V1: u32 = 1;
 
-/// The selected target ABI profile (spec §3.8/§5.2). v1 supports the three
+/// The selected target ABI profile (spec §3.8/§5.2). v1 supports the four
 /// x86-64 profiles.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum TargetAbi {
@@ -36,6 +36,7 @@ pub enum TargetAbi {
     /// Windows GNU has LLP64 widths and a distinct ABI identity.
     WindowsGnu,
     LinuxGnu,
+    LinuxMusl,
 }
 
 impl TargetAbi {
@@ -43,6 +44,7 @@ impl TargetAbi {
     pub const WINDOWS_TRIPLE: &'static str = "x86_64-pc-windows-msvc";
     /// `x86_64-unknown-linux-gnu` (LP64).
     pub const LINUX_TRIPLE: &'static str = "x86_64-unknown-linux-gnu";
+    pub const MUSL_TRIPLE: &'static str = "x86_64-unknown-linux-musl";
 
     /// The profile's canonical `--target-triple` spelling.
     pub fn triple(self) -> &'static str {
@@ -50,15 +52,16 @@ impl TargetAbi {
             TargetAbi::WindowsGnu => "x86_64-w64-windows-gnu",
             TargetAbi::WindowsMsvc => Self::WINDOWS_TRIPLE,
             TargetAbi::LinuxGnu => Self::LINUX_TRIPLE,
+            TargetAbi::LinuxMusl => Self::MUSL_TRIPLE,
         }
     }
 
     /// The target's `DataLayoutClass` (spec §3.8): LLP64 for both Windows ABIs,
-    /// LP64 for Linux GNU. Both use 8-byte pointer alignment.
+    /// LP64 for Linux GNU and musl. Both use 8-byte pointer alignment.
     pub fn data_layout(self) -> DataLayoutClass {
         match self {
             TargetAbi::WindowsMsvc | TargetAbi::WindowsGnu => DataLayoutClass::Llp64,
-            TargetAbi::LinuxGnu => DataLayoutClass::Lp64,
+            TargetAbi::LinuxGnu | TargetAbi::LinuxMusl => DataLayoutClass::Lp64,
         }
     }
 
@@ -71,6 +74,7 @@ impl TargetAbi {
             ) => Some(TargetAbi::WindowsGnu),
             Some(Self::WINDOWS_TRIPLE) => Some(TargetAbi::WindowsMsvc),
             Some(Self::LINUX_TRIPLE) => Some(TargetAbi::LinuxGnu),
+            Some(Self::MUSL_TRIPLE | "x86_64-pc-linux-musl") => Some(TargetAbi::LinuxMusl),
             Some("") | None => Self::host(),
             Some(_) => None,
         }
@@ -87,7 +91,11 @@ impl TargetAbi {
         } else if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
             Some(TargetAbi::WindowsMsvc)
         } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
-            Some(TargetAbi::LinuxGnu)
+            if cfg!(target_env = "musl") {
+                Some(TargetAbi::LinuxMusl)
+            } else {
+                Some(TargetAbi::LinuxGnu)
+            }
         } else {
             None
         }
@@ -315,7 +323,25 @@ mod tests {
     }
 
     #[test]
-    fn for_target_accepts_the_two_v1_profiles() {
+    fn musl_is_lp64_but_incompatible_with_glibc() {
+        let musl = NativeAbiKey::v1(TargetAbi::LinuxMusl, &[]);
+        let gnu = NativeAbiKey::v1(TargetAbi::LinuxGnu, &[]);
+        assert_eq!(musl.data_layout, DataLayoutClass::Lp64);
+        assert_eq!(TargetAbi::LinuxMusl.triple(), "x86_64-unknown-linux-musl");
+        for vendor in ["pc", "unknown"] {
+            let triple = format!("x86_64-{vendor}-linux-musl");
+            assert_eq!(
+                NativeAbiKey::for_target(Some(&triple), &[]).as_ref(),
+                Some(&musl)
+            );
+        }
+        for (a, b) in [(&gnu, &musl), (&musl, &gnu)] {
+            assert_eq!(check_compatibility(a, Some(b)).unwrap_err().code(), "E4914");
+        }
+    }
+
+    #[test]
+    fn for_target_accepts_windows_and_linux() {
         assert_eq!(
             NativeAbiKey::for_target(Some(TargetAbi::WINDOWS_TRIPLE), &[]),
             Some(windows())

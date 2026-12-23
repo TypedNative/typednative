@@ -42,7 +42,17 @@ only in a separate test SDK. The default remains Clang. The local archive
 is unsigned and is not part of the published SDK.
 
 The experimental drivers target x86-64 Windows GNU, and Zig also targets
-x86-64 Linux GNU. Zig defaults to the host OS. On Linux, specify
+x86-64 Linux GNU and musl. Zig defaults to the host platform. For example,
+to build for Linux from Windows use
+
+```sh
+tn build app.tn --toolchain zig --target-triple x86_64-unknown-linux-gnu -o app-gnu
+tn build app.tn --toolchain zig --target-triple x86_64-unknown-linux-musl -o app-musl
+```
+
+The GNU build targets glibc 2.28 or newer. The musl build needs the
+x86-64 musl loader at /lib/ld-musl-x86_64.so.1. Keep native libraries
+for these ABIs separate. On Linux, specify
 `--target-triple x86_64-w64-windows-gnu` to cross-build with LLVM-MinGW.
 Use `build` for a foreign OS. Keep `--toolchain clang` for MSVC, shared
 libraries, package C libraries and the TLS, crypto and c-ares providers.

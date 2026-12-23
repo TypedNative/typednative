@@ -24,11 +24,11 @@ pub fn c_int_spelling(alias: CInt, target: TargetProfile) -> &'static str {
         CInt::UInt => "uint32_t",
         CInt::Long => match target {
             TargetProfile::WindowsMsvc | TargetProfile::WindowsGnu => "int32_t",
-            TargetProfile::LinuxGnu => "int64_t",
+            TargetProfile::LinuxGnu | TargetProfile::LinuxMusl => "int64_t",
         },
         CInt::ULong => match target {
             TargetProfile::WindowsMsvc | TargetProfile::WindowsGnu => "uint32_t",
-            TargetProfile::LinuxGnu => "uint64_t",
+            TargetProfile::LinuxGnu | TargetProfile::LinuxMusl => "uint64_t",
         },
         CInt::LongLong => "int64_t",
         CInt::ULongLong => "uint64_t",

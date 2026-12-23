@@ -17,14 +17,16 @@ pub enum TargetProfile {
     WindowsGnu,
     /// `x86_64-unknown-linux-gnu` (LP64: `long` is 64-bit).
     LinuxGnu,
+    LinuxMusl,
 }
 
 impl TargetProfile {
     /// Supported triple spellings, in spec order.
-    pub const SUPPORTED: [&'static str; 3] = [
+    pub const SUPPORTED: [&'static str; 4] = [
         "x86_64-pc-windows-msvc",
         "x86_64-w64-windows-gnu",
         "x86_64-unknown-linux-gnu",
+        "x86_64-unknown-linux-musl",
     ];
 
     /// Parses a `--target` spelling; `None` means unsupported (**E4909**).
@@ -35,6 +37,7 @@ impl TargetProfile {
             }
             "x86_64-pc-windows-msvc" => Some(TargetProfile::WindowsMsvc),
             "x86_64-unknown-linux-gnu" => Some(TargetProfile::LinuxGnu),
+            "x86_64-unknown-linux-musl" | "x86_64-pc-linux-musl" => Some(TargetProfile::LinuxMusl),
             _ => None,
         }
     }
@@ -44,6 +47,7 @@ impl TargetProfile {
             TargetProfile::WindowsGnu => "x86_64-w64-windows-gnu",
             TargetProfile::WindowsMsvc => "x86_64-pc-windows-msvc",
             TargetProfile::LinuxGnu => "x86_64-unknown-linux-gnu",
+            TargetProfile::LinuxMusl => "x86_64-unknown-linux-musl",
         }
     }
 
@@ -51,13 +55,16 @@ impl TargetProfile {
     pub fn long_bytes(self) -> u8 {
         match self {
             TargetProfile::WindowsMsvc | TargetProfile::WindowsGnu => 4,
-            TargetProfile::LinuxGnu => 8,
+            TargetProfile::LinuxGnu | TargetProfile::LinuxMusl => 8,
         }
     }
 
-    /// Both GNU profiles use unsigned int for in-range nonnegative enums.
+    /// GNU and musl profiles use unsigned int for in-range nonnegative enums.
     pub fn enum_nonnegative_unsigned(self) -> bool {
-        matches!(self, TargetProfile::WindowsGnu | TargetProfile::LinuxGnu)
+        matches!(
+            self,
+            TargetProfile::WindowsGnu | TargetProfile::LinuxGnu | TargetProfile::LinuxMusl
+        )
     }
 }
 
@@ -447,6 +454,10 @@ mod tests {
     #[test]
     fn long_widths_follow_profile() {
         assert_eq!(CInt::Long.resolve(TargetProfile::WindowsMsvc), Scalar::I32);
+        let musl = TargetProfile::parse("x86_64-unknown-linux-musl").unwrap();
+        assert_eq!(musl.triple(), "x86_64-unknown-linux-musl");
+        assert_eq!(CInt::Long.resolve(musl), Scalar::I64);
+        assert_eq!(CInt::ULong.resolve(musl), Scalar::U64);
         assert_eq!(CInt::Long.resolve(TargetProfile::LinuxGnu), Scalar::I64);
         assert_eq!(CInt::ULong.resolve(TargetProfile::WindowsMsvc), Scalar::U32);
         assert_eq!(CInt::ULong.resolve(TargetProfile::LinuxGnu), Scalar::U64);

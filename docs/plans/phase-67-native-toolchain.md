@@ -22,7 +22,9 @@ default changes during evaluation.
    Local Windows GNU companion validated on clean Windows Server 2025 Core
    without Visual Studio. Includes component notices and import checks.
    Final SDK distribution clearance remains in I10.
-5. Qualify glibc version floors and musl for Linux.
+5. **I5 complete** ([Linux libc matrix](../status/phase-67.md#i5-linux-libc-matrix)).
+   Zig x86-64 GNU targets glibc 2.28. Linux musl uses a separate ABI key
+   and dynamic musl loader. Tests cover four glibc releases and musl 1.2.5.
 6. Prebuild runtime variants and native providers per target.
 7. Evaluate direct LLVM and LLD integration against the qualified baseline.
 8. Deduplicate headers and cache components by ABI and toolchain fingerprint.

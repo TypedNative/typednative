@@ -13,7 +13,7 @@ Authority: [Phase 49 revision 21](../docs/plans/phase-49-ffi-native-abi.md), fro
 | `extern(native)` | Compatible separately compiled TypedNative components | Native ABI epoch/key and compatible artifacts; not a stable public API |
 | `extern(public)` | Versioned libraries for independently built hosts | Family/major, descriptor, validated wire types; Phase 53 |
 
-The supported Phase 49 FFI profiles are `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu` and `x86_64-unknown-linux-gnu`. An unsupported profile at a boundary is `E4909`; generic LLVM target support does not imply that its foreign ABI is implemented. LLVM is the development backend; the frozen C backend is not the authority for new features.
+The supported Phase 49 FFI profiles are `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu`, `x86_64-unknown-linux-gnu` and `x86_64-unknown-linux-musl`. An unsupported profile at a boundary is `E4909`; generic LLVM target support does not imply that its foreign ABI is implemented. LLVM is the development backend; the frozen C backend is not the authority for new features.
 
 ## 11.2 Declarations, symbols and visibility
 

@@ -94,6 +94,8 @@ impl TargetFacts {
         };
         let abi = if cfg!(target_env = "msvc") {
             "msvc"
+        } else if cfg!(target_env = "musl") {
+            "musl"
         } else if cfg!(target_env = "gnu") {
             "gnu"
         } else {
@@ -412,6 +414,7 @@ mod tests {
         assert_eq!(linux.os, "linux");
         assert_eq!(linux.arch, "x86_64");
         assert_eq!(linux.abi, "gnu");
+        assert_eq!(facts("x86_64-unknown-linux-musl").abi, "musl");
         assert_eq!(linux.pointer_bits, 64);
         assert_eq!(linux.endian, "little");
 

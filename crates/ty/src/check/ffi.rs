@@ -71,9 +71,7 @@ impl<'a> Checker<'a> {
         // kinds (finding 3). Per-declaration misuse is reported by the
         // specialized validators below, so this pass is placement-only.
         crate::abi::validate_attribute_placement(&krate.items, &mut self.errors);
-        // Phase 49A Ã‚Â§3.8 (P49-15): v1 supports exactly the two host-aligned
-        // x86-64 profiles. Any other target that reaches an FFI boundary is
-        // E4909; a program with no `extern(ABI)` declaration is unaffected.
+        // Reject unsupported profiles at FFI boundaries only (E4909).
         let target_profile = crate::abi::TargetProfile::of_triple(self.target_triple.as_deref());
         let unsupported_target = target_profile.is_none();
         let mut public_registry = crate::public_abi::PublicRegistry::default();

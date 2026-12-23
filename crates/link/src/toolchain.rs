@@ -36,14 +36,18 @@ impl Toolchain {
         }
         let host = if cfg!(windows) {
             "x86_64-w64-windows-gnu"
+        } else if cfg!(target_env = "musl") {
+            "x86_64-unknown-linux-musl"
         } else {
             "x86_64-unknown-linux-gnu"
         };
         let triple = explicit.unwrap_or(host);
         match triple {
             "x86_64-w64-windows-gnu" | "x86_64-unknown-windows-gnu" | "x86_64-pc-windows-gnu" => {}
-            "x86_64-unknown-linux-gnu" | "x86_64-pc-linux-gnu" if self == Self::Zig => {}
-            _ => return Err(format!("{self:?} does not support target '{triple}' in this SDK. Use --toolchain clang or select a supported GNU target.")),
+            "x86_64-unknown-linux-gnu" | "x86_64-pc-linux-gnu"
+            | "x86_64-unknown-linux-musl" | "x86_64-pc-linux-musl"
+                if self == Self::Zig => {}
+            _ => return Err(format!("{self:?} does not support target '{triple}' in this SDK. Use --toolchain clang or select a supported target.")),
         }
         Ok(Some(triple.to_owned()))
     }
@@ -96,10 +100,15 @@ impl Toolchain {
                 "-target",
                 if triple.contains("windows") {
                     "x86_64-windows-gnu"
+                } else if triple.ends_with("-musl") {
+                    "x86_64-linux-musl"
                 } else {
-                    "x86_64-linux-gnu"
+                    "x86_64-linux-gnu.2.28"
                 },
             ]);
+            if triple.ends_with("-musl") {
+                args.push("-dynamic");
+            }
         }
         if self != Self::Clang && triple.contains("windows") {
             args.extend(["-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A00000C"]);
@@ -186,5 +195,31 @@ impl super::Target {
         self.native
             .as_ref()
             .map_or_else(|| Command::new("clang"), Native::command)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Toolchain;
+
+    #[test]
+    fn linux_abis_are_explicit_and_zig_only_for_experimental_drivers() {
+        for triple in [
+            "x86_64-unknown-linux-gnu",
+            "x86_64-pc-linux-gnu",
+            "x86_64-unknown-linux-musl",
+            "x86_64-pc-linux-musl",
+        ] {
+            let target = Some(triple);
+            assert_eq!(Toolchain::Zig.target(target).unwrap().as_deref(), target);
+            assert_eq!(Toolchain::Clang.target(target).unwrap().as_deref(), target);
+            assert!(Toolchain::Mingw.target(target).is_err());
+        }
+        for triple in [
+            "aarch64-unknown-linux-musl",
+            "x86_64-unknown-linux-musleabi",
+        ] {
+            assert!(Toolchain::Zig.target(Some(triple)).is_err());
+        }
     }
 }

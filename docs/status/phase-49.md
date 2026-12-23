@@ -1,7 +1,9 @@
 # Phase 49 — FFI, Native ABI, Linkage & C Interop — estado de implementação
-> Spec: [`phase-49-ffi-native-abi.md`](../plans/phase-49-ffi-native-abi.md) · Revision 21 · Auditoria: [`docs/audit/phase-49.md`](../audit/phase-49.md) (2026-10-11)
+> Spec: [`phase-49-ffi-native-abi.md`](../plans/phase-49-ffi-native-abi.md) · Revision 23 · Auditoria: [`docs/audit/phase-49.md`](../audit/phase-49.md) (2026-10-11)
 
 ## 1. Estado
+
+A revisão 23 inclui Linux x86-64 musl com LP64 e identidade de ABI distinta da glibc. Veja a [matriz da Fase 67](phase-67.md#i5-linux-libc-matrix).
 
 Classe (do banner): **Partial**.
 

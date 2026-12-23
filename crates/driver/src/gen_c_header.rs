@@ -61,7 +61,8 @@ SELECTION (deterministic, reported on stderr):
 
 OPTIONS:
     --target <TARGET>    Target profile (default: host); one of
-                         `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu`, `x86_64-unknown-linux-gnu`
+                         `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu`, `x86_64-unknown-linux-gnu`,
+                         `x86_64-unknown-linux-musl`
     -o <PATH>            Output path; `-o -` writes to stdout
                          (default: a `.h` file beside FILE)
     --json               Render diagnostics as the frozen JSON schema
