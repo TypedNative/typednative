@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from windows_package import BASE, EXTRA, NOTICES, SHA, audit, selection
+from windows_package import BASE, EXTRA, NOTICES, SHA, TARGET, audit, selection
 
 HERE = Path(__file__).resolve().parent
 
@@ -78,6 +78,32 @@ def check(package, tn, root, inspect=False, timeout=180):
     cc = native / "bin/clang-23.exe"
     info = json.loads(run(program, "doctor", "--json").stdout)
     require(info["ok"] and cc.samefile(info["clang"]), info)
+    # Phase 68 adds this marker to the I4 archive. Exercise both modes.
+    (native / "default").write_text("1\n")
+    info = json.loads(run(program, "doctor", "--json").stdout)
+    require(info["ok"] and cc.samefile(info["clang"]), info)
+    for member, expected in (("bin/ld.lld.exe", "ld.lld.exe"),
+                             ("include/stdio.h", "stdio.h"),
+                             (f"{TARGET}/lib/crt2.o", "crt2.o")):
+        path = native / member
+        saved = path.rename(path.with_name(path.name + ".disabled"))
+        try:
+            failure = run(program, "doctor", "--json", fail=True)
+            info = json.loads(failure.stdout)
+            require(failure.returncode == 1 and not info["ok"] and expected in info["error"], info)
+            require(not list(root.glob("tn-doctor-*")), "doctor left temporary files")
+        finally:
+            saved.rename(path)
+    cfg = native / "bin/x86_64-w64-windows-gnu.cfg"
+    original = cfg.read_bytes()
+    try:
+        cfg.write_bytes(b"-target x86_64-pc-windows-msvc\n")
+        info = json.loads(run(program, "doctor", "--json", fail=True).stdout)
+        require(not info["ok"] and "Windows GNU driver" in info["error"], info)
+    finally:
+        cfg.write_bytes(original)
+    require(json.loads(run(program, "doctor", "--json").stdout)["ok"], "repaired SDK failed")
+    print("Doctor checked the bundled linker, headers, CRT and target ABI", flush=True)
     sources = root / "headers.c"
     sources.write_bytes((HERE / "windows_headers.c").read_bytes() +
                         b"\nint main(void){return 0;}\n")

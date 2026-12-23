@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf};
 
 const HELP: &str = "tn doctor [--json] [--verbose] [--toolchain clang|zig|llvm-mingw]\nChecks Clang, native headers and linking. LLDB is optional.\nNo packages are installed. Exit 0 ready, 1 unavailable, 2 invalid usage.";
 
-fn probe(native: &link::toolchain::Native) -> Result<(), String> {
+fn probe(native: &link::toolchain::Native, bundled_mingw: bool) -> Result<(), String> {
     let dir = env::temp_dir().join(format!("tn-doctor-{}", std::process::id()));
     fs::create_dir(&dir).map_err(|e| format!("Cannot create a temporary directory: {e}"))?;
     let result = (|| {
@@ -30,6 +30,11 @@ fn probe(native: &link::toolchain::Native) -> Result<(), String> {
             }
             link.arg("probe.o");
         } else {
+            // Pinned LLVM-MinGW supports compiling the probe in the driver
+            // process. The real linker still runs and consumes that object.
+            if bundled_mingw {
+                link.arg("-fintegrated-cc1");
+            }
             link.arg("probe.c");
         }
         let output = link
@@ -49,6 +54,53 @@ fn probe(native: &link::toolchain::Native) -> Result<(), String> {
     })();
     fs::remove_dir_all(&dir).map_err(|e| format!("Cannot remove probe directory: {e}"))?;
     result
+}
+
+fn check_lld(path: &std::path::Path) -> Result<(), String> {
+    let output = std::process::Command::new(path)
+        .arg("--version")
+        .output()
+        .map_err(|e| format!("Cannot run {}: {e}", path.display()))?;
+    if output.status.success() && output.stdout.starts_with(b"LLD ") {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} --version failed ({}): {}",
+            path.display(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+fn check(kind: link::toolchain::Toolchain) -> (Option<PathBuf>, Result<(), String>) {
+    // Both binaries load LLVM on first use. Overlap the two version checks,
+    // but always validate the target before compiling and linking real C.
+    let linker = kind.bundled_linker();
+    std::thread::scope(|scope| {
+        let worker = linker.as_deref().and_then(|path| {
+            std::thread::Builder::new()
+                .spawn_scoped(scope, move || check_lld(path))
+                .ok()
+        });
+        let native = kind
+            .target(None)
+            .and_then(|target| kind.discover(target.as_deref().unwrap_or_default()));
+        let clang = native.as_ref().ok().map(|n| n.path.clone());
+        let lld = match worker {
+            Some(thread) => thread
+                .join()
+                .unwrap_or_else(|_| Err("LLD check panicked".into())),
+            None => linker.as_deref().map_or(Ok(()), check_lld),
+        };
+        (
+            clang,
+            native.and_then(|n| {
+                lld?;
+                probe(&n, linker.is_some())
+            }),
+        )
+    })
 }
 
 pub fn run(args: &[String]) -> u8 {
@@ -96,12 +148,8 @@ pub fn run(args: &[String]) -> u8 {
         link::toolchain::Toolchain::Zig => "zig",
         link::toolchain::Toolchain::Mingw => "llvm-mingw",
     };
-    let native = kind
-        .target(None)
-        .and_then(|target| kind.discover(target.as_deref().unwrap_or_default()));
-    let clang = native.as_ref().ok().map(|n| n.path.clone());
+    let (clang, result) = check(kind);
     let debugger = link::toolchain::find("lldb-dap");
-    let result = native.and_then(|n| probe(&n));
     let ok = result.is_ok();
     let help = if ok {
         ""

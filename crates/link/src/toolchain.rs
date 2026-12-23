@@ -81,6 +81,17 @@ impl Toolchain {
         Ok(Some(triple.to_owned()))
     }
 
+    /// Only the standalone Windows SDK pins a sibling LLD. Never guess a
+    /// linker from PATH or from the directory of a user-supplied compiler.
+    pub fn bundled_linker(self) -> Option<PathBuf> {
+        if self != Self::Mingw || env::var_os("TN_LLVM_MINGW").is_some() {
+            return None;
+        }
+        let root = bundled_root(self)?;
+        (root.join("default").is_file() && root.join("manifest.json").is_file())
+            .then(|| root.join("bin/ld.lld.exe"))
+    }
+
     pub fn discover(self, triple: &str) -> Result<Native, String> {
         let (name, setting) = match self {
             Self::Clang => ("clang", None),
