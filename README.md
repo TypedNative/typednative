@@ -8,7 +8,7 @@ TypedNative is a statically typed language that compiles to native executables
 through LLVM. It combines TypeScript-inspired syntax with explicit ownership,
 borrowed views and an optional garbage collector.
 
-[Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Learning path](manual/tutorial/README.md) · [Online manual](https://typednative.github.io/typednative/) · [Examples](manual/examples/) · [Known limitations](manual/10-status.md)
+[Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Learning path](manual/tutorial/README.md) · [Online manual](https://typednative.github.io/typednative/) · [Example projects](manual/projects/index.md) · [Code samples](manual/examples/) · [Known limitations](manual/10-status.md)
 
 ## Install the SDK
 

@@ -19,6 +19,7 @@ edit a greeting, build an executable and run a test. Then follow the
 
 | I want to… | Read |
 |---|---|
+| Start from an existing project | [Examples and project templates](projects/index.md) |
 | Learn by writing programs | [Learning path](tutorial/README.md) |
 | Find syntax, types or control flow | [Syntax](01-syntax.md), [types](02-types.md), [expressions](04-expressions-control.md) |
 | Understand ownership and memory | [Ownership lesson](tutorial/06-ownership.md), [memory reference](05-ownership-memory.md) |

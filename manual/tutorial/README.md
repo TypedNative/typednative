@@ -46,6 +46,8 @@ and run tests. No checkout is required to follow the lessons.
 
 ## Suggested paths
 
+Try an [example project](../projects/index.md) with a separate module and a native test.
+
 - For a library, start with [ownership](06-ownership.md) and work through [the standard library](10-stdlib.md).
 - For systems work, review [types](02-values.md) and [ownership](06-ownership.md), then start [concurrency](11-concurrency.md).
 - For exact rules, follow the reference links at the end of each lesson.

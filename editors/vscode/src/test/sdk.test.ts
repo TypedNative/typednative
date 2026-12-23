@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import { execFileSync } from "node:child_process";
-import { discover, createProject, nameError, diagnose } from "../sdk";
+import { discover, createProject, nameError, diagnose, parseTemplates, projectTemplates, type ProjectTemplate } from "../sdk";
 import { registerSdk } from "../sdkCommands";
 
 test("compiler lookup respects explicit choice, absolute PATH entries and managed installs", (t) => {
@@ -39,7 +39,7 @@ function harness(executable: string, parent: string) {
   const record = (s: string) => { messages.push(s); };
   const window = {
     createOutputChannel: () => ({ appendLine: record, show() {} }),
-    showQuickPick: async () => "Library" as string | undefined,
+    showQuickPick: async (choices: ProjectTemplate[]) => choices.find((item) => item.id === "lib"),
     showInputBox: async () => "example",
     showOpenDialog: async () => [{ scheme: "file", fsPath: parent }],
     showInformationMessage: record, showErrorMessage: record,
@@ -83,13 +83,23 @@ for (const [key, legacy] of [["TN_TEST_SDK", false], ["TN_TEST_LEGACY_SDK", true
     assert.match(ui.messages.join("\n"), legacy ? /Native compilation succeeded/ : /Clang:/);
     assert.match(ui.messages.at(-1)!, /ready to build/);
     await ui.invoke("newProject");
+    const templates = await projectTemplates(sdk);
+    assert.deepEqual(templates.map((t) => t.id), legacy ? ["app", "lib"] : ["app", "lib", "cli", "json", "vectors"]);
+    for (const template of templates.slice(2)) {
+      ui.window.showQuickPick = async (items) => items.find((item) => item.id === template.id);
+      ui.window.showInputBox = async () => template.id;
+      await ui.invoke("newProject");
+      for (const file of ["src/main.tn", "src/logic.tn", "src/main_test.tn"]) {
+        assert.ok(fs.existsSync(path.join(parent, template.id, file)), template.id + "/" + file);
+      }
+    }
     const library = path.join(parent, "example");
-    const app = await createProject(sdk, parent, "app", false);
+    const app = await createProject(sdk, parent, "app", "app");
     for (const [cwd, src] of [[library, "src/lib.tn"], [app, "src/main.tn"]]) {
       execFileSync(sdk.executable, ["check", src], { cwd, timeout: 60000 });
       assert.equal(fs.existsSync(path.join(cwd, "tests")), !legacy);
     }
-    await assert.rejects(createProject(sdk, parent, "app", false), /EEXIST/);
+    await assert.rejects(createProject(sdk, parent, "app", "app"), /EEXIST/);
     assert.ok(fs.existsSync(path.join(app, "src/main.tn")));
     if (!legacy) {
       const original = process.env.PATH;
@@ -104,3 +114,11 @@ for (const [key, legacy] of [["TN_TEST_SDK", false], ["TN_TEST_LEGACY_SDK", true
     }
   });
 }
+
+test("the SDK template picker rejects malformed or duplicate catalog entries", () => {
+  const line = "demo\tDemo\tA small example";
+  assert.equal(parseTemplates(line + "\r\n")[0].label, "Demo");
+  for (const data of ["", "demo", line + "\n" + line, "../" + line, line + "\textra"]) {
+    assert.throws(() => parseTemplates(data), /Invalid template/);
+  }
+});

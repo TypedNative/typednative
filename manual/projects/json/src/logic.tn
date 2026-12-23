@@ -1,0 +1,9 @@
+import std.json as json;
+
+@derive(Json)
+struct Settings { port: i32, }
+
+export function port_or_default(input: string): i32 {
+    let settings = try json.decode<Settings>(input) else { return 3000; };
+    return settings.port;
+}

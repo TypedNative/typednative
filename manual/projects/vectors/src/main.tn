@@ -1,0 +1,8 @@
+import logic;
+
+function main(): void {
+    let position = vec3(1.0, 2.0, 3.0);
+    let velocity = vec3(2.0, 0.0, -1.0);
+    let next = logic.advance(position, velocity, 2.0);
+    print(`position=${next.x},${next.y},${next.z}\n`);
+}

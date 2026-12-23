@@ -1,0 +1,8 @@
+import core.testing;
+import logic;
+
+@test
+function counts_user_arguments(): void {
+    testing.assert_eq(logic.count(1), 0);
+    testing.assert_eq(logic.count(3), 2);
+}

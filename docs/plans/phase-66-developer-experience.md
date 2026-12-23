@@ -46,7 +46,9 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
 7. **I7, implemented.** The [learning path](../../manual/tutorial/README.md)
    connects 13 lessons and six optional labs. Check navigation order, complete
    programs and expected output with `manual/tools/test_site.py`.
-8. Publish runnable examples and project templates.
+8. **I8, implemented.** [Example projects](../../manual/projects/index.md)
+   ship in `tn init`. The SDK supplies the template picker in VS Code.
+   Exercise generated packages with `cargo test -p driver --test init`.
 9. Generate module reference pages and editor documentation from one source.
 10. Improve editor refactorings and align build and analysis settings.
 11. Validate native debugging and improve value inspection.

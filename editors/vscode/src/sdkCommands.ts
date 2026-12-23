@@ -1,5 +1,5 @@
 import type * as vscode from "vscode";
-import { createProject, diagnose, discover, nameError, type Sdk } from "./sdk";
+import { createProject, diagnose, discover, nameError, projectTemplates, type Sdk } from "./sdk";
 
 export function registerSdk(api: typeof vscode, context: vscode.ExtensionContext) {
   const log = api.window.createOutputChannel("TypedNative SDK");
@@ -44,7 +44,10 @@ export function registerSdk(api: typeof vscode, context: vscode.ExtensionContext
   }));
 
   context.subscriptions.push(command("typednative.newProject", async (sdk) => {
-    const kind = await api.window.showQuickPick(["Application", "Library"], { title: "TypedNative project type" });
+    const kind = await api.window.showQuickPick(await projectTemplates(sdk), {
+      title: "TypedNative project template", matchOnDescription: true,
+      placeHolder: "Choose a starter from your SDK",
+    });
     if (!kind) return;
     const name = await api.window.showInputBox({ prompt: "Project and folder name", validateInput: nameError });
     if (!name) return;
@@ -53,7 +56,7 @@ export function registerSdk(api: typeof vscode, context: vscode.ExtensionContext
     }) ?? [];
     if (!parent) return;
     if (parent.scheme !== "file") throw new Error("Choose a local folder for the SDK.");
-    const folder = await createProject(sdk, parent.fsPath, name, kind === "Library");
+    const folder = await createProject(sdk, parent.fsPath, name, kind.id);
     const open = await api.window.showInformationMessage("Created " + folder, "Open in New Window");
     if (open) await api.commands.executeCommand("vscode.openFolder", api.Uri.file(folder), true);
   }));

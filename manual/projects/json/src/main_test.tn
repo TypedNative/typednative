@@ -1,0 +1,8 @@
+import core.testing;
+import logic;
+
+@test
+function reads_port_or_falls_back(): void {
+    testing.assert_eq(logic.port_or_default("{\"port\":8080}"), 8080);
+    testing.assert_eq(logic.port_or_default("{}"), 3000);
+}

@@ -35,10 +35,18 @@ Open the Command Palette (`Ctrl+Shift+P`) in a trusted window.
    output shows the selected executable, its origin and the diagnostic result.
    Newer compilers use `tn doctor --json`. The original v0.0.1 SDK uses a
    temporary native build without running the program. Missing LLDB only affects debugging.
-2. Run **TypedNative: New Project...** and choose **Application** or **Library**.
+2. Run **TypedNative: New Project...**. Search by name or description and
+   choose a starter. The original v0.0.1 SDK offers **Application** and
+   **Library**. SDKs with `tn init --list-templates` also supply runnable
+   examples such as **Command line**, **JSON configuration** and **Vector motion**.
 3. Enter a lowercase package name, choose a local parent folder and select
    **Open in New Window**. The extension runs `tn init` in a new subfolder.
    Existing folders are never reused. Open `src/main.tn` or `src/lib.tn`.
+
+For a runnable example, open the integrated terminal in the new project,
+run `tn run` and then `tn test`. Edit `src/logic.tn` and rerun the test.
+If an example is missing, check the active SDK with **TypedNative: Check SDK
+and Toolchain**. Updating the extension alone does not update the compiler.
 
 Tasks, Test Explorer, debugging and these commands use `typednative.tn.path`.
 The default searches absolute PATH entries first, then the per-user installer

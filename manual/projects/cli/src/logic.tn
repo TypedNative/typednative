@@ -1,0 +1,5 @@
+// The first argument is the executable path.
+export function count(length: usize): usize {
+    if (length == 0) { return 0; }
+    return length - 1;
+}

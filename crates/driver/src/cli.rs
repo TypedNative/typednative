@@ -242,7 +242,7 @@ COMMANDS:
     translate-c   Translate a C header to TypedNative source (see below)
     gen-c-header  Emit a C header from selected `extern(C)` declarations (alias: emit-c-header)
     abi           Dump or diff Public ABI manifests (`tn abi dump|diff`)
-    init          Create a package (`tn init [--lib] [--minimal] [--name NAME] [DIR]`)
+    init          Create a package (`tn init [--lib | --template ID] [--minimal] [--name NAME] [DIR]`)
     explain       Explain a diagnostic code (`tn explain E0301` or `--list`)
 
 C INTEROPERABILITY (own argument grammars):

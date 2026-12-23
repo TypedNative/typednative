@@ -1,6 +1,6 @@
 //! `tn init` (Phase 44 section 22): write a minimal package into a directory.
 //!
-//! Plan every file before creating anything. Keep the two-file layout with --minimal.
+//! Plan every file before creating anything. Keep only the manifest and required sources with --minimal.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,11 @@ const USAGE: &str = "\
 tn init — create a package with a starter test
 
 USAGE:
-    tn init [--lib] [--minimal] [--name NAME] [DIR]
+    tn init [--lib | --template ID] [--minimal] [--name NAME] [DIR]
+    tn init --list-templates
+
+List the built-in starters as tab-separated ID, title and description.
+Use --template app (default) or lib, or choose a runnable example.
 
 Writes `package.tn.json` and `src/main.tn` (`src/lib.tn` with `--lib`) into DIR
 (default: the current directory, created if absent). It never overwrites: an
@@ -21,15 +25,67 @@ NAME defaults to the directory name, lowercased.
 const MAIN_SOURCE: &str = "function main(): void {\n    println(\"Hello, TypedNative\");\n}\n";
 const LIB_SOURCE: &str = "export function add(a: i32, b: i32): i32 {\n    return a + b;\n}\n";
 
+struct Template {
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    source: &'static str,
+    logic: Option<&'static str>,
+    test: &'static str,
+}
+
+macro_rules! example {
+    ($id:literal, $title:literal, $description:literal) => {
+        Template {
+            id: $id,
+            title: $title,
+            description: $description,
+            source: include_str!(concat!("../../../manual/projects/", $id, "/src/main.tn")),
+            logic: Some(include_str!(concat!(
+                "../../../manual/projects/",
+                $id,
+                "/src/logic.tn"
+            ))),
+            test: include_str!(concat!(
+                "../../../manual/projects/",
+                $id,
+                "/src/main_test.tn"
+            )),
+        }
+    };
+}
+
+const TEMPLATES: &[Template] = &[
+    Template {
+        id: "app",
+        title: "Application",
+        description: "Print a greeting from a standalone program.",
+        source: MAIN_SOURCE,
+        logic: None,
+        test: "import core.testing;\n\n@test\nfunction addition(): void {\n    testing.assert_eq(1 + 2, 3);\n}\n",
+    },
+    Template {
+        id: "lib",
+        title: "Library",
+        description: "Export an addition function and test it.",
+        source: LIB_SOURCE,
+        logic: None,
+        test: "import core.testing;\nimport lib;\n\n@test\nfunction addition(): void {\n    testing.assert_eq(lib.add(1, 2), 3);\n}\n",
+    },
+    example!("cli", "Command line", "Count arguments supplied to a program."),
+    example!("json", "JSON configuration", "Read a port from typed JSON with a fallback."),
+    example!("vectors", "Vector motion", "Update a 3D position using velocity and time."),
+];
+
 struct Request {
-    lib: bool,
+    template: &'static Template,
     minimal: bool,
     name: Option<String>,
     dir: PathBuf,
 }
 
 fn parse(args: &[String]) -> Result<Option<Request>, String> {
-    let mut lib = false;
+    let mut selected = None;
     let mut minimal = false;
     let mut name = None;
     let mut dir = None;
@@ -38,7 +94,16 @@ fn parse(args: &[String]) -> Result<Option<Request>, String> {
         match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--minimal" => minimal = true,
-            "--lib" => lib = true,
+            "--lib" | "--template" => {
+                if selected.is_some() {
+                    return Err("choose only one of `--lib` or `--template ID`".into());
+                }
+                selected = Some(if arg == "--lib" {
+                    "lib"
+                } else {
+                    iter.next().ok_or("`--template` needs an ID")?.as_str()
+                });
+            }
             "--name" => match iter.next() {
                 Some(value) => name = Some(value.clone()),
                 None => return Err("`--name` needs a value".to_string()),
@@ -52,9 +117,14 @@ fn parse(args: &[String]) -> Result<Option<Request>, String> {
             }
         }
     }
+    let id = selected.unwrap_or("app");
+    let template = TEMPLATES
+        .iter()
+        .find(|t| t.id == id)
+        .ok_or_else(|| format!("unknown template `{id}`. Run `tn init --list-templates`"))?;
     Ok(Some(Request {
         minimal,
-        lib,
+        template,
         name,
         dir: dir.unwrap_or_else(|| PathBuf::from(".")),
     }))
@@ -90,9 +160,16 @@ fn init(request: &Request) -> Result<Vec<PathBuf>, String> {
         ));
     }
     let manifest = request.dir.join("package.tn.json");
-    let source_name = if request.lib { "lib.tn" } else { "main.tn" };
+    let source_name = if request.template.id == "lib" {
+        "lib.tn"
+    } else {
+        "main.tn"
+    };
     let source = request.dir.join("src").join(source_name);
-    let tests = if request.minimal {
+    // A single-file Test Explorer run resolves imports beside the test.
+    // Keep example tests next to their logic and use the default src scan.
+    let inline_test = request.template.logic.is_some();
+    let tests = if request.minimal || inline_test {
         ""
     } else {
         r#", "tests": { "root_dir": "tests" }"#
@@ -100,25 +177,33 @@ fn init(request: &Request) -> Result<Vec<PathBuf>, String> {
     let json = format!("{{ \"name\": \"{name}\", \"version\": \"0.1.0\"{tests} }}\n");
     let mut files = vec![
         (manifest, json),
-        (
-            source,
-            if request.lib { LIB_SOURCE } else { MAIN_SOURCE }.to_owned(),
-        ),
+        (source, request.template.source.to_owned()),
     ];
+    if let Some(logic) = request.template.logic {
+        files.push((request.dir.join("src/logic.tn"), logic.to_owned()));
+    }
     let mut dirs = vec![request.dir.clone(), request.dir.join("src")];
     if !request.minimal {
-        dirs.push(request.dir.join("tests"));
-        let test = if request.lib {
-            "import core.testing;\nimport lib;\n\n@test\nfunction addition(): void {\n    testing.assert_eq(lib.add(1, 2), 3);\n}\n"
+        let test_dir = if inline_test {
+            request.dir.join("src")
         } else {
-            "import core.testing;\n\n@test\nfunction addition(): void {\n    testing.assert_eq(1 + 2, 3);\n}\n"
+            let dir = request.dir.join("tests");
+            dirs.push(dir.clone());
+            dir
         };
-        files.push((request.dir.join("tests/main_test.tn"), test.into()));
-        let command = if request.lib { "tn check" } else { "tn run" };
+        files.push((test_dir.join("main_test.tn"), request.template.test.into()));
+        let command = if request.template.id == "lib" {
+            "tn check"
+        } else {
+            "tn run"
+        };
         for (path, content) in [
             (
                 "README.md",
-                format!("# {name}\n\n```sh\n{command}\ntn test\n```\n"),
+                format!(
+                    "# {name}\n\n{}\n\n```sh\n{command}\ntn test\n```\n",
+                    request.template.description
+                ),
             ),
             (".gitignore", "/target/\n".into()),
         ] {
@@ -178,6 +263,12 @@ fn init(request: &Request) -> Result<Vec<PathBuf>, String> {
 
 /// Runs `tn init` and returns the process exit code.
 pub fn run(args: &[String]) -> u8 {
+    if args == ["--list-templates"] {
+        for t in TEMPLATES {
+            println!("{}\t{}\t{}", t.id, t.title, t.description);
+        }
+        return 0;
+    }
     let request = match parse(args) {
         Ok(Some(request)) => request,
         Ok(None) => {
@@ -195,7 +286,11 @@ pub fn run(args: &[String]) -> u8 {
             for file in files {
                 println!("created {}", file.display());
             }
-            let next = if request.lib { "tn check" } else { "tn run" };
+            let next = if request.template.id == "lib" {
+                "tn check"
+            } else {
+                "tn run"
+            };
             println!("Next, in `{}`: {next}", request.dir.display());
             if !request.minimal {
                 println!("Run tests with `tn test`");

@@ -1,0 +1,3 @@
+export function advance(position: vec3, velocity: vec3, seconds: f32): vec3 {
+    return position + velocity * seconds;
+}

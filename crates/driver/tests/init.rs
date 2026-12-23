@@ -207,3 +207,114 @@ fn init_stops_if_the_tests_directory_is_a_file() {
         "keep"
     );
 }
+
+#[test]
+fn catalog_is_read_only_and_unknown_or_conflicting_templates_fail_before_writes() {
+    let s = Scratch::new("init_templates");
+    let (code, out, err) = tn(s.path(), &["init", "--list-templates"]);
+    assert_eq!(code, Some(0), "{err}");
+    let ids: Vec<_> = out
+        .lines()
+        .map(|line| {
+            let fields: Vec<_> = line.split('\t').collect();
+            assert_eq!(fields.len(), 3);
+            assert!(fields.iter().all(|x| !x.is_empty()));
+            fields[0]
+        })
+        .collect();
+    assert_eq!(ids, ["app", "lib", "cli", "json", "vectors"]);
+    for args in [
+        &["init", "--template"][..],
+        &["init", "x", "--template", "../unknown"],
+        &["init", "--lib", "x", "--template", "app"],
+        &["init", "--template", "cli", "--template", "json", "x"],
+        &["init", "--list-templates", "x"],
+    ] {
+        assert_eq!(tn(s.path(), args).0, Some(2), "{args:?}");
+    }
+    assert!(!s.path().join("x").exists());
+    assert!(!s.path().join("package.tn.json").exists());
+}
+
+#[test]
+fn template_sources_are_preflighted_even_for_minimal_projects() {
+    let s = Scratch::new("init_collision");
+    let src = s.path().join("demo/src");
+    std::fs::create_dir_all(&src).unwrap();
+    let logic = src.join("logic.tn");
+    std::fs::write(&logic, "keep").unwrap();
+    let args = ["init", "demo", "--minimal", "--template", "cli"];
+    assert_eq!(tn(s.path(), &args).0, Some(2));
+    assert_eq!(std::fs::read_to_string(&logic).unwrap(), "keep");
+    assert!(!src.join("main.tn").exists());
+    assert!(!s.path().join("demo/package.tn.json").exists());
+    assert_eq!(
+        tn(
+            s.path(),
+            &["init", "--template", "cli", "--minimal", "tiny"]
+        )
+        .0,
+        Some(0)
+    );
+    assert!(s.path().join("tiny/src/logic.tn").is_file());
+    assert!(!s.path().join("tiny/tests").exists());
+    assert_eq!(
+        tn(s.path(), &["init", "--template", "lib", "utils"]).0,
+        Some(0)
+    );
+    assert!(s.path().join("utils/src/lib.tn").is_file());
+}
+
+#[test]
+fn runnable_templates_match_the_published_projects() {
+    let s = Scratch::new("init_examples");
+    for (id, expected) in [
+        ("cli", "Arguments: 0"),
+        ("vectors", "position=5,2,1"),
+        ("json", "Port: 8080"),
+    ] {
+        let (code, _, err) = tn(s.path(), &["init", "--template", id, id]);
+        assert_eq!(code, Some(0), "{err}");
+        let root = s.path().join(id);
+        let published = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../manual/projects")
+            .join(id);
+        for file in [
+            "package.tn.json",
+            "src/main.tn",
+            "src/logic.tn",
+            "src/main_test.tn",
+        ] {
+            assert_eq!(
+                std::fs::read_to_string(root.join(file))
+                    .unwrap()
+                    .replace("\r\n", "\n"),
+                std::fs::read_to_string(published.join(file))
+                    .unwrap()
+                    .replace("\r\n", "\n")
+            );
+        }
+        if id == "cli" {
+            let (code, out, err) = tn(
+                &root,
+                &[
+                    "test",
+                    "--filter",
+                    "main_test::counts_user_arguments",
+                    "--exact",
+                    "src/main_test.tn",
+                ],
+            );
+            assert_eq!(code, Some(0), "{out} {err}");
+            assert!(out.contains("1 passed, 0 failed"));
+        }
+        for (cmd, output) in [("run", expected), ("test", "1 passed, 0 failed")] {
+            let (code, out, err) = tn(&root, &[cmd]);
+            assert_eq!(code, Some(0), "{id} {cmd}: {out} {err}");
+            assert!(
+                out.lines().any(|line| line.trim() == output),
+                "{id} {cmd}: {out}"
+            );
+        }
+    }
+}

@@ -10,6 +10,8 @@ exclude_docs: |
   /tools/
   /overrides/
   /examples/verify.ps1
+  /projects/*/target/
+  /projects/*/tn.lock
   /requirements.txt
   /requirements.in
 theme:
@@ -77,6 +79,7 @@ nav:
       - Install TypedNative: tutorials/installation.md
       - First project: tutorials/getting-started.md
       - Learning path: tutorial/README.md
+      - Example projects: projects/index.md
   - Language basics:
       - 01 — Hello, world: tutorial/01-hello.md
       - 02 — Values and types: tutorial/02-values.md

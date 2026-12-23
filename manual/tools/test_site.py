@@ -81,6 +81,19 @@ class PublicDocumentation(unittest.TestCase):
                 expected = (examples / output).read_text(encoding='utf-8').rstrip()
                 self.assertIn('```text\n' + expected + '\n```', text)
 
+    def test_example_projects_have_documented_commands_and_downloadable_sources(self):
+        projects = site.MANUAL / 'projects'
+        page = (projects / 'index.md').read_text(encoding='utf-8')
+        for manifest in projects.glob('*/package.tn.json'):
+            name = manifest.parent.name
+            with self.subTest(template=name):
+                self.assertIn(f'`tn init --template {name} ', page)
+                for file in ['package.tn.json', 'src/main.tn', 'src/logic.tn', 'src/main_test.tn']:
+                    self.assertTrue((manifest.parent / file).is_file())
+                    self.assertIn(f']({name}/{file})', page)
+        self.assertEqual({p.parent.name for p in projects.glob('*/package.tn.json')},
+                         {'cli', 'json', 'vectors'})
+
     def test_tutorial_run_commands_and_output(self):
         pages = sorted((site.MANUAL / 'tutorials').glob('*.md'))
         lessons = [p for p in pages if p.stem not in ('getting-started', 'installation')]

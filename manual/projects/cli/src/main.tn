@@ -1,0 +1,9 @@
+import std.context;
+import alloc.array;
+import logic;
+
+function main(ctx: std.context.ProcessContext): void {
+    let args = ctx.environment.args();
+    print("Arguments: ");
+    println(logic.count(args.len()));
+}

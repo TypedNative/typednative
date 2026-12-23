@@ -1,0 +1,8 @@
+import core.testing;
+import logic;
+
+@test
+function integrates_velocity(): void {
+    let next = logic.advance(vec3(1.0, 2.0, 3.0), vec3(2.0, 0.0, -1.0), 2.0);
+    testing.assert(next.x == 5.0 && next.y == 2.0 && next.z == 1.0);
+}

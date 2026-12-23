@@ -139,7 +139,12 @@ tn build --release
 Expect `Hello, TypedNative` and one passing test. The default starter includes
 `tests/main_test.tn` and sets `tests.root_dir` to `tests`. It preserves existing
 README.md and .gitignore files. Use `tn init --minimal hello` for the original
-manifest and source only. Library starters test the exported `add` function.
+manifest and required sources only. Library starters test the exported `add` function.
+
+Run `tn init --list-templates` to list the [built-in templates](projects/index.md).
+Each line contains the ID, title and description separated by tabs.
+`tn init --template lib` is equivalent to `tn init --lib`. Select one template
+per invocation. `--name` still overrides the directory name.
 
 From any subdirectory, `tn check`, `tn build`, `tn fmt` and `tn lint` use
 `src/main.tn` or, if absent, `src/lib.tn` in the nearest package. Formatting

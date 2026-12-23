@@ -93,16 +93,45 @@ export function nameError(name: string): string | undefined {
   }
 }
 
-export async function createProject(sdk: Sdk, parent: string, name: string, library: boolean) {
+export interface ProjectTemplate {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export function parseTemplates(output: string): ProjectTemplate[] {
+  const ids = new Set<string>();
+  return output.trimEnd().split(/\r?\n/).map((line) => {
+    const [id, label, description, extra] = line.split("\t");
+    if (!/^[a-z][a-z0-9_-]*$/.test(id) || ids.has(id) || !label || !description || extra !== undefined) {
+      throw new Error("Invalid template catalog from tn init --list-templates.");
+    }
+    ids.add(id);
+    return { id, label, description };
+  });
+}
+
+export async function projectTemplates(sdk: Sdk): Promise<ProjectTemplate[]> {
+  const cwd = os.tmpdir();
+  const help = await run(sdk, cwd, ["--help"]);
+  if (!/^\s*init\s.*--template\b/m.test(help.stdout)) {
+    return [{ id: "app", label: "Application" }, { id: "lib", label: "Library" }];
+  }
+  const catalog = await run(sdk, cwd, ["init", "--list-templates"]);
+  return parseTemplates(catalog.stdout);
+}
+
+export async function createProject(sdk: Sdk, parent: string, name: string, template: string) {
   const error = nameError(name);
   if (error) throw new Error(error);
   const folder = path.join(parent, name);
   // Reserve a fresh directory even if an existing project has no manifest.
   await fs.promises.mkdir(folder);
   try {
-    await run(sdk, folder, ["init", ...(library ? ["--lib"] : []), "--name", name, "."]);
+    const flags = template === "app" ? [] : template === "lib" ? ["--lib"] : ["--template", template];
+    await run(sdk, folder, ["init", ...flags, "--name", name, "."]);
     await fs.promises.access(path.join(folder, "package.tn.json"));
-    await fs.promises.access(path.join(folder, "src", library ? "lib.tn" : "main.tn"));
+    await fs.promises.access(path.join(folder, "src", template === "lib" ? "lib.tn" : "main.tn"));
     return folder;
   } catch (err) {
     // Remove only an empty directory. Never delete files written during init.

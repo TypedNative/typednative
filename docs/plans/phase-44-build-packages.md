@@ -1127,20 +1127,27 @@ private header edit that rebuilds the object; `import c` resolving a header thro
 
 ---
 
-## 22. `tn init` (rev 26, updated by Phase 66 I2)
+## 22. `tn init` (rev 26, updated by Phase 66 I2 and I8)
 
 <a id="P44.22.1"></a>
-1. **Surface.** `tn init [--lib] [--minimal] [--name NAME] [DIR]` is a standalone command like `tn abi` (its own
+1. **Surface.** `tn init [--lib | --template ID] [--minimal] [--name NAME] [DIR]` is a standalone command like `tn abi` (its own
    argument grammar, dispatched before the shared `tn <COMMAND>` parser). `DIR` defaults to the current
-   directory and is created when absent.
+   directory and is created when absent. `tn init --list-templates` is a separate
+   read-only invocation. Each stdout line contains the ID, title and description,
+   separated by tabs. `app` is the default and `lib` is equivalent to `--lib`.
+   Unknown IDs and multiple selectors fail before creating the destination.
 <a id="P44.22.2"></a>
-2. **What it writes.** The minimal layout (`--minimal`) contains two files and the `src/` directory:
+2. **What it writes.** For `app` and `lib`, the minimal layout (`--minimal`) contains two files and the `src/` directory:
    - `package.tn.json`: `{ "name": NAME, "version": "0.1.0" }`;
    - `src/main.tn`, a program whose `main` prints a line (the default `Executable` of §14), or, with
      `--lib`, `src/lib.tn`, one `export function` (the default `Library` of §14).
    The default also creates `tests/main_test.tn`, sets `tests.root_dir` to `tests`
    in the manifest, and adds README.md and .gitignore when absent. A conflicting
-   test file aborts initialization before any files are written. Both layouts
+   test file aborts initialization before any files are written.
+   The built-in `cli`, `json` and `vectors` examples include `src/logic.tn`
+   even with `--minimal`. Their non-minimal layout places `main_test.tn`
+   beside `logic.tn` and uses the default `src` test scan. This keeps the
+   same imports available in package tests and single-file tests. All layouts
    omit build.tn and the lockfile. Print next commands after the created paths.
 <a id="P44.22.3"></a>
 3. **The name.** `NAME` is `--name` when given, else the final component of the resolved `DIR`,
@@ -1148,7 +1155,7 @@ private header edit that rebuilds the object; `import c` resolving a header thro
    the package-name rule of §3 (**E4402**'s rule); when it does not (a leading `-` or `_`, an empty result), the
    command fails and asks for `--name`.
 <a id="P44.22.4"></a>
-4. **No overwrite, all or nothing.** If `package.tn.json` or the chosen source file already exists in
+4. **No overwrite, all or nothing.** If `package.tn.json` or any planned source file already exists in
    `DIR`, the command fails before writing anything. A failure to write any file removes the files this
    run created.
 <a id="P44.22.5"></a>

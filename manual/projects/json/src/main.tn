@@ -1,0 +1,7 @@
+import logic;
+
+function main(): void {
+    let port = logic.port_or_default("{\"port\":8080}");
+    print("Port: ");
+    println(port);
+}
