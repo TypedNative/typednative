@@ -8,7 +8,9 @@ once the candidate has been officially signed and released. Discard
 rehearsal binaries. Their test signatures are not release signatures.
 
 Choose your platform on [GitHub Releases](https://github.com/TypedNative/typednative/releases).
-Use the installer and optional VSIX from the same release.
+Download the installer and its `.minisig`. The SDK manager can get the
+matching VSIX for you. Download the VSIX and its signature separately
+only if you choose manual installation.
 
 | System | Installer | Optional VS Code extension |
 | --- | --- | --- |
@@ -55,6 +57,8 @@ verification, extraction and the compiler diagnostic. Keep the console open.
 If setup fails, correct the reported problem and choose **Retry**. Reopen the installer
 to **Update** to that installer's version or **Uninstall** all managed
 versions. Removal requires confirmation. **Cancel** leaves the SDK alone.
+After a successful check, setup offers to install the extension if it
+finds a standard VS Code installation. Choose **No** to skip it.
 You can also open the dialog from a terminal with `--gui`.
 
 For a command-line install in Windows PowerShell, run this from your
@@ -77,9 +81,31 @@ chmod +x tn-sdk-0.0.2-linux-x64
 Run `tn --version` and expect `tn 0.0.2`. Use `tn doctor --verbose` if
 the wrong compiler is selected or a tool is missing. Continue with
 [your first project](getting-started.md#standalone-first-run).
-In VS Code use **Extensions → … → Install from VSIX…** and select the
-verified file. Run **TypedNative: Check SDK and Toolchain**. The VSIX
-includes its language server. Native debugging requires LLDB or CodeLLDB.
+
+### Optional VS Code setup
+
+If you skipped the Windows prompt or use Linux, run this in a new terminal
+
+```sh
+tn sdk vscode
+```
+
+The manager uses the globally active SDK from `tn sdk list`. It checks the
+signed tag, release inventory, file digest and Minisign signature before
+asking VS Code to install the matching VSIX. Windows setup detects the
+standard per-user and system installations. Linux needs `code` on PATH.
+For offline installation, use `tn sdk vscode --offline DIR` with the signed
+release metadata, tag, VSIX and its signature together in that folder.
+
+Restart VS Code. Open the Command Palette, run **TypedNative: Check SDK and
+Toolchain**, then **TypedNative: New Project...** and choose **Application**.
+The VSIX includes its language server. Native debugging requires LLDB or
+CodeLLDB. If installation fails, the SDK remains usable. For a custom
+editor location, verify the VSIX as described above and choose
+**Extensions → … → Install from VSIX…**.
+
+### Manage your SDK
+
 
 To manage versions run `tn sdk list` and `tn sdk use 0.0.2`. From the
 download directory run the same installer with `update --version vX.Y.Z`

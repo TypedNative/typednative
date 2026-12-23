@@ -17,7 +17,7 @@ distribution or changes to a developer's installed tools.
    doctor, project creation, language features, run, tests and debugging.
    Record the actual coverage and any external debugger prerequisite.
 
-## P1 · First-use guidance
+## P1 · First-use guidance (local gates passed)
 
 4. **I4 · Windows setup.** Keep a responsive progress window during signed
    installation, diagnostics and removal. Offer retry on failure.
@@ -54,5 +54,16 @@ distribution or changes to a developer's installed tools.
   No debugger is required for normal builds, runs or tests.
 - The SDK manager suite passed on Windows and Ubuntu under QEMU. The
   graphical editor gate was Windows-only. No hosted release was used.
+
+- P1 used a disposable signing checkout and the Phase 68 offline SDK
+  fixtures. The Windows test recovered from a held lock in the same
+  installer process. The offline verifier covered picker and drop events,
+  missing counterparts and mixed platforms with the actual WASM verifier.
+- The managed command installed the signed Windows VSIX into an isolated
+  VS Code 1.151.1 profile and passed the editor journey above. The GUI
+  used a recording CLI to exercise refusal, failure and version mismatch.
+  Ubuntu 24.04.5 under QEMU used a recording CLI for the signed handoff,
+  rejected tampered inputs and completed doctor and removal. The manager
+  suite passed 10 tests on Windows and 9 on Linux.
 
 See [reproduction steps](../../scripts/phase69/README.md).

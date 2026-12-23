@@ -84,7 +84,7 @@ def check(installer, release, root):
     prefix = root / "test profile"
     env = {k: v for k, v in os.environ.items() if not k.startswith("TN_")}
     env.update(PATH=str(Path(env["SYSTEMROOT"]) / "System32"), TEMP=str(root), TMP=str(root),
-               LOCALAPPDATA=str(root), TN_DAEMON="0")
+               LOCALAPPDATA=str(root), PROGRAMFILES=str(root), TN_DAEMON="0")
     args = [installer, "--gui", "--offline", release, "--prefix", prefix, "--no-path"]
 
     def run(command, clicks, status=0, console=False):
@@ -111,7 +111,21 @@ def check(installer, release, root):
     lock = root / ".test profile.install-lock"
     lock.mkdir()
     run(args, [(1, "Install"), (4, "installer lock", lock.rmdir), (101, "SDK"), (1, "SDK ready")])
-    run(args, [(1, "Update"), (1, "SDK ready")])
+    cli = root / "Programs/Microsoft VS Code/bin/code.cmd"
+    cli.parent.mkdir(parents=True)
+    called = root / "called"
+    cli.write_text('@echo invoked > "%LOCALAPPDATA%\\called"\n@exit /b 1\n')
+    run(args, [(1, "Update"), (7, "Install the signed"), (1, "SDK ready")])
+    if called.exists():
+        raise RuntimeError("Code ran without permission")
+    run(args, [(1, "Update"), (6, "Install the signed"), (1, "Could not confirm")])
+    if not called.exists():
+        raise RuntimeError("Code did not receive the verified extension")
+    cli.write_text('@echo typednative.typednative@0.0.1\\n')
+    run(args, [(1, "Update"), (6, "Install the signed"), (1, "Could not confirm")])
+    cli.write_text('@if "%~1"=="--install-extension" exit /b 0\n'
+                   '@echo typednative.typednative@0.1.0\n')
+    run(args, [(1, "Update"), (6, "Install the signed"), (1, "SDK and extension ready")])
     run(args, [(100, "Uninstall"), (7, "Remove all")])
     version = subprocess.check_output([prefix / "sdk/bin/tn.exe", "--version"], cwd=root, env=env)
     if version.strip() != b"tn 0.0.2":
@@ -119,7 +133,7 @@ def check(installer, release, root):
     run(args, [(100, "Uninstall"), (6, "Remove all"), (1, "was removed")])
     if prefix.exists():
         raise RuntimeError("installation left behind")
-    print("Explorer launch, cancel, retry, progress, offline install, update, declined and confirmed removal passed")
+    print("Explorer launch, cancel, retry, progress, offline install, update, optional VSIX and removal passed")
 
 
 if __name__ == "__main__":

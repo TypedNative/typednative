@@ -13,6 +13,7 @@ mod gui;
 mod inventory;
 mod release;
 mod setup;
+mod vscode;
 mod zstd;
 
 const BIN: &str = if cfg!(windows) {
@@ -262,7 +263,20 @@ fn manage(prefix: &Path, args: &[String]) -> Result<i32> {
         "--help" | "-h" => {
             println!("tn sdk list [--json] | available | install VERSION | update [VERSION]");
             println!("tn sdk use VERSION | uninstall VERSION");
+            println!(
+                "tn sdk vscode [--offline DIR]  Install the signed extension for the active SDK"
+            );
             println!("Install and update accept --offline DIR.");
+        }
+        "vscode" => {
+            let offline = match &args[1..] {
+                [] => None,
+                [flag, dir] if flag == "--offline" => Some(Path::new(dir)),
+                _ => bail!("expected tn sdk vscode [--offline DIR]"),
+            };
+            let code = vscode::locate().context("Cannot find VS Code. Install it or use Install from VSIX with the verified extension.")?;
+            vscode::install(prefix, offline, &code, &|step| println!("{step}"))?;
+            println!("Restart VS Code and run TypedNative: New Project...");
         }
         "available" => println!("{}", release::available()?.join("\n")),
         "list" => {

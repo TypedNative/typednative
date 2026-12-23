@@ -20,6 +20,8 @@ The [standalone installation guide](manual/tutorials/installation.md#standalone-
 covers the next SDK for Windows x64 and Linux x86-64 with glibc. It bundles
 the tools for native executables, OpenSSL and DNS. Its matching VS Code
 extension is a separate VSIX alongside the SDK on the same release.
+Windows setup offers to install it. On either system, use `tn sdk vscode`
+to verify and install it later.
 Rust and Cargo are for contributors building from source.
 
 ## Install the SDK

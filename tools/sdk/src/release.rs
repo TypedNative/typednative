@@ -182,8 +182,48 @@ impl<R: Read> Read for Hashed<R> {
     }
 }
 
+const VSIX_PREFIX: &str = if cfg!(windows) {
+    "typednative-win32-x64-"
+} else {
+    "typednative-linux-x64-"
+};
+
+fn vsix_asset(assets: &Value) -> Result<(&str, &str, &str)> {
+    let mut candidates = assets
+        .as_object()
+        .context("No VSIX in this release")?
+        .iter()
+        .filter(|(name, _)| name.starts_with(VSIX_PREFIX) && name.ends_with(".vsix"));
+    let (name, digest) = candidates.next().context("No VSIX for this platform")?;
+    ensure!(candidates.next().is_none(), "Ambiguous VSIX inventory");
+    let editor = name
+        .strip_prefix(VSIX_PREFIX)
+        .and_then(|s| s.strip_suffix(".vsix"))
+        .context("Invalid VSIX name")?;
+    version(editor).context("Invalid VSIX version")?;
+    let digest = digest.as_str().context("Missing VSIX checksum")?;
+    ensure!(hex(digest, 64), "Invalid VSIX checksum");
+    Ok((name, editor, digest))
+}
+
+#[test]
+fn only_one_matching_vsix_with_exact_version() -> Result<()> {
+    let key = format!("{VSIX_PREFIX}0.1.0.vsix");
+    let mut map = json!({key.clone(): hash(b"good"), "unrelated.vsix":hash(b"other")});
+    assert_eq!(vsix_asset(&map)?.1, "0.1.0");
+    map[format!("{VSIX_PREFIX}1.2.3.vsix")] = json!(hash(b"bad"));
+    assert!(vsix_asset(&map).is_err());
+    for bad in ["../0.1.0", "0.1.0/../../evil", "0.1.0 & bad", "1", ""] {
+        assert!(vsix_asset(&json!({format!("{VSIX_PREFIX}{bad}.vsix"):hash(b"x")})).is_err());
+    }
+    assert!(vsix_asset(&json!({key:"bad"})).is_err());
+    assert!(vsix_asset(&json!({})).is_err());
+    Ok(())
+}
+
 pub struct Release {
     pub receipt: Value,
+    companions: Value,
     base: String,
     name: String,
     digest: String,
@@ -265,6 +305,7 @@ impl Release {
         let manifest = field(info, "manifest")?;
         ensure!(hex(manifest, 64), "target mismatch");
         Ok(Self {
+            companions: data["companions"].clone(),
             receipt: json!({"tag":tag,"revision":rev,"manifest":manifest}),
             base,
             name,
@@ -272,6 +313,47 @@ impl Release {
             compressed,
         })
     }
+    // The signed tag binds the report, which pins the platform-specific
+    // companion hash. Check the individual Minisign signature as well.
+    pub fn stage_vsix(&self, offline: Option<&Path>, dest: &Path) -> Result<(String, String)> {
+        let (name, editor_version, expected) = vsix_asset(&self.companions)?;
+        let read = |file: &str, limit: u64| -> Result<Vec<u8>> {
+            let src: Box<dyn Read> = match offline {
+                Some(dir) => Box::new(fs::File::open(dir.join(file))?),
+                None => Box::new(download(&format!("{}{file}", self.base))?),
+            };
+            let mut bytes = Vec::new();
+            src.take(limit + 1).read_to_end(&mut bytes)?;
+            ensure!(
+                !bytes.is_empty() && bytes.len() as u64 <= limit,
+                "Invalid size for {file}"
+            );
+            Ok(bytes)
+        };
+        let sig = read(&format!("{name}.minisig"), 8192).context("Missing VSIX signature")?;
+        let sig = Signature::decode(std::str::from_utf8(&sig)?)?;
+        let bytes = read(name, 64 << 20).context("Missing VSIX")?;
+        ensure!(hash(&bytes) == expected, "VSIX checksum mismatch");
+        PublicKey::decode(MINI)?
+            .verify(&bytes, &sig, false)
+            .context("Invalid VSIX signature")?;
+        let mut fields = sig.trusted_comment().split('\t');
+        ensure!(
+            fields
+                .next()
+                .and_then(|s| s.strip_prefix("timestamp:"))
+                .and_then(|s| s.parse::<u64>().ok())
+                .is_some()
+                && fields.next().and_then(|s| s.strip_prefix("file:")) == Some(name)
+                && fields.next() == Some("hashed")
+                && fields.next().is_none(),
+            "Invalid signed VSIX filename"
+        );
+        // Code sees the exact verified bytes, never a mutable download path.
+        fs::write(dest.join(name), bytes)?;
+        Ok((name.to_owned(), editor_version.to_owned()))
+    }
+
     pub fn unpack(&self, dir: &Path, offline: Option<&Path>) -> Result<()> {
         let mut file = tempfile::tempfile_in(dir.parent().unwrap())?;
         let input: Box<dyn Read> = match offline {
@@ -359,6 +441,7 @@ fn tampered_archive_never_reaches_extraction() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let release = Release {
         receipt: Value::Null,
+        companions: Value::Null,
         base: String::new(),
         name: "test.tar.zst".to_owned(),
         digest: hash(b"expected"),

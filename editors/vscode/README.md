@@ -15,7 +15,12 @@ its detached signature from the same [GitHub release](https://github.com/TypedNa
 as the SDK. Follow the [verification instructions](https://github.com/TypedNative/typednative/blob/main/manual/tutorials/installation.md#verify-the-download)
 before installation. The v0.0.1 release predates these VSIX packages.
 
-Use VS Code 1.88 or newer. Choose the package for the machine running the
+Use VS Code 1.88 or newer. With the candidate manager, run `tn sdk vscode`
+to install the signed VSIX for the globally active SDK. The command looks
+for the standard Windows installation or the Linux `code` command on PATH.
+Restart VS Code and choose **TypedNative: New Project...**.
+
+For manual installation, choose the package for the machine running the
 extension, including in a remote workspace. In the Extensions view choose
 **… → Install from VSIX…** or run one command from your download folder.
 

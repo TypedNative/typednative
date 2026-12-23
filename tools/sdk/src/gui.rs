@@ -157,12 +157,10 @@ unsafe extern "system" fn busy_dialog(_: HWND, msg: u32, _: usize, _: isize) -> 
     isize::from(matches!(msg, WM_CLOSE | WM_COMMAND))
 }
 
-fn perform(exe: &Path, cmd: &[String]) -> Result<i32> {
-    let title = if cmd[0] == "uninstall" {
-        "Removing the managed SDK..."
-    } else {
-        "Preparing the SDK installation..."
-    };
+fn perform<T: Send>(
+    title: &str,
+    work: impl FnOnce(&dyn Fn(&'static str)) -> Result<T> + Send,
+) -> Result<T> {
     let template = template(title, false, true);
     // The aligned template remains live through creation and the window is
     // destroyed on this same thread after the worker releases the lock.
@@ -183,7 +181,7 @@ fn perform(exe: &Path, cmd: &[String]) -> Result<i32> {
     let result = std::thread::scope(|scope| {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = scope.spawn(move || {
-            setup::run_with_progress(exe, cmd, &|stage| {
+            work(&|stage| {
                 let _ = tx.send(stage);
             })
         });
@@ -211,6 +209,36 @@ fn perform(exe: &Path, cmd: &[String]) -> Result<i32> {
         DestroyWindow(hwnd);
     }
     result
+}
+
+fn offer_extension(prefix: &Path, offline: Option<&Path>) -> bool {
+    let Some(cli) = vscode::locate() else {
+        return false;
+    };
+    let retry = match offline {
+        Some(dir) => format!("tn sdk vscode --offline \"{}\"", dir.display()),
+        None => "tn sdk vscode".to_owned(),
+    };
+    let prompt = format!(
+        "SDK ready. Install the signed TypedNative extension in VS Code for this user?\n\nYou can do this later with {retry}"
+    );
+    if message(&prompt, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES {
+        return false;
+    }
+    let result = perform("Preparing VS Code...", |stage| {
+        vscode::install(prefix, offline, &cli, stage)
+    });
+    match result {
+        Ok(()) => message(
+            "SDK and extension ready. Restart VS Code and run TypedNative: New Project...",
+            MB_ICONINFORMATION,
+        ),
+        Err(err) => message(
+            &format!("The SDK is ready. Could not confirm the extension installation.\n\n{err:#}\n\nRetry with {retry}"),
+            MB_ICONWARNING,
+        ),
+    };
+    true
 }
 
 fn setup_dialog(exe: &Path, args: &[String]) -> Result<i32> {
@@ -257,8 +285,13 @@ fn setup_dialog(exe: &Path, args: &[String]) -> Result<i32> {
         }
         println!("Verifying and installing the signed SDK. Keep this window open.");
     }
+    let title = if cmd[0] == "uninstall" {
+        "Removing the managed SDK..."
+    } else {
+        "Preparing the SDK installation..."
+    };
     let code = loop {
-        match perform(exe, &cmd) {
+        match perform(title, |stage| setup::run_with_progress(exe, &cmd, stage)) {
             Ok(code) => break code,
             Err(err) => {
                 let hint = if err.to_string() == "cannot acquire installer lock" {
@@ -281,8 +314,15 @@ fn setup_dialog(exe: &Path, args: &[String]) -> Result<i32> {
             }
         }
     };
+    if code == 0 && action != "uninstall" && offer_extension(&prefix, offline.map(Path::new)) {
+        return Ok(0);
+    }
     let (text, icon) = match (code, action) {
         (0, "uninstall") => ("The managed SDK was removed.", MB_ICONINFORMATION),
+        (0, _) if !path => (
+            "SDK ready. PATH was left unchanged. Run tn from the sdk\\bin folder.",
+            MB_ICONINFORMATION,
+        ),
         (0, _) => (
             "SDK ready. Restart your terminal and run tn init hello.",
             MB_ICONINFORMATION,
