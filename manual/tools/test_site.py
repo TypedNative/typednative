@@ -1,5 +1,6 @@
 """Safety/format regressions for the documentation renderer, with no compiler work."""
 import importlib.util
+import io
 import re
 from pathlib import Path
 import unittest
@@ -11,6 +12,26 @@ SPEC.loader.exec_module(site)
 CHECK_SPEC = importlib.util.spec_from_file_location('manual_links', Path(__file__).with_name('check_site.py'))
 checker = importlib.util.module_from_spec(CHECK_SPEC)
 CHECK_SPEC.loader.exec_module(checker)
+
+
+class ApiReference(unittest.TestCase):
+    def test_members_and_escaped_source(self):
+        source = ('std.demo,,module,std.demo,,\n'
+                  'std.demo,,Struct,Box,export struct Box<T>,<script>alert(1)</script>\n'
+                  'std.demo,Box,Method,get,function get(read self): T,Read value\n')
+        catalog = site.api_catalog(io.StringIO(source))
+        page = site.api_page('std.demo', *catalog['std.demo'])
+        self.assertIn('id="api-Box-method-get"', page)
+        self.assertIn('Box&lt;T&gt;', page)
+        self.assertNotIn('<script>', page)
+        self.assertIn('Read value', page)
+
+    def test_invalid_catalog(self):
+        module = 'std.demo,,module,std.demo,,\n'
+        for data in ('', module * 2, module + 'std.demo,Box,Method,get,get(),\n',
+                     'std.old,,module,std.missing,,\n'):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                site.api_catalog(io.StringIO(data))
 
 
 class PublicDocumentation(unittest.TestCase):

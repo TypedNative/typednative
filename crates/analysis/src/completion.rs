@@ -225,7 +225,9 @@ impl Frontend {
                     }
                 }
                 if let Some(ty) = self.type_at(src, receiver) {
-                    return member_candidates(
+                    // A qualified call can give the module prefix the enclosing
+                    // expression's type. Keep real members ahead of module lookup.
+                    let members = member_candidates(
                         data,
                         src,
                         ty,
@@ -233,6 +235,16 @@ impl Frontend {
                         self.options.native_simd_lanes,
                         range,
                     );
+                    if !members.is_empty()
+                        || self
+                            .def_at(src, receiver)
+                            .and_then(|id| data.defs.try_get(id))
+                            .is_some_and(|def| {
+                                matches!(def.kind, DefKind::Local | DefKind::Param | DefKind::Field)
+                            })
+                    {
+                        return members;
+                    }
                 }
                 if let Some(candidates) =
                     module_member_candidates(data, src, context, receiver, range)
@@ -787,6 +799,7 @@ fn auto_import_candidates(
             return;
         };
         out.push(CompletionCandidate {
+            documentation: crate::stdlib_api::description(module, &name),
             name,
             kind,
             detail: Some(format!("import from {module}")),
@@ -862,11 +875,7 @@ fn stdlib_auto_imports() -> &'static [(String, String, CompletionKind)] {
             if *module == "std.http" {
                 continue;
             }
-            let path = ModulePath::new(module.split('.').map(sym));
-            let Some(text) = resolve::stdlib::source(&path) else {
-                continue;
-            };
-            for (name, kind) in stdlib_exports(module, text) {
+            for (name, kind) in stdlib_exports(module) {
                 exports.push(((*module).to_string(), name, kind));
             }
         }
@@ -920,6 +929,7 @@ fn module_member_candidates(
         .into_iter()
         .filter(|(name, _)| visible_export(&module, name, prefix))
         .map(|(name, kind)| CompletionCandidate {
+            documentation: crate::stdlib_api::description(&module, &name),
             detail: Some(export_hint(&module, &name).to_string()),
             name,
             kind,
@@ -1129,6 +1139,7 @@ fn type_member_candidates(
             candidates.push(CompletionCandidate {
                 name: name.to_string(),
                 kind: CompletionKind::Function,
+                documentation: method_docs(data, *method),
                 detail: method_detail(data, *method),
                 range,
                 ..CompletionCandidate::default()
@@ -1143,6 +1154,7 @@ fn type_member_candidates(
             candidates.push(CompletionCandidate {
                 name: name.to_string(),
                 kind: CompletionKind::Function,
+                documentation: method_docs(data, *method),
                 detail: method_detail(data, *method),
                 range,
                 ..CompletionCandidate::default()
@@ -1542,6 +1554,7 @@ fn import_candidates(
                     continue;
                 }
                 candidates.push(CompletionCandidate {
+                    documentation: crate::stdlib_api::description(module, &name),
                     detail: Some(export_hint(module, &name).to_string()),
                     name,
                     kind,
@@ -1620,6 +1633,7 @@ fn group_import_candidates(
                 && visible_export(module, name, name_prefix)
         })
         .map(|(name, kind)| CompletionCandidate {
+            documentation: crate::stdlib_api::description(module, &name),
             detail: Some(export_hint(module, &name).to_string()),
             name,
             kind,
@@ -1665,8 +1679,8 @@ fn module_exports(data: &FrontendData, module: &str) -> Vec<(String, CompletionK
             return exports;
         }
     }
-    if let Some(text) = resolve::stdlib::source(&path) {
-        return stdlib_exports(module, text);
+    if resolve::stdlib::source_by_name(module).is_some() {
+        return stdlib_exports(module);
     }
     if let Some(file) = package_module_file(data, module) {
         if let Ok(text) = std::fs::read_to_string(file) {
@@ -1676,46 +1690,12 @@ fn module_exports(data: &FrontendData, module: &str) -> Vec<(String, CompletionK
     Vec::new()
 }
 
-/// The generated math library exports each concrete function as well as
-/// its overload group. Derive membership from declarations, not name suffixes.
-#[derive(Default)]
-struct MathCatalog {
-    exports: Vec<(String, CompletionKind)>,
-    groups: HashMap<String, String>,
-}
-
-fn math_catalog() -> &'static MathCatalog {
-    static CATALOG: OnceLock<MathCatalog> = OnceLock::new();
-    CATALOG.get_or_init(|| {
-        let mut catalog = MathCatalog::default();
-        let items = parse_export_items(&resolve::stdlib::STD_MATH);
-        for item in &items {
-            if let Item::Overload(group) = item.unexport() {
-                for (member, _) in &group.members {
-                    catalog
-                        .groups
-                        .insert(member.to_string(), group.name.to_string());
-                }
-            }
-        }
-        catalog.exports = item_exports(&items);
-        for &name in resolve::prelude::MATH_EXPORTS {
-            catalog
-                .exports
-                .push((name.into(), CompletionKind::Function));
-        }
-        catalog
-    })
-}
-
-fn stdlib_exports(module: &str, text: &str) -> Vec<(String, CompletionKind)> {
-    if module == "std.math" {
-        return math_catalog().exports.clone();
-    }
-    // Library internals are not candidates for auto-import.
-    let mut items = parse_export_items(text);
-    items.retain(|item| matches!(item, Item::Export(_) | Item::ItemWhen(_) | Item::Import(_)));
-    item_exports(&items)
+fn stdlib_exports(module: &str) -> Vec<(String, CompletionKind)> {
+    crate::stdlib_api::module(module)
+        .into_iter()
+        .flat_map(|api| api.exports.values())
+        .map(|entry| (entry.name.clone(), entry.kind))
+        .collect()
 }
 
 // Rank the task entry points ahead of protocol primitives. Keep other
@@ -1749,27 +1729,18 @@ fn module_hint(path: &str) -> &'static str {
 }
 
 fn export_hint(module: &str, name: &str) -> &'static str {
-    match (module, name) {
-        ("std.net.http" | "std.http", "Client") => {
-            "Client.builder(ctx.net).build() for pooling, Client.new(ctx.net) for explicit control"
-        }
-        ("std.net.http.tls", "ClientSecurity") => {
-            "Import to enable .tls(settings) on ClientBuilder"
-        }
-        ("std.net.http.tls", "ClientTls") => "ClientTls.configure(roots, verification_time)",
-        ("std.stdio", "StdioAuthority") => "Access stdin(), stdout() and stderr() via ctx.stdio",
-        ("std.csv", "decoder") => "decoder<T>(options) accepts optional record limits",
-        ("std.csv", "limited_decoder") => "Also available as decoder<T>(limited_options)",
-        ("std.sync", "Channel") => "Use send_or_closed and receive_or_closed when closure is possible",
-        _ => "exported",
-    }
+    crate::stdlib_api::module(module)
+        .and_then(|api| api.exports.get(name))
+        .and_then(|entry| entry.documentation.as_deref())
+        .and_then(|doc| doc.lines().next())
+        .unwrap_or("exported")
 }
 
 fn visible_export(module: &str, name: &str, prefix: &str) -> bool {
     if module != "std.math" {
         return true;
     }
-    match math_catalog().groups.get(name) {
+    match crate::stdlib_api::module(module).and_then(|api| api.groups.get(name)) {
         None => true,
         Some(group) => prefix.len() > group.len() && name.starts_with(prefix),
     }
@@ -2132,6 +2103,7 @@ fn push_method(
     out.push(CompletionCandidate {
         name,
         kind: CompletionKind::Method,
+        documentation: method_docs(data, method),
         detail: method_detail(data, method),
         range,
         ..CompletionCandidate::default()
@@ -2196,6 +2168,28 @@ fn receiver_method_defs(data: &FrontendData, receiver: TyId) -> Vec<DefId> {
     let mut methods: Vec<_> = methods.into_iter().collect();
     methods.sort();
     methods
+}
+
+fn method_docs(data: &FrontendData, method: DefId) -> Option<String> {
+    let span = data.defs.try_get(method)?.name_span;
+    let module = data
+        .module_graph
+        .as_ref()?
+        .modules
+        .iter()
+        .find(|m| m.source == span.src)?;
+    let path = module
+        .path
+        .segments()
+        .iter()
+        .map(|s| s.as_ref())
+        .collect::<Vec<_>>()
+        .join(".");
+    Some(
+        crate::stdlib_api::module(&path)?
+            .at(span.lo.0)?
+            .description(),
+    )
 }
 
 /// `function(<name: type, ...>): <return>` with the receiver omitted. The

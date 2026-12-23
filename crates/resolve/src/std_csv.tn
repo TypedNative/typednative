@@ -875,10 +875,12 @@ LimitedOptions implements DecoderOptions {
     function record_limit(read self): usize? { return self.limit; }
 }
 
+// decoder<T>(options) accepts optional record limits.
 export function decoder<T: FromCsv>(read config: DecoderOptions): Result<Decoder<T>, ReadError> {
     return start_decoder<T>(config.options_for_decoding(), config.record_limit());
 }
 
+// Also available as decoder<T>(limited_options).
 export function limited_decoder<T: FromCsv>(read config: LimitedOptions): Result<Decoder<T>, ReadError> {
     return start_decoder<T>(config.base, config.limit);
 }

@@ -49,7 +49,10 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
 8. **I8, implemented.** [Example projects](../../manual/projects/index.md)
    ship in `tn init`. The SDK supplies the template picker in VS Code.
    Exercise generated packages with `cargo test -p driver --test init`.
-9. Generate module reference pages and editor documentation from one source.
+9. **Implemented.** The [API reference](../../manual/api/index.md) and the VS Code
+   server use the same catalog of public declarations and adjacent comments.
+   The manual builds module pages in memory. The server loads modules on demand.
+   Declarations without prose still show their signatures.
 10. Improve editor refactorings and align build and analysis settings.
 11. Validate native debugging and improve value inspection.
 12. Manage multiple SDK versions and migrate older installation formats.

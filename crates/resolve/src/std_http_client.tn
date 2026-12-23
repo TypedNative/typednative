@@ -3,6 +3,7 @@ export enum JsonBodyError<E> {
     Parse(json_codec.JsonError),
 }
 
+// Use Client.builder(ctx.net).build() for pooling or Client.new(ctx.net) for explicit control.
 @trusted_access
 export struct Client {
     authority: net.NetAuthority,

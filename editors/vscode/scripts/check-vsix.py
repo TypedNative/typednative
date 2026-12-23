@@ -34,7 +34,8 @@ def check_binary(data, target):
 def smoke(exe):
     root = exe.parent
     source = root / "hello.tn"
-    source.write_text("function main(): void { println(42); }\n", encoding="utf8")
+    line = 'function main(): void { let doc = json.parse("null"); }'
+    source.write_text(f"import std.json as json;\n{line}\n", encoding="utf8")
     with subprocess.Popen([str(exe)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
         def send(method, params, request=None):
             msg = dict(jsonrpc="2.0", method=method, params=params)
@@ -69,7 +70,16 @@ def smoke(exe):
                 **doc, languageId="typednative", version=1, text=source.read_text())))
             symbols = send("textDocument/documentSymbol", dict(textDocument=doc), 2)
             check(any(s["name"] == "main" for s in symbols), str(symbols))
-            send("shutdown", None, 3)
+            position = dict(line=1, character=line.index("parse"))
+            params = dict(textDocument=doc, position=position)
+            hover = send("textDocument/hover", params, 3)
+            result = send("textDocument/completion", params, 4)
+            items = result["items"] if isinstance(result, dict) else result
+            entry = next((i for i in items if i["label"] == "parse"), {})
+            for info in (hover, entry.get("documentation")):
+                check("function parse(" in str(info) and "Parse one complete JSON" in str(info),
+                      f"Missing standard library documentation: {info}")
+            send("shutdown", None, 5)
             send("exit", None)
             p.stdin.close()
             check(p.wait(timeout=10) == 0, "Server exit failed")

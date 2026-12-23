@@ -323,11 +323,16 @@ pub(crate) fn documentation(
         return None;
     }
     let file = sources.try_file(definition.name_span.src)?;
-    let mut line = file.line_col(definition.name_span.lo).line;
+    comment_above(file, definition.name_span)
+}
+
+pub(crate) fn comment_above(file: &span::SourceFile, name: span::Span) -> Option<String> {
+    let mut line = file.line_col(name.lo).line;
     while line > 1 {
         let previous = line - 1;
         let text = file.line_text(previous).trim();
-        if text.starts_with('@') {
+        // An attribute on the preceding declaration belongs to that declaration.
+        if text.starts_with('@') && !text.contains([';', '{', '}']) {
             line = previous;
             continue;
         }
@@ -426,6 +431,17 @@ fn declaration_line(
         return None;
     }
     let file = sources.try_file(definition.name_span.src)?;
+    if let Some(name) = file
+        .name()
+        .strip_prefix("<stdlib:")
+        .and_then(|s| s.strip_suffix('>'))
+    {
+        if let Some(entry) =
+            crate::stdlib_api::module(name).and_then(|m| m.at(definition.name_span.lo.0))
+        {
+            return Some(entry.signature.clone());
+        }
+    }
     let line = file.line_col(definition.name_span.lo).line;
     let text = file.line_text(line).trim_end();
     (!text.is_empty()).then(|| text.to_string())

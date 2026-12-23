@@ -1,6 +1,7 @@
 import alloc.arc as shared;
 import std.json as codec;
 
+// Import to enable .tls(settings) on ClientBuilder.
 export extension ClientSecurity for http.ClientBuilder {
     function tls(move self, move settings: ClientTls): SecureBuilder {
         let values = arrays.Array<ClientTls>.new();

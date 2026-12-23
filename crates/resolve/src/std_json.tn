@@ -8,6 +8,7 @@ import alloc.unique as unique;
 import std.text as text;
 import core.parse as numeric;
 
+// An owned JSON value. Objects preserve member order and duplicate keys.
 export enum JsonValue {
     Null,
     Bool(bool),
@@ -433,6 +434,7 @@ trusted function json_value(read input: strings.StringSlice, read bytes: Slice<u
     }
 }
 
+// Parse one complete JSON value. Errors include the position of the invalid input.
 export function parse(read input: string): Result<JsonValue, JsonError> {
     return parse_slice(strings.string_view(input));
 }
@@ -538,6 +540,7 @@ internal trusted function write_value(write out: strings.String, read value: Jso
     return true;
 }
 
+// Serialize a JSON value as compact text, preserving number spellings.
 export function stringify(read value: JsonValue): Result<strings.String, JsonWriteError> {
     let out = strings.String.new();
     if (!write_value(write out, value, 0)) {
@@ -1375,6 +1378,7 @@ export struct JsonDocument {
     decoded: strings.String,
 }
 
+// Parse into an indexed document backed by a single arena.
 export function parse_document(read input: string): Result<JsonDocument, JsonError> {
     return parse_document_slice(strings.string_view(input));
 }

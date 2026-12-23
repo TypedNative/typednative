@@ -4,6 +4,8 @@ Use this chapter to choose the right layer, find the module that owns an API, an
 
 Authority: [Phase 50](../docs/plans/phase-50-core-standard-library.md) and [Phase 51](../docs/plans/phase-51-os-filesystem-process-library.md), both Partial. The library is embedded TypedNative source in [stdlib.rs](../crates/resolve/src/stdlib.rs), compiled with the program. A declared API or old revision note alone does not establish that its provider exists; the inventory below distinguishes current implementations from deferrals.
 
+Browse [the generated API reference](api/index.md) for signatures and members.
+
 ## 9.1 Three layers
 
 | Layer | Requirement | Responsibilities |

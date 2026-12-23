@@ -3,7 +3,10 @@
 GitHub builds link to their actual repository/SHA. Local previews include plain
 text source snapshots, not guessed GitHub URLs or a second normative manual.
 """
+import csv
 import html
+import io
+import subprocess
 from html.parser import HTMLParser
 import os
 from pathlib import Path, PurePosixPath
@@ -144,3 +147,98 @@ def on_post_build(config):
             # UTF-8 source readable in browsers without requiring server config.
             destination.write_text(source.read_text(encoding='utf-8-sig'), encoding='utf-8-sig')
     (output / '.nojekyll').write_text('', encoding='utf-8')
+
+
+def api_catalog(stream):
+    """Read the compiler's ordered module/declaration/member records."""
+    modules = {}
+    parent = None
+    for module, owner, kind, name, signature, doc in csv.reader(stream, strict=True):
+        if kind == 'module':
+            if module in modules or not re.fullmatch(r'(core|alloc|std)(\.\w+)+', module):
+                raise ValueError(f'Invalid API module {module}')
+            modules[module] = (name, [])
+            parent = None
+            continue
+        if not re.fullmatch(r'\w+', name) or not signature:
+            raise ValueError(f'Invalid declaration in {module}: {name}')
+        entries = modules[module][1]
+        item = (name, kind, signature, doc, [])
+        if owner:
+            if not parent or owner != parent[0] or parent is not entries[-1]:
+                raise ValueError(f'Orphan member {module}.{owner}.{name}')
+            parent[-1].append(item)
+        else:
+            entries.append(item)
+            parent = item
+    if not modules or any(canonical not in modules for canonical, _ in modules.values()):
+        raise ValueError('Missing standard library module')
+    return modules
+
+
+def api_body(item):
+    _, _, signature, doc, _ = item
+    result = '<pre><code>' + html.escape(signature) + '</code></pre>'
+    if doc:
+        # Comments are data. Never feed embedded HTML or links to Markdown.
+        safe = re.sub(r'`([^`\n]+)`', r'<code>\1</code>', html.escape(doc))
+        result += '<p>' + safe + '</p>'
+    return result
+
+
+def api_page(module, canonical, entries):
+    lines = [f'# {module}', '[All modules](index.md) · [Library guide](../09-stdlib.md)']
+    if module != canonical:
+        lines.append(f'Compatibility import for [{canonical}]({canonical}.md).')
+    elif not entries:
+        lines.append('No source-level exports. See the [prelude and types](../02-types.md).')
+    else:
+        lines.append(f'```tn\nimport {module};\n```')
+        categories = {'Types and extensions': [], 'Constants and globals': [], 'Functions': []}
+        for entry in entries:
+            category = {'Function': 'Functions', 'Constant': 'Constants and globals',
+                        'Variable': 'Constants and globals'}.get(entry[1], 'Types and extensions')
+            categories[category].append(entry)
+        for title, group in categories.items():
+            if not group:
+                continue
+            lines.append('## ' + title)
+            for entry in group:
+                name, kind, _, _, members = entry
+                block = [f'<section class="tn-api"><h3 id="api-{name}">'
+                         f'<a href="#api-{name}">{name}</a></h3>', api_body(entry)]
+                for member in members:
+                    anchor = f'api-{name}-{member[1].lower()}-{member[0]}'
+                    block.append(f'<h4 id="{anchor}"><a href="#{anchor}">{member[0]}</a></h4>')
+                    block.append(api_body(member))
+                lines.append('\n'.join(block + ['</section>']))
+    return '\n\n'.join(lines) + '\n'
+
+
+def on_files(files, config):
+    from mkdocs.structure.files import File
+    # Use the same AST, embedded sources and comment reader as typednative-lsp.
+    data = subprocess.check_output(
+        ['cargo', 'run', '--locked', '--quiet', '-p', 'analysis', '--example', 'stdlib_reference'],
+        cwd=ROOT)
+    modules = api_catalog(io.StringIO(data.decode('utf-8'), newline=''))
+    nav = next(section['API reference'] for section in config.nav if 'API reference' in section)
+    del nav[1:]  # A live rebuild may reuse the same configuration.
+    index = files.get_file_from_path('api/index.md')
+    intro = (MANUAL / 'api/index.md').read_text(encoding='utf-8')
+    listing = []
+    for layer in ('core', 'alloc', 'std'):
+        pages = []
+        listing.extend([f'\n## {layer}\n', '| Module | Exports | Members |', '| --- | ---: | ---: |'])
+        for module, (canonical, entries) in modules.items():
+            if not module.startswith(layer + '.'):
+                continue
+            source = f'api/{module}.md'
+            files.append(File.generated(config, source, content=api_page(module, canonical, entries)))
+            pages.append({module: source})
+            count = sum(len(e[-1]) for e in entries)
+            exports = len(entries) if module == canonical else f'Alias of `{canonical}`'
+            listing.append(f'| [{module}]({module}.md) | {exports} | {count} |')
+        nav.append({layer: pages})
+    index.content_string = intro + '\n'.join(listing) + '\n'
+    return files

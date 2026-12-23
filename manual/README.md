@@ -7,6 +7,7 @@ source; the same pages generate a searchable HTML site for GitHub Pages.
 - **Start learning** with [your first project](tutorials/getting-started.md).
   Follow the [13 lessons and six practice labs](tutorial/README.md).
 - [Create a project from a runnable example](projects/index.md) in the terminal or VS Code.
+- [Browse the standard library API](api/index.md) in the generated manual.
 - **Look up a rule:** [Syntax](01-syntax.md), [types](02-types.md),
   [declarations and attributes](03-declarations.md), [expressions](04-expressions-control.md),
   [memory](05-ownership-memory.md), [generics and compile time](06-generics-meta.md),

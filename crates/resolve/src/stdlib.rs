@@ -12301,6 +12301,7 @@ export struct Stdout {
 export struct Stderr {
 }
 
+// Access stdin(), stdout() and stderr() via ctx.stdio.
 @trusted_access
 export struct StdioAuthority {
     trusted function stdin(read self): Stdin {
@@ -13071,6 +13072,7 @@ export extension<T> SendErrorMethods for SendError<T> {
     }
 }
 
+// Use send_or_closed and receive_or_closed when closure is possible.
 export struct Channel<T> {
     control: [i64; 4],
     // A traced pointer keeps the dynamic ring live even in a heap-resident channel.
@@ -13998,107 +14000,130 @@ pub fn source(path: &ModulePath) -> Option<&'static str> {
         }
         key.push_str(segment.as_ref());
     }
-    match key.as_str() {
-        "core.task" => Some(CORE_TASK),
-        "core.cmp" => Some(CORE_CMP),
-        "core.result" => Some(CORE_RESULT),
-        "core.iter" => Some(CORE_ITER),
-        "core.iter_adapters" => Some(CORE_ITER_ADAPTERS),
-        "core.range" => Some(CORE_RANGE),
-        "core.hash" => Some(CORE_HASH),
-        "core.io" => Some(CORE_IO),
-        "core.encoding" => Some(CORE_ENCODING),
-        "core.mem" => Some(CORE_MEM),
-        "core.testing" => Some(CORE_TESTING),
-        "core.ptr" => Some(CORE_PTR),
-        "core.ops" => Some(CORE_OPS),
-        "core.slice" => Some(CORE_SLICE),
-        "core.atomic" => Some(CORE_ATOMIC),
-        "core.cancellation" => Some(CORE_CANCELLATION),
-        "core.numeric" => Some(CORE_NUMERIC),
-        "core.default" => Some(CORE_DEFAULT),
-        "core.parse" => Some(CORE_PARSE),
-        "core.metadata" => Some(CORE_META),
-        "alloc.allocator" => Some(ALLOC_ALLOCATOR),
-        "alloc.scratch" => Some(include_str!("stdlib_scratch.tn")),
-        "alloc.unique" => Some(ALLOC_UNIQUE),
-        "alloc.rc" => Some(ALLOC_RC),
-        "alloc.arc" => Some(ALLOC_ARC),
-        "alloc.io" => Some(ALLOC_IO),
-        "alloc.encoding" => Some(ALLOC_ENCODING),
-        "alloc.array" => Some(ALLOC_ARRAY),
-        "alloc.string" => Some(ALLOC_STRING),
-        "alloc.collections" => Some(ALLOC_COLLECTIONS),
-        "std.io" => Some(STD_IO),
-        "std.fs" => Some(STD_FS),
-        "std.path" => Some(STD_PATH),
-        "std.env" => Some(STD_ENV),
-        "std.cli" => Some(STD_CLI),
-        "std.stdio" => Some(STD_STDIO),
-        "std.process" => Some(STD_PROCESS),
-        "std.context" => Some(STD_CONTEXT),
-        "std.testing" => Some(STD_TESTING),
-        "std.os.unix" => Some(STD_OS_UNIX),
-        "std.time" => Some(STD_TIME),
-        "std.date" => Some(STD_DATE),
-        "std.text" => Some(STD_TEXT),
-        "std.json" => Some(STD_JSON),
-        "std.locale" => Some(STD_LOCALE),
-        "std.math" => Some(&STD_MATH),
-        "std.archive" => Some(concat!(
-            include_str!("std_archive.tn"),
-            "\n",
-            include_str!("archive_zip.tn"),
-            "\n",
-            include_str!("archive_tar.tn"),
-            "\n",
-            include_str!("archive_columns.tn"),
-            "\n",
-            include_str!("archive_fsst.tn")
-        )),
-        "std.crypto" => Some(concat!(
-            include_str!("std_crypto.tn"),
-            "\n",
-            include_str!("crypto_hash.tn"),
-            "\n",
-            include_str!("crypto_kdf.tn"),
-            "\n",
-            include_str!("crypto_password.tn"),
-            "\n",
-            include_str!("crypto_keys.tn"),
-            "\n",
-            include_str!("crypto_blake3.tn"),
-            "\n",
-            include_str!("crypto_pq.tn"),
-            "\n",
-            include_str!("crypto_stream.tn")
-        )),
-        "std.rand" => Some(STD_RAND),
-        "std.log" => Some(STD_LOG),
-        "std.tracing" => Some(STD_TRACING),
-        "std.metrics" => Some(STD_METRICS),
-        "std.csv" => Some(STD_CSV),
-        "std.regex" => Some(STD_REGEX),
-        "std.yaml" => Some(STD_YAML),
-        "std.toml" => Some(STD_TOML),
-        "std.sync" => Some(STD_SYNC),
-        "std.parallel" => Some(STD_PARALLEL),
-        "std.thread" => Some(STD_THREAD),
-        "std.net" => Some(STD_NET),
-        "std.http" | "std.net.http" => Some(STD_HTTP),
-        "std.net.http.tls" => Some(concat!(
-            include_str!("std_http_tls.tn"),
-            "\n",
-            include_str!("std_http_managed_tls.tn"),
-            "\n",
-            include_str!("std_http2.tn"),
-            "\n",
-            include_str!("std_http2_server.tn")
-        )),
-        "std.net.tls" => Some(STD_NET_TLS),
-        "std.dynlib" => Some(STD_DYNLIB),
-        _ => None,
+    source_by_name(&key)
+}
+
+// One registry for resolution, completion and the generated API reference.
+// Match arms keep generated sources lazy even when only listing modules.
+macro_rules! library {
+    ($($name:literal => $source:expr,)+) => {
+        pub const MODULES: &[&str] = &[$($name,)+ "std.http"];
+
+        pub fn source_by_name(name: &str) -> Option<&'static str> {
+            match canonical_module(name) {
+                $($name => Some($source),)+
+                _ => None,
+            }
+        }
+    };
+}
+
+pub fn canonical_module(name: &str) -> &str {
+    match name {
+        "std.http" => "std.net.http",
+        other => other,
     }
+}
+
+library! {
+    "core.task" => CORE_TASK,
+    "core.cmp" => CORE_CMP,
+    "core.result" => CORE_RESULT,
+    "core.iter" => CORE_ITER,
+    "core.iter_adapters" => CORE_ITER_ADAPTERS,
+    "core.range" => CORE_RANGE,
+    "core.hash" => CORE_HASH,
+    "core.io" => CORE_IO,
+    "core.encoding" => CORE_ENCODING,
+    "core.mem" => CORE_MEM,
+    "core.testing" => CORE_TESTING,
+    "core.ptr" => CORE_PTR,
+    "core.ops" => CORE_OPS,
+    "core.slice" => CORE_SLICE,
+    "core.atomic" => CORE_ATOMIC,
+    "core.cancellation" => CORE_CANCELLATION,
+    "core.numeric" => CORE_NUMERIC,
+    "core.default" => CORE_DEFAULT,
+    "core.parse" => CORE_PARSE,
+    "core.metadata" => CORE_META,
+    "alloc.allocator" => ALLOC_ALLOCATOR,
+    "alloc.scratch" => include_str!("stdlib_scratch.tn"),
+    "alloc.unique" => ALLOC_UNIQUE,
+    "alloc.rc" => ALLOC_RC,
+    "alloc.arc" => ALLOC_ARC,
+    "alloc.io" => ALLOC_IO,
+    "alloc.encoding" => ALLOC_ENCODING,
+    "alloc.array" => ALLOC_ARRAY,
+    "alloc.string" => ALLOC_STRING,
+    "alloc.collections" => ALLOC_COLLECTIONS,
+    "std.io" => STD_IO,
+    "std.fs" => STD_FS,
+    "std.path" => STD_PATH,
+    "std.env" => STD_ENV,
+    "std.cli" => STD_CLI,
+    "std.stdio" => STD_STDIO,
+    "std.process" => STD_PROCESS,
+    "std.context" => STD_CONTEXT,
+    "std.testing" => STD_TESTING,
+    "std.os.unix" => STD_OS_UNIX,
+    "std.time" => STD_TIME,
+    "std.date" => STD_DATE,
+    "std.text" => STD_TEXT,
+    "std.json" => STD_JSON,
+    "std.locale" => STD_LOCALE,
+    "std.math" => &STD_MATH,
+    "std.archive" => concat!(
+        include_str!("std_archive.tn"),
+        "\n",
+        include_str!("archive_zip.tn"),
+        "\n",
+        include_str!("archive_tar.tn"),
+        "\n",
+        include_str!("archive_columns.tn"),
+        "\n",
+        include_str!("archive_fsst.tn")
+    ),
+    "std.crypto" => concat!(
+        include_str!("std_crypto.tn"),
+        "\n",
+        include_str!("crypto_hash.tn"),
+        "\n",
+        include_str!("crypto_kdf.tn"),
+        "\n",
+        include_str!("crypto_password.tn"),
+        "\n",
+        include_str!("crypto_keys.tn"),
+        "\n",
+        include_str!("crypto_blake3.tn"),
+        "\n",
+        include_str!("crypto_pq.tn"),
+        "\n",
+        include_str!("crypto_stream.tn")
+    ),
+    "std.rand" => STD_RAND,
+    "std.log" => STD_LOG,
+    "std.tracing" => STD_TRACING,
+    "std.metrics" => STD_METRICS,
+    "std.csv" => STD_CSV,
+    "std.regex" => STD_REGEX,
+    "std.yaml" => STD_YAML,
+    "std.toml" => STD_TOML,
+    "std.sync" => STD_SYNC,
+    "std.parallel" => STD_PARALLEL,
+    "std.thread" => STD_THREAD,
+    "std.net" => STD_NET,
+    "std.net.http" => STD_HTTP,
+    "std.net.http.tls" => concat!(
+        include_str!("std_http_tls.tn"),
+        "\n",
+        include_str!("std_http_managed_tls.tn"),
+        "\n",
+        include_str!("std_http2.tn"),
+        "\n",
+        include_str!("std_http2_server.tn")
+    ),
+    "std.net.tls" => STD_NET_TLS,
+    "std.dynlib" => STD_DYNLIB,
 }
 
 /// The Phase 50 target-availability condition **E5005**: a requested `std`

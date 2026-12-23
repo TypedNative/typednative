@@ -102,6 +102,8 @@ nav:
       - 12 — The outside world: tutorial/12-os.md
       - 13 — Vectors, layouts and boundaries: tutorial/13-lowlevel.md
       - "Lab · Update a position by component": tutorials/native-values.md
+  - API reference:
+      - Module index: api/index.md
   - Language reference:
       - Syntax: 01-syntax.md
       - Types: 02-types.md

@@ -26,7 +26,14 @@ Keep lesson and lab links in the [learning path](tutorial/README.md) and `mkdocs
 
 ## Build the HTML
 
-Use Python 3.11 or newer. From the repository root, create a documentation-only
+Use Python 3.11 or newer and stable Rust with Cargo. Build only trusted
+checkouts. MkDocs runs `cargo run --locked -p analysis --example stdlib_reference`
+and adds the generated module pages in memory. The first build compiles the
+analysis dependencies. To update an API, edit the exported declaration and
+the comment directly above it in the embedded library. The editor reads the
+same declarations. Rebuild the language server to pick up changes.
+
+From the repository root, create a documentation-only
 virtual environment and install the pinned dependencies:
 
 ```powershell
@@ -39,7 +46,7 @@ target/manual-env/Scripts/python.exe -m http.server 8765 --bind 127.0.0.1 --dire
 ```
 
 Open `http://127.0.0.1:8765/`. On Unix, replace `Scripts/python.exe` with
-`bin/python`. No Node.js build or compiler build is needed for HTML generation.
+`bin/python`. The HTML build needs neither Node.js nor an installed `tn`.
 Stop the preview server with Ctrl+C. Serve over HTTP so search works reliably.
 
 HTML is generated in `target/manual-site/`. It contains local search, navigation,

@@ -692,6 +692,7 @@ async function follow_redirect_chain_async(read authority: net.NetAuthority, rea
 // Explicit import keeps the TLS provider out of plain HTTP programs.
 export enum SessionResumption { Enabled, Disabled }
 
+// Create TLS settings with ClientTls.configure(roots, verification_time).
 @trusted_access
 export struct ClientTls {
     roots: tls.TrustStore,

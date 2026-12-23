@@ -37,6 +37,7 @@ mod rename;
 pub mod scope_names;
 mod semantic;
 mod signature;
+pub mod stdlib_api;
 mod symbols;
 mod tokens;
 mod type_cache;

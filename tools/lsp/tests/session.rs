@@ -1763,3 +1763,37 @@ fn signature_help_for_a_function_value_over_the_session() {
     assert_eq!(help.candidates[0].label, "function g(i32): i32");
     assert_eq!(help.active_parameter, Some(0));
 }
+
+#[test]
+fn stdlib_api_docs_reach_hover_and_completion() {
+    let scratch = Scratch::new("lsp-api-reference");
+    let path = scratch.path().join("main.tn");
+    let text =
+        "import std.json as json;\nfunction main(): void { let doc = json.parse(\"null\"); }\n";
+    write(&path, text);
+    let mut session = Session::new(AnalysisOptions::default());
+    session.set_input(&path);
+    session.analyze_frontend(1, &Overlay::default()).unwrap();
+    let col = text.lines().nth(1).unwrap().find("parse").unwrap() as u32;
+    let entry = &analysis::stdlib_api::module("std.json").unwrap().exports["parse"];
+    let hover = session
+        .hover(&path, position(1, col + 1))
+        .expect("parse hover");
+    assert!(
+        hover.contents.contains(&entry.signature),
+        "{}",
+        hover.contents
+    );
+    assert!(hover
+        .contents
+        .contains(entry.documentation.as_ref().unwrap()));
+    let items = session.completion(&path, position(1, col));
+    let parse = items
+        .iter()
+        .find(|i| i.label == "parse")
+        .expect("parse completion");
+    assert_eq!(
+        parse.documentation.as_deref(),
+        Some(entry.description().as_str())
+    );
+}
