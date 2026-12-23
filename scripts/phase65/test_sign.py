@@ -28,7 +28,9 @@ class Signing(unittest.TestCase):
             git("config", "user.name", "Test")
             git("config", "user.email", "test@example.invalid")
             (root / "Cargo.toml").write_text('[workspace.package]\nversion="1.2.3"\n')
-            git("add", "Cargo.toml")
+            (root / "editors/vscode").mkdir(parents=True)
+            (root / "editors/vscode/package.json").write_text('{"version":"0.1.0"}')
+            git("add", "Cargo.toml", "editors/vscode/package.json")
             git("commit", "--no-gpg-sign", "-qm", "fixture")
             rev = git("rev-parse", "HEAD")
             shutil.copyfile(Path(__file__).with_name("sign.py"), root / "sign.py")
@@ -45,10 +47,11 @@ class Signing(unittest.TestCase):
                 files.append(f)
                 targets[target] = {"tar": hashlib.sha256(f.read_bytes()).hexdigest()}
             extras = []
-            for name, target in zip(companions("1.2.3"), TARGETS):
+            for name, target in zip(companions("1.2.3", "0.1.0"), (*TARGETS, None, None)):
                 asset = root / name
                 asset.write_bytes(name.encode())
-                targets[target]["manager"] = hashlib.sha256(asset.read_bytes()).hexdigest()
+                if target:
+                    targets[target]["manager"] = hashlib.sha256(asset.read_bytes()).hexdigest()
                 extras.append(asset)
             hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in extras}
             report.write_text(json.dumps(dict(version="1.2.3", revision=rev, targets=targets, companions=hashes,

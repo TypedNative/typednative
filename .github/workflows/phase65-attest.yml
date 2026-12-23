@@ -47,7 +47,7 @@ jobs:
           gh release download "$TAG" -D sdk -p SHA256SUMS -p SHA256SUMS.minisig -p verified.json \
             -p "tn-${TAG#v}-x86_64-pc-windows-msvc.tar" -p "tn-${TAG#v}-x86_64-unknown-linux-gnu.tar"
           if [[ "$TAG" != v0.0.1 ]]; then
-            gh release download "$TAG" -D sdk -p "tn-sdk-${TAG#v}-windows-x64.exe*" -p "tn-sdk-${TAG#v}-linux-x64*"
+            gh release download "$TAG" -D sdk -p "tn-sdk-${TAG#v}-windows-x64.exe*" -p "tn-sdk-${TAG#v}-linux-x64*" -p "typednative-*-x64-*.vsix*"
           fi
           python3 -B scripts/phase65/sign.py verify sdk "$TAG" --revision "$REVISION"
           {

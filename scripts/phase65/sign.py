@@ -25,8 +25,10 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def companions(version):
-    return [f"tn-sdk-{version}-windows-x64.exe", f"tn-sdk-{version}-linux-x64"]
+def companions(version, editor):
+    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", editor), "invalid VSIX version")
+    return [f"tn-sdk-{version}-windows-x64.exe", f"tn-sdk-{version}-linux-x64",
+            f"typednative-win32-x64-{editor}.vsix", f"typednative-linux-x64-{editor}.vsix"]
 
 
 def inventory(folder, tag, revision):
@@ -49,7 +51,8 @@ def inventory(folder, tag, revision):
     for target, value in zip(TARGETS, hashes[1:]):
         require(info["targets"][target]["tar"] == value, "report hash mismatch")
     if "companions" in info or version != "0.0.1":
-        names = companions(version)
+        editor = json.loads(git("show", revision + ":editors/vscode/package.json"))["version"]
+        names = companions(version, editor)
         require(set(info.get("companions", {})) == set(names), "missing release companions")
         for name in names:
             asset = folder / name

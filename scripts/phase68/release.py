@@ -65,8 +65,17 @@ def stage(args):
         dest = out / f"tn-{version}-{target}.tar"
         shutil.copyfile(path, dest)
         files.append(dest)
+    editor = ROOT / "editors/vscode"
+    ext_version = json.loads((editor / "package.json").read_bytes())["version"]
+    assets = companions(version, ext_version)
     report["companions"] = {}
-    for target, name, src in zip(TARGETS, companions(version), args.managers):
+    for platform, name in zip(("win32-x64", "linux-x64"), assets[2:]):
+        dest = out / name
+        shutil.copyfile(editor / name, dest)
+        subprocess.run([sys.executable, "-I", "-B", editor / "scripts/check-vsix.py",
+                        dest, platform], check=True)
+        report["companions"][name] = digest(dest)
+    for target, name, src in zip(TARGETS, assets, args.managers):
         require(digest(src) == report["targets"][target]["manager"], "wrong SDK installer")
         shutil.copyfile(src, out / name)
         report["companions"][name] = digest(out / name)
