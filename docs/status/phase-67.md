@@ -330,3 +330,133 @@ emits LLVM IR with its default host triple in all four modes.
 The matrix covers x86-64 user-space compatibility. It does not establish
 a kernel minimum, native linking inside every chroot, or compatibility
 of arbitrary foreign libraries and optional providers.
+
+## I6 Precompiled runtime and providers
+
+The opt-in companion is produced on a trusted build machine. Clang targets
+the local Windows x64 MSVC or Linux x64 glibc toolchain. The portable
+OpenSSL profile covers TLS and crypto. c-ares covers explicit DNS. The
+experimental LLVM-MinGW and Zig drivers remain runtime-only for this
+increment. The package does not change the default compiler, bypass the
+installed source inventory or replace the SDK. Keep the source packages
+and licenses installed. This is a local distribution experiment.
+
+### Produce and consume
+
+Use Python 3.12+ and an up-to-date tn. Run the following from the checkout
+on Windows with the regular provider build tools (including Perl and make).
+Use a fresh output directory. The build environment can reuse trusted
+native caches. The producer executes each native fixture and expects
+stdout to be "ok". Add fixtures to cover additional runtime fragments.
+
+```powershell
+./scripts/build-env.ps1
+$env:TN_TLS_PROFILE = 'portable'
+py -3 -B scripts/phase67/native_pack.py target/debug/tn.exe target/phase67/local-pack scripts/phase67/runtime.tn scripts/phase63/distribution.tn
+```
+
+For Linux use the native tn binary and python3. The optional --tls argument
+points to a directory containing matching independently pinned Phase 63
+bundles for both optimization levels. Without it OpenSSL builds from the
+normal offline sources. Choose --driver llvm-mingw for the Windows GNU
+runtime, or --driver zig --target x86_64-unknown-linux-musl for a cross
+runtime. Pass only runtime.tn in these cases. Cross builds check that
+linking succeeds and require separate target execution.
+
+Set TN_NATIVE_DIR to the absolute installed companion directory and
+TN_NATIVE_SHA256 to the digest printed by the trusted producer. Supply
+that digest independently of the directory. TN_NATIVE_LOG=1 reports hits
+and misses. TN_NATIVE_RECORD is internal to staging. No environment
+changes are needed for conventional source builds.
+
+- The producer records the actual runtime and fragment inputs for GC and
+  no-GC at O0 and O2. Equal objects share one entry. The key includes
+  target, compiler family and version, driver flags, CPU features, PIC
+  policy, source identity and provider fingerprints. Host-specific native
+  CPU tuning is excluded. Zig object names preserve the required .o suffix.
+- The source-validated TLS and DNS plans select matching archives and
+  headers. The pinned index covers SHA-256 of each object and complete
+  provider tree. An absent variant compiles normally. An invalid pin,
+  changed file or missing indexed object is an error. Read-only package
+  files stay separate from the writable runtime and project caches.
+- The provider archives are shared across memory modes. Assembly and
+  portable OpenSSL have distinct keys. Explicit TN_TLS_PREBUILT_DIR
+  keeps precedence. An unrecognized source combination can still need
+  the local native tools. TN_RUNTIME_CACHE=0 bypasses runtime object reuse.
+- No signed SDK or provider license inventory is changed by this test.
+  Before redistribution, integrate the companion and its digest into
+  the signed distribution and recheck third-party notices in I10.
+
+### Measurements
+
+Windows x64, local dev tn, Clang, fresh runtime and incremental directories.
+The [paired benchmark](../../scripts/phase67/bench_native.py) alternates
+source and companion order and verifies each executable. Use
+`python scripts/phase67/bench_native.py TN PACK PIN --samples 3`.
+Medians in seconds for runtime.tn, excluding program execution:
+
+| Mode | Source | Companion | Reduction |
+| --- | ---: | ---: | ---: |
+| O0 GC | 1.1323 | 0.6132 | 45.8% |
+| O0 no GC | 1.0786 | 0.6012 | 44.3% |
+| O2 GC | 1.6885 | 0.5404 | 68.0% |
+| O2 no GC | 1.5279 | 0.5193 | 66.0% |
+
+For scripts/phase63/distribution.tn with GC, one cold end-to-end build
+per level including offline OpenSSL and c-ares preparation took 368.81 s
+at O0 and 367.24 s at O2 before I6. With the companion the same commands
+took 14.93 s and 13.54 s. Each executable printed ok. These observations
+include concurrent machine load. They illustrate first-use cost only.
+Precompilation moves the initial native builds to the producer. Existing
+warm caches already avoid most of this work. The Windows companion
+contained 22 objects and four provider directories, 94,920,932 bytes
+uncompressed including the index. No archives were committed.
+
+### Repeating the Linux checks
+
+Use the I5 VM directory, the GNU tn and compatible pinned OpenSSL builds
+(Phase 63 provider.py). The Linux guest uses Clang 18 and a native Python
+interpreter from the existing offline packages. Its test pack lives in RAM.
+In this run the same previously built portable OpenSSL 3.5.9 archives
+(optimized for glibc 2.39 at O2) supplied both TLS configurations. The
+runtime, bridges and c-ares were built separately for O0 and O2. This
+does not establish the I5 glibc 2.28 floor for these optional providers.
+
+```text
+python scripts/phase67/native_linux.py VM GNU_TN TLS_BUNDLES
+python scripts/phase67/native_pack.py TN zig-gnu scripts/phase67/runtime.tn --driver zig --target x86_64-unknown-linux-gnu
+python scripts/phase67/native_pack.py TN zig-musl scripts/phase67/runtime.tn --driver zig --target x86_64-unknown-linux-musl
+python scripts/phase67/native_cross.py VM TN --gnu zig-gnu GNU_PIN --musl zig-musl MUSL_PIN
+```
+
+The native test loads the installed source bundles and builds both fixtures
+in all four modes. For each replay the writable caches start empty and
+the OpenSSL build tools point at missing files. The Zig test uses the
+ELF checks and isolated loaders from I5. Its inputs are the pins printed
+by the preceding commands. Both tests reuse the same base image in sequence.
+
+The table shows distribution.tn wall seconds per build, one sample in each
+mode with the compiler built using Cargo release opt-level 1. Preparation
+starts with pinned OpenSSL and includes recording the companion inputs.
+The first build per optimization level (GC) prepares c-ares and the common
+fragments. The no-GC row already benefits from that cache. The replay
+uses a fresh project and runtime cache each time. QEMU TCG timings should
+only be compared within the guest.
+
+| System | Mode | Preparation | Replay |
+| --- | --- | ---: | ---: |
+| Windows MSVC | O0 GC | 35.63 | 3.68 |
+| Windows MSVC | O0 no GC | 3.78 | 3.32 |
+| Windows MSVC | O2 GC | 45.29 | 3.35 |
+| Windows MSVC | O2 no GC | 3.21 | 3.00 |
+| Ubuntu glibc | O0 GC | 144.81 | 29.40 |
+| Ubuntu glibc | O0 no GC | 32.75 | 30.17 |
+| Ubuntu glibc | O2 GC | 383.22 | 31.51 |
+| Ubuntu glibc | O2 no GC | 33.53 | 30.43 |
+
+Both native gates passed eight replay builds and executions each. The
+cross runtime gate passed twenty executions (four modes under each of
+the five libc environments). LLVM-MinGW passed the four Windows GNU
+runtime checks. The Windows tests also exercised TLS configuration,
+DNS cancellation, rejected a bad manifest pin and verified local
+compilation for native CPU tuning.

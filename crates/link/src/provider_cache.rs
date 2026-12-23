@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 pub fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Arc<Plan>, String> {
     #[cfg(windows)]
-    if std::env::var_os("TN_TLS_PREBUILT_DIR").is_none() {
+    if std::env::var_os("TN_TLS_PREBUILT_DIR").is_none() && !crate::native_pack::enabled() {
         return watched::prepare(target, opt, shared);
     }
     tls_provider::prepare(target, opt, shared).map(Arc::new)

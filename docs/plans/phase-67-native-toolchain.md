@@ -25,7 +25,10 @@ default changes during evaluation.
 5. **I5 complete** ([Linux libc matrix](../status/phase-67.md#i5-linux-libc-matrix)).
    Zig x86-64 GNU targets glibc 2.28. Linux musl uses a separate ABI key
    and dynamic musl loader. Tests cover four glibc releases and musl 1.2.5.
-6. Prebuild runtime variants and native providers per target.
+6. **I6 implemented** ([precompiled runtime and providers](../status/phase-67.md#i6-precompiled-runtime-and-providers)).
+   Optional pinned packages for the runtime and stdlib fragments by target,
+   memory mode and optimization. OpenSSL and c-ares use the supported native
+   MSVC and glibc paths. GNU Windows and musl are runtime-only.
 7. Evaluate direct LLVM and LLD integration against the qualified baseline.
 8. Deduplicate headers and cache components by ABI and toolchain fingerprint.
 9. Remove Python and external verification tools from SDK management while

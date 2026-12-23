@@ -32,7 +32,7 @@ fn tree(root: &Path, hash: &mut Sha256) -> Result<(), String> {
     Ok(())
 }
 
-fn digest(root: &Path) -> Result<String, String> {
+pub(crate) fn digest(root: &Path) -> Result<String, String> {
     let mut hash = Sha256::new();
     tree(root, &mut hash)?;
     Ok(hex(&hash.finish()))

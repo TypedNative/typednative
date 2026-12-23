@@ -15,6 +15,11 @@ fn copy_tree(from: &Path, to: &Path) {
 
 #[test]
 fn explicit_dns_fragment_links_the_pinned_offline_provider() {
+    // This isolated test deliberately damages the writable provider cache.
+    // Never let an inherited native package become its test subject.
+    for name in ["TN_NATIVE_DIR", "TN_NATIVE_SHA256", "TN_NATIVE_RECORD"] {
+        std::env::remove_var(name);
+    }
     let scratch = test_support::scratch::Scratch::new("cares-provider");
     let saved_provider = std::env::var_os("TN_CARES_PROVIDER_DIR");
     let saved_cache = std::env::var_os("TN_RUNTIME_CACHE_DIR");

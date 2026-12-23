@@ -306,6 +306,23 @@ fn configuration(target: &Target, opt: u8, shared: bool) -> String {
 }
 
 impl Plan {
+    pub(crate) fn bridge_key(
+        &self,
+        t: &Target,
+        opt: u8,
+        shared: bool,
+        provider: &Provider,
+    ) -> Result<String, String> {
+        if crate::native_pack::recording() {
+            let name = pack_name(t, opt, shared, &self.config, self.assembly);
+            return crate::native_pack::record(
+                &name,
+                provider.archives[0].parent().ok_or("missing TLS bundle")?,
+            );
+        }
+        Ok(self.key.clone())
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }
@@ -313,6 +330,16 @@ impl Plan {
 
 pub fn fingerprint(target: &Target, opt: u8, shared: bool) -> Result<String, String> {
     Ok(prepare(target, opt, shared)?.key)
+}
+
+fn pack_name(t: &Target, opt: u8, shared: bool, config: &str, assembly: bool) -> String {
+    crate::native_pack::key(
+        t,
+        if assembly { "tls-asm" } else { "tls-portable" },
+        opt,
+        shared,
+        config,
+    )
 }
 
 pub fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Plan, String> {
@@ -340,6 +367,29 @@ pub fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Plan, String> {
             root,
             prebuilt: Some(dir),
         });
+    }
+    if crate::native_pack::enabled() {
+        let profile = Profile::requested()?;
+        for assembly in [true, false] {
+            if profile.check(assembly).is_err()
+                || (assembly && profile == Profile::Auto && !modern_cpu(target))
+            {
+                continue;
+            }
+            let name = pack_name(target, opt, shared, &config, assembly);
+            if let Some((dir, key)) = crate::native_pack::lookup(&name)? {
+                if bundle_assembly(&dir)? != assembly {
+                    return Err("native package TLS profile mismatch".into());
+                }
+                return Ok(Plan {
+                    assembly,
+                    key,
+                    config,
+                    root,
+                    prebuilt: Some(dir),
+                });
+            }
+        }
     }
     let mut bytes = config.as_bytes().to_vec();
     let assembler = Profile::requested()?.select(modern_cpu(target), assembler_identity)?;
@@ -512,7 +562,7 @@ fn run(mut cmd: Command) -> Result<(), String> {
 }
 
 mod openssl;
-mod prebuilt;
+pub(crate) mod prebuilt;
 pub use openssl::build;
 pub(crate) use openssl::build_prepared;
 pub use prebuilt::export;

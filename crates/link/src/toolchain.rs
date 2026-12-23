@@ -118,6 +118,7 @@ impl Toolchain {
             args,
             kind: self,
             identity: String::new(),
+            portable: String::new(),
         };
         let version = native
             .command()
@@ -141,6 +142,7 @@ impl Toolchain {
         {
             return Err(format!("{} is not an x86_64 Windows GNU driver. Check TN_LLVM_MINGW and run tn doctor --toolchain llvm-mingw", native.path.display()));
         }
+        native.portable = format!("{}\n{bundle_id}", String::from_utf8_lossy(&version.stdout));
         let meta = native.path.metadata().map_err(|e| e.to_string())?;
         let material = format!(
             "native-v1 {native:?} {triple} {} {:?} {:?}",
@@ -167,6 +169,7 @@ pub struct Native {
     pub(crate) args: Vec<&'static str>,
     pub(crate) kind: Toolchain,
     pub(crate) identity: String,
+    pub(crate) portable: String,
 }
 
 impl Native {

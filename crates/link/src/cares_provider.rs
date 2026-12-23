@@ -8,6 +8,7 @@ const SUMS: &str = include_str!("../../../third_party/cares/SHA256SUMS");
 
 #[derive(Debug)]
 pub struct Provider {
+    pub(crate) key: String,
     pub compile_args: Vec<String>,
     pub archives: Vec<PathBuf>,
     pub libs: Vec<String>,
@@ -156,11 +157,21 @@ fn tool_identity(tool: &str) -> Result<Vec<u8>, String> {
 
 /// Included in both the program key and the fragment object's compilation flags.
 pub fn fingerprint(t: &Target, opt: u8, shared: bool) -> Result<String, String> {
+    resolve(t, opt, shared).map(|(key, _)| key)
+}
+
+fn resolve(t: &Target, opt: u8, shared: bool) -> Result<(String, Option<PathBuf>), String> {
     validate_target(t)?;
     let root = source_root()?;
     validate_bundle(&root)?;
     let mut material = SUMS.as_bytes().to_vec();
     material.extend_from_slice(include_bytes!("cares_provider.rs"));
+    if crate::native_pack::enabled() {
+        let name = crate::native_pack::key(t, "cares", opt, shared, &sha(&material));
+        if let Some((dir, pin)) = crate::native_pack::lookup(&name)? {
+            return Ok((pin, Some(dir)));
+        }
+    }
     for arg in target_args(t).into_iter().chain([
         t.native_identity().to_string(),
         root.to_string_lossy().into_owned(),
@@ -199,7 +210,7 @@ pub fn fingerprint(t: &Target, opt: u8, shared: bool) -> Result<String, String> 
         );
         material.push(0);
     }
-    Ok(sha(&material))
+    Ok((sha(&material), None))
 }
 
 fn run(cmd: &mut Command) -> Result<(), String> {
@@ -252,7 +263,10 @@ fn valid_cache(bundle: &Path) -> bool {
 /// Compile upstream's complete library source list directly with the existing toolchain.
 /// A per-key lock protects publication/repair; vendor inputs are never modified.
 pub fn build(dir: &Path, t: &Target, opt: u8, shared: bool) -> Result<Provider, String> {
-    let key = fingerprint(t, opt, shared)?;
+    let (key, packed) = resolve(t, opt, shared)?;
+    if let Some(bundle) = packed {
+        return Ok(provider(bundle, key));
+    }
     let root = source_root()?;
     let cache = dir.join("cares-provider");
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
@@ -327,7 +341,20 @@ pub fn build(dir: &Path, t: &Target, opt: u8, shared: bool) -> Result<Provider, 
                 .map_err(|e| format!("cannot publish c-ares provider: {e}"))
         })?;
     }
-    Ok(Provider {
+    let key = if crate::native_pack::recording() {
+        let mut material = SUMS.as_bytes().to_vec();
+        material.extend_from_slice(include_bytes!("cares_provider.rs"));
+        let name = crate::native_pack::key(t, "cares", opt, shared, &sha(&material));
+        crate::native_pack::record(&name, &bundle)?
+    } else {
+        key
+    };
+    Ok(provider(bundle, key))
+}
+
+fn provider(bundle: PathBuf, key: String) -> Provider {
+    Provider {
+        key,
         compile_args: vec![
             "-DCARES_STATICLIB".into(),
             format!("-I{}", bundle.join("include").display()),
@@ -338,5 +365,5 @@ pub fn build(dir: &Path, t: &Target, opt: u8, shared: bool) -> Result<Provider, 
         } else {
             vec!["pthread".into()]
         },
-    })
+    }
 }

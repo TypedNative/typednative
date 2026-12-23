@@ -1,0 +1,213 @@
+//! Optional, read-only native artifacts. The manifest pin must come from outside
+//! the package. A missing variant falls back to source, a corrupt hit fails.
+use super::Target;
+use span::hash::{hex, Sha256};
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+pub(crate) fn enabled() -> bool {
+    env::var_os("TN_NATIVE_DIR").is_some() || recording()
+}
+
+pub(crate) fn recording() -> bool {
+    env::var_os("TN_NATIVE_RECORD").is_some()
+}
+
+fn sha(data: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(data);
+    hex(&hash.finish())
+}
+
+pub(crate) fn key(t: &Target, kind: &str, opt: u8, shared: bool, source: &str) -> String {
+    if t.cpu == "native" {
+        return "local-only-native".into();
+    }
+    let host = if t.triple.is_empty() {
+        format!(
+            "{}-{}-{}",
+            env::consts::ARCH,
+            env::consts::OS,
+            cfg!(target_env = "musl")
+        )
+    } else {
+        t.triple.clone()
+    };
+    let compiler = t.native.as_ref().map_or_else(
+        || super::clang_identity().to_owned(),
+        |n| format!("{:?} {:?} {}", n.kind, n.args, n.portable),
+    );
+    let version: Vec<_> = compiler
+        .lines()
+        .filter(|l| !l.starts_with("InstalledDir:"))
+        .collect();
+    let material = format!(
+        "native-pack-v1 {host:?} {version:?} {:?} {:?} {opt} {shared} {source}",
+        t.cpu, t.features
+    );
+    // Zig cc dispatches input files by suffix even when linking objects.
+    let suffix = if kind == "object"
+        && t.native
+            .as_ref()
+            .is_some_and(|n| n.kind == super::toolchain::Toolchain::Zig)
+    {
+        ".o"
+    } else {
+        ""
+    };
+    format!("{kind}-{}{suffix}", sha(material.as_bytes()))
+}
+
+fn digest(path: &Path) -> Result<String, String> {
+    let ty = path
+        .symlink_metadata()
+        .map_err(|e| format!("native package {}: {e}", path.display()))?
+        .file_type();
+    if ty.is_dir() {
+        super::tls_provider::prebuilt::digest(path)
+    } else if ty.is_file() {
+        Ok(sha(&fs::read(path).map_err(|e| e.to_string())?))
+    } else {
+        Err("unexpected native package entry".into())
+    }
+}
+
+pub(crate) fn record(name: &str, path: &Path) -> Result<String, String> {
+    if name.starts_with("local-only-") {
+        return Err("cannot package --target-cpu=native; select a portable CPU".into());
+    }
+    let pin = digest(path)?;
+    let dest = env::var_os("TN_NATIVE_RECORD").ok_or("missing native recorder")?;
+    let mut log = fs::OpenOptions::new()
+        .append(true)
+        .open(dest)
+        .map_err(|e| e.to_string())?;
+    writeln!(log, "{name}\t{pin}\t{}", path.display()).map_err(|e| e.to_string())?;
+    Ok(pin)
+}
+
+pub(crate) fn lookup(name: &str) -> Result<Option<(PathBuf, String)>, String> {
+    if name.starts_with("local-only-") {
+        return Ok(None);
+    }
+    let Some(root) = env::var_os("TN_NATIVE_DIR") else {
+        return Ok(None);
+    };
+    let pin =
+        env::var("TN_NATIVE_SHA256").map_err(|_| "TN_NATIVE_SHA256 required for TN_NATIVE_DIR")?;
+    let root = Path::new(&root);
+    if !root.is_absolute() || recording() {
+        return Err(
+            "TN_NATIVE_DIR requires an absolute path and cannot be used while recording".into(),
+        );
+    }
+    let entry = verified(root, &pin, name)?;
+    if env::var_os("TN_NATIVE_LOG").is_some() {
+        eprintln!(
+            "native-pack {} {name}",
+            if entry.is_some() { "hit" } else { "miss" }
+        );
+    }
+    Ok(entry)
+}
+
+fn verified(root: &Path, pin: &str, name: &str) -> Result<Option<(PathBuf, String)>, String> {
+    let index = fs::read(root.join("index")).map_err(|e| format!("native package index: {e}"))?;
+    if sha(&index) != pin {
+        return Err("native package index SHA256 mismatch".into());
+    }
+    for line in std::str::from_utf8(&index)
+        .map_err(|e| e.to_string())?
+        .lines()
+    {
+        let (key, expected) = line.split_once(' ').ok_or("invalid native package index")?;
+        if key == name {
+            let path = root.join(name);
+            if digest(&path)? != expected {
+                return Err(format!("native package SHA256 mismatch: {name}"));
+            }
+            return Ok(Some((path, expected.into())));
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn keys_separate_abi_options_sources_and_providers() {
+        let t = Target::new(
+            "x86_64-unknown-linux-gnu".into(),
+            String::new(),
+            String::new(),
+        );
+        let base = key(&t, "object", 0, false, "gc");
+        let mut local = t.clone();
+        local.cpu = "native".into();
+        let local_key = key(&local, "object", 0, false, "gc");
+        assert!(lookup(&local_key).unwrap().is_none());
+        assert!(record(&local_key, Path::new("unused")).is_err());
+        for other in [
+            key(&t, "object", 2, false, "gc"),
+            key(&t, "object", 0, true, "gc"),
+            key(&t, "object", 0, false, "owned"),
+            key(&t, "cares", 0, false, "gc"),
+        ] {
+            assert_ne!(base, other);
+        }
+        let mut zig = t.clone();
+        zig.native = Some(super::super::toolchain::Native {
+            path: "zig".into(),
+            kind: super::super::toolchain::Toolchain::Zig,
+            args: vec!["cc"],
+            identity: String::new(),
+            portable: "zig".into(),
+        });
+        assert!(key(&zig, "object", 0, false, "gc").ends_with(".o"));
+        let mut musl = t.clone();
+        musl.triple = "x86_64-unknown-linux-musl".into();
+        assert_ne!(base, key(&musl, "object", 0, false, "gc"));
+        let mut avx = t;
+        avx.features = "+avx2".into();
+        assert_ne!(base, key(&avx, "object", 0, false, "gc"));
+    }
+
+    #[test]
+    fn provider_pin_covers_nested_headers_and_archive() {
+        let dir = test_support::scratch::Scratch::new("native-provider-pin");
+        let root = dir.path();
+        let bundle = root.join("cares");
+        fs::create_dir_all(bundle.join("include")).unwrap();
+        fs::write(bundle.join("libcares.a"), b"archive").unwrap();
+        fs::write(bundle.join("include/ares.h"), b"abc").unwrap();
+        let index = format!("cares {}\n", digest(&bundle).unwrap());
+        fs::write(root.join("index"), &index).unwrap();
+        let pin = sha(index.as_bytes());
+        assert!(verified(root, &pin, "cares").unwrap().is_some());
+        fs::write(bundle.join("include/ares.h"), b"xyz").unwrap();
+        assert!(verified(root, &pin, "cares").is_err());
+        fs::write(bundle.join("include/ares.h"), b"abc").unwrap();
+        fs::remove_file(bundle.join("libcares.a")).unwrap();
+        assert!(verified(root, &pin, "cares").is_err());
+    }
+
+    #[test]
+    fn rejects_modified_files_and_index_but_allows_absent_variants() {
+        let dir = test_support::scratch::Scratch::new("native-pack");
+        let root = dir.path();
+        let object = root.join("obj");
+        fs::write(&object, b"abc").unwrap();
+        let index = format!("obj {}\n", digest(&object).unwrap());
+        fs::write(root.join("index"), &index).unwrap();
+        let pin = sha(index.as_bytes());
+        assert!(verified(root, &pin, "obj").unwrap().is_some());
+        assert!(verified(root, &pin, "other").unwrap().is_none());
+        fs::write(&object, b"xyz").unwrap();
+        assert!(verified(root, &pin, "obj").is_err());
+        assert!(verified(root, "bad", "other").is_err());
+    }
+}

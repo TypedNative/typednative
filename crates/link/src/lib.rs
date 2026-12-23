@@ -37,6 +37,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod cache;
 pub mod cares_provider;
+mod native_pack;
 pub mod provider_cache;
 pub mod tls_provider;
 pub mod toolchain;
@@ -899,9 +900,39 @@ fn compiled_object_with_args(
     // and a way out if a cache entry is ever suspected).
     let use_cache = std::env::var("TN_RUNTIME_CACHE").map_or(true, |v| v != "0");
     let cache_dir = runtime_cache_dir();
+    let variant = if use_cache && native_pack::enabled() {
+        // Both provider bridges carry the exact archive/header digest in a
+        // -D flag. Their installation-specific include directory may move.
+        let flags: Vec<_> = extra_args.iter().filter(|a| !a.starts_with("-I")).collect();
+        let name = native_pack::key(
+            t,
+            "object",
+            opt,
+            shared,
+            &format!(
+                "{stem} {:?} {}",
+                flags,
+                span::hash::file_hash(rt_src.as_bytes())
+            ),
+        );
+        if let Some((path, _)) = native_pack::lookup(&name)? {
+            return Ok(path);
+        }
+        Some(name)
+    } else {
+        None
+    };
+    let publish = |path: PathBuf| -> Result<PathBuf, String> {
+        if let Some(name) = &variant {
+            if native_pack::recording() {
+                native_pack::record(name, &path)?;
+            }
+        }
+        Ok(path)
+    };
     if use_cache {
         if let Some(entry) = valid_cached_runtime(&cache_dir, &key.to_string()) {
-            return Ok(entry);
+            return publish(entry);
         }
     }
     let runtime_path = dir.join(format!("{stem}.c"));
@@ -934,8 +965,11 @@ fn compiled_object_with_args(
     // Best effort: publish for the next build; on any failure use the local copy.
     if use_cache && std::fs::create_dir_all(&cache_dir).is_ok() {
         if let Some(published) = publish_runtime(&object, &cache_dir, &key.to_string()) {
-            return Ok(published);
+            return publish(published);
         }
+    }
+    if native_pack::recording() {
+        return Err("recording requires a writable runtime cache".into());
     }
     Ok(object)
 }
@@ -1127,10 +1161,9 @@ pub fn build_llvm_prepared(
                     &local
                 }
             };
-            Some((
-                tls_provider::build_prepared(&cache, t, opt, shared, plan)?,
-                plan.key().to_owned(),
-            ))
+            let provider = tls_provider::build_prepared(&cache, t, opt, shared, plan)?;
+            let key = plan.bridge_key(t, opt, shared, &provider)?;
+            Some((provider, key))
         } else {
             None
         };
@@ -1150,10 +1183,7 @@ pub fn build_llvm_prepared(
             if fragment.name == "net_dns_cares" {
                 if let Some(provider) = &cares {
                     extra.extend_from_slice(&provider.compile_args);
-                    extra.push(format!(
-                        "-DTN_CARES_PROVIDER_FINGERPRINT={}",
-                        cares_provider::fingerprint(t, opt, shared)?
-                    ));
+                    extra.push(format!("-DTN_CARES_PROVIDER_FINGERPRINT={}", provider.key));
                 }
             }
             if fragment.name == "tls" || fragment.name == "crypto" {
