@@ -18,8 +18,8 @@
 //! separate 49D codes (spec §8.4) — and generation is all-or-nothing: a failure
 //! produces no partial or approximate header.
 //!
-//! The emitted header is target-specific for the two v1 profiles
-//! (`x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`; spec §3.8), honours
+//! The emitted header is target-specific for the three v1 profiles
+//! (`x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu`, `x86_64-unknown-linux-gnu`; spec §3.8), honours
 //! `@symbol("…")` propagation (spec §8.3), and emits `@opaque` records as
 //! forward declarations usable only through pointers.
 //!

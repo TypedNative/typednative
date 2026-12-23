@@ -128,3 +128,33 @@ reuse after returning to the default.
   cache_symbols, daemon, program_cache_same_name, target_facts and
   workspace_target (25 across the six integration suites). Clippy passed for
   driver and link with --no-deps --lib --bins and warnings denied.
+
+## I3 Windows GNU
+
+Run `python -B scripts/phase67/windows_abi.py target/debug/tn.exe` in an x64
+developer shell with clang/clang++ on PATH, TN_ZIG pointing to Zig 0.17.1
+and TN_LLVM_MINGW pointing to the x86_64 LLVM-MinGW UCRT Clang wrapper.
+The test uses LLDB beside that wrapper unless TN_LLDB_EXE overrides it.
+
+The [matrix](../../scripts/phase67/windows_abi.py) passed all 12 combinations
+of MSVC Clang 22, LLVM-MinGW 23 and Zig cc, O0/O2 with debug info and GC
+enabled/disabled. Six additional O2 builds without -g passed. Each driver
+compiled its own C object and C++ DLL. The checks cover LLP64 widths,
+nonnegative enum classification, padding and mutation through a record
+pointer, a synchronous C callback back into TypedNative and an integer
+status returned after a thrown exception and RAII cleanup in the DLL.
+
+The original GNU programs emitted a libunwind missing-table diagnostic.
+The LLVM backend now requests unwind tables for GNU Windows definitions,
+including the synthetic entry point. This preserves nounwind contracts.
+MinGW LLD emits a CodeView PDB and strips competing embedded CRT DWARF
+when debugging. Zig already produces a PDB. LLDB stopped at the callback
+source line and inspected x = 21 in both optimization modes. O0 additionally
+checks the full callback, C caller, TypedNative wrapper and main stack.
+Optimizers may inline the wrapper in O2.
+
+MSVC remains the default. The GNU ABI key is distinct even though scalar
+widths match. These tests do not permit foreign exceptions to cross
+TypedNative frames, passing arbitrary C aggregates by value or mixing C++
+runtimes. The I2 restrictions on shared library production, package C builds
+and native providers remain. No new third-party binaries ship with the SDK.

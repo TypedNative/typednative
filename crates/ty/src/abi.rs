@@ -35,16 +35,19 @@ use crate::kind::{FunctionAbi, TyId, TyKind};
 use crate::meta::{derive_relocation_of, needs_drop_of};
 use crate::tables::{StructInstance, TypeTables};
 
-/// The two supported v1 target profiles (spec §3.8).
+/// The supported v1 target profiles (spec §3.8).
 pub const TARGET_WINDOWS_MSVC: &str = "x86_64-pc-windows-msvc";
+pub const TARGET_WINDOWS_GNU: &str = "x86_64-w64-windows-gnu";
 pub const TARGET_LINUX_GNU: &str = "x86_64-unknown-linux-gnu";
 
-/// The selected v1 target profile (spec §3.8). v1 supports exactly the two
-/// host-aligned x86-64 profiles; every other target that reaches an FFI
+/// The selected v1 target profile (spec §3.8). v1 supports the three
+/// x86-64 profiles; every other target that reaches an FFI
 /// boundary is **E4909** (P49-15).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TargetProfile {
     WindowsMsvc,
+    /// Windows GNU has LLP64 widths and a distinct ABI identity.
+    WindowsGnu,
     LinuxGnu,
 }
 
@@ -52,6 +55,7 @@ impl TargetProfile {
     /// The profile's `--target-triple` spelling.
     pub fn triple(self) -> &'static str {
         match self {
+            TargetProfile::WindowsGnu => TARGET_WINDOWS_GNU,
             TargetProfile::WindowsMsvc => TARGET_WINDOWS_MSVC,
             TargetProfile::LinuxGnu => TARGET_LINUX_GNU,
         }
@@ -60,11 +64,14 @@ impl TargetProfile {
     /// Resolves the v1 profile for a `--target-triple` value.
     ///
     /// An absent or empty triple means the host default. The host is one of the
-    /// two v1 profiles when the compiler is built for a supported host and
+    /// three v1 profiles when the compiler is built for a supported host and
     /// unsupported otherwise, so an FFI boundary on a non-v1 host is **E4909**
     /// exactly as an explicit unsupported triple would be.
     pub fn of_triple(triple: Option<&str>) -> Option<TargetProfile> {
         match triple {
+            Some(TARGET_WINDOWS_GNU | "x86_64-pc-windows-gnu" | "x86_64-unknown-windows-gnu") => {
+                Some(TargetProfile::WindowsGnu)
+            }
             Some(TARGET_WINDOWS_MSVC) => Some(TargetProfile::WindowsMsvc),
             Some(TARGET_LINUX_GNU) => Some(TargetProfile::LinuxGnu),
             Some("") | None => host_profile(),
@@ -77,7 +84,13 @@ impl TargetProfile {
 /// (spec §3.8). Mirrors [`pkg::native::TargetAbi`] for the `ty` layer, which
 /// cannot depend on the build/packaging crate.
 pub fn host_profile() -> Option<TargetProfile> {
-    if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
+    if cfg!(all(
+        target_arch = "x86_64",
+        target_os = "windows",
+        target_env = "gnu"
+    )) {
+        Some(TargetProfile::WindowsGnu)
+    } else if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
         Some(TargetProfile::WindowsMsvc)
     } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
         Some(TargetProfile::LinuxGnu)
@@ -621,7 +634,7 @@ pub fn validate_extern_global(
 }
 
 /// Builds the **E4909** diagnostic for an `extern(ABI)` boundary reached on a
-/// target outside the two v1 profiles (spec §3.4/§3.8, P49-15).
+/// target outside the three v1 profiles (spec §3.4/§3.8, P49-15).
 pub fn unsupported_target(triple: Option<&str>, span: Span) -> Diagnostic {
     let target = match triple {
         Some(t) if !t.is_empty() => t.to_string(),
@@ -631,7 +644,7 @@ pub fn unsupported_target(triple: Option<&str>, span: Span) -> Diagnostic {
         "E4909",
         format!(
             "target `{target}` is not a supported v1 FFI profile; v1 supports \
-             exactly `{TARGET_WINDOWS_MSVC}` and `{TARGET_LINUX_GNU}` (Phase 49 §3.8)"
+             exactly `{TARGET_WINDOWS_MSVC}`, `{TARGET_WINDOWS_GNU}` and `{TARGET_LINUX_GNU}` (Phase 49 §3.8)"
         ),
     )
     .with_primary(span, "unsupported `TargetAbi` profile at this FFI boundary")

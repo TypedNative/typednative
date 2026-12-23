@@ -28,11 +28,13 @@ use diag::Diagnostic;
 /// behavior changes; v1 has exactly one epoch.
 pub const NATIVE_ABI_EPOCH_V1: u32 = 1;
 
-/// The selected target ABI profile (spec §3.8/§5.2). v1 supports the two
-/// host-aligned x86-64 profiles.
+/// The selected target ABI profile (spec §3.8/§5.2). v1 supports the three
+/// x86-64 profiles.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum TargetAbi {
     WindowsMsvc,
+    /// Windows GNU has LLP64 widths and a distinct ABI identity.
+    WindowsGnu,
     LinuxGnu,
 }
 
@@ -45,16 +47,17 @@ impl TargetAbi {
     /// The profile's canonical `--target-triple` spelling.
     pub fn triple(self) -> &'static str {
         match self {
+            TargetAbi::WindowsGnu => "x86_64-w64-windows-gnu",
             TargetAbi::WindowsMsvc => Self::WINDOWS_TRIPLE,
             TargetAbi::LinuxGnu => Self::LINUX_TRIPLE,
         }
     }
 
-    /// The target's `DataLayoutClass` (spec §3.8): LLP64 for Windows MSVC,
+    /// The target's `DataLayoutClass` (spec §3.8): LLP64 for both Windows ABIs,
     /// LP64 for Linux GNU. Both use 8-byte pointer alignment.
     pub fn data_layout(self) -> DataLayoutClass {
         match self {
-            TargetAbi::WindowsMsvc => DataLayoutClass::Llp64,
+            TargetAbi::WindowsMsvc | TargetAbi::WindowsGnu => DataLayoutClass::Llp64,
             TargetAbi::LinuxGnu => DataLayoutClass::Lp64,
         }
     }
@@ -63,6 +66,9 @@ impl TargetAbi {
     /// triple means the host default.
     pub fn of_triple(triple: Option<&str>) -> Option<TargetAbi> {
         match triple {
+            Some(
+                "x86_64-w64-windows-gnu" | "x86_64-pc-windows-gnu" | "x86_64-unknown-windows-gnu",
+            ) => Some(TargetAbi::WindowsGnu),
             Some(Self::WINDOWS_TRIPLE) => Some(TargetAbi::WindowsMsvc),
             Some(Self::LINUX_TRIPLE) => Some(TargetAbi::LinuxGnu),
             Some("") | None => Self::host(),
@@ -72,7 +78,13 @@ impl TargetAbi {
 
     /// The v1 profile of the host this compiler binary was built for, if any.
     pub fn host() -> Option<TargetAbi> {
-        if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
+        if cfg!(all(
+            target_arch = "x86_64",
+            target_os = "windows",
+            target_env = "gnu"
+        )) {
+            Some(TargetAbi::WindowsGnu)
+        } else if cfg!(all(target_arch = "x86_64", target_os = "windows")) {
             Some(TargetAbi::WindowsMsvc)
         } else if cfg!(all(target_arch = "x86_64", target_os = "linux")) {
             Some(TargetAbi::LinuxGnu)
@@ -317,6 +329,31 @@ mod tests {
     fn for_target_rejects_other_targets() {
         assert!(NativeAbiKey::for_target(Some("aarch64-unknown-linux-gnu"), &[]).is_none());
         assert!(NativeAbiKey::for_target(Some("x86_64-apple-darwin"), &[]).is_none());
+    }
+
+    #[test]
+    fn windows_gnu_is_llp64_but_not_msvc() {
+        let gnu = NativeAbiKey::v1(TargetAbi::WindowsGnu, &[]);
+        assert_eq!(gnu.data_layout, DataLayoutClass::Llp64);
+        for vendor in ["pc", "unknown", "w64"] {
+            let triple = format!("x86_64-{vendor}-windows-gnu");
+            assert_eq!(
+                NativeAbiKey::for_target(Some(&triple), &[]).as_ref(),
+                Some(&gnu)
+            );
+        }
+        assert_eq!(
+            check_compatibility(&gnu, Some(&windows()))
+                .unwrap_err()
+                .code(),
+            "E4914"
+        );
+        assert_eq!(
+            check_compatibility(&windows(), Some(&gnu))
+                .unwrap_err()
+                .code(),
+            "E4914"
+        );
     }
 
     #[test]

@@ -7,23 +7,32 @@
 
 use std::collections::BTreeMap;
 
-/// The two supported v1 `TargetAbi` profiles (Phase 49 §3.8). Any other target
+/// The supported v1 `TargetAbi` profiles (Phase 49 §3.8). Any other target
 /// is **E4909**.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TargetProfile {
     /// `x86_64-pc-windows-msvc` (LLP64: `long` is 32-bit).
     WindowsMsvc,
+    /// Windows GNU has LLP64 widths and a distinct ABI identity.
+    WindowsGnu,
     /// `x86_64-unknown-linux-gnu` (LP64: `long` is 64-bit).
     LinuxGnu,
 }
 
 impl TargetProfile {
     /// Supported triple spellings, in spec order.
-    pub const SUPPORTED: [&'static str; 2] = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"];
+    pub const SUPPORTED: [&'static str; 3] = [
+        "x86_64-pc-windows-msvc",
+        "x86_64-w64-windows-gnu",
+        "x86_64-unknown-linux-gnu",
+    ];
 
     /// Parses a `--target` spelling; `None` means unsupported (**E4909**).
     pub fn parse(name: &str) -> Option<TargetProfile> {
         match name {
+            "x86_64-w64-windows-gnu" | "x86_64-pc-windows-gnu" | "x86_64-unknown-windows-gnu" => {
+                Some(TargetProfile::WindowsGnu)
+            }
             "x86_64-pc-windows-msvc" => Some(TargetProfile::WindowsMsvc),
             "x86_64-unknown-linux-gnu" => Some(TargetProfile::LinuxGnu),
             _ => None,
@@ -32,6 +41,7 @@ impl TargetProfile {
 
     pub fn triple(self) -> &'static str {
         match self {
+            TargetProfile::WindowsGnu => "x86_64-w64-windows-gnu",
             TargetProfile::WindowsMsvc => "x86_64-pc-windows-msvc",
             TargetProfile::LinuxGnu => "x86_64-unknown-linux-gnu",
         }
@@ -40,18 +50,14 @@ impl TargetProfile {
     /// Width of C `long`/`unsigned long` in bytes (Table 3.8).
     pub fn long_bytes(self) -> u8 {
         match self {
-            TargetProfile::WindowsMsvc => 4,
+            TargetProfile::WindowsMsvc | TargetProfile::WindowsGnu => 4,
             TargetProfile::LinuxGnu => 8,
         }
     }
 
-    /// Whether an all-non-negative C enum takes the Itanium/System V unsigned
-    /// underlying type. MSVC always uses `int` for in-range enums; the two v1
-    /// profiles share this classification, so it is a genuine target
-    /// difference. Verified against clang 22 `__builtin_types_compatible_p`
-    /// for both target triples.
+    /// Both GNU profiles use unsigned int for in-range nonnegative enums.
     pub fn enum_nonnegative_unsigned(self) -> bool {
-        matches!(self, TargetProfile::LinuxGnu)
+        matches!(self, TargetProfile::WindowsGnu | TargetProfile::LinuxGnu)
     }
 }
 
@@ -426,12 +432,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_gnu_uses_windows_widths_and_gnu_enums() {
+        for vendor in ["pc", "unknown", "w64"] {
+            let profile = TargetProfile::parse(&format!("x86_64-{vendor}-windows-gnu")).unwrap();
+            assert_eq!(profile.triple(), "x86_64-w64-windows-gnu");
+            assert_eq!(CInt::Long.resolve(profile), Scalar::I32);
+            assert_eq!(CInt::ULong.resolve(profile), Scalar::U32);
+            assert_eq!(CInt::SizeT.resolve(profile), Scalar::U64);
+            assert!(profile.enum_nonnegative_unsigned());
+        }
+        assert!(!TargetProfile::WindowsMsvc.enum_nonnegative_unsigned());
+    }
+
+    #[test]
     fn long_widths_follow_profile() {
         assert_eq!(CInt::Long.resolve(TargetProfile::WindowsMsvc), Scalar::I32);
         assert_eq!(CInt::Long.resolve(TargetProfile::LinuxGnu), Scalar::I64);
         assert_eq!(CInt::ULong.resolve(TargetProfile::WindowsMsvc), Scalar::U32);
         assert_eq!(CInt::ULong.resolve(TargetProfile::LinuxGnu), Scalar::U64);
-        // Plain `char` is signed on both v1 profiles.
+        // Plain `char` is signed on all v1 profiles.
         assert_eq!(CInt::Char.resolve(TargetProfile::LinuxGnu), Scalar::I8);
         assert_eq!(CInt::SizeT.resolve(TargetProfile::WindowsMsvc), Scalar::U64);
     }

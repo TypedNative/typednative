@@ -13,7 +13,7 @@ Authority: [Phase 49 revision 21](../docs/plans/phase-49-ffi-native-abi.md), fro
 | `extern(native)` | Compatible separately compiled TypedNative components | Native ABI epoch/key and compatible artifacts; not a stable public API |
 | `extern(public)` | Versioned libraries for independently built hosts | Family/major, descriptor, validated wire types; Phase 53 |
 
-The supported Phase 49 FFI profiles are `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`. An unsupported profile at a boundary is `E4909`; generic LLVM target support does not imply that its foreign ABI is implemented. LLVM is the development backend; the frozen C backend is not the authority for new features.
+The supported Phase 49 FFI profiles are `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu` and `x86_64-unknown-linux-gnu`. An unsupported profile at a boundary is `E4909`; generic LLVM target support does not imply that its foreign ABI is implemented. LLVM is the development backend; the frozen C backend is not the authority for new features.
 
 ## 11.2 Declarations, symbols and visibility
 
@@ -46,6 +46,14 @@ extern(C) let counter: i32;
 They need a linked provider; no initializer, automatic destructor or ownership transfer is inferred. Moving their value through an ownership-consuming form is rejected (`E4915`). Access contributes opaque global effects. See [global fixture](../tests/ffi/foreign_global.tn), [definition fixture](../tests/ffi/extern_c_definition.tn), [collision fixture](../tests/ffi/bodyful_definition_collision_e4903.tn).
 
 ## 11.3 C types, records and opaque handles
+
+Development builds support Windows GNU x86-64 with
+[`--toolchain zig` or `--toolchain llvm-mingw`](12-optimizations.md).
+Both Windows ABIs use 32-bit C long and 64-bit pointers. Their native keys
+remain distinct. Compile each foreign object for the selected ABI. Catch
+C++ exceptions inside the foreign library and return a status through C.
+See the [record and callback example](../scripts/phase67/abi.tn) and
+[foreign wrapper](../scripts/phase67/abi.cpp).
 
 Layout, direct calling compatibility, valid inbound values and ownership are separate questions. `@repr(C)` answers the layout question only.
 

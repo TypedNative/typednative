@@ -467,9 +467,7 @@ impl Generator<'_> {
                             Some(mdef) => {
                                 // A default method is instantiated at its receiver type (C5c).
                                 let target = if concrete.is_some() {
-                                    mir.instance_names
-                                        .get(&(mdef, substs.clone()))
-                                        .cloned()
+                                    mir.instance_names.get(&(mdef, substs.clone())).cloned()
                                 } else {
                                     mir.generic_default_instance(self.cx, def, &substs, mdef)
                                 };
@@ -1249,11 +1247,11 @@ impl Generator<'_> {
                 if let Some(repr) = ty::enum_repr(self.tables, *def) {
                     return self.llvm_type(repr);
                 }
-                if ty::enum_layout_truncated(self.tables, self.cx, *def, &substs) {
+                if ty::enum_layout_truncated(self.tables, self.cx, *def, substs) {
                     self.note_unsupported(ty);
                     return "i32".to_string();
                 }
-                self.enum_llvm_type(*def, &substs)
+                self.enum_llvm_type(*def, substs)
             }
             TyKind::PackTuple { fixed, pack } => {
                 let mut elems: Vec<TyId> = fixed.clone();

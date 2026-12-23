@@ -15,7 +15,9 @@ default changes during evaluation.
    Centralize compiler discovery, target flags, diagnostics and cache identity
    for build, run and doctor. Keep the default Clang path and expose explicit
    Zig cc and LLVM-MinGW choices for executable builds.
-3. Qualify Windows GNU alongside MSVC, including FFI, unwinding and debugging.
+3. **I3 implemented** ([Windows ABI matrix](../status/phase-67.md#i3-windows-gnu)).
+   Qualify Windows GNU alongside MSVC for the Phase 49 C boundary, stack
+   unwinding and native source debugging on x86-64.
 4. Package minimal Windows headers, import libraries and linker with notices.
 5. Qualify glibc version floors and musl for Linux.
 6. Prebuild runtime variants and native providers per target.

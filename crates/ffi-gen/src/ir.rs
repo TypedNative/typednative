@@ -71,11 +71,11 @@ impl CInt {
             CInt::UInt => TnType::U32,
             // LLP64 (MSVC) `long` is 32-bit; LP64 (GNU) `long` is 64-bit.
             CInt::Long => match target {
-                TargetProfile::WindowsMsvc => TnType::I32,
+                TargetProfile::WindowsMsvc | TargetProfile::WindowsGnu => TnType::I32,
                 TargetProfile::LinuxGnu => TnType::I64,
             },
             CInt::ULong => match target {
-                TargetProfile::WindowsMsvc => TnType::U32,
+                TargetProfile::WindowsMsvc | TargetProfile::WindowsGnu => TnType::U32,
                 TargetProfile::LinuxGnu => TnType::U64,
             },
             CInt::LongLong => TnType::I64,

@@ -86,10 +86,13 @@ fn an_unoptimized_build_publishes_a_pdb_with_statement_lines_and_variables() {
         );
     }
     let symbols = dump(&["-symbols"]);
-    for name in ["add", "main", "a", "b", "sum", "x", "y"] {
+    // User functions are qualified in CodeView. The CRT entry point
+    // named main must not satisfy the check for the TypedNative main.
+    for name in ["tn::add", "tn::main", "a", "b", "sum", "x", "y"] {
         assert!(
             symbols.contains(&format!("`{name}`")),
-            "symbol {name} missing:\n{symbols}"
+            "symbol {name} missing from {}",
+            pdb.display()
         );
     }
 }

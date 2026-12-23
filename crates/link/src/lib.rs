@@ -1213,6 +1213,17 @@ pub fn build_llvm_prepared(
         // optimized build keeps its smaller, debug-info-free executable.
         if opt == 0 || t.debug {
             cmd.arg("-g");
+            if t.triple.ends_with("windows-gnu")
+                && t.native
+                    .as_ref()
+                    .is_some_and(|n| n.kind == toolchain::Toolchain::Mingw)
+            {
+                // LLDB prefers embedded CRT DWARF over the program's CodeView.
+                // Remove that competing debug directory and emit a sibling PDB.
+                cmd.arg("-Wl,--strip-debug")
+                    .arg("-Xlinker")
+                    .arg(format!("--pdb={}", built.with_extension("pdb").display()));
+            }
         }
         if shared {
             cmd.arg("-shared");

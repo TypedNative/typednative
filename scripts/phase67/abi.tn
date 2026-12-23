@@ -1,0 +1,24 @@
+@repr(C)
+struct Record { tag: u8, count: i32, total: i64 }
+
+extern(C) function visit(read r: Ptr<Record>, read cb: extern(C) function(i32) -> i32): i32;
+extern(C) function caught(read x: i32): i32;
+
+extern(C) function twice(x: i32): i32 {
+    let result = x + x;
+    return result;
+}
+
+trusted function apply(write r: Record): i32 {
+    let p = Ptr<Record>.from_address(address_of(r));
+    return visit(p, twice);
+}
+
+function main(): void {
+    let write r = Record(7, 21, 5000000000);
+    println(apply(write r));
+    println(r.count);
+    println(r.total);
+    println(caught(5));
+    println(caught(-9));
+}

@@ -1,3 +1,9 @@
+## 2026-12-23 — Phase 49 rev 22 — Windows GNU FFI (Phase 67 I3)
+
+Extend §3.8 and P49-15 with a distinct x86-64 Windows GNU ABI key. Use
+LLP64, GNU nonnegative enum classification and the existing C boundary
+rules. Foreign exceptions must still be handled by the foreign wrapper.
+
 ## 2026-12-21 — Phase 64 rev 1 — Release Readiness (draft)
 
 Register [the release gates](phase-64-release-readiness.md), starting with

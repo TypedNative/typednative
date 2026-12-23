@@ -197,17 +197,20 @@ fn native_addressed_parameters_show_values_instead_of_disappearing() {
         &engine,
         &exe,
         &[
+            // Native PDB can already resolve the symbol to line 3. Asking
+            // LLDB to run until that same line can hang on Windows.
+            #[cfg(windows)]
+            "breakpoint set -f program.tn -l 3",
+            #[cfg(not(windows))]
             "breakpoint set -n tn::inspect",
             "run",
-            // PDB symbol breakpoints stop before the prologue initializes
-            // the parameter slots. Inspect them at the first source statement.
-            #[cfg(windows)]
-            "thread until 3",
             "frame variable",
             "frame variable changed.x changed.y",
             "continue",
         ],
     );
+    #[cfg(windows)]
+    assert!(text.contains("tn::inspect"), "{text}");
     for expected in [
         "changed.x = 0",
         "changed.y = 29",

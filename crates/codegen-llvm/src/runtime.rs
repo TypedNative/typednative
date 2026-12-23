@@ -518,7 +518,26 @@ fn emit_mode(
         ir.push_str(global);
     }
     ir.push('\n');
-    ir.push_str(&gen.body);
+    if module_target
+        .as_ref()
+        .is_some_and(|t| t.triple.ends_with("windows-gnu"))
+    {
+        // Win64 stack walking needs unwind metadata even for nounwind functions.
+        // Cover synthetic entry points, callbacks and replayed definitions too.
+        for line in gen.body.split_inclusive('\n') {
+            if line.starts_with("define ") {
+                if let Some((signature, tail)) = line.split_once(") ") {
+                    ir.push_str(signature);
+                    ir.push_str(") uwtable ");
+                    ir.push_str(tail);
+                    continue;
+                }
+            }
+            ir.push_str(line);
+        }
+    } else {
+        ir.push_str(&gen.body);
+    }
     // Loop metadata (`!llvm.loop`) collected while emitting latch branches.
     for node in &gen.loop_meta {
         ir.push_str(node);

@@ -31,7 +31,7 @@ USAGE:
 
 OPTIONS:
     --target <TARGET>    Target profile (default: host); one of
-                         `x86_64-pc-windows-msvc`, `x86_64-unknown-linux-gnu`
+                         `x86_64-pc-windows-msvc`, `x86_64-w64-windows-gnu`, `x86_64-unknown-linux-gnu`
     -I <DIR>             Add a quoted-include search directory (repeatable)
     -D <NAME[=VALUE]>    Define a preprocessor macro (repeatable; recorded,
                          not evaluated by the bounded 49B frontend)
