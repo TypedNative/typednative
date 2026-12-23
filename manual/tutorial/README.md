@@ -13,7 +13,7 @@ ends with links into the chapter that specifies the same feature in depth.
 
 | Need | Detail |
 |---|---|
-| Compiler | [`target/release/tn.exe`](../tutorials/getting-started.md) on Windows |
+| Compiler | [Installed SDK](../tutorials/installation.md) with `tn` on PATH |
 | Native builds | `clang` on `PATH` |
 | Shell | PowerShell (the examples are shell-neutral; only the verify script is PowerShell) |
 | Supported targets | Windows x86-64 and Linux x86-64 with glibc. The commands below use Windows PowerShell. |
@@ -29,9 +29,11 @@ The two rules that cost newcomers the most time:
 
 ## Run a lesson
 
+Start in the repository root with the SDK on PATH.
+
 ```powershell
 cd manual\tutorial\examples
-..\..\..\target\release\tn.exe run hello.tn
+tn run hello.tn
 ```
 
 ## Check every example
@@ -40,7 +42,7 @@ From the repository root, select the release compiler for the verification
 script. Without this setting, the script uses the debug build.
 
 ```powershell
-$env:TN_MANUAL_TN = (Resolve-Path ./target/release/tn.exe).Path
+$env:TN_MANUAL_TN = (Get-Command tn -CommandType Application).Source
 powershell -File manual\tutorial\verify.ps1
 # rewrite the .expected files after an intentional change (review the diff!)
 powershell -File manual\tutorial\verify.ps1 -Update

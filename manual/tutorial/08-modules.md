@@ -56,7 +56,7 @@ Run it from the package directory:
 
 ```powershell
 cd manual\tutorial\examples\package
-..\..\..\..\target\release\tn.exe run src/main.tn
+tn run src/main.tn
 ```
 
 Output:

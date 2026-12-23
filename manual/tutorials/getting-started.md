@@ -1,50 +1,34 @@
-# Get started
+# Your first project
 
-For the prebuilt compiler, follow the [SDK guide](../../RELEASE_NOTES.md).
-The source build below assumes a trusted checkout at the repository root.
+Use the [installed SDK](installation.md) in PowerShell or a Linux shell.
+These commands work with **v0.0.1**. They use explicit filenames so you can
+follow along without building the compiler or cloning the repository.
 
-## Prerequisites
+## Create a project
 
-Use a recent stable Rust toolchain with Cargo and install LLVM with Clang.
-The compiler is built from source. The release targets are x86-64 Windows
-and x86-64 Linux with glibc. See [language status](../10-status.md) for limits.
-
-- **Windows** — Install the Visual Studio C++ build tools and Windows SDK.
-  Open an x64 developer PowerShell and make sure Clang is on your `PATH`.
-- **Linux** — Install Clang, the system linker and development headers.
-  On Ubuntu, the `clang` and `build-essential` packages provide these tools.
-
-The following commands assume a trusted checkout. Building or running a
-project can execute native code. Python is needed for documentation checks.
+Start in a writable workspace outside the SDK, with no existing `hello` directory.
+Only build and run projects you trust.
 
 ```sh
-rustc --version
-cargo --version
-clang --version
-cargo build --locked --release -p driver --bin tn
+tn --version
+tn init hello
+cd hello
+tn check src/main.tn
+tn run src/main.tn
 ```
 
-The driver executable is `target/release/tn.exe` on Windows and `target/release/tn`
-on Linux. To use `tn` in the current shell, choose the matching command.
+The SDK prints `tn 0.0.1`. `tn init` creates `package.tn.json` and the program
+in `src/main.tn`. `tn check` analyzes the program. `tn run` compiles and
+executes it. Look for this line:
 
-- PowerShell — `$env:Path = "$PWD/target/release;$env:Path"`
-- Bash — `export PATH="$PWD/target/release:$PATH"`
-
-The remaining tutorials use the shorter `tn` spelling once it is available.
-
-## Check the native environment
-
-In development builds after v0.0.1, run `tn doctor --verbose` to locate
-Clang and test the native headers and linker. The program is never run.
-A missing `lldb-dap` only affects debugging. For scripts use `tn doctor --json`.
-If the probe fails, follow the platform instructions above and retry from
-the same terminal. Native tool failures now use E0702. E0803 describes a
-possible use after move.
+```text
+Hello, TypedNative
+```
 
 ## Write and run a program
 
-Open [hello.tn](../examples/hello.tn). Use a filename such as `hello.tn`:
-module names must be valid identifiers, so `my-app.tn` is not suitable.
+Replace the contents of `src/main.tn` with [this program](../examples/hello.tn).
+Notice the exclamation mark.
 
 <!-- example: examples/hello.tn -->
 ```tn
@@ -55,48 +39,61 @@ function main(): void {
 ```
 
 ```sh
-./target/release/tn run manual/examples/hello.tn
+tn run src/main.tn
 ```
-
-Expected output:
 
 ```text
 Hello, TypedNative!
 ```
 
-`function` declares a function, `main` is the entry point, and `void` means it
-returns no value. `println` writes its argument followed by a newline. The comment
-is a documentation-test marker; it does not change compiler behavior.
+Execution starts at `main`. Its `void` return type means it returns no value.
+`println` writes a line of text. The comment tells the manual tests that
+this example can also run without garbage collection. You can omit it.
 
 ## Build an executable
 
-```sh
-./target/release/tn build -O2 manual/examples/hello.tn -o target/hello.exe
-```
-
-On Windows, run `./target/hello.exe`. On another supported host, choose an output
-name such as `target/hello` and execute that file. `-O0` and `-O2` select optimization
-levels; optimization never changes the program's ownership rules.
-
-This program also supports the explicit no-GC mode:
+Stay in `hello`. Use `-o` to choose an output file. The name `hello.exe`
+works on both supported systems.
 
 ```sh
-./target/release/tn build --no-gc manual/examples/hello.tn -o target/hello_no_gc.exe
+tn build -O2 --no-gc src/main.tn -o hello.exe
+./hello.exe
 ```
 
-No-GC is a separate memory policy with restrictions. It is not a general-purpose
-speed switch; read [memory modes](../05-ownership-memory.md) before using it for
-larger programs.
+The executable prints the same edited greeting. `-O2` enables optimization.
+`--no-gc` selects a separate [memory policy](../05-ownership-memory.md).
+Omit it for programs that need the collector.
+
+## Run a test
+
+Save the following as `tests.tn` next to `package.tn.json`. This file is
+separate from the application entry point.
+
+```tn
+import core.testing.assert;
+
+@test
+function addition(): void {
+    assert(1 + 1 == 2);
+}
+```
+
+```sh
+tn test tests.tn
+```
+
+Expect `1 passed, 0 failed`. Try changing `2` to `3` and running the test
+again. Restore `2` to make it pass.
 
 ## Diagnose the first error
 
 | Symptom | Check |
-|---|---|
-| `tn` is not found | Use `./target/release/tn`, or add the driver directory to `PATH` |
-| Clang or native linking fails | Confirm the native toolchain is installed and visible to the driver |
-| `E4312` on a filename | Use an identifier-shaped stem such as `hello_world` |
-| An `if` or `while` condition does not parse | Write parentheses: `if (ready) { ... }` |
-| Output has no line break | `print` does not append one; `println` does |
+| --- | --- |
+| `tn` is missing or native linking fails | Follow [installation troubleshooting](installation.md#troubleshooting). |
+| `tn init` reports an existing project | Choose a new directory or enter the existing one. |
+| `tn run` reports no input | On v0.0.1, pass `src/main.tn`. Run from the directory containing `package.tn.json`. |
+| `E4312` on a filename | Use an identifier such as `hello_world.tn`. |
+| Output has no line break | Use `println` instead of `print`. |
 
 ## Continue learning
 

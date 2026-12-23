@@ -7,7 +7,7 @@ and an `if` statement. No imports are needed for this program.
 ## The complete program
 
 Open [tutorial_basics.tn](../examples/tutorial_basics.tn), or copy the following
-program into that file in your own checkout. Keep the underscore in the filename;
+program into that file in a working directory. Keep the underscore in the filename;
 these examples use filenames that are valid identifiers.
 
 <!-- example: examples/tutorial_basics.tn -->
@@ -61,13 +61,10 @@ A numeric value on its own is not a Boolean condition in TypedNative.
 
 ## Run and check
 
-Run these PowerShell commands from the repository root, with the compiler built
-as described in the [manual introduction](../index.md). Native builds need the
-repository's supported Clang toolchain. The output goes under `target/`.
+Save the program as `tutorial_basics.tn`. From its directory, run:
 
-```powershell
-New-Item -ItemType Directory -Force target/manual-author-basics | Out-Null
-./target/debug/tn.exe run manual/examples/tutorial_basics.tn -o target/manual-author-basics/tutorial_basics.exe
+```sh
+tn run tutorial_basics.tn
 ```
 
 Expected standard output:

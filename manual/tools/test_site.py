@@ -19,6 +19,36 @@ class PublicDocumentation(unittest.TestCase):
         example = (site.MANUAL / 'examples/hello.tn').read_text(encoding='utf-8')
         self.assertIn('```tn\n' + example.rstrip() + '\n```', readme)
 
+    def test_first_project_matches_release_and_readme(self):
+        readme = (site.ROOT / 'README.md').read_text(encoding='utf-8')
+        guide = (site.MANUAL / 'tutorials/getting-started.md').read_text(encoding='utf-8')
+        notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
+        blocks = re.findall(r'```sh\n(.*?)```', guide, re.S)
+        self.assertEqual(blocks, [
+            'tn --version\ntn init hello\ncd hello\ntn check src/main.tn\ntn run src/main.tn\n',
+            'tn run src/main.tn\n',
+            'tn build -O2 --no-gc src/main.tn -o hello.exe\n./hello.exe\n',
+            'tn test tests.tn\n',
+        ])
+        self.assertIn(blocks[0], readme)
+        self.assertIn(blocks[2], notes)
+        self.assertIn(re.findall(r'```tn\n(.*?)```', guide, re.S)[1], notes)
+        for page in (readme, guide, (site.MANUAL / 'index.md').read_text(encoding='utf-8')):
+            self.assertNotIn('cargo build', page)
+
+    def test_tutorial_run_commands_and_output(self):
+        pages = sorted((site.MANUAL / 'tutorials').glob('*.md'))
+        lessons = [p for p in pages if p.stem not in ('getting-started', 'installation')]
+        self.assertGreaterEqual(len(lessons), 6)
+        for lesson in lessons:
+            with self.subTest(lesson=lesson.name):
+                text = lesson.read_text(encoding='utf-8')
+                files = re.findall(r'<!-- example: (examples/\S+\.tn) -->', text)
+                source = site.MANUAL / files[-1]
+                self.assertIn(f'```sh\ntn run {source.name}\n```', text)
+                output = source.with_suffix('.expected').read_text(encoding='utf-8')
+                self.assertIn('```text\n' + output.rstrip('\n') + '\n```', text)
+
     def test_sdk_verification_uses_release_key(self):
         notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
         key = (site.ROOT / 'scripts/phase65/release.pub').read_text().splitlines()[1]

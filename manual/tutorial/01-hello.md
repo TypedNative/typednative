@@ -34,7 +34,7 @@ v1 in 2026
 
 ```powershell
 cd manual\tutorial\examples
-..\..\..\target\release\tn.exe run hello.tn
+tn run hello.tn
 ```
 
 The three commands you will use most:

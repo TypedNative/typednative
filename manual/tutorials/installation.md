@@ -1,0 +1,129 @@
+# Install TypedNative
+
+The [v0.0.1 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
+supports Windows x64 and Linux x86-64 with glibc. Choose **one** installation
+method. The manual download and per-user installer use the same prebuilt
+compiler and require no Rust toolchain.
+
+| Choose this if… | Method |
+| --- | --- |
+| You want to try the SDK in one terminal without cloning the repository | [Manual download](#manual-download) |
+| You want a persistent user PATH and a managed update command | [Per-user installer](#per-user-installer) |
+| You want to work on the compiler or try features after v0.0.1 | [Build from source](#build-from-source) |
+
+## Prerequisites
+
+`tn check` analyzes a file without creating an executable. To run, build or
+test a native program, install the tools for your system first.
+
+- **Windows x64** — Install LLVM with Clang, the MSVC C++ build tools and
+  Windows SDK. Add the LLVM `bin` directory to PATH. Use **x64 Developer
+  PowerShell** so the linker can find the Windows libraries.
+- **Linux x86-64** — Install Clang, the system linker and glibc development
+  headers. On Ubuntu 24.04 the packages are `clang` and `build-essential`.
+
+Run `clang --version` in the terminal you will use for TypedNative.
+The first project uses no external libraries. For TLS builds, check the
+[additional prerequisites](../../RELEASE_NOTES.md#choose-your-sdk).
+
+## Manual download
+
+1. Open [v0.0.1 release assets](https://github.com/TypedNative/typednative/releases/tag/v0.0.1).
+   Choose `tn-0.0.1-x86_64-pc-windows-msvc.tar` for Windows or
+   `tn-0.0.1-x86_64-unknown-linux-gnu.tar` for Linux. The source ZIP does
+   not include a compiled SDK.
+2. Download `SHA256SUMS`, `SHA256SUMS.minisig` and `verified.json` alongside
+   the archive. Install Minisign. The Linux extraction example also uses Python 3.12+.
+3. Follow [Verify before extracting](../../RELEASE_NOTES.md#verify-before-extracting)
+   and the extraction block for your OS. Stop on any verification failure.
+   Keep the entire SDK together, including `share/typednative`.
+4. Continue in **that same shell**. Its PATH change lasts until the shell closes.
+
+## Per-user installer
+
+Use a trusted checkout of the [current repository](https://github.com/TypedNative/typednative)
+containing `install.ps1` and `install.sh`. The scripts were added after the v0.0.1
+tag. They require Python 3.12+, Minisign and OpenSSH with `ssh-keygen` on PATH.
+On Ubuntu these tools are in `python3`, `minisign` and `openssh-client`.
+The installer checks the Minisign signature, SSH tag, archive and installed
+files. Run it as your own user from the checkout root.
+
+### Windows
+
+```powershell
+.\install.ps1 install --version v0.0.1
+```
+
+Open a new x64 Developer PowerShell. If the terminal application still has
+the previous PATH, restart it. To use the SDK immediately in the current shell:
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\TypedNative\managed\sdk\bin;$env:Path"
+```
+
+### Linux
+
+```sh
+sh install.sh install --version v0.0.1
+. ~/.profile
+```
+
+If your shell skips `~/.profile`, add `~/.local/share/typednative/managed/sdk/bin`
+to its PATH instead. The installer accepts `--no-path` for manual configuration.
+
+## Verify the active SDK
+
+```sh
+tn --version
+clang --version
+```
+
+The pinned compiler prints `tn 0.0.1`. To check which executable your shell
+selected, run `Get-Command tn` in PowerShell or `command -v tn` on Linux.
+Continue with [your first project](getting-started.md).
+
+## Update or remove
+
+For a managed SDK, close programs using it and return to the installer checkout.
+
+| Action | PowerShell | Linux |
+| --- | --- | --- |
+| Update to the newest published numeric version, including previews | `.\install.ps1 update` | `sh install.sh update` |
+| Remove the managed SDK | `.\install.ps1 uninstall` | `sh install.sh uninstall` |
+
+Reuse the original `--prefix` if you chose one. For an offline install or a
+specific update, see the [installer options](../../scripts/phase66/README.md).
+For a manually extracted archive, follow [manual removal](../../RELEASE_NOTES.md#update-or-remove).
+Keep projects outside the SDK directory.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| `tn` is missing or shows another version | Check the resolved executable and PATH in the current shell. Add the directory containing `tn` or `tn.exe`, not the parent of `bin`. |
+| The installer exits with 1 | The SDK was installed, but its native compilation check failed. Check Clang, headers and linker, then repeat the pinned install. |
+| The installer exits with 2 | Read its message. Check prerequisites and signatures. Use a new prefix if the destination contains unrelated files. |
+| `tn check` succeeds but `tn run` cannot launch Clang | Verify `clang --version` in the same terminal. On Windows use the developer shell. v0.0.1 can report this as E0803. |
+| `tn doctor` is interpreted as a filename | The v0.0.1 compiler predates that command. Use the [first project](getting-started.md) to check compilation. |
+
+## Build from source
+
+For the development compiler, install stable Rust with Cargo in addition
+to the native tools above. Run these commands in a trusted checkout.
+
+```sh
+rustc --version
+cargo --version
+cargo build --locked --release -p driver --bin tn
+```
+
+Use this build in the current shell by prepending its directory to PATH.
+
+- PowerShell — `$env:Path = "$PWD/target/release;$env:Path"`
+- Linux — `export PATH="$PWD/target/release:$PATH"`
+
+Run `tn doctor --verbose` to check headers and native linking, or `tn doctor --json`
+for scripts. Missing `lldb-dap` only affects debugging. On this development
+line native tool failures use E0702 and E0803 describes a possible use after move.
+See [project shortcuts](../07-modules-packages.md#project-shortcuts-after-v001)
+for commands available after v0.0.1.

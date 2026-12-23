@@ -29,7 +29,9 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
    Phase 64 lifecycle checks for managed updates and removal. Installation
    targets one SDK at a time. No system packages are installed automatically.
    I12 covers multi-version selection and migration between installation formats.
-4. **I4.** SDK-first README, setup instructions and troubleshooting.
+4. **I4, implemented.** SDK-first README, [installation and troubleshooting](../../manual/tutorials/installation.md)
+   and [first project](../../manual/tutorials/getting-started.md). Verify the
+   published SDK commands with [first_steps.py](../../scripts/phase66/first_steps.py).
 5. **I5.** Package and test platform VSIX files with bundled language server.
 6. **I6.** SDK discovery, environment checks and project creation in VS Code.
 

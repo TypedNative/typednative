@@ -8,17 +8,50 @@ TypedNative is a statically typed language that compiles to native executables
 through LLVM. It combines TypeScript-inspired syntax with explicit ownership,
 borrowed views and an optional garbage collector.
 
-[Install the SDK](scripts/phase66/README.md) · [Build from source](manual/tutorials/getting-started.md) · [Language manual](manual/README.md) · [Examples](manual/examples/) · [Status and limitations](manual/10-status.md)
+[Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Online manual](https://typednative.github.io/typednative/) · [Examples](manual/examples/) · [Known limitations](manual/10-status.md)
 
-**v0.0.1 Developer Preview** targets Windows x64 and Linux x86-64 with
-glibc. Follow the [SDK installation and release notes](RELEASE_NOTES.md)
-to verify a signed download, create a project and run a test. The
-[per-user installers](scripts/phase66/README.md) also support updates and
-removal. APIs and ABI may change.
+## Install the SDK
+
+[**v0.0.1 Developer Preview**](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
+ships prebuilt compilers for Windows x64 and Linux x86-64 with glibc.
+You need Clang and a native linker to run programs. Rust is only needed
+to [build the compiler from source](manual/tutorials/installation.md#build-from-source).
+
+| Platform | Native build tools | Signed SDK |
+| --- | --- | --- |
+| Windows x64 | LLVM with Clang, MSVC C++ tools and Windows SDK | [Windows archive](https://github.com/TypedNative/typednative/releases/download/v0.0.1/tn-0.0.1-x86_64-pc-windows-msvc.tar) |
+| Linux x86-64 | Clang, system linker and glibc headers | [Linux archive](https://github.com/TypedNative/typednative/releases/download/v0.0.1/tn-0.0.1-x86_64-unknown-linux-gnu.tar) |
+
+**Have an archive?** Follow the [signature and extraction instructions](RELEASE_NOTES.md#verify-before-extracting)
+before running the compiler. Keep `bin` and `share` together.
+
+**Have a trusted copy of this repository with the installers?** With Python
+3.12+, Minisign and OpenSSH installed, run the command for your platform
+from the repository root. The scripts download and verify the SDK for you.
+
+- Windows, x64 Developer PowerShell — `.\install.ps1 install --version v0.0.1`
+- Linux — `sh install.sh install --version v0.0.1`
+
+Open a new developer terminal on Windows or run `. ~/.profile` on Linux.
+See [installation and troubleshooting](manual/tutorials/installation.md)
+for PATH settings, offline use and removal.
 
 ## Run your first program
 
-The repository includes [hello.tn](manual/examples/hello.tn).
+In a writable workspace with no existing `hello` directory, run these
+commands in PowerShell or a Linux shell.
+
+```sh
+tn --version
+tn init hello
+cd hello
+tn check src/main.tn
+tn run src/main.tn
+```
+
+Expect `tn 0.0.1` and `Hello, TypedNative`. Now replace `src/main.tn` with
+[this example](manual/examples/hello.tn) and run `tn run src/main.tn` again.
+The new output ends in an exclamation mark.
 
 ```tn
 // manual:no-gc
@@ -27,39 +60,13 @@ function main(): void {
 }
 ```
 
-The first line marks an example that also runs without GC. The compiler treats
-it as a comment.
+The first line is a comment used by the manual tests. Continue with
+[building an executable and writing a test](manual/tutorials/getting-started.md#build-an-executable).
 
-Install Git, Rust with Cargo, and LLVM with Clang. On Windows, use an x64
-Visual Studio developer shell with the C++ build tools and Windows SDK.
-On Linux, install the native linker and glibc development headers. Check the
-[setup guide](manual/tutorials/getting-started.md) if a tool is missing.
-
-From the repository root, run these commands in PowerShell or a Unix shell.
-
-```sh
-cargo build --locked --release -p driver --bin tn
-./target/release/tn run manual/examples/hello.tn
-```
-
-Expected output
-
-```text
-Hello, TypedNative!
-```
-
-The executable is `target/release/tn.exe` on Windows and `target/release/tn`
-on Linux. Add that directory to your shell's `PATH` to use the shorter commands
-below. Keep Clang and your native linker available.
-
-```sh
-tn check manual/examples/hello.tn
-tn build -O2 --no-gc manual/examples/hello.tn -o target/hello.exe
-```
-
-Run `./target/hello.exe` on Windows. On Linux, use `-o target/hello` and
-run `./target/hello`. Omit `--no-gc` to use the default memory policy.
-Some programs require the collector.
+**Version note.** Use explicit source paths with v0.0.1. The development
+compiler on `main` adds `tn doctor`, package shortcuts such as `tn run`
+and an initial test. Installing v0.0.1 from this checkout still installs
+the released compiler.
 
 ## Explore the language
 

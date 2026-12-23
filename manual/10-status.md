@@ -1,8 +1,8 @@
 # 10 — Language status
 
 TypedNative v0.0.1 is a developer preview for Windows x86-64 and
-Linux x86-64 with glibc. See the [SDK guide](../RELEASE_NOTES.md) or
-[build from source](tutorials/getting-started.md). See the
+Linux x86-64 with glibc. See the [installation guide](tutorials/installation.md) or
+[build from source](tutorials/installation.md#build-from-source). See the
 [release qualification procedure](../docs/status/phase-65.md) for this
 history. Earlier platform results describe pre-export builds.
 

@@ -73,13 +73,10 @@ bounds in the reference before assuming every type offers that operation.
 
 ## Run and check
 
-Run these PowerShell commands from the repository root, with the compiler built
-as described in the [manual introduction](../index.md). Native builds need the
-repository's supported Clang toolchain. The output goes under `target/`.
+Save the program as `tutorial_generics.tn`. From its directory, run:
 
-```powershell
-New-Item -ItemType Directory -Force target/manual-author-generics | Out-Null
-./target/debug/tn.exe run manual/examples/tutorial_generics.tn -o target/manual-author-generics/tutorial_generics.exe
+```sh
+tn run tutorial_generics.tn
 ```
 
 Expected standard output:

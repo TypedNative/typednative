@@ -3,7 +3,7 @@
 English tutorials and reference for TypedNative users. Markdown is the editable
 source; the same pages generate a searchable HTML site for GitHub Pages.
 
-- **New here?** [Build from source](../README.md), [contribute](../CONTRIBUTING.md) or [report a vulnerability](../SECURITY.md).
+- **New here?** [Install the SDK](tutorials/installation.md), [build from source](tutorials/installation.md#build-from-source), [contribute](../CONTRIBUTING.md) or [report a vulnerability](../SECURITY.md).
 - **Start learning:** [Get started](tutorials/getting-started.md), then
   [functions](tutorials/basics.md), [types and collections](tutorials/types-and-collections.md),
   [ownership](tutorials/ownership.md), [modules](tutorials/modules.md),

@@ -11,7 +11,7 @@ A module is a `.tn` file. For this example, keep these two files beside one
 another:
 
 ```text
-manual/examples/modules/
+modules/
     geometry.tn
     main.tn
 ```
@@ -98,13 +98,10 @@ they are not calls that run arbitrary module initialization code.
 
 ## Run and check
 
-Run these PowerShell commands from the repository root, with the compiler built
-as described in the [manual introduction](../index.md). Native builds need the
-repository's supported Clang toolchain. The output goes under `target/`.
+Save both files side by side, then run this command in their directory.
 
-```powershell
-New-Item -ItemType Directory -Force target/manual-author-modules | Out-Null
-./target/debug/tn.exe run manual/examples/modules/main.tn -o target/manual-author-modules/tutorial_modules.exe
+```sh
+tn run main.tn
 ```
 
 The compiler finds `geometry.tn` beside the entry file. Keep both files in place

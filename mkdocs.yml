@@ -74,7 +74,8 @@ validation:
 nav:
   - Home: index.md
   - Tutorials:
-      - Get started: tutorials/getting-started.md
+      - Install TypedNative: tutorials/installation.md
+      - First project: tutorials/getting-started.md
       - Functions and control flow: tutorials/basics.md
       - Types and collections: tutorials/types-and-collections.md
       - Ownership and access: tutorials/ownership.md

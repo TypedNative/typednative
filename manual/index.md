@@ -4,10 +4,16 @@ Learn the language through runnable programs, then look up the rules you need.
 TypedNative combines typed native code, explicit ownership and borrowed access,
 with a hosted standard library and an LLVM backend.
 
-[Start learning](tutorials/getting-started.md){ .md-button .md-button--primary }
+[Install the SDK](tutorials/installation.md){ .md-button .md-button--primary }
+[First project](tutorials/getting-started.md){ .md-button }
 [Browse the reference](01-syntax.md){ .md-button }
 
 ## Your first program
+
+The [v0.0.1 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
+includes a prebuilt compiler for Windows x64 and Linux x86-64 with glibc.
+After [installation](tutorials/installation.md), save this as
+[hello.tn](examples/hello.tn) in an empty directory.
 
 <!-- example: examples/hello.tn -->
 ```tn
@@ -17,16 +23,13 @@ function main(): void {
 }
 ```
 
-From the repository root, follow the [setup instructions](tutorials/getting-started.md)
-and run this [complete example](examples/hello.tn).
-
 ```sh
-cargo build --locked --release -p driver --bin tn
-./target/release/tn run manual/examples/hello.tn
+tn run hello.tn
 ```
 
-The [getting started tutorial](tutorials/getting-started.md) explains prerequisites,
-the executable, compilation, and common first errors.
+You should see `Hello, TypedNative!`. Next, [create a project](tutorials/getting-started.md)
+to build a standalone executable and run your first test. This manual tracks
+`main`. The first project uses commands available in the published SDK.
 
 ## Choose a path
 

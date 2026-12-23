@@ -74,13 +74,10 @@ it does not promise a particular processor instruction or a measured speedup.
 
 ## Run and check
 
-Run these PowerShell commands from the repository root, with the compiler built
-as described in the [manual introduction](../index.md). Native builds need the
-repository's supported Clang toolchain. The output goes under `target/`.
+Save the program as `tutorial_native_values.tn`. From its directory, run:
 
-```powershell
-New-Item -ItemType Directory -Force target/manual-author-native-values | Out-Null
-./target/debug/tn.exe run manual/examples/tutorial_native_values.tn -o target/manual-author-native-values/tutorial_native_values.exe
+```sh
+tn run tutorial_native_values.tn
 ```
 
 Expected standard output:

@@ -4,6 +4,12 @@ Edit the Markdown under `manual/`. It is the source for GitHub reading and the
 HTML site. Keep code in literal fenced blocks with the `tn` language tag; do not
 replace it with screenshots or HTML-only embeds.
 
+## Verify the first project
+
+From a trusted checkout, run `python -B scripts/phase66/first_steps.py --tn /path/to/tn`
+with the release SDK and [native tools](tutorials/installation.md#prerequisites).
+This runs the examples in a temporary directory. It is separate from the HTML build.
+
 ## Build the HTML
 
 Use Python 3.11 or newer. From the repository root, create a documentation-only

@@ -72,13 +72,10 @@ is only evaluated when it is needed.
 
 ## Run and check
 
-Run these PowerShell commands from the repository root, with the compiler built
-as described in the [manual introduction](../index.md). Native builds need the
-repository's supported Clang toolchain. The output goes under `target/`.
+Save the program as `tutorial_types_and_collections.tn`. From its directory, run:
 
-```powershell
-New-Item -ItemType Directory -Force target/manual-author-collections | Out-Null
-./target/debug/tn.exe run manual/examples/tutorial_types_and_collections.tn -o target/manual-author-collections/tutorial_types_and_collections.exe
+```sh
+tn run tutorial_types_and_collections.tn
 ```
 
 Expected standard output:

@@ -10,8 +10,10 @@ versions. Pin the SDK version and rebuild native dependencies on upgrade.
 
 ## Choose your SDK
 
-Once the preview is published, use [GitHub Releases](https://github.com/TypedNative/typednative/releases)
-and select the signed `v0.0.1` release. Until then, [build from source](README.md#run-your-first-program).
+Open the [signed v0.0.1 release](https://github.com/TypedNative/typednative/releases/tag/v0.0.1).
+The steps below install the SDK manually for the current shell.
+For a persistent per-user installation, see the [installer guide](scripts/phase66/README.md).
+
 Download the SDK for your machine, `SHA256SUMS`, `SHA256SUMS.minisig` and
 `verified.json`. The automatically generated source archives contain no SDK.
 Use the `revision` and `tree` in the authenticated build report to identify

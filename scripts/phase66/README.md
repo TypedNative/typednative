@@ -38,12 +38,17 @@ your shell's PATH manually and use `--no-path` during installation.
 
 ## Check your installation
 
+Start outside the SDK in a writable directory without an existing `hello` folder.
+
 ```sh
 tn --version
 tn init hello
 cd hello
+tn check src/main.tn
 tn run src/main.tn
 ```
+
+Continue with [your first project](../../manual/tutorials/getting-started.md).
 
 The installer runs `tn doctor --verbose` when supported. The published
 v0.0.1 SDK predates this command, so it compiles a small program instead.
