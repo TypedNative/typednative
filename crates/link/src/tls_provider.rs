@@ -343,6 +343,27 @@ fn pack_name(t: &Target, opt: u8, shared: bool, config: &str, assembly: bool) ->
 }
 
 pub fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Plan, String> {
+    if let Some((dir, pin)) = crate::native_pack::provider(
+        target,
+        shared,
+        "tls-portable",
+        include_str!("../../../third_party/tls/SHA256SUMS"),
+    )? {
+        if std::env::var_os("TN_TLS_PREBUILT_DIR").is_some() {
+            return Err("custom TLS prebuilds require --toolchain clang".into());
+        }
+        Profile::requested()?.check(false)?;
+        if bundle_assembly(&dir)? {
+            return Err("expected portable OpenSSL provider".into());
+        }
+        return Ok(Plan {
+            assembly: false,
+            config: format!("{pin}\n{}", configuration(target, opt, shared)),
+            key: pin,
+            root: dir.clone(),
+            prebuilt: Some(dir),
+        });
+    }
     validate_target(target)?;
     let root = source_root()?;
     validate_bundle(&root)?;

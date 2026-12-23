@@ -655,6 +655,34 @@ notices and checks PE imports including the driver and manager. Linux checks
 ELF dependencies and symbol versions, requires a static Zig executable and
 preserves upstream licenses including glibc, musl, MinGW, libc++ and unwind.
 
+### Standalone static providers
+
+The follow-up packages portable OpenSSL 3.5.9 and c-ares 1.34.9 as two
+verified native entries per SDK. Each entry is keyed by ABI and the pinned
+source inventory. The native index pins the complete tree of headers and
+archives. One optimized library set serves both GC modes and optimization
+levels. The SDK still includes sources and notices. Unmarked Clang installs
+retain the original provider discovery and build logic.
+
+The Windows UCRT companion now includes the Crypt32 and IP Helper import
+libraries. The ZIP runtime initializes OBJECT_ATTRIBUTES by field name so
+MinGW's explicit padding cannot shift the handle and name. On Linux the
+c-ares build uses getrandom on the glibc 2.28 baseline. Provider packaging
+strips Linux debug sections and rejects local build paths in archives.
+
+Both clean x86-64 guests passed the final archives with GC and without GC
+at -O0 and -O2. Each run checked the core build and run commands, A and
+AAAA queries to a local UDP responder, authenticated encryption round-trip,
+client-certificate rejection, mutual TLS, data exchange, resumption and
+a fresh server configuration. The test CA and fixed verification time come
+from the existing TLS fixtures. No public network or system trust store
+was exercised. The Windows compiler rejected a Linux provider pack (E0702).
+
+| Final SDK | Modes | TAR bytes | SHA-256 |
+| --- | ---: | ---: | --- |
+| Windows Server 2025 Core | 4/4 | 234229760 | 5e366c0c64e9840b77d2a4cc99a066f2a3677ff9f4ca5a0f50d0ed617b2a6641 |
+| Ubuntu Base 24.04.5 | 4/4 | 479047680 | 0fdb9f4c94b142daefac5f4ab43d77e5d36c8d4b336154d339098d1a9855f77e |
+
 ### Repeating the gate
 
 Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles
@@ -663,21 +691,34 @@ Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles
 for Linux, including ring. Keep generated files under target. From the root
 
 ```
-python scripts/phase67/standalone.py windows TN_EXE MANAGER_EXE I4.zip WIN.tar
+python scripts/phase67/windows_package.py LLVM_MINGW.zip I4.zip
+python scripts/phase67/providers.py windows-gnu WIN_PROVIDERS
+python scripts/phase67/standalone.py windows TN_EXE MANAGER_EXE I4.zip WIN.tar --providers WIN_PROVIDERS WIN_PIN
 python scripts/phase67/standalone_windows.py WIN.tar MANAGER_EXE VM.iso
-python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER zig-x86_64-linux-0.17.1.tar.xz LINUX.tar
+python scripts/phase67/providers.py linux-gnu LINUX_PROVIDERS
+python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER zig-x86_64-linux-0.17.1.tar.xz LINUX.tar --providers LINUX_PROVIDERS LINUX_PIN
 python scripts/phase67/standalone_linux.py VM LINUX.tar GNU_MANAGER
 ```
 
+Use a fresh destination for each provider build. WIN_PIN and LINUX_PIN are
+the printed index digests. On the packaging host use POSIX Perl with the
+OpenSSL modules, GNU make (MAKE), LLVM ar, ranlib and strip, the pinned
+LLVM-MinGW bin directory on PATH and Zig 0.17.1 (TN_ZIG). On Windows use
+MSYS Perl and forward slashes for the compiler path. These tools are only
+needed to produce the SDK.
+
 Attach the test ISO read-only to a clean Server Core guest and run `GATE.CMD`.
 Require four passes and `TN_I10_PASS`. Linux uses the existing QEMU base and
-requires four passes and `TN_VM_EXIT=0`.
+requires four passes and TN_VM_EXIT=0. Use --whpx on supported Windows
+hosts. The guest extracts iproute2 and five runtime dependencies from
+net-gate/ubuntu/packages to enable loopback. Windows uses the built-in
+PowerShell to coordinate the two test processes.
 
 ### Recorded deferrals
 
-The standalone gate covers core executable builds. OpenSSL, c-ares and
-general external C linking still need a supported host setup with
-`--toolchain clang`. TLS, std.crypto, explicit DNS and a bundled debugger
-are outside this result. Direct LLVM/LLD integration remains a follow-up.
+The standalone gate targets native x86-64 executables. Shared libraries,
+general package C linking, custom TLS prebuilds and forced OpenSSL assembly
+still require a supported Clang setup. Musl, cross-ABI provider builds and
+debugger packaging are outside this result. Direct LLVM/LLD integration remains a follow-up.
 Review redistribution and source obligations separately before publishing
 third-party binaries. These local archives are unsigned test artifacts.

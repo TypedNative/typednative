@@ -85,6 +85,13 @@ mod watched {
     }
     thread_local! {static LAST:RefCell<Option<Entry>>=const{RefCell::new(None)};}
     pub(super) fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Arc<Plan>, String> {
+        if target
+            .native
+            .as_ref()
+            .is_some_and(|n| n.kind != crate::toolchain::Toolchain::Clang)
+        {
+            return tls_provider::prepare(target, opt, shared).map(Arc::new);
+        }
         let root = tls_provider::source_root()?;
         if root.to_string_lossy().starts_with(r"\\") {
             return tls_provider::prepare(target, opt, shared).map(Arc::new);

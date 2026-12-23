@@ -161,6 +161,9 @@ pub fn fingerprint(t: &Target, opt: u8, shared: bool) -> Result<String, String> 
 }
 
 fn resolve(t: &Target, opt: u8, shared: bool) -> Result<(String, Option<PathBuf>), String> {
+    if let Some((dir, pin)) = crate::native_pack::provider(t, shared, "cares", SUMS)? {
+        return Ok((pin, Some(dir)));
+    }
     validate_target(t)?;
     let root = source_root()?;
     validate_bundle(&root)?;

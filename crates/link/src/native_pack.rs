@@ -95,6 +95,42 @@ pub(crate) fn key(t: &Target, kind: &str, opt: u8, shared: bool, source: &str) -
     format!("{kind}-{}{suffix}", sha(material.as_bytes()))
 }
 
+/// The portable static libraries are independent of app optimization and GC.
+/// Never use one for another ABI or fall through to a host Clang build.
+pub(crate) fn provider(
+    t: &Target,
+    shared: bool,
+    kind: &str,
+    sums: &str,
+) -> Result<Option<(PathBuf, String)>, String> {
+    use super::toolchain::Toolchain;
+    let abi = match t.native.as_ref().map(|n| n.kind) {
+        None | Some(Toolchain::Clang) => return Ok(None),
+        Some(Toolchain::Mingw) if cfg!(windows) && t.triple.ends_with("windows-gnu") => {
+            "windows-gnu"
+        }
+        Some(Toolchain::Zig)
+            if cfg!(all(target_os = "linux", target_env = "gnu"))
+                && t.triple.ends_with("linux-gnu") =>
+        {
+            "linux-gnu"
+        }
+        _ => return Err(format!("unsupported {kind} provider for {}", t.triple)),
+    };
+    if shared {
+        return Err(format!(
+            "{kind} in the standalone SDK requires an executable target"
+        ));
+    }
+    let name = format!(
+        "{kind}-{}",
+        sha(format!("standalone-v1:{abi}:{sums}").as_bytes())
+    );
+    lookup(&name)?.map(Some).ok_or_else(|| format!(
+        "missing {abi} {kind} provider. Install the matching standalone SDK or use --toolchain clang"
+    ))
+}
+
 fn digest(path: &Path) -> Result<String, String> {
     let ty = path
         .symlink_metadata()

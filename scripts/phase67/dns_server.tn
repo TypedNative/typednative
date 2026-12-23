@@ -1,0 +1,21 @@
+// A and AAAA for a.test, served over UDP alongside the TLS listener.
+    let udp = try ctx.net.udp_bind(std.net.SocketAddr.loopback_v4(bound.port)) else { return; };
+    println(bound.port);
+    let ready = try ctx.stdio.stdout().flush() else { return; };
+    for query of 0..2 {
+        let packet: [u8; 512] = [0; 512];
+        let received = try udp.recv_from_until(write packet[..], deadline) else { return; };
+        if (received.len < 24 || packet[12] != 1 || packet[13] != 97 || packet[19] != 0) { return; }
+        packet[2] = 129;
+        packet[3] = 128;
+        packet[11] = 0;
+        if (packet[21] == 1) {
+            packet[7] = 1;
+            let answer: [u8; 16] = [192, 12, 0, 1, 0, 1, 0, 0, 0, 30, 0, 4, 127, 0, 0, 1];
+            for i of 0..16 { packet[24 + i] = answer[i]; }
+            let sent = try udp.send_to_until(packet[..40], received.from, deadline) else { return; };
+        } else {
+            if (packet[21] != 28) { return; }
+            let empty = try udp.send_to_until(packet[..24], received.from, deadline) else { return; };
+        }
+    }

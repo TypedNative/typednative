@@ -49,7 +49,12 @@ static int tn_zip_fs_status(NTSTATUS st) {
 static int tn_zip_fs_open(tn_zip_fs_create_fn create, HANDLE parent, WCHAR *name,
                           int count, int folder, int exclusive, HANDLE *out) {
     UNICODE_STRING us = {(USHORT)(count*2), (USHORT)(count*2), name};
-    OBJECT_ATTRIBUTES oa = {sizeof(oa), parent, &us, OBJ_CASE_INSENSITIVE, NULL, NULL};
+    /* MinGW names the x64 padding fields explicitly. */
+    OBJECT_ATTRIBUTES oa = {0};
+    oa.Length = sizeof(oa);
+    oa.RootDirectory = parent;
+    oa.ObjectName = &us;
+    oa.Attributes = OBJ_CASE_INSENSITIVE;
     IO_STATUS_BLOCK ios;
     ACCESS_MASK access = SYNCHRONIZE | FILE_READ_ATTRIBUTES |
         (folder ? FILE_TRAVERSE | FILE_LIST_DIRECTORY : FILE_READ_DATA | FILE_WRITE_DATA | DELETE);

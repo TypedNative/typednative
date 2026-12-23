@@ -1,6 +1,6 @@
 # Phase 67 — Self-contained native toolchain
 
-> **Revision:** 3 · **Implementation status:** Done (with recorded deferrals)
+> **Revision:** 4 · **Implementation status:** Done (with recorded deferrals)
 
 ## Scope
 
@@ -40,8 +40,10 @@ default changes during evaluation.
    Preserve explicit rollback and migration from both legacy layouts.
 10. **I10 implemented** ([standalone qualification](../status/phase-67.md#i10-standalone-qualification)).
     Audit licenses and dependencies and test core builds on clean Windows and
-    Linux. Only marked SDKs opt into bundled compilers. Provider parity and
-    debugger packaging remain deferred.
+    Linux. Only marked SDKs opt into bundled compilers. The
+    [static provider follow-up](../status/phase-67.md#standalone-static-providers)
+    extends executable builds to TLS, std.crypto and explicit DNS on x86-64
+    Windows GNU and Linux glibc. Debugger packaging remains deferred.
 
 Follow-up from the original I7 scope: evaluate direct LLVM and LLD integration
 against the qualified baseline. This remains separate from packaging.

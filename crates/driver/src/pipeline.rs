@@ -1253,16 +1253,6 @@ pub(crate) fn emit_llvm_and_link(
     let crypto = program_uses_std_module(sm, module_graph, "std.crypto");
     let archive = program_uses_std_module(sm, module_graph, "std.archive");
     let cares = program_uses_cares(sm, mir, defs);
-    if building && (tls || crypto || cares) && opts.toolchain != link::toolchain::Toolchain::Clang {
-        handler.emit(
-            diag::Diagnostic::error(
-                "E0702",
-                "TLS, crypto and c-ares providers require --toolchain clang in this SDK",
-            )
-            .unlocated(),
-        );
-        return false;
-    }
     let cares_test = std::env::var("TN_TEST_DNS_CARES").is_ok_and(|value| value == "1");
     let zones = program_uses_zones(sm, mir, defs);
     if zones && building {

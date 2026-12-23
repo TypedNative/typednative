@@ -46,7 +46,7 @@ def selection():
         "clang-23.exe", "libclang-cpp.dll", "libLLVM-23.dll", "libc++.dll", "libunwind.dll",
         "ld.lld.exe", "x86_64-w64-windows-gnu.cfg", "mingw32-common.cfg"))
     files.add("lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a")
-    libs = "mingw32 unwind moldname mingwex msvcrt advapi32 shell32 user32 kernel32 ws2_32 bcrypt"
+    libs = "mingw32 unwind moldname mingwex msvcrt advapi32 shell32 user32 kernel32 ws2_32 bcrypt crypt32 iphlpapi"
     files.update(f"{TARGET}/lib/lib{name}.a" for name in libs.split())
     files.update(f"{TARGET}/lib/{name}.o" for name in ("crtbegin", "crt2", "crtend"))
     files.update((HERE / "windows_headers.txt").read_text().splitlines())

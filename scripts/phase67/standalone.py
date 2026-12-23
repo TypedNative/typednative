@@ -15,13 +15,14 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "phase64"))
 from reproduce import LINUX, WINDOWS, digest, package, sha
+from providers import validate
 from linux_libc import audit as audit_elf
 from test_windows_package import audit_imports
 from windows_package import BASE, EXTRA, SHA, audit, selection
 
 ZIG = "zig-x86_64-linux-0.17.1"
 ZIG_SHA = "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
-WIN_SHA = "aec0f75fede758b77e8c32c7baf204433581a128d9d13749629bf3615ee47e58"
+WIN_SHA = "ffad00427945db6d26d5106ca5b5801e5591119336296dcf830f6d3d43ad785d"
 AUDIT = "share/typednative/audit/"
 LICENSES = {
     "MIT", "ISC", "BSD-3-Clause", "Apache-2.0 AND ISC", "CDLA-Permissive-2.0",
@@ -144,8 +145,12 @@ def main():
     parser.add_argument("system", choices=["windows", "linux"])
     for arg in ("tn", "manager", "toolchain", "dest"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--providers", nargs=2, required=True, metavar=("DIR", "SHA256"))
     args = parser.parse_args()
     target = WINDOWS if args.system == "windows" else LINUX
+    folder, pin = args.providers
+    folder = Path(folder)
+    validate(folder, pin, args.system + "-gnu")
     if args.dest.suffix != ".tar":
         parser.error("output must be a .tar archive")
     sources = {p.resolve() for p in (args.tn, args.manager, args.toolchain)}
@@ -154,7 +159,7 @@ def main():
     args.dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.dest.parent) as tmp:
         stage = Path(tmp) / "sdk.tar"
-        info = package(ROOT, args.tn, target, stage, extra=standalone(args, target))
+        info = package(ROOT, args.tn, target, stage, native=(folder, pin), extra=standalone(args, target))
         info.update(target=target, manager=digest(args.manager), bytes=stage.stat().st_size)
         stage.replace(args.dest)
     args.dest.with_suffix(".json").write_text(json.dumps(info, sort_keys=True, indent=2), encoding="utf8")

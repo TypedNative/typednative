@@ -6,6 +6,8 @@ import unittest
 from unittest.mock import patch
 
 from standalone import imports, audit_imports
+from providers import ROOT, key, tree, validate
+from install import native_files
 from install import MANIFEST, TN, digest, manifest, verify
 
 
@@ -24,6 +26,34 @@ class Standalone(unittest.TestCase):
                                                              "  Name: VCRUNTIME140.dll\n"]):
                 with self.assertRaisesRegex(RuntimeError, "tn-sdk.exe needs external"):
                     audit_imports(root, Path("tn.exe"), Path("tn-sdk.exe"))
+
+    def test_static_provider_abi_and_integrity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vendor = ROOT / "third_party"
+            ssl = root / key("linux-gnu", "tls-portable", vendor / "tls")
+            dns = root / key("linux-gnu", "cares", vendor / "cares")
+            for folder, names in [(ssl, ["libssl.a", "libcrypto.a", "complete", "include/openssl/configuration.h"]),
+                                  (dns, ["libcares.a", "include/ares.h"])]:
+                for name in names:
+                    file = folder / name
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(b"test")
+            index = root / "index"
+            index.write_bytes("".join(f"{p.name} {tree(p)}\n" for p in (dns, ssl)).encode())
+            pin = digest(index)
+            validate(root, pin, "linux-gnu")
+            self.assertEqual(len(list(native_files(root, pin))), 7)
+            with self.assertRaisesRegex(ValueError, "ABI"):
+                validate(root, pin, "windows-gnu")
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                validate(root, "0" * 64, "linux-gnu")
+            (ssl / "libcrypto.a").write_bytes(b"oops")
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                list(native_files(root, pin))
+            (dns / "libcares.a").unlink()
+            with self.assertRaisesRegex(ValueError, "missing provider"):
+                validate(root, pin, "linux-gnu")
 
     def test_inventory(self):
         with tempfile.TemporaryDirectory() as tmp, patch("install.sources", return_value=[]):
