@@ -3,13 +3,14 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import zipfile
 
-from windows_package import BASE, NOTICES, SHA, selection
+from windows_package import BASE, EXTRA, NOTICES, SHA, audit, selection
 
 HERE = Path(__file__).resolve().parent
 
@@ -19,25 +20,45 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def check(package, tn, root):
+def audit_imports(native, program):
+    # Run only on the packaging host. A clean installation needs no LLVM utilities.
+    system = set("advapi32 bcryptprimitives kernel32 ntdll ole32 shell32 userenv version ws2_32".split())
+    binaries = sorted(p for p in (native / "bin").iterdir() if p.suffix in (".dll", ".exe"))
+    bundled = {p.name.lower() for p in binaries if p.suffix == ".dll"}
+    for path in [program, *binaries]:
+        report = subprocess.check_output(["llvm-readobj", "--coff-imports", path], text=True)
+        names = set(re.findall(r"(?im)^\s*Name: (\S+\.dll)\s*$", report.lower()))
+        require(names, f"missing import report for {path}")
+        for name in names:
+            if name.startswith(("api-ms-win-crt-", "api-ms-win-core-")) or name[:-4] in system:
+                continue
+            require(path != program and name in bundled, f"{path.name} needs external {name}")
+        print(path.name, "imports checked", len(names), flush=True)
+
+
+def check(package, tn, root, inspect=False, timeout=180):
     sdk = root / "SDK bin"
     sdk.mkdir()
     with zipfile.ZipFile(package) as archive:
-        expected = {BASE + name for name in selection() + ["NOTICES.md", "manifest.json"]}
+        expected = {BASE + name for name in selection() + EXTRA + ["manifest.json"]}
         require(len(archive.namelist()) == len(expected) and set(archive.namelist()) == expected,
                 "unexpected package contents")
         manifest = json.loads(archive.read(BASE + "manifest.json"))
         require(manifest["sha256"] == SHA, "wrong source")
         archive.extractall(sdk)
     native = sdk / BASE
-    for name in selection() + ["NOTICES.md"]:
+    for name in selection() + EXTRA:
         path = native / name
+        if name.endswith(".dll") or name in EXTRA:
+            audit(name, path.read_bytes())
         with path.open("rb") as file:
             require(manifest["files"][name] == dict(size=path.stat().st_size,
                     sha256=hashlib.file_digest(file, "sha256").hexdigest()), name)
     require(all((native / name).stat().st_size for name in NOTICES), "missing notices")
     program = sdk / "tn.exe"
     shutil.copyfile(tn, program)
+    if inspect:
+        audit_imports(native, program)
     windows = Path(os.environ["SystemRoot"])
     env = dict(SystemRoot=str(windows), WINDIR=str(windows), TEMP=str(root), TMP=str(root),
                PATH=os.pathsep.join(map(str, [windows / "System32", windows])),
@@ -48,7 +69,7 @@ def check(package, tn, root):
 
     def run(*args, fail=False):
         proc = subprocess.run(args, env=env, cwd=root, text=True, errors="replace",
-                              capture_output=True, timeout=180)
+                              capture_output=True, timeout=timeout)
         require(bool(proc.returncode) == fail, (args, proc.stdout, proc.stderr))
         return proc
 
@@ -119,8 +140,13 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("tn", type=Path)
     parser.add_argument("--require-no-vs", action="store_true")
+    parser.add_argument("--audit-imports", action="store_true", help="requires llvm-readobj")
+    parser.add_argument("--timeout", type=int, default=180,
+                        help="seconds per subprocess (increase for CPU emulation)")
     args = parser.parse_args()
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
     if args.require_no_vs:
         require_clean_host()
     with tempfile.TemporaryDirectory(prefix="tn-gnu-") as temp:
-        check(args.package, args.tn.resolve(strict=True), Path(temp).resolve())
+        check(args.package, args.tn.resolve(strict=True), Path(temp).resolve(), args.audit_imports, args.timeout)

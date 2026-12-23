@@ -168,9 +168,17 @@ whose SHA-256 differs from the I1 pin. It reads selected files directly from
 the ZIP. The output is an unsigned companion, not a replacement SDK.
 
 ```powershell
+py -3 -B scripts/phase67/test_windows_audit.py
+cargo rustc --locked -p driver --bin tn -- -C target-feature=+crt-static
 py -3 -B scripts/phase67/windows_package.py target/phase67/llvm.zip target/phase67/tn-windows-gnu.zip
 py -3 -B scripts/phase67/test_windows_package.py target/phase67/tn-windows-gnu.zip target/debug/tn.exe
 ```
+
+On the build machine add --audit-imports to the Python test with llvm-readobj
+on PATH. This checks the driver and all six companion PE files. The regular
+MSVC debug driver imported VCRUNTIME140.dll. Link the driver CRT statically
+as above to avoid requiring the Visual C++ redistributable. This command
+only changes the local driver build. The companion excludes the driver.
 
 On a fresh Windows host, bring the checkout with fixtures, the trusted local
 ZIP and the matching prebuilt tn.exe. Append `--require-no-vs` to the second
@@ -189,12 +197,12 @@ Do not modify managed SDK directories or signed releases.
 
 | Local measurement | Full LLVM-MinGW | Companion | Reduction |
 | --- | ---: | ---: | ---: |
-| ZIP bytes | 190,743,735 | 55,751,109 | 70.8% |
-| Logical extracted bytes | 752,345,859 | 147,718,683 | 80.4% |
+| ZIP bytes | 190,743,735 | 55,764,169 | 70.8% |
+| Logical extracted bytes | 752,345,859 | 147,869,370 | 80.3% |
 
 Two local builds produced identical ZIP SHA-256
-`9b79ccc6914473321c623e020f9f5053002a7e83bcf22ab7eeb71ebd220d1146`.
-The 389 inventoried files plus manifest exclude tn.exe. The bin directory
+`aec0f75fede758b77e8c32c7baf204433581a128d9d13749629bf3615ee47e58`.
+The 390 inventoried files plus manifest exclude tn.exe. The bin directory
 accounts for 134,765,716 bytes. Only x64 startup objects, selected CRT and
 import libraries, compiler-rt builtins, C headers, driver configuration,
 Clang, LLD and their runtime DLLs are included. This is a bounded C subset.
@@ -211,9 +219,23 @@ the bundle or temporary workspace. The header list was seeded with Clang
 -M over windows_headers.c using the I2 Windows defines and pruned against
 -H. Repeat this audit when updating the pinned compiler or runtime.
 
-The strict clean-host check correctly refused this developer machine,
-which has Visual Studio installed. Windows Sandbox and a clean Windows VM
-were unavailable. A successful clean-host run is still required.
+The strict check refused the developer host with Visual Studio installed.
+It passed on a fresh x64 [Windows Server 2025 Standard Evaluation](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-server-2025)
+Core guest (10.0.26100.32230) installed from Microsoft media on an empty
+QEMU disk with TCG, four vCPUs, 5 GiB RAM and no network adapter.
+Run from the installed guest after sign-in. Python 3.13 was isolated in
+a separate directory for the test harness. No MSVC, SDK or LLVM installation
+was added. The guest could not locate cl, link, msbuild or VCRUNTIME140.dll
+on PATH. The test passed --require-no-vs and exercised the same four
+build/run configurations and header/link trace as the host. UDP loopback
+and both negative discovery cases passed (exit 0). Under TCG, add
+--timeout 900 to the guest test. The initial 180-second per-command limit
+expired during tn run of udp_zero.tn. The native host passed at the default.
+Only the harness timeout changed.
+The tested local tn.exe SHA-256 was
+`e31858cab3ee535435879c40b3f171481585ad75f98c2f2cedca541a31aa04ac`.
+This qualifies the companion with the static-CRT driver on Server Core.
+Windows desktop editions and the published SDK were not tested here.
 
 ### License audit and distribution decision
 
@@ -229,6 +251,27 @@ were unavailable. A successful clean-host run is still required.
   exception, and the redundant include/stddef.h. Clang supplies both from
   its resource directory. No MSVC or Windows SDK files are copied.
 - The [notice index](../../scripts/phase67/windows_notices.md) and manifest
-  ship inside the package. The file audit does not establish every static
-  dependency of the upstream DLLs. Reconcile those dependencies and their
-  license texts with the exact upstream build before signing or publishing.
+  ship with THIRD_PARTY.txt. Its digest covers the [notice collection](../../scripts/phase67/windows_licenses.txt).
+  Keep these files together.
+
+### Static dependency audit
+
+Reviewed the [cross build](https://github.com/mstorsjo/llvm-mingw/blob/75e3a85a31b8375785d5a8b1656b3c5bf1c5144a/Dockerfile.cross),
+[LLVM recipe](https://github.com/mstorsjo/llvm-mingw/blob/75e3a85a31b8375785d5a8b1656b3c5bf1c5144a/build-llvm.sh)
+and [C++ runtime recipe](https://github.com/mstorsjo/llvm-mingw/blob/75e3a85a31b8375785d5a8b1656b3c5bf1c5144a/build-libcxx.sh).
+Clang reports LLVM 23.1.8 at the revision recorded in THIRD_PARTY.txt.
+The [Support source list](https://github.com/llvm/llvm-project/blob/8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3/llvm/lib/Support/CMakeLists.txt)
+and DLL symbols supplement the PE import audit.
+
+| File | Evidence and disposition |
+| --- | --- |
+| libLLVM-23.dll | BLAKE3, regex, xxHash, SipHash and UTF conversion symbols. Include CC0, BSD, Unicode and accompanying Support notices. Diagnostics indicate disabled zlib, zstd and libxml2 support. |
+| libclang-cpp.dll | Clang code generation, imports LLVM and libc++. Include Clang and LLVM terms. |
+| libc++.dll | Static ABI library enabled, __cxa_throw present, imports libunwind. Include libc++abi and libc++ terms including Ryu attribution. |
+| libunwind.dll | Exports _Unwind_RaiseException, only system imports. Include libunwind terms. |
+
+The archive digest pins the reviewed build. Marker tests guard assumptions
+about these four DLLs. Neither strings nor PE imports reconstruct every
+linked object. No upstream linker map was available. Recheck sources,
+notices, imports and markers before changing the pin. This local test does
+not authorize signing or public redistribution.

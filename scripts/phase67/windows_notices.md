@@ -16,5 +16,8 @@ SHA-256 digests. The manifest is an inventory, not a release signature.
   included. This subset omits GCC, GNU binutils, profiling tools, the MinGW
   wrapper, Python and debugger tools.
 
-Review statically incorporated third-party code and corresponding license
-texts against the upstream build before any public distribution.
+THIRD_PARTY.txt includes project licenses and additional notices for
+LLVM Support (BLAKE3, xxHash, OpenBSD regex and strlcpy, MD5, Unicode
+conversion and SipHash), libc++ Ryu and the embedded libc++abi.
+The source revision and paths appear alongside the notices.
+Re-audit these components when updating the upstream compiler.

@@ -17,6 +17,29 @@ NOTICES = ["LICENSE.TXT"] + [
 ]
 
 
+EXTRA = ["NOTICES.md", "THIRD_PARTY.txt"]
+LICENSE_SHA = "e1d378cc156ea5e5932c3a3a5819c007db062c6ba711b2e2c2f31c0837eec26b"
+
+# Evidence for the pinned binaries, not a general static dependency detector.
+MARKERS = {
+    "bin/libLLVM-23.dll": (
+        b"llvm_blake3_hasher_init", b"llvm_regcomp", b"xxHash64", b"ConvertUTF8toUTF16",
+        b"getSipHash", b"LLVM was not built with LLVM_ENABLE_ZLIB",
+        b"LLVM was not built with LLVM_ENABLE_ZSTD", b"no libxml2"),
+    "bin/libclang-cpp.dll": (b"CreateLLVMCodeGen", b"libLLVM-23.dll"),
+    "bin/libc++.dll": (b"__cxa_throw", b"libunwind.dll"),
+    "bin/libunwind.dll": (b"_Unwind_RaiseException",),
+}
+
+
+def audit(name, data):
+    if name == "THIRD_PARTY.txt" and hashlib.sha256(data).hexdigest() != LICENSE_SHA:
+        raise ValueError("unexpected third-party notices")
+    for marker in MARKERS.get(name, ()):
+        if marker not in data:
+            raise ValueError(f"review static dependencies of {name}: missing {marker!r}")
+
+
 def selection():
     files = set(NOTICES)
     files.update("bin/" + name for name in (
@@ -48,9 +71,11 @@ def pack(source, output):
 
         with zipfile.ZipFile(stream) as src, zipfile.ZipFile(stage, "w") as dest:
             original = sum(e.file_size for e in src.infolist())
-            for name in selection() + ["NOTICES.md"]:
-                data = ((HERE / "windows_notices.md").read_bytes().replace(b"\r\n", b"\n")
-                        if name == "NOTICES.md" else src.read(f"{SOURCE}/{name}"))
+            extras = {"NOTICES.md": "windows_notices.md", "THIRD_PARTY.txt": "windows_licenses.txt"}
+            for name in selection() + EXTRA:
+                data = ((HERE / extras[name]).read_bytes().replace(b"\r\n", b"\n")
+                        if name in extras else src.read(f"{SOURCE}/{name}"))
+                audit(name, data)
                 entries[name] = dict(size=len(data), sha256=hashlib.sha256(data).hexdigest())
                 add(name, data)
             manifest = dict(source=SOURCE, sha256=SHA, files=entries)
