@@ -1,5 +1,10 @@
 # 09 — The standard library
 
+> **Experimental library. Do not use in production.** The TypedNative
+> implementations and their integration with native providers have not
+> undergone an independent external security audit. Use test data and
+> disposable keys. See the [security policy](../SECURITY.md).
+
 Use this chapter to choose the right layer, find the module that owns an API, and understand its resource and platform contract. Start with [Types and collections](tutorials/types-and-collections.md) for a guided introduction; the provider contracts below cover hosted programs. The [stdlib example](examples/stdlib.tn) is a compact tour.
 
 Authority: [Phase 50](../docs/plans/phase-50-core-standard-library.md) and [Phase 51](../docs/plans/phase-51-os-filesystem-process-library.md), both Partial. The library is embedded TypedNative source in [stdlib.rs](../crates/resolve/src/stdlib.rs), compiled with the program. A declared API or old revision note alone does not establish that its provider exists; the inventory below distinguishes current implementations from deferrals.
@@ -3632,6 +3637,10 @@ restores the caller's captures on return.
 See the [syntax and matching contract](../docs/plans/phase-62-regex.md).
 
 ### Experimental binary I/O, archives and authenticated messages
+
+Use the examples below with synthetic inputs only. Do not rely on
+`std.crypto` or the TLS bindings to protect real credentials or private data.
+See [research use only](../SECURITY.md#research-use-only).
 
 Use `core.encoding.decode_u32` with a four-byte array and
 `encoding.ByteOrder.Little` or `encoding.ByteOrder.Big`. For a reader,

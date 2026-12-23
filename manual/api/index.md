@@ -1,5 +1,9 @@
 # Standard library API
 
+> **Research use only.** The standard library has not undergone an independent
+> external security audit. Do not use it in production. See the
+> [security policy](../../SECURITY.md).
+
 Search for a module, type or function, or browse by layer below. Follow a
 symbol name to copy its permanent link. Each type lists its declared members.
 Named extensions have their own entries. Overload groups list the concrete

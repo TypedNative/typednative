@@ -1,5 +1,13 @@
 # Install TypedNative
 
+**Research use only. Do not use in production.** TypedNative’s standard
+library has not undergone an independent external security audit.
+[Read the security policy](../../SECURITY.md).
+
+- For the public download, follow [v0.0.1 Developer Preview](#published-preview).
+- For the local v0.0.2 candidate, see [standalone setup](#standalone-candidate)
+  and [VS Code integration](#optional-vs-code-setup).
+
 ## Standalone candidate
 
 **v0.0.2 is being tested locally.** For downloads available today, use
@@ -24,6 +32,9 @@ linking and custom TLS builds still need a supported Clang environment.
 
 ### Verify the download
 
+A valid signature ties the selected file to the release signing key.
+It says nothing about the safety or correctness of the code inside.
+
 Keep the downloaded names and save the matching `.minisig` beside each
 installer or VSIX. Before opening either file, choose one verification method.
 
@@ -31,8 +42,8 @@ installer or VSIX. Before opening either file, choose one verification method.
   [Verify downloads](https://typednative.github.io/typednative/verify.html)
   directly from the trusted manual. Drop or select the file and its signature
   together, or both pairs for the same platform. If a file is missing,
-  add it and repeat the selection. Check the version at the top and each filename
-  in the verified result. The page checks the original signed names and
+  add it and repeat the selection. Check the version and every filename in
+  the result before following the platform instructions. The page checks the original signed names and
   signatures locally with the release public key. It does not upload files.
   Never use a verifier supplied by an unknown download mirror.
 - **Terminal**. Use an independently trusted Minisign installation.
@@ -94,8 +105,11 @@ The manager uses the globally active SDK from `tn sdk list`. It checks the
 signed tag, release inventory, file digest and Minisign signature before
 asking VS Code to install the matching VSIX. Windows setup detects the
 standard per-user and system installations. Linux needs `code` on PATH.
-For offline installation, use `tn sdk vscode --offline DIR` with the signed
-release metadata, tag, VSIX and its signature together in that folder.
+For `tn sdk vscode --offline DIR`, put these files from the same release in
+`DIR`. The SDK must already be installed.
+
+- `verified.json`, `SHA256SUMS`, `SHA256SUMS.minisig` and `v0.0.2.tag`
+- The VSIX for your platform and its matching `.vsix.minisig`
 
 Restart VS Code. Open the Command Palette, run **TypedNative: Check SDK and
 Toolchain**, then **TypedNative: New Project...** and choose **Application**.
@@ -105,7 +119,6 @@ editor location, verify the VSIX as described above and choose
 **Extensions → … → Install from VSIX…**.
 
 ### Manage your SDK
-
 
 To manage versions run `tn sdk list` and `tn sdk use 0.0.2`. From the
 download directory run the same installer with `update --version vX.Y.Z`
@@ -202,7 +215,7 @@ clang --version
 
 The pinned compiler prints `tn 0.0.1`. To check which executable your shell
 selected, run `Get-Command tn` in PowerShell or `command -v tn` on Linux.
-Continue with [your first project](getting-started.md).
+Continue with [your first project](getting-started.md#published-preview).
 
 ## Select an SDK
 
@@ -232,7 +245,10 @@ Keep projects outside the SDK directory.
 | Symptom | What to do |
 | --- | --- |
 | `tn` is missing or shows another version | Check the resolved executable and PATH in the current shell. Add the directory containing `tn` or `tn.exe`, not the parent of `bin`. |
-| The installer exits with 1 | The SDK was installed, but its native compilation check failed. Check Clang, headers and linker, then repeat the pinned install. |
+| The installer exits with 1 | The native compilation check failed. For the standalone SDK, run `tn doctor --verbose`. For v0.0.1, check Clang, headers and linker. |
+| The Windows installer reports a lock | Wait for the other installation to finish. Check the destination folder and choose **Retry**. |
+| The verifier reports a missing file or mixed platforms | Select the installer or VSIX and its matching `.minisig` together. Use one platform at a time. Stop if verification fails. |
+| `tn sdk vscode` cannot confirm the extension | Check the active version with `tn sdk list`. Use a manager and release with VSIX support. Retry [editor setup](#optional-vs-code-setup) or manually install the verified VSIX. |
 | The installer exits with 2 | Read its message. Check prerequisites and signatures. Use a new prefix if the destination contains unrelated files. |
 | `tn check` succeeds but `tn run` cannot launch Clang | Verify `clang --version` in the same terminal. On Windows use the developer shell. v0.0.1 can report this as E0803. |
 | `tn doctor` is interpreted as a filename | The v0.0.1 compiler predates that command. Use the [first project](getting-started.md) to check compilation. |

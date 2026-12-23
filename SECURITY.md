@@ -1,5 +1,24 @@
 # Security policy
 
+## Research use only
+
+**Do not use TypedNative or programs built with it in production.** TypedNative
+is a research project co-developed with AI. No independent external party has
+audited the security or correctness of the standard library implementations
+or the way TypedNative integrates native dependencies. This applies to the
+published preview and to development builds.
+
+The project runs automated tests, checks dependencies and verifies release
+artifacts. Passing tests cover the cases exercised. A valid signature ties
+a file to a signing key. Neither establishes that the implementation is free
+of vulnerabilities. An upstream library’s review does not cover TypedNative’s
+bindings, configuration or use of that library.
+
+Use isolated test environments, synthetic data and disposable keys. Do not
+use these builds to protect secrets, process sensitive data or serve public
+traffic. See [current limitations](manual/10-status.md) for platform and
+version details.
+
 ## Report a vulnerability privately
 
 If a bug could expose private data, break a memory or isolation guarantee,

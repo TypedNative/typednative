@@ -239,6 +239,8 @@ TypedNative/
 | 65 | Public Launch | 64 | — | Partial ([rev 1 draft](plans/phase-65-public-launch.md), [evidence](status/phase-65.md)) |
 | 66 | Developer Experience | 65 | — | Done (P2 deferred pending feedback) [I1–I13](plans/phase-66-developer-experience.md) |
 | 67 | Self-contained native toolchain | 66 | — | Done (with recorded deferrals) ([I1 prototypes, I2 native driver selection and I3 Windows GNU ABI, I4 Windows GNU package validated on Server Core, I5 Linux glibc and musl, I6 precompiled native companions, I7 SDK integration, I8 native component deduplication, I9 native SDK manager, I10 clean SDK gates](plans/phase-67-native-toolchain.md), [measurements](status/phase-67.md)) |
+| 68 | Standalone SDK and first run | 65,66,67 | — | Done (local gates only) [Distribution, signed installation and first run](plans/phase-68-distribution.md) |
+| 69 | First use | 68 | — | Done (local gates only) [Windows setup, offline verification and optional VS Code integration](plans/phase-69-first-use.md) |
 | — | *Project:* Archetype ECS reference library (library-only) | 41 | — | Not started |
 | — | *Project:* Self-Hosted Compiler Prototype (validation) | S1–S6, 42 | — | Not started |
 

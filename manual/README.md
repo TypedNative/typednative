@@ -1,10 +1,15 @@
 # TypedNative manual
 
+> **Research use only.** TypedNative is co-developed with AI. Its standard
+> library has not had an independent external security audit. **Do not use
+> in production.** Read the [security policy](../SECURITY.md).
+
 English tutorials and reference for TypedNative users. Markdown is the editable
 source; the same pages generate a searchable HTML site for GitHub Pages.
 
-- **New here?** [Install the SDK](tutorials/installation.md), [build from source](tutorials/installation.md#build-from-source), [contribute](../CONTRIBUTING.md) or [report a vulnerability](../SECURITY.md).
-- **Start learning** with [your first project](tutorials/getting-started.md).
+- **New here?** [Install v0.0.1](tutorials/installation.md#published-preview), [build from source](tutorials/installation.md#build-from-source), [contribute](../CONTRIBUTING.md) or [report a vulnerability](../SECURITY.md).
+- **Start learning** with [your first project](tutorials/getting-started.md#published-preview).
+- [Explore the local v0.0.2 candidate](tutorials/installation.md#standalone-candidate) and [VS Code integration](tutorials/installation.md#optional-vs-code-setup).
   Follow the [13 lessons and six practice labs](tutorial/README.md).
 - [Create a project from a runnable example](projects/index.md) in the terminal or VS Code.
 - [Browse the standard library API](api/index.md) in the generated manual.

@@ -1,6 +1,11 @@
 # TypedNative for VS Code
 
-The v1 TypedNative editor client (Phase 56). It starts `typednative-lsp` over stdio
+> **Research use only.** TypedNative is co-developed with AI. Its standard
+> library has not undergone an independent external security audit.
+> **Do not use it in production.** Open only trusted projects. See the
+> [security policy](https://github.com/TypedNative/typednative/blob/main/SECURITY.md).
+
+The TypedNative extension starts `typednative-lsp` over stdio
 and provides diagnostics, hover, goto-definition, references, document
 highlights, signature help, formatting, document and workspace symbols,
 semantic tokens, inlay hints, completion, rename (locals, parameters, fields,

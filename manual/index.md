@@ -1,19 +1,29 @@
 # TypedNative documentation
 
+> **Research project co-developed with AI. Do not use in production.**
+> TypedNative’s standard library has not undergone an independent external
+> security audit. Use synthetic data for experiments. Read the
+> [security policy](../SECURITY.md) and [known limitations](10-status.md).
+
 Learn the language through runnable programs, then look up the rules you need.
 TypedNative combines typed native code, explicit ownership and borrowed access,
 with a hosted standard library and an LLVM backend.
 
-[Install the SDK](tutorials/installation.md){ .md-button .md-button--primary }
-[First project](tutorials/getting-started.md){ .md-button }
+[Install v0.0.1](tutorials/installation.md#published-preview){ .md-button .md-button--primary }
+[First project](tutorials/getting-started.md#published-preview){ .md-button }
 [Browse the reference](01-syntax.md){ .md-button }
 
 ## From installation to a working program
 
-Use the [v0.0.1 SDK](tutorials/installation.md) on Windows x64 or Linux x86-64
-with glibc. In [your first project](tutorials/getting-started.md) you will
+Use the [v0.0.1 SDK](tutorials/installation.md#published-preview) on Windows x64 or Linux x86-64
+with glibc. In [your first project](tutorials/getting-started.md#published-preview) you will
 edit a greeting, build an executable and run a test. Then follow the
 [13 lessons and six practice labs](tutorial/README.md) at your own pace.
+
+The [v0.0.2 candidate](tutorials/installation.md#standalone-candidate)
+is local. Its graphical Windows installer, offline signature verifier and
+[optional VS Code setup](tutorials/installation.md#optional-vs-code-setup)
+are separate from the published preview.
 
 ## Choose a path
 

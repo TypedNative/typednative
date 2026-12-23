@@ -1,5 +1,16 @@
 # TypedNative
 
+> [!WARNING]
+> **TypedNative is a research project co-developed with AI. Do not use it in production.**
+>
+> No independent external auditor has assessed the security or correctness of
+> TypedNative’s standard library or its integration with third-party libraries.
+> This includes cryptography, TLS and networking. Use the project for learning
+> and experimentation with synthetic data. Keep real credentials, private keys
+> and sensitive data out of experiments.
+>
+> See the [security policy](SECURITY.md) for the scope of testing and how to report a vulnerability privately.
+
 [![Manual CI](https://github.com/TypedNative/typednative/actions/workflows/manual.yml/badge.svg?branch=main)](https://github.com/TypedNative/typednative/actions/workflows/manual.yml)
 [![SDK v0.0.1 preview](.github/badges/preview.svg)](RELEASE_NOTES.md)
 [![MIT OR Apache-2.0](.github/badges/license.svg)](#license)
@@ -8,7 +19,7 @@ TypedNative is a statically typed language that compiles to native executables
 through LLVM. It combines TypeScript-inspired syntax with explicit ownership,
 borrowed views and an optional garbage collector.
 
-[Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Learning path](manual/tutorial/README.md) · [Online manual](https://typednative.github.io/typednative/) · [Example projects](manual/projects/index.md) · [Code samples](manual/examples/) · [Known limitations](manual/10-status.md)
+[Install v0.0.1](manual/tutorials/installation.md#published-preview) · [First project](manual/tutorials/getting-started.md#published-preview) · [Learning path](manual/tutorial/README.md) · [Online manual](https://typednative.github.io/typednative/) · [Example projects](manual/projects/index.md) · [Code samples](manual/examples/) · [Known limitations](manual/10-status.md)
 
 ## Choose your SDK
 
@@ -16,13 +27,16 @@ borrowed views and an optional garbage collector.
 the only distribution channel. The public preview is **v0.0.1**. The
 **v0.0.2 candidate is local** and has no public download yet.
 
-The [standalone installation guide](manual/tutorials/installation.md#standalone-candidate)
-covers the next SDK for Windows x64 and Linux x86-64 with glibc. It bundles
-the tools for native executables, OpenSSL and DNS. Its matching VS Code
-extension is a separate VSIX alongside the SDK on the same release.
-Windows setup offers to install it. On either system, use `tn sdk vscode`
-to verify and install it later.
-Rust and Cargo are for contributors building from source.
+| Version | How to get started |
+| --- | --- |
+| [v0.0.1 Developer Preview](#install-the-sdk) | Verify and extract the signed SDK archive. Use Clang, a native linker and explicit source paths. |
+| [v0.0.2 local candidate](manual/tutorials/installation.md#standalone-candidate) | The standalone SDK bundles the native toolchain, OpenSSL and DNS support. Windows setup offers the optional VS Code extension. On either platform, the new manager can verify and install it with [`tn sdk vscode`](manual/tutorials/installation.md#optional-vs-code-setup). |
+
+The candidate targets Windows x64 and Linux x86-64 with glibc 2.28+.
+Its installer and matching VSIX are separate release assets. The
+[offline verifier](manual/tutorials/installation.md#verify-the-download)
+checks their signatures. A valid signature confirms the origin and integrity
+of the signed files. It cannot establish that the code is safe.
 
 ## Install the SDK
 

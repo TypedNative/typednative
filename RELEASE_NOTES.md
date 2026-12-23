@@ -1,5 +1,11 @@
 # TypedNative v0.0.1 Developer Preview
 
+> [!WARNING]
+> **Research preview co-developed with AI. Do not use in production.**
+> TypedNative’s standard library has not undergone an independent external
+> security audit. The signature checks below verify the downloaded files.
+> See the [security policy](SECURITY.md) before experimenting.
+
 Create a package with `tn init`, run it with the default garbage collector
 and compile a standalone executable with LLVM. The walkthrough ends with
 a native test. You can try it without building the compiler from source.
@@ -12,7 +18,7 @@ versions. Pin the SDK version and rebuild native dependencies on upgrade.
 
 Open the [signed v0.0.1 release](https://github.com/TypedNative/typednative/releases/tag/v0.0.1).
 The steps below install the SDK manually for the current shell.
-For a persistent per-user installation, see the [installer guide](scripts/phase66/README.md).
+For a persistent per-user installation, see the [per-user installer guide](manual/tutorials/installation.md#per-user-installer).
 
 Download the SDK for your machine, `SHA256SUMS`, `SHA256SUMS.minisig` and
 `verified.json`. The automatically generated source archives contain no SDK.

@@ -1,5 +1,7 @@
 # Phase 69 — First use
 
+> **Implementation status:** Done (local gates only)
+
 Scope stays on GitHub Releases, Windows x64 and Linux x86-64 with glibc.
 Use disposable trust and isolated per-user folders. No publishing, registry
 distribution or changes to a developer's installed tools.

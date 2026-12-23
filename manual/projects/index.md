@@ -6,9 +6,10 @@ third-party package. Each has an entry point, a `logic` module and a test.
 
 ## Create a project
 
-Use a [development SDK](../tutorials/installation.md#build-from-source) with
+Use the [local standalone candidate](../tutorials/installation.md#standalone-candidate)
+or [build from source](../tutorials/installation.md#build-from-source) for
 `tn init --list-templates`. The original v0.0.1 SDK only supports the default
-application and `--lib`. The language server bundled with VS Code is separate
+application and `--lib`. The language server bundled with the VSIX is separate
 from the compiler.
 
 ```sh
@@ -80,6 +81,7 @@ with the [vector lab](../tutorials/native-values.md). See the
 
 ## Create from VS Code
 
+Follow the [VS Code setup guide](../tutorials/installation.md#optional-vs-code-setup).
 In a trusted window run **TypedNative: New Project...** from the Command
 Palette. Choose a template, enter a lowercase name, select a local parent
 folder and choose **Open in New Window**. Run the same commands from the

@@ -144,7 +144,9 @@ type is `E5307`/`E5308` at check time.
 
 ### The escape hatches and their costs
 
-- `trusted` is audited: `--deny-trusted`, `--trusted-budget N`, `--trusted-report`.
+- Use `--trusted-report` to inspect `trusted` usage, `--trusted-budget N` to
+  limit it and `--deny-trusted` to reject it. These compiler checks do not
+  assess whether a trusted implementation is secure.
 - `--no-gc` removes the collector (and rejects collector-backed constructs with
   `E2004`/`E2005`); `--strict-memory` forbids the implicit GC fallback.
 - `--emit-llvm` and `--emit-mir` show what the safe source became; they are the

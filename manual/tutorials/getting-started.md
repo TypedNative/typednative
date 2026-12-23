@@ -1,5 +1,9 @@
 # Your first project
 
+Using the public SDK? Jump to the [v0.0.1 walkthrough](#published-preview).
+Use a local test folder and synthetic data. TypedNative is a research
+project and [unsuitable for production](../../SECURITY.md#research-use-only).
+
 ## Standalone first run
 
 For the [local v0.0.2 candidate](installation.md#standalone-candidate),
@@ -19,9 +23,14 @@ Expect `Hello, TypedNative` and a passing starter test. The compiler
 locates the project using `package.tn.json`. Try a [runnable template](../projects/index.md)
 next, or continue with [editing the program](#write-and-run-a-program).
 
+Prefer VS Code? Follow the [candidate extension setup](installation.md#optional-vs-code-setup).
+Open the Command Palette, choose **TypedNative: New Project...**, then
+**Application**. Use a fresh folder name, select its parent and choose
+**Open in New Window**. Run `tn run` and `tn test` in the integrated terminal.
+
 ## Published preview
 
-Use the [installed SDK](installation.md) in PowerShell or a Linux shell.
+Use the [installed SDK](installation.md#published-preview) in PowerShell or a Linux shell.
 These commands work with **v0.0.1**. They use explicit filenames so you can
 follow along without building the compiler or cloning the repository.
 

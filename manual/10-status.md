@@ -1,10 +1,17 @@
 # 10 — Language status
 
-TypedNative v0.0.1 is a developer preview for Windows x86-64 and
-Linux x86-64 with glibc. See the [installation guide](tutorials/installation.md) or
-[build from source](tutorials/installation.md#build-from-source). See the
-[release qualification procedure](../docs/status/phase-65.md) for this
-history. Earlier platform results describe pre-export builds.
+**Research use only.** TypedNative is co-developed with AI. No independent
+external audit has validated the security or correctness of its standard
+library. **Do not use it in production.** See the [security policy](../SECURITY.md).
+
+| Build | Scope |
+| --- | --- |
+| [Published v0.0.1](tutorials/installation.md#published-preview) | Windows x64 and Linux x86-64 with glibc. Requires native build tools and explicit source paths. See [release qualification](../docs/status/phase-65.md). |
+| [Local v0.0.2 candidate](tutorials/installation.md#standalone-candidate) | Bundled toolchain, managed SDK, signature verification and optional VSIX. See [distribution checks](../docs/plans/phase-68-distribution.md) and [first-use checks](../docs/plans/phase-69-first-use.md). |
+
+The candidate passed local tests with disposable signing keys. The editor
+journey ran in VS Code on Windows. The Linux VM used a recording CLI for
+the extension handoff. These results do not indicate a public release.
 
 The source of truth for each phase is its implementation-status banner, indexed
 in [the phase registry](../docs/plans/README.md). Reproducible implementation gaps
