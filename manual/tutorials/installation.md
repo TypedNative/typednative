@@ -49,8 +49,9 @@ Use the installer from this release because older managers only read TAR files.
 Keep the installer outside the installation directory for updates and removal.
 
 On Windows, double-click the verified installer. Check the version and
-destination, then choose **Install**. Keep the console open while setup
-checks the package and runs the compiler diagnostic. Reopen the installer
+destination, then choose **Install**. The progress window shows package
+verification, extraction and the compiler diagnostic. Keep the console open.
+If setup fails, correct the reported problem and choose **Retry**. Reopen the installer
 to **Update** to that installer's version or **Uninstall** all managed
 versions. Removal requires confirmation. **Cancel** leaves the SDK alone.
 You can also open the dialog from a terminal with `--gui`.

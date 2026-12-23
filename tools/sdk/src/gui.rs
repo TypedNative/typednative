@@ -46,19 +46,27 @@ unsafe extern "system" fn dialog(hwnd: HWND, msg: u32, w: usize, _: isize) -> is
 
 // Standard DLGTEMPLATE followed by DWORD-aligned DLGITEMTEMPLATE entries.
 // Build it in memory so the SDK build needs no Windows resource compiler.
-fn choose(prefix: &Path, installed: bool, path: bool) -> Result<isize> {
-    let style =
-        WS_POPUP | WS_CAPTION | WS_SYSMENU | (DS_CENTER | DS_SETFONT | DS_MODALFRAME) as u32;
+fn template(title: &str, installed: bool, busy: bool) -> Vec<u32> {
+    let style = WS_POPUP
+        | WS_CAPTION
+        | (if busy { WS_VISIBLE } else { WS_SYSMENU })
+        | (DS_CENTER | DS_SETFONT | DS_MODALFRAME) as u32;
     let mut words = vec![
         style as u16,
         (style >> 16) as u16,
         0,
         0,
-        if installed { 4 } else { 3 },
+        if busy {
+            1
+        } else if installed {
+            4
+        } else {
+            3
+        },
         0,
         0,
         300,
-        112,
+        if busy { 62 } else { 112 },
         0,
         0,
     ];
@@ -76,6 +84,42 @@ fn choose(prefix: &Path, installed: bool, path: bool) -> Result<isize> {
         words.extend(wide(label));
         words.push(0);
     };
+    control(
+        101,
+        0x82,
+        SS_NOPREFIX,
+        [12, 10, 276, if busy { 42 } else { 64 }],
+        title,
+    );
+    if !busy {
+        control(
+            IDOK as u16,
+            0x80,
+            WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
+            [12, 82, 88, 20],
+            if installed { "&Update" } else { "&Install" },
+        );
+        if installed {
+            control(REMOVE, 0x80, WS_TABSTOP, [106, 82, 88, 20], "&Uninstall");
+        }
+        control(
+            IDCANCEL as u16,
+            0x80,
+            WS_TABSTOP,
+            [200, 82, 88, 20],
+            "Cancel",
+        );
+    }
+    words.push(0);
+    words
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|w| w[0] as u32 | ((w[1] as u32) << 16))
+        .collect()
+}
+
+fn choose(prefix: &Path, installed: bool, path: bool) -> Result<isize> {
     let title = format!(
         "TypedNative {} for Windows x64\n{}\n\n{}",
         env!("CARGO_PKG_VERSION"),
@@ -88,31 +132,7 @@ fn choose(prefix: &Path, installed: bool, path: bool) -> Result<isize> {
         },
         prefix.display()
     );
-    control(0xffff, 0x82, SS_NOPREFIX, [12, 10, 276, 64], &title);
-    control(
-        IDOK as u16,
-        0x80,
-        WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
-        [12, 82, 88, 20],
-        if installed { "&Update" } else { "&Install" },
-    );
-    if installed {
-        control(REMOVE, 0x80, WS_TABSTOP, [106, 82, 88, 20], "&Uninstall");
-    }
-    control(
-        IDCANCEL as u16,
-        0x80,
-        WS_TABSTOP,
-        [200, 82, 88, 20],
-        "Cancel",
-    );
-    words.push(0);
-    let template: Vec<u32> = words
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|w| w[0] as u32 | ((w[1] as u32) << 16))
-        .collect();
+    let template = template(&title, installed, false);
     // The template remains alive and DWORD-aligned for the whole dialog.
     let answer = unsafe {
         DialogBoxIndirectParamW(
@@ -129,6 +149,68 @@ fn choose(prefix: &Path, installed: bool, path: bool) -> Result<isize> {
         std::io::Error::last_os_error()
     );
     Ok(answer)
+}
+
+// The window belongs to this thread. Only stage labels cross from the
+// worker. Do not allow a close during an activation or rollback.
+unsafe extern "system" fn busy_dialog(_: HWND, msg: u32, _: usize, _: isize) -> isize {
+    isize::from(matches!(msg, WM_CLOSE | WM_COMMAND))
+}
+
+fn perform(exe: &Path, cmd: &[String]) -> Result<i32> {
+    let title = if cmd[0] == "uninstall" {
+        "Removing the managed SDK..."
+    } else {
+        "Preparing the SDK installation..."
+    };
+    let template = template(title, false, true);
+    // The aligned template remains live through creation and the window is
+    // destroyed on this same thread after the worker releases the lock.
+    let hwnd = unsafe {
+        CreateDialogIndirectParamW(
+            null_mut(),
+            template.as_ptr().cast(),
+            null_mut(),
+            Some(busy_dialog),
+            0,
+        )
+    };
+    ensure!(
+        !hwnd.is_null(),
+        "Cannot open progress window: {}",
+        std::io::Error::last_os_error()
+    );
+    let result = std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = scope.spawn(move || {
+            setup::run_with_progress(exe, cmd, &|stage| {
+                let _ = tx.send(stage);
+            })
+        });
+        loop {
+            unsafe {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, hwnd, 0, 0, PM_REMOVE) != 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            match rx.recv_timeout(std::time::Duration::from_millis(40)) {
+                Ok(stage) => unsafe {
+                    SetDlgItemTextW(hwnd, 101, wide(stage).as_ptr());
+                },
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+        worker
+            .join()
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("Setup worker stopped")))
+    });
+    unsafe {
+        DestroyWindow(hwnd);
+    }
+    result
 }
 
 fn setup_dialog(exe: &Path, args: &[String]) -> Result<i32> {
@@ -175,7 +257,30 @@ fn setup_dialog(exe: &Path, args: &[String]) -> Result<i32> {
         }
         println!("Verifying and installing the signed SDK. Keep this window open.");
     }
-    let code = setup::run(exe, &cmd)?;
+    let code = loop {
+        match perform(exe, &cmd) {
+            Ok(code) => break code,
+            Err(err) => {
+                let hint = if err.to_string() == "cannot acquire installer lock" {
+                    "Finish any other setup and check the installation folder."
+                } else if action == "uninstall" {
+                    "Close programs using the SDK and check the installation folder."
+                } else if offline.is_some() {
+                    "Check the offline folder and its signed release files."
+                } else {
+                    "Check your connection and the release on GitHub."
+                };
+                if message(
+                    &format!("Setup failed.\n\n{err:#}\n\n{hint}"),
+                    MB_RETRYCANCEL | MB_ICONERROR,
+                ) != IDRETRY
+                {
+                    eprintln!("Setup failed: {err:#}");
+                    return Ok(2);
+                }
+            }
+        }
+    };
     let (text, icon) = match (code, action) {
         (0, "uninstall") => ("The managed SDK was removed.", MB_ICONINFORMATION),
         (0, _) => (

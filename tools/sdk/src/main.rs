@@ -199,6 +199,7 @@ fn install(
     offline: Option<&Path>,
     update: bool,
     initial: bool,
+    progress: &dyn Fn(&'static str),
 ) -> Result<String> {
     let v = if requested == "latest" {
         ensure!(
@@ -216,11 +217,13 @@ fn install(
             "refusing downgrade, use tn sdk use instead"
         );
     }
+    progress("Checking the release signature and signed Git tag...");
     let release = release::Release::verify(&v, offline)?;
     let versions = prefix.join("versions");
     inventory::check(&versions)?;
     let dest = versions.join(&v);
     if dest.try_exists()? {
+        progress("Checking installed files...");
         ensure!(
             inventory::verify(prefix, &v)? == release.receipt,
             "release changed under the same tag"
@@ -230,6 +233,7 @@ fn install(
         let new = work.path().join("new");
         fs::create_dir(&new)?;
         let sdk = new.join("sdk");
+        progress("Verifying and unpacking the SDK...");
         release.unpack(&sdk, offline)?;
         let output = Command::new(sdk.join(BIN))
             .arg("--version")
@@ -293,7 +297,7 @@ fn manage(prefix: &Path, args: &[String]) -> Result<i32> {
                     [flag, dir] if flag == "--offline" => Some(Path::new(dir)),
                     _ => bail!("expected --offline DIR"),
                 };
-                install(prefix, v, offline, action == "update", false)?;
+                install(prefix, v, offline, action == "update", false, &|_| {})?;
             } else {
                 ensure!(rest.is_empty(), "unexpected arguments");
                 inventory::verify(prefix, v)?;

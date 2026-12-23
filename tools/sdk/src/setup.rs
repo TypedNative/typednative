@@ -300,6 +300,14 @@ pub fn default_prefix() -> Result<PathBuf> {
 }
 
 pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
+    run_with_progress(exe, args, &|_| {})
+}
+
+pub fn run_with_progress(
+    exe: &Path,
+    args: &[String],
+    progress: &dyn Fn(&'static str),
+) -> Result<i32> {
     let action = args.first().map(String::as_str).unwrap_or("--help");
     if action == "--zstd-license" {
         print!("{}", include_str!("../../../third_party/zstd/LICENSE"));
@@ -370,7 +378,14 @@ pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
         if action == "migrate" {
             return Ok(0);
         }
-        install(&prefix, requested, offline, action == "update", false)?
+        install(
+            &prefix,
+            requested,
+            offline,
+            action == "update",
+            false,
+            progress,
+        )?
     } else {
         let work = tempfile::tempdir_in(prefix.parent().unwrap())?;
         let stage = work.path().join("new");
@@ -389,7 +404,7 @@ pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
         let v = if action == "migrate" {
             active(&stage)?
         } else {
-            install(&stage, requested, offline, old, !old)?
+            install(&stage, requested, offline, old, !old, progress)?
         };
         let path = if old { state["path"] == true } else { !no_path };
         let record =
@@ -398,6 +413,7 @@ pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
         activate(&prefix, Some(&stage), old, !old && path)?;
         v
     };
+    progress("Running tn doctor to check your toolchain...");
     println!("SDK launcher {}", prefix.join("sdk").join(BIN).display());
     let work = tempfile::tempdir()?;
     let status = Command::new(prefix.join("sdk").join(BIN))

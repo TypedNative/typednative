@@ -16,6 +16,7 @@ user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
 user.GetWindowTextW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
 user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 user.IsWindowVisible.argtypes = [w.HWND]
+user.IsWindow.argtypes = [w.HWND]
 
 
 def text(hwnd):
@@ -24,7 +25,7 @@ def text(hwnd):
     return buf.value
 
 
-def click(proc, button, expected):
+def click(proc, button, expected, before_click=None):
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -61,8 +62,19 @@ def click(proc, button, expected):
                 if "failed" in label:
                     raise RuntimeError(label)
                 continue
+            if button == 101:  # Observe a real progress stage without clicking the static text.
+                if user.GetDlgItem(hwnd, 1):
+                    continue
+                return
+            if before_click:
+                before_click()
             if not user.PostMessageW(control, 0xF5, 0, 0):  # BM_CLICK
                 raise c.WinError(c.get_last_error())
+            # BM_CLICK is queued. Never send the next action to a stale dialog.
+            while user.IsWindow(hwnd):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"dialog did not close after {expected}")
+                time.sleep(0.01)
             return
         time.sleep(0.05)
     raise TimeoutError(f"waiting for {expected}")
@@ -79,8 +91,8 @@ def check(installer, release, root):
         proc = subprocess.Popen(command, env=env, cwd=root,
                                 creationflags=subprocess.CREATE_NEW_CONSOLE if console else 0)
         try:
-            for button, label in clicks:
-                click(proc, button, label)
+            for step in clicks:
+                click(proc, *step)
             if proc.wait(timeout=15) != status:
                 raise RuntimeError(f"exit code {proc.returncode}")
         finally:
@@ -92,10 +104,13 @@ def check(installer, release, root):
     if (root / "TypedNative").exists():
         raise RuntimeError("cancel created the default installation")
     missing = [str(root / "missing") if arg == release else arg for arg in args]
-    run(missing, [(1, "Install"), (1, "Setup failed")], status=2)
+    run(missing, [(1, "Install"), (4, "offline folder"), (2, "Setup failed")], status=2)
     if prefix.exists():
         raise RuntimeError("failed verification activated an SDK")
-    run(args, [(1, "Install"), (1, "SDK ready")])
+    # Simulate a second installer holding the lock, then retry in the same process.
+    lock = root / ".test profile.install-lock"
+    lock.mkdir()
+    run(args, [(1, "Install"), (4, "installer lock", lock.rmdir), (101, "SDK"), (1, "SDK ready")])
     run(args, [(1, "Update"), (1, "SDK ready")])
     run(args, [(100, "Uninstall"), (7, "Remove all")])
     version = subprocess.check_output([prefix / "sdk/bin/tn.exe", "--version"], cwd=root, env=env)
@@ -104,7 +119,7 @@ def check(installer, release, root):
     run(args, [(100, "Uninstall"), (6, "Remove all"), (1, "was removed")])
     if prefix.exists():
         raise RuntimeError("installation left behind")
-    print("Explorer launch, cancel, offline install, update, declined and confirmed removal passed")
+    print("Explorer launch, cancel, retry, progress, offline install, update, declined and confirmed removal passed")
 
 
 if __name__ == "__main__":

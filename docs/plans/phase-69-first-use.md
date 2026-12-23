@@ -17,6 +17,16 @@ distribution or changes to a developer's installed tools.
    doctor, project creation, language features, run, tests and debugging.
    Record the actual coverage and any external debugger prerequisite.
 
+## P1 · First-use guidance
+
+4. **I4 · Windows setup.** Keep a responsive progress window during signed
+   installation, diagnostics and removal. Offer retry on failure.
+5. **I5 · Verification.** Guide users through pairing downloads with signatures,
+   matching the platform and continuing after successful verification.
+6. **I6 · VS Code.** Offer an explicit, optional installation of the matching
+   release VSIX. Authenticate it before invoking Code. A missing editor or
+   failed extension install must leave the SDK usable.
+
 ## Local acceptance
 
 - Windows x64. The setup test starts a fresh console without arguments
