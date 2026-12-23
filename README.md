@@ -78,7 +78,7 @@ the released compiler.
 | Explore async tasks, files, networking and data formats | [Standard library](manual/09-stdlib.md) |
 | Organize a project and build packages | [Modules and tools](manual/07-modules-packages.md) |
 | Call C or export a native library | [FFI](manual/11-ffi.md) and [public ABI](manual/08-public-abi.md) |
-| Set up the language server and debugger | [VS Code extension](editors/vscode/README.md) |
+| Set up the language server and debugger | [Install the VSIX with its bundled language server](editors/vscode/README.md#install-a-vsix) |
 
 ## Contribute
 

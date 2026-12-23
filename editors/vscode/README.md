@@ -8,14 +8,33 @@ types, variants, functions, methods, aliases and imports), quick fixes,
 a Test Explorer for `@test` functions and native debugging through `lldb-dap`
 or CodeLLDB, with a launch-only fallback when neither is installed.
 
-## Build
+## Install a VSIX
+
+Use VS Code 1.88 or newer. Choose the package for the machine running the
+extension, including in a remote workspace. In the Extensions view choose
+**… → Install from VSIX…** or run one command from your download folder.
+
+```sh
+# Windows x64
+code --install-extension typednative-win32-x64-0.1.0.vsix
+# Linux x86-64 with glibc
+code --install-extension typednative-linux-x64-0.1.0.vsix
+```
+
+Open a `.tn` file and hover over a symbol. Leave `typednative.server.path`
+at its default to use the bundled language server. Reset any stale override
+if startup fails and check the TypedNative output channel. You only need the
+[SDK](https://github.com/TypedNative/typednative/blob/main/manual/tutorials/installation.md)
+for compiler tasks such as running programs or tests. The VSIX does not include `tn`.
+
+## Build from source
 
 Requires VS Code 1.88 or newer.
 
 ```bash
 cargo build --manifest-path tools/Cargo.toml -p typednative-lsp
 cd editors/vscode
-npm install
+npm ci
 npm run compile
 npm test
 ```
@@ -97,17 +116,26 @@ remapped source paths, copies it to
 resulting `.vsix` contains the compiled client, its runtime dependencies
 (`vscode-languageclient` and its transitive dependencies) and the server for this
 platform; when `typednative.server.path` is left at its default the extension uses
-the bundled binary. A package for another platform is built on that platform (or
-with `TYPEDNATIVE_LSP` pointing at a matching binary for the packaging host).
-Packaging reads the host Cargo source cache and installed production npm
-dependencies to assemble `LICENSE.txt`. When supplying a binary, populate the
-cache first with `cargo fetch --locked --manifest-path ../../tools/Cargo.toml`
-and ensure it matches the tools lockfile. No binary or `.vsix` is committed.
+the bundled binary.
 
-The package is **platform-specific**: it is built with `vsce package --target <platform>-<arch>`
-and named `typednative-<platform>-<arch>-<version>.vsix` (`win32-x64`, `win32-arm64`,
-`linux-x64`, `linux-arm64`, `darwin-x64`, `darwin-arm64`), so the Marketplace serves each
-platform its own bundled server.
+Packaging requires Python 3.10+ (`py -3` on Windows, `python3` elsewhere).
+The verifier checks archive integrity, platform metadata, required files,
+executable format and permissions, and the exact staged server bytes.
+A native build also opens a document and requests symbols over stdio.
+
+Set `TN_VSIX_TARGET` to `win32-x64` or `linux-x64` to select an explicit
+package. Cross-building needs the corresponding Rust target and linker.
+Alternatively supply a matching release binary via `TYPEDNATIVE_LSP` after
+`cargo fetch --locked --manifest-path ../../tools/Cargo.toml`. Use the same
+lockfile and remapped paths. Packaging collects notices for the selected target.
+For a cross-build, transfer the trusted VSIX and `scripts/check-vsix.py` to the
+target system and run the smoke test there, for example on Linux:
+
+```sh
+python3 -I -B scripts/check-vsix.py typednative-linux-x64-0.1.0.vsix linux-x64 --smoke
+```
+
+Keep the generated packages and binaries out of Git.
 
 ### Publishing
 
@@ -119,8 +147,7 @@ $env:VSCE_PAT = "<token>"
 npx vsce publish --packagePath typednative-win32-x64-0.1.0.vsix
 ```
 
-Before the first publish set a real `publisher` and `repository` in `package.json` (the
-repository field is currently a placeholder) and add an icon and a `LICENSE` file. The
+Before publishing, confirm publisher ownership, repository metadata and the icon. The
 Marketplace signs the packages it serves; there is no separate signing step in this repository.
 
 ## Rename options

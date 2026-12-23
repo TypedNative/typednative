@@ -21,6 +21,7 @@ function clientHarness(settings: Record<string, unknown> = {}) {
   const commands = new Map<string, () => Promise<void>>();
   const watchers: { disposed: number; dispose(): void }[] = [];
   const options: LanguageClientOptions[] = [];
+  const servers: string[] = [];
   let failStart = false;
   let failStop = false;
   const disposable = { dispose() {} };
@@ -57,7 +58,10 @@ function clientHarness(settings: Record<string, unknown> = {}) {
       vsdiag: { DocumentDiagnosticReportKind: { full: "full" } },
       TransportKind: { stdio: 0 },
       LanguageClient: class {
-        constructor(_id: string, _name: string, _server: unknown, client: LanguageClientOptions) { options.push(client); }
+        constructor(_id: string, _name: string, server: { command: string }, client: LanguageClientOptions) {
+          servers.push(server.command);
+          options.push(client);
+        }
         onNotification() { return disposable; }
       async start() { if (failStart) throw new Error("start failed"); }
         async stop() { if (failStop) throw new Error("stop failed"); }
@@ -65,9 +69,9 @@ function clientHarness(settings: Record<string, unknown> = {}) {
     },
   });
   return {
-    extension, options, watchers,
-    activate: async () => {
-      extension.activate({ subscriptions: [], asAbsolutePath: (value: string) => value });
+    extension, options, watchers, servers,
+    activate: async (asAbsolutePath = (value: string) => value) => {
+      extension.activate({ subscriptions: [], asAbsolutePath });
       await new Promise(setImmediate);
     },
     restart: () => commands.get("typednative.restartServer")!(),
@@ -195,4 +199,20 @@ test("debug resolution uses the chosen workspace folder through native and fallb
     assert.equal(result.cwd, path.join(workspace, "run"));
     if (!engine) assert.equal(result.program, path.join(workspace, "src", "tool.tn"));
   }
+});
+
+test("a configured server overrides the bundled host binary, then PATH is the fallback", async () => {
+  const bundled = clientHarness();
+  await bundled.activate((relative) => {
+    const name = process.platform === "win32" ? "typednative-lsp.exe" : "typednative-lsp";
+    assert.equal(relative, "server/" + process.platform + "-" + process.arch + "/" + name);
+    return process.execPath;
+  });
+  assert.equal(bundled.servers[0], process.execPath);
+  const configured = clientHarness({ "server.path": "alternate-lsp" });
+  await configured.activate(() => process.execPath);
+  assert.equal(configured.servers[0], "alternate-lsp");
+  const fallback = clientHarness();
+  await fallback.activate(() => path.join(__dirname, "absent-lsp"));
+  assert.equal(fallback.servers[0], "typednative-lsp");
 });

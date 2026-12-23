@@ -1,17 +1,14 @@
-// The Marketplace platform target (`vsce package --target`) of the machine building the
-// extension: the bundled `typednative-lsp` is one platform's binary, so the package is a
-// platform-specific one and the Marketplace serves each platform its own.
-export const target = `${process.platform}-${process.arch}`;
-
-const supported = new Set([
-  "win32-x64",
-  "win32-arm64",
-  "linux-x64",
-  "linux-arm64",
-  "darwin-x64",
-  "darwin-arm64",
+// Rust target, archive metadata and the extension's runtime lookup must agree.
+export const host = `${process.platform}-${process.arch}`;
+export const target = process.env.TN_VSIX_TARGET || host;
+const triples = new Map([
+  ["win32-x64", "x86_64-pc-windows-msvc"],
+  ["linux-x64", "x86_64-unknown-linux-gnu"],
+  ["win32-arm64", "aarch64-pc-windows-msvc"],
+  ["linux-arm64", "aarch64-unknown-linux-gnu"],
+  ["darwin-x64", "x86_64-apple-darwin"],
+  ["darwin-arm64", "aarch64-apple-darwin"],
 ]);
-
-if (!supported.has(target)) {
-  throw new Error(`vsce-target: ${target} is not a Marketplace platform target`);
-}
+export const triple = triples.get(target);
+if (!triple) throw new Error("Unsupported VSIX platform: " + target);
+export const binary = target.startsWith("win32-") ? "typednative-lsp.exe" : "typednative-lsp";

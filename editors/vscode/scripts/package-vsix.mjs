@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { target } from "./vsce-target.mjs";
+import { target, triple, binary } from "./vsce-target.mjs";
 
 const extension = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(extension, "../..");
@@ -32,9 +32,8 @@ for (const [path, pkg] of Object.entries(lock.packages)) {
   include(directory, installed.name, installed.version);
 }
 
-const host = execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: (\S+)/m)[1];
 const metadata = JSON.parse(execFileSync("cargo", [
-  "metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", host,
+  "metadata", "--locked", "--offline", "--format-version", "1", "--filter-platform", triple,
   "--manifest-path", join(root, "tools/Cargo.toml"),
 ], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
 for (const pkg of metadata.packages) {
@@ -42,14 +41,20 @@ for (const pkg of metadata.packages) {
 }
 
 // Exclusive creation protects any existing license in the extension checkout.
+let created = false;
+const filters = join(extension, "scripts", ".vsixignore");
 const file = join(extension, "LICENSE.txt");
 writeFileSync(file, sections.join("\n\n"), { flag: "wx" });
 try {
+  const ignore = read(join(extension, ".vscodeignore"));
+  writeFileSync(filters, ignore + `\nserver/**\n!server/${target}/${binary}\n`, { flag: "wx" });
+  created = true;
   const result = spawnSync(
-    process.execPath, [join(extension, "node_modules/@vscode/vsce/vsce"), "package", "--target", target, "--allow-missing-repository"],
+    process.execPath, [join(extension, "node_modules/@vscode/vsce/vsce"), "package", "--target", target, "--ignoreFile", filters, "--allow-missing-repository"],
     { cwd: extension, stdio: "inherit" },
   );
   process.exitCode = result.status ?? 1;
 } finally {
   unlinkSync(file);
+  if (created) unlinkSync(filters);
 }

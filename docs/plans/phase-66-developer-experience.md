@@ -32,7 +32,12 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
 4. **I4, implemented.** SDK-first README, [installation and troubleshooting](../../manual/tutorials/installation.md)
    and [first project](../../manual/tutorials/getting-started.md). Verify the
    published SDK commands with [first_steps.py](../../scripts/phase66/first_steps.py).
-5. **I5.** Package and test platform VSIX files with bundled language server.
+5. **I5, implemented.** [Platform VSIX packages](../../editors/vscode/README.md#package)
+   bundle one release server for Windows x64 or Linux x64 with glibc.
+   Validate archive contents and run an LSP session on each target. For the
+   installed extension host test, set `TN_VSCODE_PACKAGE_ROOT` to the absolute
+   installed extension directory and run `npm run test:host` in `editors/vscode`.
+   This leaves `typednative.server.path` at its default.
 6. **I6.** SDK discovery, environment checks and project creation in VS Code.
 
 ## P1 — Daily development

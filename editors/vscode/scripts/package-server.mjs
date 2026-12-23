@@ -1,13 +1,13 @@
-// Build the host server with stable source paths or accept a supplied binary.
+import { binary, host, target as platform, triple } from "./vsce-target.mjs";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const extension = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repository = resolve(extension, "..", "..");
-const binary = process.platform === "win32" ? "typednative-lsp.exe" : "typednative-lsp";
+
 const cargo = resolve(process.env.CARGO_HOME || join(homedir(), ".cargo"));
 const target = join(repository, "tools/target");
 let source = process.env.TYPEDNATIVE_LSP;
@@ -19,12 +19,13 @@ if (!source) {
   ];
   execFileSync("cargo", [
     "build", "--release", "--locked", "--manifest-path", join(repository, "tools/Cargo.toml"),
+    ...(platform === host ? [] : ["--target", triple]),
     "--target-dir", target, "-p", "typednative-lsp",
   ], {
     stdio: "inherit",
     env: { ...process.env, TN_DISTRIBUTION: "1", CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") },
   });
-  source = join(target, "release", binary);
+  source = join(target, platform === host ? "" : triple, "release", binary);
 }
 
 const bytes = readFileSync(source);
@@ -35,7 +36,7 @@ for (const path of [repository, cargo, homedir()]) {
     }
   }
 }
-const destination = join(extension, "server", process.platform + "-" + process.arch);
-rmSync(destination, { recursive: true, force: true });
+const destination = join(extension, "server", platform);
 mkdirSync(destination, { recursive: true });
-cpSync(source, join(destination, binary));
+const output = join(destination, binary);
+if (resolve(source) !== output) cpSync(source, output);

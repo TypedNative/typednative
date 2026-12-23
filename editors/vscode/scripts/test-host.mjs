@@ -17,7 +17,9 @@ const executable = process.env.VSCODE_EXECUTABLE ?? [
 if (!executable || !existsSync(executable)) {
   throw new Error("Set VSCODE_EXECUTABLE to the installed VS Code executable (not code.cmd).");
 }
-const server = process.env.TYPEDNATIVE_LSP ?? process.env.TYPENATIVE_LSP ?? path.join(repo, "tools/target/debug/typednative-lsp.exe");
+const installed = process.env.TN_VSCODE_PACKAGE_ROOT;
+const server = installed ? path.join(installed, "server", process.platform + "-" + process.arch,
+  process.platform === "win32" ? "typednative-lsp.exe" : "typednative-lsp") : process.env.TYPEDNATIVE_LSP ?? process.env.TYPENATIVE_LSP ?? path.join(repo, "tools/target/debug/typednative-lsp.exe");
 const compiler = process.env.TYPEDNATIVE_TN ?? process.env.TYPENATIVE_TN ?? path.join(repo, "target/debug/tn.exe");
 for (const file of [server, compiler, entry]) {
   if (!existsSync(file)) throw new Error(`Missing prerequisite: ${file}`);
@@ -33,7 +35,7 @@ for (const directory of [path.join(workspace, ".vscode"), path.join(userData, "U
   mkdirSync(directory, { recursive: true });
 }
 const fixtureSettings = {
-  "typednative.server.path": server,
+  ...(installed ? {} : { "typednative.server.path": server }),
   "typednative.tn.path": compiler,
   "typednative.trace.server": process.env.TN_VSCODE_HOST_TRACE === "1" ? "verbose" : "off",
 };
@@ -61,7 +63,7 @@ const result = path.join(run, "results.json");
 const args = [workspaceFile, "--new-window", "--skip-welcome", "--skip-release-notes",
   "--disable-workspace-trust", "--disable-updates", "--disable-telemetry", "--disable-gpu",
   "--user-data-dir", userData, "--extensions-dir", extensions,
-  `--extensionDevelopmentPath=${extension}`,
+  `--extensionDevelopmentPath=${installed ?? extension}`,
   `--extensionTestsPath=${entry}`];
 writeFileSync(path.join(run, "launch.json"), JSON.stringify({ executable, args, server, compiler, result }, null, 2));
 console.log(`Extension Host artifacts: ${run}`);

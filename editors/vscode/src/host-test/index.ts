@@ -76,7 +76,13 @@ export async function run(): Promise<void> {
       await extension.activate();
       assert.equal(extension.isActive, true);
       const config = vscode.workspace.getConfiguration("typednative", document.uri);
-      assert.ok(path.isAbsolute(config.get<string>("server.path")!));
+      const server = config.get<string>("server.path");
+      if (process.env.TN_VSCODE_PACKAGE_ROOT) {
+        assert.equal(server, "typednative-lsp");
+        assert.equal(path.relative(process.env.TN_VSCODE_PACKAGE_ROOT, extension.extensionPath), "");
+      } else {
+        assert.ok(path.isAbsolute(server!));
+      }
       assert.ok(path.isAbsolute(config.get<string>("tn.path")!));
       await hover(document, "host_value");
     });

@@ -1,3 +1,4 @@
+.gitignore
 .vscode/**
 src/**
 **/target/**
@@ -8,6 +9,7 @@ scripts/**
 tsconfig.json
 package-lock.json
 **/*.vsix
+out/**/*.map
 out/test/**
 out/host-test/**
 node_modules/@types/**
