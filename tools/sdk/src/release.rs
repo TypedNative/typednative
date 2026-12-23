@@ -2,7 +2,10 @@
 use super::*;
 use minisign_verify::{PublicKey, Signature};
 use ssh_key::SshSig;
-use std::{io::Read, time::Duration};
+use std::{
+    io::{self, BufReader, Read, Seek},
+    time::Duration,
+};
 
 const API: &str = "https://api.github.com/repos/TypedNative/typednative";
 const HOST: &str = "https://github.com/TypedNative/typednative/releases/download";
@@ -90,11 +93,64 @@ fn verify_tag(raw: &str, tag: &str, rev: &str, sums: &[u8]) -> Result<()> {
     Ok(())
 }
 
+const LIMIT: u64 = 1 << 30;
+
+struct Tar {
+    bytes: u64,
+    sha256: String,
+}
+
+impl Tar {
+    fn from_report(info: &Value) -> Result<Self> {
+        let bytes = info["bytes"].as_u64().context("missing TAR size")?;
+        let sha256 = field(info, "tar")?.to_owned();
+        ensure!(
+            (1..LIMIT).contains(&bytes) && hex(&sha256, 64),
+            "invalid TAR metadata"
+        );
+        Ok(Self { bytes, sha256 })
+    }
+
+    fn extract(&self, file: impl Read, dir: &Path) -> Result<()> {
+        let decoder = zstd::Decoder::new(BufReader::with_capacity(128 << 10, file))?;
+        let mut reader = Hashed {
+            source: decoder.take(self.bytes + 1),
+            hash: Sha256::new(),
+        };
+        // Hash whole blocks even when the tar reader requests small records.
+        // TAR readers may stop at the first zero block. Consume the padding
+        // and frame footer before accepting the signed uncompressed digest.
+        let mut buffered = BufReader::with_capacity(128 << 10, &mut reader);
+        inventory::extract(&mut buffered, dir)?;
+        io::copy(&mut buffered, &mut io::sink())?;
+        ensure!(reader.source.limit() == 1, "unexpected TAR size");
+        ensure!(
+            format!("{:x}", reader.hash.finalize()) == self.sha256,
+            "TAR checksum mismatch"
+        );
+        Ok(())
+    }
+}
+
+struct Hashed<R> {
+    source: R,
+    hash: Sha256,
+}
+
+impl<R: Read> Read for Hashed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.source.read(buf)?;
+        self.hash.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
 pub struct Release {
     pub receipt: Value,
     base: String,
     name: String,
     digest: String,
+    compressed: Option<Tar>,
 }
 impl Release {
     pub fn verify(v: &str, offline: Option<&Path>) -> Result<Self> {
@@ -117,26 +173,27 @@ impl Release {
             )
             .context("invalid Minisign signature")?;
         let mut lines = std::str::from_utf8(&sums)?.lines();
-        let mut hashes = Map::new();
-        for name in [
-            "verified.json".into(),
-            format!("tn-{v}-{}.tar", TARGETS[0]),
-            format!("tn-{v}-{}.tar", TARGETS[1]),
-        ] {
-            let digest = lines
-                .next()
-                .and_then(|l| l.strip_suffix(&format!("  {name}")))
-                .filter(|s| hex(s, 64))
-                .context("unexpected checksum inventory")?;
-            hashes.insert(name, digest.into());
-        }
-        ensure!(lines.next().is_none(), "extra checksum entries");
         let report = read("verified.json")?;
+        let first = format!("{}  verified.json", hash(&report));
         ensure!(
-            hashes["verified.json"] == hash(&report),
+            lines.next() == Some(first.as_str()),
             "report checksum mismatch"
         );
         let data: Value = serde_json::from_slice(&report)?;
+        let (extension, key) = match data.get("compression") {
+            None => ("tar", "tar"),
+            Some(value) if value == "zstd" => ("tar.zst", "zstd"),
+            _ => bail!("unsupported SDK compression"),
+        };
+        for target in TARGETS {
+            let digest = field(&data["targets"][target], key)?;
+            let expected = format!("{digest}  tn-{v}-{target}.{extension}");
+            ensure!(
+                hex(digest, 64) && lines.next() == Some(expected.as_str()),
+                "unexpected checksum inventory"
+            );
+        }
+        ensure!(lines.next().is_none(), "extra checksum entries");
         let rev = field(&data, "revision")?;
         ensure!(
             hex(rev, 40) && data["version"] == v,
@@ -161,36 +218,89 @@ impl Release {
         };
         verify_tag(&raw, &tag, rev, &sums).context("invalid SSH signature or tag binding")?;
         let info = &data["targets"][TARGET];
-        let name = format!("tn-{v}-{TARGET}.tar");
-        let digest = field(info, "tar")?.to_owned();
+        let name = format!("tn-{v}-{TARGET}.{extension}");
+        let digest = field(info, key)?.to_owned();
+        let compressed = if key == "zstd" {
+            Some(Tar::from_report(info)?)
+        } else {
+            None
+        };
         let manifest = field(info, "manifest")?;
-        ensure!(
-            hashes[&name] == digest && hex(manifest, 64),
-            "target mismatch"
-        );
+        ensure!(hex(manifest, 64), "target mismatch");
         Ok(Self {
             receipt: json!({"tag":tag,"revision":rev,"manifest":manifest}),
             base,
             name,
             digest,
+            compressed,
         })
     }
     pub fn unpack(&self, dir: &Path, offline: Option<&Path>) -> Result<()> {
         let mut file = tempfile::tempfile_in(dir.parent().unwrap())?;
-        let mut input: Box<dyn Read> = match offline {
+        let input: Box<dyn Read> = match offline {
             Some(src) => Box::new(fs::File::open(src.join(&self.name))?),
             None => Box::new(download(&format!("{}{}", self.base, self.name))?),
         };
-        let n = std::io::copy(&mut input.by_ref().take(1 << 30), &mut file)?;
-        ensure!(n < 1 << 30, "archive too large");
-        use std::io::Seek;
-        file.rewind()?;
+        // Authenticate the exact download before invoking any archive parser.
+        let mut reader = Hashed {
+            source: input.take(LIMIT),
+            hash: Sha256::new(),
+        };
+        let n = io::copy(&mut reader, &mut file)?;
+        ensure!(n < LIMIT, "archive too large");
         ensure!(
-            digest(&mut file)? == self.digest,
+            format!("{:x}", reader.hash.finalize()) == self.digest,
             "archive checksum mismatch"
         );
         file.rewind()?;
-        inventory::extract(file, dir)?;
+        match &self.compressed {
+            Some(tar) => tar.extract(file, dir)?,
+            None => inventory::extract(file, dir)?,
+        }
         inventory::sdk(dir, &self.receipt)
     }
+}
+
+#[test]
+fn verify_expanded_archive_and_frame_boundary() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    // Zstd single segment with 1024 bytes of zero padding in a raw block.
+    let mut frame = b"\x28\xb5\x2f\xfd\x60\x00\x03\x01\x20\x00".to_vec();
+    frame.extend([0; 1024]);
+    let mut tar = Tar::from_report(&json!({"bytes":1024,"tar":hash(&[0;1024])}))?;
+    tar.extract(&frame[..], &tmp.path().join("ok"))?;
+    for size in [1023, 1025] {
+        tar.bytes = size;
+        assert!(tar
+            .extract(&frame[..], &tmp.path().join(size.to_string()))
+            .is_err());
+    }
+    tar.bytes = 1024;
+    frame[1033] = 1;
+    assert!(tar
+        .extract(&frame[..], &tmp.path().join("bad-padding"))
+        .is_err());
+    assert!(Tar::from_report(&json!({"bytes":LIMIT,"tar":hash(&[])})).is_err());
+    Ok(())
+}
+
+#[test]
+fn tampered_archive_never_reaches_extraction() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let release = Release {
+        receipt: Value::Null,
+        base: String::new(),
+        name: "test.tar.zst".to_owned(),
+        digest: hash(b"expected"),
+        compressed: Some(Tar {
+            bytes: 1024,
+            sha256: hash(&[]),
+        }),
+    };
+    fs::write(tmp.path().join(&release.name), b"changed")?;
+    let dest = tmp.path().join("sdk");
+    let error = release.unpack(&dest, Some(tmp.path())).unwrap_err();
+    assert_eq!(error.to_string(), "archive checksum mismatch");
+    assert!(!dest.exists());
+    Ok(())
 }

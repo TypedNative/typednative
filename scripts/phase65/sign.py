@@ -36,20 +36,28 @@ def inventory(folder, tag, revision):
     require(re.fullmatch("[a-f0-9]{40}", revision), "expected full commit ID")
     report = folder / "verified.json"
     checksums = folder / "SHA256SUMS"
-    files = [report, *(folder / f"tn-{tag[1:]}-{t}.tar" for t in TARGETS)]
+    require(report.is_file() and not report.is_symlink(), "missing or linked report")
+    info = json.loads(report.read_bytes())
+    compressed = "compression" in info
+    require(not compressed or info["compression"] == "zstd", "unsupported compression")
+    suffix = ".tar.zst" if compressed else ".tar"
+    files = [report, *(folder / f"tn-{tag[1:]}-{t}{suffix}" for t in TARGETS)]
     for path in [checksums, *files]:
         require(path.is_file() and not path.is_symlink(), f"missing or linked {path}")
     hashes = [digest(p) for p in files]
     expected = "".join(f"{h}  {p.name}\n" for h, p in zip(hashes, files)).encode()
     require(checksums.read_bytes() == expected, "checksum or inventory mismatch")
-    info = json.loads(report.read_bytes())
     require(info["revision"] == revision and info["tree"] == git("rev-parse", revision + "^{tree}"),
             "revision mismatch")
     version = tomllib.loads(git("show", revision + ":Cargo.toml"))["workspace"]["package"]["version"]
     require(tag == "v" + version == "v" + info["version"], "version mismatch")
     require(set(info["targets"]) == set(TARGETS), "target mismatch")
     for target, value in zip(TARGETS, hashes[1:]):
-        require(info["targets"][target]["tar"] == value, "report hash mismatch")
+        entry = info["targets"][target]
+        require(entry["zstd" if compressed else "tar"] == value, "report hash mismatch")
+        if compressed:
+            require(re.fullmatch("[a-f0-9]{64}", entry["tar"]) and 0 < entry["bytes"] < 1 << 30,
+                    "invalid expanded archive metadata")
     if "companions" in info or version != "0.0.1":
         editor = json.loads(git("show", revision + ":editors/vscode/package.json"))["version"]
         names = companions(version, editor)

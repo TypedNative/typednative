@@ -1,5 +1,6 @@
 """Stage a local standalone pair for the existing Phase 65 signing gate."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -46,6 +47,17 @@ def inspect_sdk(path, target):
     return info
 
 
+def compress(src, dest, info):
+    from compression import zstd
+    require(0 < src.stat().st_size == info["bytes"] < 1 << 30, "invalid TAR size")
+    with src.open("rb") as raw, zstd.open(dest, "xb", level=19) as packed:
+        shutil.copyfileobj(raw, packed, 1 << 20)
+    with zstd.open(dest, "rb") as decoded:
+        require(hashlib.file_digest(decoded, "sha256").hexdigest() == info["tar"],
+                "Zstandard round-trip mismatch")
+    info["zstd"] = digest(dest)
+
+
 def stage(args):
     require(not git("status", "--porcelain"), "stage from a clean checkout")
     rev = git("rev-parse", "HEAD")
@@ -60,11 +72,21 @@ def stage(args):
                 f"rebuild {path} from the current clean checkout")
     out = args.out
     out.mkdir(parents=True, exist_ok=False)
+    if not args.plain_tar:
+        report["compression"] = "zstd"
     files = [out / "verified.json"]
-    for target, path in zip(TARGETS, paths):
+
+    def archive(target, path):
         dest = out / f"tn-{version}-{target}.tar"
-        shutil.copyfile(path, dest)
-        files.append(dest)
+        if args.plain_tar:
+            shutil.copyfile(path, dest)
+        else:
+            dest = dest.with_suffix(".tar.zst")
+            compress(path, dest, report["targets"][target])
+        return dest
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        files.extend(pool.map(archive, TARGETS, paths))
     editor = ROOT / "editors/vscode"
     ext_version = json.loads((editor / "package.json").read_bytes())["version"]
     assets = companions(version, ext_version)
@@ -90,4 +112,5 @@ if __name__ == "__main__":
     for arg in ("windows", "linux", "out"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("--managers", type=Path, required=True, nargs=2, metavar=("WIN", "LINUX"))
+    parser.add_argument("--plain-tar", action="store_true", help="legacy format for A/B tests")
     stage(parser.parse_args())

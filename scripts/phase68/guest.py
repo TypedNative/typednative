@@ -1,6 +1,7 @@
 """Verify signed rehearsal inputs and run the first-project clean guest gates."""
 import argparse
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -22,12 +23,13 @@ def inputs(args):
     if (folder / "v0.0.2.tag").read_bytes() != expected:
         raise ValueError("offline tag differs from the verified tag")
     yield from (folder / name for name in ["SHA256SUMS", "SHA256SUMS.minisig", "verified.json", "v0.0.2.tag"])
+    suffix = ".zst" if "compression" in json.loads((folder / "verified.json").read_bytes()) else ""
     if args.linux:
         yield folder / "tn-sdk-0.0.2-linux-x64"
-        yield folder / "tn-0.0.2-x86_64-unknown-linux-gnu.tar"
+        yield folder / ("tn-0.0.2-x86_64-unknown-linux-gnu.tar" + suffix)
     else:
         yield folder / "tn-sdk-0.0.2-windows-x64.exe"
-        yield folder / "tn-0.0.2-x86_64-pc-windows-msvc.tar"
+        yield folder / ("tn-0.0.2-x86_64-pc-windows-msvc.tar" + suffix)
 
 
 def linux(args, paths):

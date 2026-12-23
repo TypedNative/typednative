@@ -1246,6 +1246,7 @@ name = "tn-sdk"
 version = "0.0.2"
 dependencies = [
  "anyhow",
+ "cc",
  "minisign-verify",
  "rustls",
  "serde_json",

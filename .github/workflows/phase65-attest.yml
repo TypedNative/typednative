@@ -44,8 +44,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir sdk
+          suffix=tar.zst
+          if [[ "$TAG" == v0.0.1 ]]; then suffix=tar; fi
           gh release download "$TAG" -D sdk -p SHA256SUMS -p SHA256SUMS.minisig -p verified.json \
-            -p "tn-${TAG#v}-x86_64-pc-windows-msvc.tar" -p "tn-${TAG#v}-x86_64-unknown-linux-gnu.tar"
+            -p "tn-${TAG#v}-x86_64-pc-windows-msvc.$suffix" -p "tn-${TAG#v}-x86_64-unknown-linux-gnu.$suffix"
           if [[ "$TAG" != v0.0.1 ]]; then
             gh release download "$TAG" -D sdk -p "tn-sdk-${TAG#v}-windows-x64.exe*" -p "tn-sdk-${TAG#v}-linux-x64*" -p "typednative-*-x64-*.vsix*"
           fi

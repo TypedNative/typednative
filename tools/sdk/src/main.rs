@@ -11,6 +11,7 @@ use std::{
 mod inventory;
 mod release;
 mod setup;
+mod zstd;
 
 const BIN: &str = if cfg!(windows) {
     "bin/tn.exe"

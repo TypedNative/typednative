@@ -17,6 +17,9 @@ The release tool reads the extension version from package.json.
 Run the commands below from the repository root. Uppercase file arguments
 stand for local build inputs. Use fresh output directories for each revision.
 Minisign, Git and ssh-keygen are maintainer tools on the signing host.
+Use Python 3.14+ with compression.zstd for staging and record its libzstd
+version for reproducibility. The installer embeds the project's Zstandard
+decoder. Use `tn-sdk --zstd-license` to view its license.
 
 ```sh
 python scripts/phase68/rehearse.py target/test-signer
@@ -46,6 +49,57 @@ exercise the SDK, without a graphical editor. Exercise the extension
 separately with TN_TEST_SDK, TN_TEST_MANAGER and TN_TEST_LEGACY_SDK pointing
 to the installed launcher, launcher and original preview compiler respectively.
 Set TN_TEST_STANDALONE=1 for the no-PATH positive test.
+
+## Compression and install benchmark
+
+Keep the Phase 67 TARs as build inputs only. The default release pair is
+`.tar.zst` (level 19). The encoder reads each TAR in blocks and checks
+the decoded digest before staging. SHA256SUMS covers the distributed bytes.
+The signed report binds both those digests and the original TAR digests and
+lengths. Install first authenticates the download in temporary storage,
+then decodes one frame directly into the existing safe TAR extractor.
+It limits the decoder window to 32 MiB, bounds each archive below 1 GiB,
+checks the entire TAR including padding and verifies the installed tree.
+The original v0.0.1 signed TAR format remains supported.
+
+For a paired comparison use the same two input TARs and managers as above.
+The baseline uses temporary Git refs and the same disposable signing keys.
+Run this before disposing of the test signer. Never publish the baseline.
+
+```sh
+python scripts/phase68/release.py target/win.tar target/linux.tar target/plain --managers WIN_MANAGER GNU_MANAGER --plain-tar
+python scripts/phase68/rehearse.py target/test-signer --sign target/plain --baseline
+python scripts/phase68/bench_install.py target/plain target/rc target/windows.log
+python scripts/phase68/bench_install.py target/plain target/rc target/linux.log --vm VM --whpx
+```
+
+Each platform times three fresh installs per format in ABBAAB order.
+Timing includes signature verification, extraction, activation and doctor.
+It excludes download, VM boot, PATH edits, version confirmation and
+uninstall. The Linux guest uses a RAM filesystem. Compare formats within
+one host. File and compiler caches may be warm after the first sample.
+Use a second log and add `--packed-first` to reverse the order on a new boot.
+
+### Local x86-64 measurements
+
+Both inputs used the same installer, revision and expanded TAR per host.
+The encoder used libzstd 1.5.7. Sizes exclude the unchanged installer and VSIX.
+
+| Host | TAR (MiB) | TAR.ZST (MiB) | Size saved | Median TAR (s) | Median TAR.ZST (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows, native, isolated PATH | 236.02 | 54.17 | 77.05% | 7.025 | 5.062 |
+| Ubuntu 24.04.5, QEMU/WHPX, RAM filesystem | 472.17 | 77.99 | 83.48% | 2.468 | 2.246 |
+
+Raw seconds in execution order (A = TAR, B = TAR.ZST)
+
+- Windows ABBAAB — 8.0344, 5.0623, 7.5483, 7.0252, 6.8490, 4.8141
+- Linux ABBAAB — 17.8040, 2.2584, 2.2807, 2.5901, 2.1478, 2.1003
+- Linux BAABBA — 17.9052, 2.6415, 2.1755, 2.2339, 2.2340, 2.3457
+
+The Linux median includes both boots. The first install on each fresh
+guest took about 18 seconds regardless of format. The remaining five
+samples per format had medians of 2.346 and 2.234 seconds. The Windows
+samples overlap. These are local observations with no download time.
 
 ## Release boundary
 

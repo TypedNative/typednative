@@ -13,6 +13,12 @@ from sign import TARGETS, companions
 
 class Signing(unittest.TestCase):
     def test_release(self):
+        self.exercise(False)
+
+    def test_compressed_release(self):
+        self.exercise(True)
+
+    def exercise(self, compressed):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
@@ -42,10 +48,12 @@ class Signing(unittest.TestCase):
             targets = {}
             files = [report]
             for target in TARGETS:
-                f = root / f"tn-1.2.3-{target}.tar"
+                f = root / (f"tn-1.2.3-{target}.tar" + (".zst" if compressed else ""))
                 f.write_bytes(target.encode())
                 files.append(f)
                 targets[target] = {"tar": hashlib.sha256(f.read_bytes()).hexdigest()}
+                if compressed:
+                    targets[target].update(zstd=targets[target]["tar"], bytes=123, tar="1"*64)
             extras = []
             for name, target in zip(companions("1.2.3", "0.1.0"), (*TARGETS, None, None)):
                 asset = root / name
@@ -55,7 +63,8 @@ class Signing(unittest.TestCase):
                 extras.append(asset)
             hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in extras}
             report.write_text(json.dumps(dict(version="1.2.3", revision=rev, targets=targets, companions=hashes,
-                                              tree=git("rev-parse", "HEAD^{tree}"))))
+                                              tree=git("rev-parse", "HEAD^{tree}"),
+                                              **({"compression":"zstd"} if compressed else {}))))
             sums = root / "SHA256SUMS"
             sums.write_bytes(b"".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n".encode()
                                       for f in files))

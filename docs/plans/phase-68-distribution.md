@@ -1,6 +1,6 @@
 # Phase 68 — Standalone SDK and first run
 
-> **Revision:** 1 · **Implementation status:** Done (local gates only)
+> **Revision:** 2 · **Implementation status:** Done (local gates only)
 
 GitHub Releases is the only distribution channel. Ship one native SDK,
 installer and matching VSIX per host. Initial support is limited to Windows
@@ -18,6 +18,13 @@ Preparing or testing a candidate must never upload it or tag the working reposit
    from the local candidate and contributor setup.
 5. **I5** Install from signed offline media in clean guests. Check version,
    doctor, project creation, analysis, build, run, tests and removal.
+
+## Distribution compression
+
+Ship Zstandard-compressed TARs for both x86-64 hosts. Keep the installer
+directly executable and the VSIX directly installable. Preserve verification
+of the previous signed TAR release and measure installation separately
+from download. See the [paired benchmark](../../scripts/phase68/README.md#compression-and-install-benchmark).
 
 ## Local acceptance
 

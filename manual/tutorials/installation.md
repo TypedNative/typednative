@@ -34,7 +34,9 @@ minisign -Vm FILENAME -P RWSYgwgQdy+SgqLTDNKNcG7Vb0jjK+2w+peYeb+6sNrTev9CjVIhoa2
 
 ### Install and start
 
-The installer downloads and verifies the matching archive and signed tag.
+The installer downloads and verifies the matching `.tar.zst` archive and signed tag.
+It includes the decompressor. No separate Zstandard installation is needed.
+Use the installer from this release because older managers only read TAR files.
 Keep the installer outside the installation directory for updates and removal.
 
 Windows PowerShell, in your download directory

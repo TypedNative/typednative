@@ -291,8 +291,13 @@ fn activate(prefix: &Path, stage: Option<&Path>, old: bool, change_path: bool) -
 
 pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
     let action = args.first().map(String::as_str).unwrap_or("--help");
+    if action == "--zstd-license" {
+        print!("{}", include_str!("../../../third_party/zstd/LICENSE"));
+        return Ok(0);
+    }
     if matches!(action, "--help" | "-h") {
         println!("tn-sdk install|update|migrate|uninstall [--prefix DIR] [--version vX.Y.Z] [--offline DIR] [--no-path] [--bundle-clang FILE]");
+        println!("Show the bundled Zstandard license with --zstd-license");
         return Ok(0);
     }
     ensure!(
