@@ -46,10 +46,14 @@ jobs:
           mkdir sdk
           gh release download "$TAG" -D sdk -p SHA256SUMS -p SHA256SUMS.minisig -p verified.json \
             -p "tn-${TAG#v}-x86_64-pc-windows-msvc.tar" -p "tn-${TAG#v}-x86_64-unknown-linux-gnu.tar"
+          if [[ "$TAG" != v0.0.1 ]]; then
+            gh release download "$TAG" -D sdk -p "tn-sdk-${TAG#v}-windows-x64.exe*" -p "tn-sdk-${TAG#v}-linux-x64*"
+          fi
           python3 -B scripts/phase65/sign.py verify sdk "$TAG" --revision "$REVISION"
           {
             echo 'subjects<<END'
             cat sdk/SHA256SUMS
+            python3 -c 'import json; [print(d, n, sep="  ") for n,d in json.load(open("sdk/verified.json")).get("companions", {}).items()]'
             echo END
           } >> "$GITHUB_OUTPUT"
 

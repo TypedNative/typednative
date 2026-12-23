@@ -11,7 +11,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/phase65"))
-from sign import TARGETS, digest, inventory, require
+from sign import TARGETS, companions, digest, inventory, require
 
 
 def git(*args):
@@ -65,6 +65,11 @@ def stage(args):
         dest = out / f"tn-{version}-{target}.tar"
         shutil.copyfile(path, dest)
         files.append(dest)
+    report["companions"] = {}
+    for target, name, src in zip(TARGETS, companions(version), args.managers):
+        require(digest(src) == report["targets"][target]["manager"], "wrong SDK installer")
+        shutil.copyfile(src, out / name)
+        report["companions"][name] = digest(out / name)
     files[0].write_bytes((json.dumps(report, indent=2, sort_keys=True) + "\n").encode())
     (out / "SHA256SUMS").write_bytes("".join(f"{digest(p)}  {p.name}\n" for p in files).encode())
     inventory(out, "v" + version, rev)
@@ -75,4 +80,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("windows", "linux", "out"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--managers", type=Path, required=True, nargs=2, metavar=("WIN", "LINUX"))
     stage(parser.parse_args())

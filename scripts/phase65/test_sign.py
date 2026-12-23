@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from sign import TARGETS
+from sign import TARGETS, companions
 
 
 class Signing(unittest.TestCase):
@@ -44,7 +44,14 @@ class Signing(unittest.TestCase):
                 f.write_bytes(target.encode())
                 files.append(f)
                 targets[target] = {"tar": hashlib.sha256(f.read_bytes()).hexdigest()}
-            report.write_text(json.dumps(dict(version="1.2.3", revision=rev, targets=targets,
+            extras = []
+            for name, target in zip(companions("1.2.3"), TARGETS):
+                asset = root / name
+                asset.write_bytes(name.encode())
+                targets[target]["manager"] = hashlib.sha256(asset.read_bytes()).hexdigest()
+                extras.append(asset)
+            hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in extras}
+            report.write_text(json.dumps(dict(version="1.2.3", revision=rev, targets=targets, companions=hashes,
                                               tree=git("rev-parse", "HEAD^{tree}"))))
             sums = root / "SHA256SUMS"
             sums.write_bytes(b"".join(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n".encode()
@@ -57,7 +64,7 @@ class Signing(unittest.TestCase):
             call(*verify)
             call(*sign, fail=True)
             call(*verify[:-1], "0" * 40, fail=True)
-            for f in [*files, sums, root / "SHA256SUMS.minisig", allowed, root / "release.pub"]:
+            for f in [*files, *extras, *(Path(str(p) + ".minisig") for p in extras), sums, root / "SHA256SUMS.minisig", allowed, root / "release.pub"]:
                 old = f.read_bytes()
                 f.write_bytes(b"invalid")
                 call(*verify, fail=True)

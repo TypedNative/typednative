@@ -25,6 +25,10 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def companions(version):
+    return [f"tn-sdk-{version}-windows-x64.exe", f"tn-sdk-{version}-linux-x64"]
+
+
 def inventory(folder, tag, revision):
     require(re.fullmatch(r"v\d+\.\d+\.\d+", tag), "invalid tag")
     require(re.fullmatch("[a-f0-9]{40}", revision), "expected full commit ID")
@@ -44,17 +48,31 @@ def inventory(folder, tag, revision):
     require(set(info["targets"]) == set(TARGETS), "target mismatch")
     for target, value in zip(TARGETS, hashes[1:]):
         require(info["targets"][target]["tar"] == value, "report hash mismatch")
+    if "companions" in info or version != "0.0.1":
+        names = companions(version)
+        require(set(info.get("companions", {})) == set(names), "missing release companions")
+        for name in names:
+            asset = folder / name
+            require(asset.is_file() and not asset.is_symlink() and
+                    digest(asset) == info["companions"][name], f"wrong companion {name}")
+        for target, name in zip(TARGETS, names):
+            require(info["targets"][target]["manager"] == info["companions"][name],
+                    "installer differs from the SDK audit")
     return checksums, f"TypedNative {tag}\n\nSHA256SUMS {digest(checksums)}"
 
 
 def mini(path, tag, key=None):
-    sig = path.with_suffix(".minisig")
+    info = json.loads((path.parent / "verified.json").read_bytes())
+    assets = [path, *(path.parent / name for name in info.get("companions", {}))]
     if key:
-        require(not sig.exists() and not sig.is_symlink(), "signature already exists")
-        subprocess.run(["minisign", "-S", "-s", key, "-m", path, "-x", sig,
-                        "-t", f"TypedNative {tag} SHA256SUMS"], check=True)
-    subprocess.run(["minisign", "-V", "-H", "-p", HERE / "release.pub",
-                    "-m", path, "-x", sig], check=True)
+        for asset in assets:
+            sig = Path(str(asset) + ".minisig")
+            require(not sig.exists() and not sig.is_symlink(), "signature already exists")
+        subprocess.run(["minisign", "-S", "-s", key, "-t", f"TypedNative {tag}",
+                        "-m", *assets], check=True)
+    for asset in assets:
+        subprocess.run(["minisign", "-V", "-H", "-p", HERE / "release.pub",
+                        "-m", asset, "-x", str(asset) + ".minisig"], check=True)
 
 
 def verify_tag(tag, revision, message):
