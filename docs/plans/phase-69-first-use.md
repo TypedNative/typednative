@@ -9,7 +9,7 @@ distribution or changes to a developer's installed tools.
    Reuse signed setup, locking, PATH management and doctor. Preserve command
    line and managed launcher behavior. Test cancellation and a full offline
    lifecycle with a real window and no user PATH changes.
-2. **I2 · Verification.** Simplify authentication of the installer and VSIX.
+2. **I2 · Verification (local gate passed).** Simplify authentication of the installer and VSIX.
    Keep the first trust decision independent of the downloaded executable.
    Fail closed on missing or changed inputs. Keep Minisign and SSH checks.
 3. **I3 · VS Code.** Exercise the packaged extension in a real editor with

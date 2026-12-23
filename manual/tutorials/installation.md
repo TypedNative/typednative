@@ -22,11 +22,20 @@ linking and custom TLS builds still need a supported Clang environment.
 
 ### Verify the download
 
-Download each matching `.minisig` alongside the file. Before running
-the installer or loading the VSIX, verify it with a trusted Minisign
-installation. Replace `FILENAME` with the exact filename from the table.
-Check the key against a [trusted copy](../../scripts/phase65/release.pub)
-and stop on verification failure.
+Keep the downloaded names and save the matching `.minisig` beside each
+installer or VSIX. Before opening either file, choose one verification method.
+
+- **Browser** (when this version of the manual is published). Open
+  [Verify downloads](https://typednative.github.io/typednative/verify.html)
+  directly from the trusted manual. Select the file and its signature
+  together, or both pairs. Check the version at the top and each filename
+  in the verified result. The page checks the original signed names and
+  signatures locally with the release public key. It does not upload files.
+  Never use a verifier supplied by an unknown download mirror.
+- **Terminal**. Use an independently trusted Minisign installation.
+  Replace `FILENAME` with the exact filename from the table.
+  Check the key against a [trusted copy](../../scripts/phase65/release.pub)
+  and stop on verification failure.
 
 ```sh
 minisign -Vm FILENAME -P RWSYgwgQdy+SgqLTDNKNcG7Vb0jjK+2w+peYeb+6sNrTev9CjVIhoa2A

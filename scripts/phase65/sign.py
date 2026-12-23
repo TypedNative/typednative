@@ -79,11 +79,17 @@ def mini(path, tag, key=None):
         for asset in assets:
             sig = Path(str(asset) + ".minisig")
             require(not sig.exists() and not sig.is_symlink(), "signature already exists")
-        subprocess.run(["minisign", "-S", "-s", key, "-t", f"TypedNative {tag}",
-                        "-m", *assets], check=True)
+        # The default authenticated comment binds each companion to its
+        # original filename. The signed Git tag still binds the checksum set.
+        comment = [] if len(assets) > 1 else ["-t", f"TypedNative {tag}"]
+        subprocess.run(["minisign", "-S", "-s", key, *comment, "-m", *assets], check=True)
     for asset in assets:
         subprocess.run(["minisign", "-V", "-H", "-p", HERE / "release.pub",
                         "-m", asset, "-x", str(asset) + ".minisig"], check=True)
+        if key and asset != path:
+            comment = Path(str(asset) + ".minisig").read_text(encoding="utf8").splitlines()[2]
+            require(re.fullmatch(r"trusted comment: timestamp:\d+\tfile:" + re.escape(asset.name) +
+                                 r"\thashed", comment), f"missing signed filename for {asset.name}")
 
 
 def verify_tag(tag, revision, message):

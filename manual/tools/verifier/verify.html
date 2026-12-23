@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; base-uri 'none'; form-action 'none'">
+<title>Verify downloads · TypedNative</title>
+<style>
+:root{font:17px/1.55 system-ui,sans-serif;color-scheme:light dark}
+main{max-width:43rem;margin:6vh auto;padding:1.25rem}
+h1{font-size:2rem;line-height:1.2}strong{color:light-dark(#086859,#7adfc6)}
+label{display:block;font-weight:600}input{font:inherit;max-width:100%;margin:1rem 0}
+output{display:block;border-left:4px solid;padding:.65rem 1rem;margin:1rem 0;overflow-wrap:anywhere}
+[data-state=ok]{color:light-dark(#086859,#7adfc6)}[data-state=error]{color:light-dark(#a62020,#ff9999)}
+pre{white-space:pre-wrap;font-size:.85rem}
+</style>
+<main>
+<strong>TypedNative · v@@VERSION@@</strong>
+<h1>Verify your downloads</h1>
+<p>Open this page from the trusted TypedNative manual. Select the installer or VSIX
+and its matching <code>.minisig</code> together. You can check both pairs at once.
+Files stay on this device.</p>
+<label for="files">Downloads and signatures</label>
+<input type="file" id="files" multiple>
+<output id="status" for="files" aria-live="polite">Waiting for files.</output>
+<p>Open only the files listed as verified. If a check fails, stop and download
+the matching files again from the same release. Keep their original names.</p>
+<details><summary>Verification software and license</summary><pre>@@LICENSE@@</pre></details>
+</main>
+<script>
+"use strict";
+const allowed = @@ASSETS@@;
+const wasm = Uint8Array.from(atob("@@MODULE@@"), c => c.charCodeAt(0));
+async function check(files) {
+  const pairs = new Map(files.map(file => [file.name, file]));
+  const names = allowed.filter(name => pairs.has(name));
+  if (!names.length || names.length * 2 !== files.length || files.length !== pairs.size)
+    throw Error("Choose each supported file with its signature. Remove duplicates or unrelated files.");
+  for (const name of names) {
+    const file = pairs.get(name);
+    const sig = pairs.get(name + ".minisig");
+    if (!sig || !file.size || file.size > 64 * 1024 * 1024 || !sig.size || sig.size > 8192)
+      throw Error("Missing or invalid file pair for " + name);
+    const {instance} = await WebAssembly.instantiate(wasm);
+    const api = instance.exports;
+    const label = new TextEncoder().encode(name);
+    const ptr = api.reserve(file.size + sig.size + label.length);
+    if (!ptr) throw Error("File too large.");
+    const bytes = new Uint8Array(api.memory.buffer, ptr);
+    bytes.set(new Uint8Array(await file.arrayBuffer()));
+    bytes.set(new Uint8Array(await sig.arrayBuffer()), file.size);
+    bytes.set(label, file.size + sig.size);
+    if (!api.verify(file.size, sig.size)) throw Error("Invalid signature or filename for " + name);
+  }
+  return names;
+}
+const input = document.querySelector("#files");
+const result = document.querySelector("#status");
+input.addEventListener("change", async () => {
+  result.dataset.state = "checking";
+  result.textContent = "Checking signatures…";
+  input.disabled = true;
+  try {
+    const names = await check(Array.from(input.files));
+    result.dataset.state = "ok";
+    result.textContent = "Verified — " + names.join(", ");
+  } catch (err) {
+    result.dataset.state = "error";
+    result.textContent = "Do not open these files. " + err.message;
+  } finally {
+    input.value = "";
+    input.disabled = false;
+  }
+});
+</script>
+</html>

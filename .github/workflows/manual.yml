@@ -37,6 +37,10 @@ jobs:
         env:
           MANUAL_SITE_URL: ${{ steps.pages.outputs.base_url }}
         run: python -m mkdocs build --strict
+      - name: Build the offline signature verifier
+        run: |
+          rustup target add wasm32-unknown-unknown
+          python -B manual/tools/build_verifier.py target/manual-site
       - name: Check HTML links and assets
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}

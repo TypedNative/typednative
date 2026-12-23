@@ -41,12 +41,18 @@ python -m venv target/manual-env
 target/manual-env/Scripts/python.exe -m pip --isolated install --index-url https://pypi.org/simple -r manual/requirements.txt
 target/manual-env/Scripts/python.exe manual/tools/test_site.py
 target/manual-env/Scripts/python.exe -m mkdocs build --strict
+rustup target add wasm32-unknown-unknown
+target/manual-env/Scripts/python.exe -B manual/tools/build_verifier.py target/manual-site
 target/manual-env/Scripts/python.exe manual/tools/check_site.py target/manual-site
 target/manual-env/Scripts/python.exe -m http.server 8765 --bind 127.0.0.1 --directory target/manual-site
 ```
 
 Open `http://127.0.0.1:8765/`. On Unix, replace `Scripts/python.exe` with
 `bin/python`. The HTML build needs neither Node.js nor an installed `tn`.
+The standalone verification page uses Cargo and the WebAssembly target
+only at build time. Open `target/manual-site/verify.html` directly for an
+offline check. Test the picker with Node 22+, Minisign and
+`python -B scripts/phase69/test_verify.py target/manual-site`.
 Stop the preview server with Ctrl+C. Serve over HTTP so search works reliably.
 
 HTML is generated in `target/manual-site/`. It contains local search, navigation,
