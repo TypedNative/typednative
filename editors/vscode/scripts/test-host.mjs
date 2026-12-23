@@ -24,19 +24,35 @@ const compiler = process.env.TYPEDNATIVE_TN ?? process.env.TYPENATIVE_TN ?? path
 for (const file of [server, compiler, entry]) {
   if (!existsSync(file)) throw new Error(`Missing prerequisite: ${file}`);
 }
+const journey = path.basename(entry) === "journey.js";
+if (journey && (!installed || !process.env.TN_VSCODE_INSTALLED_DIR || !process.env.TN_TEST_DAP)) {
+  throw new Error("Use scripts/phase69/test_editor.ps1 with the signed SDK and VSIX");
+}
 const root = process.env.TN_VSCODE_HOST_ROOT ?? path.join(repo, "target/vscode-host-tests");
 mkdirSync(root, { recursive: true });
 const run = mkdtempSync(path.join(root, "run-"));
 const workspace = path.join(run, "workspace");
 const workspaceFile = path.join(run, "fixture.code-workspace");
 const userData = path.join(run, "user-data");
-const extensions = path.join(run, "extensions");
+const extensions = journey ? process.env.TN_VSCODE_INSTALLED_DIR : path.join(run, "extensions");
+let development = installed ?? extension;
+if (journey) {
+  // Only a blank test harness is under development. Load the real extension
+  // from the CLI installation with its own production activation events.
+  development = path.join(run, "harness");
+  mkdirSync(development);
+  writeFileSync(path.join(development, "package.json"), JSON.stringify({
+    name: "journey", publisher: "local-tests", version: "0.0.1", engines: { vscode: "^1.88.0" },
+  }));
+}
 for (const directory of [path.join(workspace, ".vscode"), path.join(userData, "User"), extensions]) {
   mkdirSync(directory, { recursive: true });
 }
 const fixtureSettings = {
   ...(installed ? {} : { "typednative.server.path": server }),
-  "typednative.tn.path": compiler,
+  ...(journey ? { "typednative.debugger.path": process.env.TN_TEST_DAP,
+    "typednative.debugger.arrayFormatter": "on", "typednative.tn.daemon": false }
+              : { "typednative.tn.path": compiler }),
   "typednative.trace.server": process.env.TN_VSCODE_HOST_TRACE === "1" ? "verbose" : "off",
 };
 writeFileSync(path.join(workspace, ".vscode/settings.json"), JSON.stringify(fixtureSettings, null, 2));
@@ -58,19 +74,28 @@ if (path.basename(entry) === "index.js") {
   writeFileSync(path.join(workspace, "src/main.tn"), mainSource);
   writeFileSync(path.join(workspace, "package.tn.json"), JSON.stringify({ name: "app", version: "0.1.0" }));
   writeFileSync(path.join(workspace, "mathx.h"), "int add(int a, int b);\n");
-} else writeFileSync(path.join(workspace, "main.tn"), mainSource);
+} else if (!journey) writeFileSync(path.join(workspace, "main.tn"), mainSource);
 const result = path.join(run, "results.json");
 const args = [workspaceFile, "--new-window", "--skip-welcome", "--skip-release-notes",
   "--disable-workspace-trust", "--disable-updates", "--disable-telemetry", "--disable-gpu",
   "--user-data-dir", userData, "--extensions-dir", extensions,
-  `--extensionDevelopmentPath=${installed ?? extension}`,
+  `--extensionDevelopmentPath=${development}`,
   `--extensionTestsPath=${entry}`];
-if (process.env.TN_CODELLDB) args.push("--extensionDevelopmentPath=" + process.env.TN_CODELLDB);
+if (!journey && process.env.TN_CODELLDB) args.push("--extensionDevelopmentPath=" + process.env.TN_CODELLDB);
 writeFileSync(path.join(run, "launch.json"), JSON.stringify({ executable, args, server, compiler, result }, null, 2));
 console.log(`Extension Host artifacts: ${run}`);
 if (process.argv.includes("--prepare-only")) process.exit(0);
 const env = { ...process.env, TN_VSCODE_HOST_RESULT: result };
 delete env.ELECTRON_RUN_AS_NODE;
+if (journey) {
+  const key = Object.keys(env).find(key => key.toUpperCase() === "PATH") ?? "PATH";
+  env[key] = path.dirname(compiler) + path.delimiter + env[key];
+  for (const key of ["TN_LLVM_MINGW", "TN_TOOLCHAIN", "TN_ZIG", "TYPEDNATIVE_LSP", "TYPENATIVE_LSP"]) {
+    delete env[key];
+  }
+  env.TN_RUNTIME_CACHE_DIR = path.join(run, "rt");
+  env.TN_INCR_DIR = path.join(run, "inc");
+}
 const child = spawn(executable, args, { cwd: repo, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
 let log = "";
 for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => {

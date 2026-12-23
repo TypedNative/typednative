@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import * as vscode from "vscode";
 
-export async function run(): Promise<void> {
-  const folder = vscode.workspace.workspaceFolders![0];
-  const uri = vscode.Uri.joinPath(folder.uri, "inspect.tn");
-  const source = `struct Pair { x: i32, y: i64 }
+export const sample = `struct Pair { x: i32, y: i64 }
 function main(): void {
     let count = 42;
     let pair = Pair { x: 7, y: 13 };
@@ -18,9 +15,19 @@ function main(): void {
     println(pairs[1].y);
 }
 `;
+
+export async function run(): Promise<void> {
+  const folder = vscode.workspace.workspaceFolders![0];
+  const uri = vscode.Uri.joinPath(folder.uri, "inspect.tn");
+  const source = sample;
   writeFileSync(uri.fsPath, source);
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri));
   await vscode.extensions.getExtension("typednative.typednative")!.activate();
+  const info = await inspect(folder, uri, source);
+  writeFileSync(process.env.TN_VSCODE_HOST_RESULT!, JSON.stringify({ passed: true, ...info }));
+}
+
+export async function inspect(folder: vscode.WorkspaceFolder, uri: vscode.Uri, source: string) {
   const line = source.split("\n").findIndex(s => s.includes("println(count)"));
   const bp = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line, 4)));
   vscode.debug.addBreakpoints([bp]);
@@ -65,7 +72,7 @@ function main(): void {
     assert.equal((await child(await child(locals, "items"), "[1]")).value, "22");
     const pairs = await child(locals, "pairs");
     assert.equal((await child(await child(pairs, "[1]"), "y")).value, "23");
-    writeFileSync(process.env.TN_VSCODE_HOST_RESULT!, JSON.stringify({passed:true, engine:debug.type, line:frame.line}));
+    return { engine: debug.type, line: frame.line };
   } finally {
     clearTimeout(timer);
     tracker?.dispose();

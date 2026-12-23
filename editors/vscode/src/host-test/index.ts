@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 
 // This entry point is loaded by VS Code, never by node --test out/test.
-async function waitFor<T>(name: string, probe: () => Thenable<T> | T, ready: (value: T) => boolean): Promise<T> {
+export async function waitFor<T>(name: string, probe: () => Thenable<T> | T, ready: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + 25_000;
   let last: unknown;
   while (Date.now() < deadline) {
@@ -26,14 +26,14 @@ function position(document: vscode.TextDocument, text: string, occurrence: "firs
   return document.positionAt(offset + 1);
 }
 
-async function hover(document: vscode.TextDocument, name: string): Promise<void> {
+export async function hover(document: vscode.TextDocument, name: string): Promise<void> {
   const values = await waitFor("hover", () => vscode.commands.executeCommand<vscode.Hover[]>(
     "vscode.executeHoverProvider", document.uri, position(document, name)), (items) => !!items?.length);
   assert.match(values.flatMap((value) => value.contents.map((content) =>
     typeof content === "string" ? content : content.value)).join("\n"), /i32/);
 }
 
-async function definition(document: vscode.TextDocument, name: string): Promise<void> {
+export async function definition(document: vscode.TextDocument, name: string): Promise<void> {
   const values = await waitFor("definition", () => vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
     "vscode.executeDefinitionProvider", document.uri, position(document, name)), (items) => !!items?.length);
   const target = values[0];
