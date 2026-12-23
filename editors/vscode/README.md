@@ -10,6 +10,11 @@ or CodeLLDB, with a launch-only fallback when neither is installed.
 
 ## Install a VSIX
 
+The v0.0.2 candidate is local. Once released, use the matching VSIX and
+its detached signature from the same [GitHub release](https://github.com/TypedNative/typednative/releases)
+as the SDK. Follow the [verification instructions](https://github.com/TypedNative/typednative/blob/main/manual/tutorials/installation.md#verify-the-download)
+before installation. The v0.0.1 release predates these VSIX packages.
+
 Use VS Code 1.88 or newer. Choose the package for the machine running the
 extension, including in a remote workspace. In the Extensions view choose
 **… → Install from VSIX…** or run one command from your download folder.

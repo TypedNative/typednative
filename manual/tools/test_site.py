@@ -45,6 +45,8 @@ class PublicDocumentation(unittest.TestCase):
         guide = (site.MANUAL / 'tutorials/getting-started.md').read_text(encoding='utf-8')
         notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
         blocks = re.findall(r'```sh\n(.*?)```', guide, re.S)
+        self.assertEqual(blocks.pop(0),
+                         'tn doctor\ntn init hello\ncd hello\ntn check\ntn run\ntn test\ntn build -O2\n')
         self.assertEqual(blocks, [
             'tn --version\ntn init hello\ncd hello\ntn check src/main.tn\ntn run src/main.tn\n',
             'tn run src/main.tn\n',

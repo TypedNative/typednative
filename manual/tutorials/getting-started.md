@@ -1,5 +1,26 @@
 # Your first project
 
+## Standalone first run
+
+For the [local v0.0.2 candidate](installation.md#standalone-candidate),
+start in a writable folder without an existing `hello` directory.
+
+```sh
+tn doctor
+tn init hello
+cd hello
+tn check
+tn run
+tn test
+tn build -O2
+```
+
+Expect `Hello, TypedNative` and a passing starter test. The compiler
+locates the project using `package.tn.json`. Try a [runnable template](../projects/index.md)
+next, or continue with [editing the program](#write-and-run-a-program).
+
+## Published preview
+
 Use the [installed SDK](installation.md) in PowerShell or a Linux shell.
 These commands work with **v0.0.1**. They use explicit filenames so you can
 follow along without building the compiler or cloning the repository.

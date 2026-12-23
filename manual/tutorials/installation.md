@@ -1,5 +1,72 @@
 # Install TypedNative
 
+## Standalone candidate
+
+**v0.0.2 is being tested locally.** For downloads available today, use
+[the published preview](#published-preview). These instructions apply
+once the candidate has been officially signed and released. Discard
+rehearsal binaries. Their test signatures are not release signatures.
+
+Choose your platform on [GitHub Releases](https://github.com/TypedNative/typednative/releases).
+Use the installer and optional VSIX from the same release.
+
+| System | Installer | Optional VS Code extension |
+| --- | --- | --- |
+| Windows x64 | `tn-sdk-0.0.2-windows-x64.exe` | `typednative-win32-x64-0.1.0.vsix` |
+| Linux x86-64 with glibc 2.28+ | `tn-sdk-0.0.2-linux-x64` | `typednative-linux-x64-0.1.0.vsix` |
+
+Run as your own user. For ordinary executables the SDK includes LLVM-MinGW
+on Windows or Zig on Linux. You need no developer shell, compiler checkout,
+Rust, Python or system C compiler. Shared libraries, general C package
+linking and custom TLS builds still need a supported Clang environment.
+
+### Verify the download
+
+Download each matching `.minisig` alongside the file. Before running
+the installer or loading the VSIX, verify it with a trusted Minisign
+installation. Replace `FILENAME` with the exact filename from the table.
+Check the key against a [trusted copy](../../scripts/phase65/release.pub)
+and stop on verification failure.
+
+```sh
+minisign -Vm FILENAME -P RWSYgwgQdy+SgqLTDNKNcG7Vb0jjK+2w+peYeb+6sNrTev9CjVIhoa2A
+```
+
+### Install and start
+
+The installer downloads and verifies the matching archive and signed tag.
+Keep the installer outside the installation directory for updates and removal.
+
+Windows PowerShell, in your download directory
+
+```powershell
+.\tn-sdk-0.0.2-windows-x64.exe install --version v0.0.2
+```
+
+Restart the terminal application to load the user PATH.
+
+Linux, in your download directory
+
+```sh
+chmod +x tn-sdk-0.0.2-linux-x64
+./tn-sdk-0.0.2-linux-x64 install --version v0.0.2
+. ~/.profile
+```
+
+Run `tn --version` and expect `tn 0.0.2`. Use `tn doctor --verbose` if
+the wrong compiler is selected or a tool is missing. Continue with
+[your first project](getting-started.md#standalone-first-run).
+In VS Code use **Extensions → … → Install from VSIX…** and select the
+verified file. Run **TypedNative: Check SDK and Toolchain**. The VSIX
+includes its language server. Native debugging requires LLDB or CodeLLDB.
+
+To manage versions run `tn sdk list` and `tn sdk use 0.0.2`. From the
+download directory run the same installer with `update --version vX.Y.Z`
+for a newer published version or `uninstall` to remove the managed SDK.
+Use the appropriate executable prefix for your shell as above.
+
+## Published preview
+
 The [v0.0.1 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
 supports Windows x64 and Linux x86-64 with glibc. Choose **one** installation
 method. The manual download and per-user installer use the same prebuilt
@@ -13,7 +80,7 @@ compiler. Building the native installer from source requires Rust once.
 
 ## Prerequisites
 
-`tn check` analyzes a file without creating an executable. To run, build or
+For **v0.0.1**, `tn check` analyzes a file without creating an executable. To run, build or
 test a native program, install the tools for your system first.
 
 - **Windows x64** — Install LLVM with Clang, the MSVC C++ build tools and

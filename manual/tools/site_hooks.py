@@ -19,6 +19,7 @@ MANUAL = ROOT / 'manual'
 SOURCES = {}
 PUBLIC_FILES = {
     'README.md', 'RELEASE_NOTES.md', 'Cargo.toml', 'CONTRIBUTING.md', 'SECURITY.md',
+    'scripts/phase65/release.pub', 'scripts/phase67/abi.tn', 'scripts/phase67/abi.cpp',
     'scripts/phase66/README.md', 'scripts/gen_locale.cjs', 'third_party/libyaml/README.md', 'third_party/tls/README.md',
 }
 

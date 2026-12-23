@@ -10,11 +10,23 @@ borrowed views and an optional garbage collector.
 
 [Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Learning path](manual/tutorial/README.md) · [Online manual](https://typednative.github.io/typednative/) · [Example projects](manual/projects/index.md) · [Code samples](manual/examples/) · [Known limitations](manual/10-status.md)
 
+## Choose your SDK
+
+[GitHub Releases](https://github.com/TypedNative/typednative/releases) is
+the only distribution channel. The public preview is **v0.0.1**. The
+**v0.0.2 candidate is local** and has no public download yet.
+
+The [standalone installation guide](manual/tutorials/installation.md#standalone-candidate)
+covers the next SDK for Windows x64 and Linux x86-64 with glibc. It bundles
+the tools for native executables, OpenSSL and DNS. Its matching VS Code
+extension is a separate VSIX alongside the SDK on the same release.
+Rust and Cargo are for contributors building from source.
+
 ## Install the SDK
 
 [**v0.0.1 Developer Preview**](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
 ships prebuilt compilers for Windows x64 and Linux x86-64 with glibc.
-You need Clang and a native linker to run programs. Rust is only needed
+For this older preview you need Clang and a native linker to run programs. Rust is only needed
 to [build the compiler from source](manual/tutorials/installation.md#build-from-source).
 
 | Platform | Native build tools | Signed SDK |
@@ -64,8 +76,8 @@ function main(): void {
 The first line is a comment used by the manual tests. Continue with
 [building an executable and writing a test](manual/tutorials/getting-started.md#build-an-executable).
 
-**Version note.** Use explicit source paths with v0.0.1. The development
-compiler on `main` adds `tn doctor`, package shortcuts such as `tn run`
+**Version note.** Use explicit source paths with v0.0.1. The local
+standalone SDK adds `tn doctor`, package shortcuts such as `tn run`
 and an initial test. Installing v0.0.1 from this checkout still installs
 the released compiler.
 
