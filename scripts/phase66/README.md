@@ -150,9 +150,38 @@ then check the archive, extracted manifest and compiler version before activatio
 The installer uses the local release format and provider pins. If these change,
 obtain a matching trusted checkout. Keep the checkout used for each SDK.
 
+## Optional local Clang
+
+For a new prefix or a legacy migration, pass an absolute path to a **trusted**
+native Clang executable. Setup runs that executable and copies it, its builtin
+headers and the adjacent Windows lld-link.exe when present. For example, use
+one of the following commands from a trusted checkout.
+
+```powershell
+.\install.ps1 install --bundle-clang "C:\Program Files\LLVM\bin\clang.exe"
+```
+
+```sh
+sh install.sh install --bundle-clang /usr/bin/clang-18
+```
+
+Use `migrate` in place of `install` for a single-SDK prefix. An existing
+multi-version manager rejects this flag. Use a separate `--prefix` to change
+the compiler or refresh its security patches. All versions share one copy
+under `manager/native`. The launcher prepends its bin directory to PATH for
+its process tree only. Check the selected compiler with `tn doctor --json`.
+
+Keep the platform dependencies above installed, including shared LLVM
+libraries on Linux. SDK signatures cover the SDK alone. The local compiler
+comes from your machine and is inventoried for updates and removal.
+See the [size and distribution review](../../docs/plans/phase-66-developer-experience.md#native-toolchain-review).
+
 ## Regression tests
 
 Run `python -I -B scripts/phase66/test_sdk.py` with the same dependencies.
 The tests use disposable keys, temporary prefixes and isolated PATH settings.
 Run `python -I -B scripts/phase66/test_migration.py DIR` with the signed
 v0.0.1 files to exercise a real legacy installation through removal.
+Run `python -I -B scripts/phase66/test_toolchain.py DIR CLANG` with those files
+and the native executable to measure a clean prefix and test compilation
+with the system Clang removed from PATH.

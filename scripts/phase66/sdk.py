@@ -74,15 +74,18 @@ def check_binary(compiler, tag, work):
         raise ValueError("compiler version differs from signed release")
 
 
-def doctor(compiler, work):
+def doctor(compiler, work, *, path=None):
+    env = os.environ.copy()
+    if path is not None:
+        env["PATH"] = path
     # The first public SDK predates the doctor subcommand.
     help_text = subprocess.check_output([compiler, "--help"], cwd=work)
     if b"doctor " in help_text:
-        return subprocess.run([compiler, "doctor", "--verbose"], cwd=work).returncode
+        return subprocess.run([compiler, "doctor", "--verbose"], cwd=work, env=env).returncode
     print("Legacy SDK: checking native compilation instead of tn doctor.", flush=True)
     (work / "hello.tn").write_text("function main(): void {}\n", encoding="utf8")
     return subprocess.run([compiler, "build", "hello.tn", "-o", "probe.exe"],
-                          env=dict(os.environ, TN_DAEMON="0", TN_RUNTIME_CACHE_DIR=str(work / "rt")),
+                          env=dict(env, TN_DAEMON="0", TN_RUNTIME_CACHE_DIR=str(work / "rt")),
                           cwd=work).returncode
 
 
@@ -187,6 +190,9 @@ def main():
         if action in ("install", "update"):
             cmd.add_argument("--version", help="exact tag, default newest published vX.Y.Z including previews")
             cmd.add_argument("--offline", type=Path, help="directory containing signed release files")
+        if action in ("install", "migrate"):
+            cmd.add_argument("--bundle-clang", type=Path, metavar="EXE",
+                             help="copy a trusted local Clang and builtin headers into a new manager")
         if action == "install":
             cmd.add_argument("--no-path", action="store_true", help="leave PATH unchanged")
     try:

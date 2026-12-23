@@ -1,6 +1,6 @@
 # Phase 66 — Developer experience
 
-> **Revision:** 1 · **Implementation status:** Partial
+> **Revision:** 2 · **Implementation status:** I1–I13 complete. P2 awaits feedback.
 
 The first goal is to go from installation to a running, tested project without
 building the compiler from source. Keep explicit file commands compatible.
@@ -68,7 +68,58 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
     preserves the verified legacy SDK and PATH. VS Code shows the effective SDK
     and offers installation, selection, updates and removal. Exercise
     `test_sdk.py` and `test_migration.py` on Windows and Linux with glibc.
-13. Evaluate a bundled native toolchain, including size and licensing.
+13. **I13, evaluated and implemented.** The [installer](../../scripts/phase66/README.md#optional-local-clang)
+    can share a local Clang across SDK versions. Retain the existing default.
+
+### Native toolchain review
+
+Measured logical file bytes with `test_toolchain.py` on x86-64. The SDK column
+includes the version receipt. The prefix includes the manager, launcher,
+inventory and one installed SDK. The signed v0.0.1 downloads remain unchanged.
+
+| Host | SDK | Clang driver | LLD | Builtin headers | Total prefix |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows, LLVM 22.1.0 | 70,394,655 | 108,426,240 | 72,396,800 | 15,597,273 | 267,047,891 |
+| Ubuntu 24.04, LLVM 18.1.3 | 67,775,963 | 140,592 | system linker | 13,366,153 | 81,354,291 |
+
+Windows adds 187.3 MiB per manager. The entire local LLVM tree measured
+3,481,992,336 bytes, including other tools and possible hard link aliases.
+Clang in this build invokes LLD. Copying just the driver and headers failed
+at launcher link time, so the installer also copies an adjacent lld-link.exe.
+Keep the Visual Studio C++ tools and Windows SDK installed.
+
+Linux adds 12.9 MiB locally. The ELF loader also resolved libclang-cpp.so.18.1
+(64,796,088 bytes) and libLLVM.so.18.1 (123,215,144 bytes) on the host.
+These two libraries alone account for another 179.3 MiB outside the prefix.
+Keep the host linker, startup objects, libc development files and the
+compiler's dynamic dependencies installed. This option covers normal native
+builds and does not supply sanitizer runtimes or cross toolchains.
+
+The clean-prefix test removed system Clang from PATH, verified the signed SDK,
+checked the compiler selected by doctor, built and ran a program printing 42,
+rejected foreign content and uninstalled. Windows passed all 11 installer
+tests. Linux under QEMU passed 10 and skipped the Windows registry test.
+Both passed the signed legacy migration test.
+
+**Distribution decision.** Do not publish the local copy or add it to the
+default SDK. No platform sysroot is included. Any future downloadable
+toolchain requires a separate signed manifest, an update policy and a
+component inventory tied to the exact binaries.
+
+- Review Clang, LLVM, LLD and builtin headers under the
+  [LLVM licensing policy](https://llvm.org/docs/DeveloperPolicy.html)
+  (Apache-2.0 WITH LLVM-exception). Include applicable license texts,
+  attribution and NOTICE material and check individual files and linked
+  third-party components against [Apache 2.0 section 4](https://www.apache.org/licenses/LICENSE-2.0).
+  The exception for code embedded in compiler output does not clear
+  redistribution of the compiler itself.
+- Keep Microsoft tools and SDK files outside the bundle. Check each proposed
+  file against the applicable product terms and [Microsoft redistribution lists](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution)
+  for the precise product version before any inclusion.
+- Leave Linux system packages to the distribution. A portable sysroot would
+  require a separate audit of glibc, GCC runtime, binutils, shared libraries
+  and distro-specific copyright files, including source obligations.
+  The project's MIT OR Apache-2.0 choice applies to its own code.
 
 ## P2 — Further evaluation
 

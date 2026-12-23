@@ -58,11 +58,27 @@ def selection(prefix, args):
     return (pinned, "project") if pinned else (active(prefix), "global")
 
 
+def native_bin(prefix):
+    return prefix / "manager/native/bin"
+
+
+def native_path(prefix):
+    directory = native_bin(prefix)
+    path = os.environ.get("PATH", "")
+    if not directory.parent.exists():
+        return path
+    clang = directory / ("clang.exe" if os.name == "nt" else "clang")
+    if not clang.is_file():
+        raise ValueError("incomplete local Clang installation")
+    return str(directory) + os.pathsep + path
+
+
 def launch(prefix, args):
     if args in (["--help"], ["-h"]):
         print("Managed launcher: tn [+X.Y.Z] COMMAND or tn sdk --help", flush=True)
     if args[:1] == ["sdk"]:
         return commands(prefix, args[1:])
+    os.environ["PATH"] = native_path(prefix)
     version, reason = selection(prefix, args)
     if reason == "explicit":
         args = args[1:]

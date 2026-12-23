@@ -237,6 +237,7 @@ TypedNative/
 | 63 | Archives and Cryptography | 37, 49, 50, 51, 60 | — | Done with recorded deferrals ([rev 1 draft](plans/phase-63-archive-crypto.md), [increments and release checks](status/phase-63.md)) |
 | 64 | Release Readiness | 63 | — | Partial ([rev 1 draft](plans/phase-64-release-readiness.md), [distribution and I1–I10 gate](status/phase-64.md)) |
 | 65 | Public Launch | 64 | — | Partial ([rev 1 draft](plans/phase-65-public-launch.md), [evidence](status/phase-65.md)) |
+| 66 | Developer Experience | 65 | — | [I1–I13 complete, P2 depends on feedback](plans/phase-66-developer-experience.md) |
 | — | *Project:* Archetype ECS reference library (library-only) | 41 | — | Not started |
 | — | *Project:* Self-Hosted Compiler Prototype (validation) | S1–S6, 42 | — | Not started |
 

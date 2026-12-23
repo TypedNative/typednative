@@ -17,7 +17,40 @@ FILES = ("phase63/install.py", "phase64/lifecycle.py", "phase65/allowed_signers"
          "phase66/releases.py", "phase66/user_path.py")
 
 
-def launcher(stage, prefix, work):
+def bundle_clang(stage, source):
+    source = source.expanduser().resolve(strict=True)
+    if not source.is_file():
+        raise ValueError("expected a Clang executable")
+    target = subprocess.check_output([source, "-dumpmachine"], text=True).strip()
+    suffix = "windows-msvc" if os.name == "nt" else "linux-gnu"
+    if not target.startswith("x86_64-") or suffix not in target:
+        raise ValueError(f"incompatible Clang target: {target}")
+    resource = Path(subprocess.check_output([source, "-print-resource-dir"], text=True).strip())
+    if not resource.is_absolute() or not (resource / "include/stddef.h").is_file():
+        raise ValueError("missing Clang builtin headers")
+    directory = manager.native_bin(stage)
+    directory.mkdir(parents=True)
+    compiler = directory / ("clang.exe" if os.name == "nt" else "clang")
+    shutil.copy2(source, compiler)
+    if os.name == "nt":
+        linker = source.with_name("lld-link.exe")
+        if linker.is_file():
+            shutil.copy2(linker, directory / linker.name)
+    dest = directory.parent / "lib/clang" / resource.name
+    headers = resource / "include"
+    for header in headers.rglob("*"):
+        if header.is_file():
+            out = dest / "include" / header.relative_to(headers)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(header, out)
+    found = subprocess.check_output([compiler, "-print-resource-dir"], text=True).strip()
+    if not dest.samefile(found):
+        raise ValueError("Clang resources are not relocatable")
+    print(f"Local Clang ({target}) with builtin headers. System linker and SDK required.")
+    return compiler
+
+
+def launcher(stage, prefix, work, clang="clang"):
     root = Path(__file__).resolve().parents[1]
     for name in FILES:
         out = stage / "manager" / name
@@ -33,7 +66,7 @@ def launcher(stage, prefix, work):
         (work / "launcher.h").write_text(
             "static const wchar_t python[] = {" + units(sys.executable) + ",0};\n"
             "static const wchar_t manager[] = {" + units(entry) + ",0};\n")
-        subprocess.run(["clang", str(root / "phase66/launcher.c"), "-I", str(work),
+        subprocess.run([clang, str(root / "phase66/launcher.c"), "-I", str(work),
                         "-o", str(program)], cwd=work, check=True)
     else:
         program.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-I", "-B", entry])
@@ -48,7 +81,8 @@ def inventory(prefix):
         for path in tree.rglob("*"):
             sdk.check_entry(path)
             if path.is_file():
-                files[path.relative_to(prefix).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+                with path.open("rb") as stream:
+                    files[path.relative_to(prefix).as_posix()] = hashlib.file_digest(stream, "sha256").hexdigest()
             elif not any(path.iterdir()):
                 raise ValueError(f"unexpected empty directory {path}")
     return files
@@ -98,7 +132,10 @@ def manage(args):
             raise ValueError("no managed SDK here. Run install first")
         with tempfile.TemporaryDirectory(dir=prefix.parent, prefix=".tn-setup-") as tmp:
             work = Path(tmp)
+            source = getattr(args, "bundle_clang", None)
             if modern:
+                if source:
+                    raise ValueError("--bundle-clang requires a fresh prefix or legacy migration")
                 if args.action == "migrate":
                     return 0
                 version = manager.install_version(prefix, requested, args.offline,
@@ -106,7 +143,8 @@ def manage(args):
             else:
                 stage = work / "new"
                 (stage / "versions").mkdir(parents=True)
-                launcher(stage, prefix, work)
+                clang = bundle_clang(stage, source) if source else "clang"
+                launcher(stage, prefix, work, clang)
                 if old:
                     version = old["tag"][1:]
                     dest = stage / "versions" / version
@@ -130,7 +168,7 @@ def manage(args):
                         sdk.user_path.edit(binary.parent, remove=True)
                     raise
             print(f"SDK launcher: {binary} (active {manager.active(prefix)})", flush=True)
-            if sdk.doctor(manager.compiler(prefix, version), work):
+            if sdk.doctor(manager.compiler(prefix, version), work, path=manager.native_path(prefix)):
                 print("SDK installed but native compilation is unavailable. Check clang and the linker.",
                       file=sys.stderr)
                 return 1
