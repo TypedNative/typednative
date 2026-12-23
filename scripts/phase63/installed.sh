@@ -50,7 +50,7 @@ for opt in 0 2; do
         if TN_TLS_PROVIDER_DIR=/missing tn build --backend llvm "-O$opt" $flags /gate/archive_crypto.tn -o "archive_crypto-$mode" 2>missing.log; then
             echo "warm cache hid missing provider"; exit 1
         fi
-        grep -q 'E0803' missing.log
+        grep -q 'E0702' missing.log
         TN_INCR_LOG=1 tn build --backend llvm "-O$opt" $flags /gate/archive_crypto.tn -o "archive_crypto-$mode" 2>replay.log
         grep -q 'incr: hit .*verified LLVM module' replay.log || { cat replay.log; exit 1; }
         test "$(./archive_crypto-$mode)" = ok

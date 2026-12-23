@@ -41,7 +41,7 @@ def run(tn, base):
                         try:
                             failed = subprocess.run(cmd, cwd=work, env=env, capture_output=True)
                             error = failed.stderr.decode(errors="replace")
-                            if not failed.returncode or "E0803" not in error or f"installed {path.name} provider" not in error:
+                            if not failed.returncode or "E0702" not in error or f"installed {path.name} provider" not in error:
                                 raise RuntimeError(f"missing {name} not diagnosed: {error}")
                         finally:
                             hidden.rename(path)

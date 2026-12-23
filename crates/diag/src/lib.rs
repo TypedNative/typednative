@@ -350,7 +350,7 @@ fn render_json_one(d: &Diagnostic, sm: &SourceMap, out: &mut String) {
     out.push_str("]}");
 }
 
-fn json_string(s: &str) -> String {
+pub fn json_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

@@ -29,7 +29,7 @@ for opt in 0 2; do
             mv "$path" "$path.off"
             if build >missing.log 2>&1; then echo "missing $provider accepted"; exit 1; fi
             mv "$path.off" "$path"
-            grep -q 'E0803' missing.log && grep -q "installed $provider provider" missing.log || { cat missing.log; exit 1; }
+            grep -q 'E0702' missing.log && grep -q "installed $provider provider" missing.log || { cat missing.log; exit 1; }
         done
         build >replay.log 2>&1 || { tail -30 replay.log; exit 1; }
         test "$(./"$mode")" = ok

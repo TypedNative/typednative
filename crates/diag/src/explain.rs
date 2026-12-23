@@ -326,7 +326,7 @@ pub const EXPLANATIONS: &[Explanation] = &[
         title: "native compilation failed",
         body: "The native compilation/tool invocation failed while turning generated code into a \
                build product. Check the attached tool output, target options and compiler \
-               installation; earlier language diagnostics should be fixed first.",
+               installation with `tn doctor`; earlier language diagnostics should be fixed first.",
     },
     Explanation {
         code: "E0703",

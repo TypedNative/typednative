@@ -4,7 +4,7 @@
 //! orchestration-only (stage order + early returns + calls). This crate owns
 //! every filesystem write and every subprocess spawn on the link/run/format
 //! path, the link-failure classification ([`report_link_failure`]: E4904 for a
-//! missing required import, otherwise the backend's E0702/E0803), and the
+//! missing required import, otherwise the backend's E0702), and the
 //! object-cache key material (`cache::program_fingerprint`,
 //! `cache::Backend`); the pipeline still maps the E0703 (child run failure) and
 //! E2610 (formatter write failure) `Err` strings back to diagnostics.
@@ -154,7 +154,7 @@ impl Target {
 /// text. Call [`validate_target_options`] before building a command so a
 /// malformed `--target-cpu`/`--target-feature` fails early with **E3301** /
 /// **E3302** (Phase 33 §7) instead of falling through to a late, confusing
-/// `clang` failure (reported as E0702/E0803 at link time).
+/// `clang` failure (reported as E0702 at link time).
 pub fn target_args(t: &Target) -> Vec<String> {
     let mut out = Vec::new();
     // Pass the triple to the `clang` driver as well as embedding it in the IR,
@@ -608,7 +608,7 @@ pub fn build_c(
             .arg("-o")
             .arg(&built)
             .output()
-            .map_err(|e| format!("failed to run clang: {e}"))?;
+            .map_err(|e| format!("failed to run clang: {e}. Check PATH and run `tn doctor`"))?;
         if !output.status.success() {
             return Err(clang_failure(
                 "clang failed to compile the generated C",
@@ -638,7 +638,7 @@ fn clang_failure(base: &str, stderr: &[u8]) -> String {
 /// A required `extern(ABI)` import with no definition at link is **E4904**;
 /// the linker's own undefined-symbol text is scanned for a known import symbol
 /// so the diagnostic names the offending symbol at its declaration. Any other
-/// link failure keeps the backend's default code (**E0702**/**E0803**) and the
+/// link failure keeps the backend's default code (**E0702**) and the
 /// captured linker message. `notes` go on the E4904: the declared libraries that export an
 /// imported header but are not linked (Phase 49 section 7.9 item 3).
 ///
@@ -914,7 +914,7 @@ fn compiled_object_with_args(
         .arg("-o")
         .arg(&object)
         .output()
-        .map_err(|e| format!("failed to run clang: {e}"))?;
+        .map_err(|e| format!("failed to run clang: {e}. Check PATH and run `tn doctor`"))?;
     if !output.status.success() {
         return Err(clang_failure(
             "clang failed to compile the generated LLVM IR",
@@ -1244,7 +1244,7 @@ pub fn build_llvm_prepared(
             .arg("-o")
             .arg(&built)
             .output()
-            .map_err(|e| format!("failed to run clang: {e}"))?;
+            .map_err(|e| format!("failed to run clang: {e}. Check PATH and run `tn doctor`"))?;
         if let Some(objects) = units.filter(|_| !output.status.success()) {
             write_module()?;
             output = Process::new("clang")
@@ -1676,9 +1676,9 @@ mod tests {
         );
 
         let handler = diag::Handler::new();
-        report_link_failure(&handler, "E0803", "clang failed".to_string(), &imports, &[]);
+        report_link_failure(&handler, "E0702", "clang failed".to_string(), &imports, &[]);
         let diagnostics = handler.diagnostics();
-        assert_eq!(diagnostics[0].code, "E0803");
+        assert_eq!(diagnostics[0].code, "E0702");
         // A link failure has no source location, so it must be marked unlocated
         // (the `Handler::emit` invariant rejects a labelled-less error
         // otherwise).

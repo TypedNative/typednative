@@ -815,7 +815,7 @@ runs with the sequential schedule and prints the deterministic reductions.
 | bad `join` placement | `E4708` |
 | bad reducer | `E4709` |
 | invalid executor option | `E4713` |
-| codegen emitted invalid IR | `E0803` |
+| native tool rejected generated IR | `E0702` |
 
 ---
 

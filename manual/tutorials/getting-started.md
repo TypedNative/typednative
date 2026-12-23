@@ -32,6 +32,15 @@ on Linux. To use `tn` in the current shell, choose the matching command.
 
 The remaining tutorials use the shorter `tn` spelling once it is available.
 
+## Check the native environment
+
+In development builds after v0.0.1, run `tn doctor --verbose` to locate
+Clang and test the native headers and linker. The program is never run.
+A missing `lldb-dap` only affects debugging. For scripts use `tn doctor --json`.
+If the probe fails, follow the platform instructions above and retry from
+the same terminal. Native tool failures now use E0702. E0803 describes a
+possible use after move.
+
 ## Write and run a program
 
 Open [hello.tn](../examples/hello.tn). Use a filename such as `hello.tn`:

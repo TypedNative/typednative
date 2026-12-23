@@ -124,8 +124,8 @@ def run(args):
         log.write_bytes(result.stdout + result.stderr)
         stderr = result.stderr.decode("utf-8", "replace")
         if missing:
-            require(result.returncode != 0 and "E0803" in stderr and
-                    "TN_TLS_PROVIDER_DIR" in stderr, f"expected missing provider E0803, see {log}")
+            require(result.returncode != 0 and "E0702" in stderr and
+                    "TN_TLS_PROVIDER_DIR" in stderr, f"expected missing provider E0702, see {log}")
         else:
             require(result.returncode == 0, f"build failed, see {log}")
         return stderr, trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""

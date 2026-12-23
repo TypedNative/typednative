@@ -1350,7 +1350,7 @@ pub(crate) fn emit_llvm_and_link(
                 current.insert("<native:net_dns_cares>".into(), key);
             }
             Err(message) => {
-                link::report_link_failure(handler, "E0803", message, import_symbols, header_notes);
+                link::report_link_failure(handler, "E0702", message, import_symbols, header_notes);
                 return false;
             }
         }
@@ -1399,7 +1399,7 @@ pub(crate) fn emit_llvm_and_link(
                 tls_plan = Some(key);
             }
             Err(message) => {
-                link::report_link_failure(handler, "E0803", message, import_symbols, header_notes);
+                link::report_link_failure(handler, "E0702", message, import_symbols, header_notes);
                 return false;
             }
         }
@@ -1814,7 +1814,7 @@ pub(crate) fn emit_llvm_and_link(
                 opts.shared,
                 tls_plan.as_deref(),
             ) {
-                link::report_link_failure(handler, "E0803", message, import_symbols, header_notes);
+                link::report_link_failure(handler, "E0702", message, import_symbols, header_notes);
                 return false;
             }
             link::cache::record_program(&cache_key, link::cache::Backend::Llvm, Path::new(&out));
@@ -1825,7 +1825,7 @@ pub(crate) fn emit_llvm_and_link(
                 .and_then(|()| crate::native_artifact::publish(&destination, &map.encode()))
             {
                 handler.emit(
-                    diag::Diagnostic::error("E0803", format!("coverage map: {error}")).unlocated(),
+                    diag::Diagnostic::error("E0703", format!("coverage map: {error}")).unlocated(),
                 );
                 return false;
             }
@@ -1873,7 +1873,7 @@ pub(crate) fn run_built_program(
 }
 
 /// Phase 53 section 2.17/2.29: builds and optionally prints/writes the Public ABI manifest,
-/// compares it with `abi_baseline`, and reports **E5314**/**E5315**/**E5311**/**E0803**. The checked
+/// compares it with `abi_baseline`, and reports **E5314**/**E5315**/**E5311**/**E0703**. The checked
 /// tables are the input, so both the old pipeline and the analysis-driven build/check use it.
 /// Returns `false` after a diagnostic that must stop the command.
 #[allow(clippy::too_many_arguments)]
@@ -1923,7 +1923,7 @@ pub(crate) fn emit_abi_manifest(
                 if let Err(err) = std::fs::write(&abi_path, &text) {
                     handler.emit(
                         diag::Diagnostic::error(
-                            "E0803",
+                            "E0703",
                             format!("cannot write `{}`: {err}", abi_path.display()),
                         )
                         .unlocated(),
@@ -1974,8 +1974,7 @@ pub(crate) fn print_trusted(defs: &resolve::DefTable, trusted: &[resolve::DefId]
 fn run_inner(session: &mut Session, src: SourceId, opts: &Options) {
     // Phase 33 E3301/E3302: reject a malformed `--target-cpu` /
     // `--target-feature` before any work, so the failure names the value and
-    // the valid form instead of surfacing late as a `clang` failure (E0702 /
-    // E0803). Well-formed but semantically unknown values still pass through
+    // the valid form instead of surfacing late as a `clang` failure (E0702). Well-formed but semantically unknown values still pass through
     // to `clang`, which owns that database.
     if let Err(target_error) =
         link::validate_target_options(opts.target_cpu.as_deref(), &opts.target_features)

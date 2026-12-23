@@ -227,6 +227,7 @@ USAGE:
     tn <COMMAND> [OPTIONS] <FILE>
 
 COMMANDS:
+    doctor   Check the native toolchain (tn doctor [--json] [--verbose])
     cache    Inspect or clear incremental entries (tn cache stats | clean [--dry-run])
     check    Type-check and analyze without producing an executable
     build    Compile to a native executable
@@ -235,14 +236,13 @@ COMMANDS:
     fmt      Format the source (`--write` to rewrite in place)
     lint     Run a lint (`tn lint trusted <FILE>`)
     test     Run directive-driven `.tn` tests under a directory (default `tests`)
-    translate-c   Translate a C header to TypedNative source (Phase 49B; see below)
-    gen-c-header  Emit a C header from selected `extern(C)` declarations (Phase 49D)
-    abi           Dump or diff Public ABI manifests (Phase 53; `tn abi dump|diff`)
-    init          Create a minimal package (Phase 44; `tn init [--lib] [--name NAME] [DIR]`)
+    translate-c   Translate a C header to TypedNative source (see below)
+    gen-c-header  Emit a C header from selected `extern(C)` declarations (alias: emit-c-header)
+    abi           Dump or diff Public ABI manifests (`tn abi dump|diff`)
+    init          Create a minimal package (`tn init [--lib] [--name NAME] [DIR]`)
     explain       Explain a diagnostic code (`tn explain E0301` or `--list`)
-                  (alias: emit-c-header)
 
-PHASE 49 SURFACES (own argument grammars):
+C INTEROPERABILITY (own argument grammars):
     tn translate-c HEADER [--target TARGET] [-I DIR] [-D NAME[=VALUE]] [-U NAME]
                      [--sysroot DIR] [--std C11] [--lang c] [--clang TOOL] [-o out.tn]
                      [--json]
@@ -266,17 +266,17 @@ OPTIONS:
                           TN_PARALLEL_WORKERS)
     --emit-c             Print generated C
     --emit-llvm          Print generated LLVM IR
-    --shared             Build a shared library (.dll/.so/.dylib) with no `main` (Phase 53; LLVM)
+    --shared             Build a shared library (.dll/.so/.dylib) with no `main` (LLVM)
     --emit-abi           Print the Public ABI manifest (`.tnabi`); `build` also writes it
-                          beside the product (Phase 53)
+                          beside the product
     --abi-baseline <PATH>  Compare the built library's Public ABI with a baseline `.tnabi`; the same
-                          family and major with any difference is E5314 (Phase 53 section 2.29)
-    --emit-build-graph   Print the default Phase 44 `BuildGraph` (debug)
-    --emit-namespace-roots  Print the finalized Phase 44 `NamespaceRootTable` (debug)
+                          family and major with any difference is E5314
+    --emit-build-graph   Print the default `BuildGraph` (debug)
+    --emit-namespace-roots  Print the finalized `NamespaceRootTable` (debug)
     --explain-memory     Explain storage decisions
     --strict-memory      Forbid implicit GC fallback
-    --no-gc              Collector-free mode: E2004/E2005 for collector-backed constructs (Phase 20 §13)
-    --partial-moves      Enable Phase 28 partial field moves (`let move f = obj.f`)
+    --no-gc              Collector-free mode: E2004/E2005 for collector-backed constructs
+    --partial-moves      Enable partial field moves (`let move f = obj.f`)
     --backend <c|llvm>   Code generation backend (default: llvm; c is frozen and may diverge)
     -O[0-2]              Optimization level
     --target-cpu <CPU>   Target CPU (e.g. `native`)
@@ -293,7 +293,7 @@ OPTIONS:
                          Run build actions declared by dependency packages
                          (default: only the root package's actions run, E4434)
     --link <PATH>        Extra native link input: import library, shared object, archive
-                         or object (repeatable; Phase 53 imports)
+                         or object (repeatable)
     --c-include <DIR>    Include root for integrated C imports (repeatable)
     --c-define <NAME[=V]>  Preprocessor define for integrated C imports (repeatable)
     --c-std <STD>        C standard metadata for integrated C imports

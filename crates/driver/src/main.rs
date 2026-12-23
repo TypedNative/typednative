@@ -8,6 +8,7 @@ mod daemon;
 mod explain_tool;
 mod gen_c_header;
 mod global_allocator;
+mod doctor;
 mod init_tool;
 mod install;
 mod lint;
@@ -115,6 +116,7 @@ fn run(args: &[String]) -> u8 {
         Some("daemon") => return daemon::run(&args[1..]),
         Some("cache") => return cache_tool::run(&args[1..]),
         Some("abi") => return abi_tool::run(&args[1..]),
+        Some("doctor") => return doctor::run(&args[1..]),
         Some("init") => return init_tool::run(&args[1..]),
         Some("translate-c") => return translate_c::run(&args[1..]),
         Some("explain") => return explain_tool::run(&args[1..]),
