@@ -16,6 +16,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "phase64"))
 from reproduce import LINUX, WINDOWS, digest, package, sha
 from providers import validate
+import zig_runtimes
 from linux_libc import audit as audit_elf
 from test_windows_package import audit_imports
 from windows_package import BASE, EXTRA, SHA, audit, selection
@@ -135,7 +136,15 @@ def standalone(args, target):
                     yield native + name, data, entry.mode & 0o755
             if required:
                 raise ValueError(f"incomplete Zig inventory: {sorted(required)}")
-            yield native + "manifest.json", json.dumps(dict(source=ZIG, sha256=ZIG_SHA)).encode(), 0o644
+            runtimes = {}
+            if args.zig_runtimes:
+                directory, pin = args.zig_runtimes
+                for name, data in zig_runtimes.verify(Path(directory), pin):
+                    runtimes[name] = sha(data)
+                    yield native + "tn-rt/" + name, data, 0o644
+            report["zig_runtimes"] = runtimes
+            manifest = dict(source=ZIG, sha256=ZIG_SHA, runtimes=runtimes)
+            yield native + "manifest.json", json.dumps(manifest, sort_keys=True).encode(), 0o644
     print(target, len(rows), "locked external packages", report.get("needed", ""), flush=True)
     yield AUDIT + "components.json", json.dumps(report, sort_keys=True, indent=2).encode(), 0o644
 
@@ -147,7 +156,12 @@ def main():
         parser.add_argument(arg, type=Path)
     parser.add_argument("--candidate", action="store_true", help="record the clean release revision")
     parser.add_argument("--providers", nargs=2, required=True, metavar=("DIR", "SHA256"))
+    parser.add_argument("--zig-runtimes", nargs=2, metavar=("DIR", "SHA256"))
     args = parser.parse_args()
+    if args.system == "windows" and args.zig_runtimes:
+        parser.error("--zig-runtimes is specific to Linux")
+    if args.system == "linux" and args.candidate and not args.zig_runtimes:
+        parser.error("the Linux distribution requires --zig-runtimes DIR SHA256")
     target = WINDOWS if args.system == "windows" else LINUX
     folder, pin = args.providers
     folder = Path(folder)

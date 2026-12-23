@@ -13,6 +13,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/phase65"))
 from sign import TARGETS, companions, digest, inventory, require
+sys.path.insert(0, str(ROOT / "scripts/phase67"))
+from zig_runtimes import FILES as ZIG_RUNTIMES
 
 
 def git(*args):
@@ -41,6 +43,13 @@ def inspect_sdk(path, target):
         audit = json.loads(read("share/typednative/audit/components.json"))
         require(audit["manager_sha256"] == info["manager"] and audit["target"] == target,
                 "wrong toolchain audit")
+        if os_name == "linux":
+            pins = audit.get("zig_runtimes", {})
+            require(set(pins) == set(ZIG_RUNTIMES), "missing Linux runtime archives")
+            for name, pin in pins.items():
+                member = "bin/native/linux-gnu/tn-rt/" + name
+                require(files[member] == pin == hashlib.sha256(read(member)).hexdigest(),
+                        "Linux runtime digest mismatch")
         index = read("share/typednative/native/index").decode().splitlines()
         for kind in ("cares-", "tls-asm-", "tls-portable-"):
             require(any(line.startswith(kind) for line in index), f"missing {kind}")

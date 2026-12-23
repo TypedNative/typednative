@@ -84,6 +84,7 @@ impl Toolchain {
             Self::Mingw => ("x86_64-w64-mingw32-clang", Some("TN_LLVM_MINGW")),
         };
         let mut bundle_id = String::new();
+        let mut zig_rt = None;
         let path = if let Some((key, value)) =
             setting.and_then(|key| env::var_os(key).map(|value| (key, value)))
         {
@@ -108,6 +109,9 @@ impl Toolchain {
                 if self == Self::Mingw {
                     root.join("bin/clang-23.exe")
                 } else {
+                    if triple.ends_with("-linux-gnu") && root.join("tn-rt").is_dir() {
+                        zig_rt = Some(root.clone());
+                    }
                     root.join("zig")
                 }
             } else {
@@ -140,6 +144,7 @@ impl Toolchain {
             kind: self,
             identity: String::new(),
             portable: String::new(),
+            zig_rt,
         };
         let version = native
             .command()
@@ -191,9 +196,33 @@ pub struct Native {
     pub(crate) kind: Toolchain,
     pub(crate) identity: String,
     pub(crate) portable: String,
+    pub(crate) zig_rt: Option<PathBuf>,
 }
 
 impl Native {
+    /// Only for linking objects and already lowered LLVM IR. C compilation
+    /// must retain Zig's normal instrumentation, including debug UBSan.
+    pub fn link_runtimes(&self, cmd: &mut Command, opt: u8) -> Result<bool, String> {
+        let Some(root) = &self.zig_rt else {
+            return Ok(false);
+        };
+        let compiler = if opt == 0 {
+            "debug-libcompiler_rt.a"
+        } else {
+            "release-libcompiler_rt.a"
+        };
+        // Ask Zig to skip synthesizing the runtimes we supply below.
+        cmd.args(["-rtlib=none", "-fno-sanitize=undefined"]);
+        if opt == 0 {
+            cmd.arg(super::native_pack::zig_runtime(
+                root,
+                "debug-libubsan_rt.a",
+            )?);
+        }
+        cmd.arg(super::native_pack::zig_runtime(root, compiler)?);
+        Ok(true)
+    }
+
     pub fn command(&self) -> Command {
         let mut cmd = Command::new(&self.path);
         cmd.args(&self.args);

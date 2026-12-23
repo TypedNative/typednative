@@ -6,12 +6,29 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import zig_runtimes
 from standalone import imports, audit_imports
 from providers import ROOT, key, tree, validate
 from install import MANIFEST, TN, digest, manifest, native_files, verify
 
 
 class Standalone(unittest.TestCase):
+    def test_pinned_zig_runtimes(self):
+        files = [(name, b"!<arch>\n" + name.encode()) for name in zig_runtimes.FILES]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(zig_runtimes, "zig_runtimes", return_value=files):
+            directory = Path(tmp) / "archives"
+            pin = zig_runtimes.build(directory)
+            self.assertEqual(list(zig_runtimes.verify(directory, pin)), files)
+            with self.assertRaisesRegex(ValueError, "index digest"):
+                list(zig_runtimes.verify(directory, "0" * 64))
+            file = directory / files[0][0]
+            file.write_bytes(files[0][1] + b"changed")
+            with self.assertRaisesRegex(ValueError, "runtime digest"):
+                list(zig_runtimes.verify(directory, pin))
+            file.unlink()
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                list(zig_runtimes.verify(directory, pin))
+
     def test_external_imports(self):
         with patch("standalone.output", return_value="NeededLibraries [\n  libLLVM.so\n]"):
             with self.assertRaises(ValueError):

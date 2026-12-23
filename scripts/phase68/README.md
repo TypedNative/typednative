@@ -23,6 +23,7 @@ decoder. Use `tn-sdk --zstd-license` to view its license.
 
 ```sh
 python scripts/phase68/rehearse.py target/test-signer
+python scripts/phase67/zig_runtimes.py target/zig-rt
 ```
 
 Build the two native managers from **target/test-signer/tools/sdk/Cargo.toml**
@@ -30,11 +31,19 @@ using a separate Cargo target directory. Keep the same locked dependencies
 and release flags. Supply their paths as WIN_MANAGER and GNU_MANAGER.
 Never put a rehearsal executable in a production build cache.
 
+Keep target/zig-rt and its printed SHA-256 (RT_PIN) together as versioned
+build inputs, like the native providers. Generate them once with Zig 0.17.1
+and llvm-strip. Zig may vary internal symbol names between cold builds.
+Reuse the pinned archives for each reproduction. The SDK manifest covers
+all three archives. The installed SDK needs no writable shared Zig cache
+from the build host.
+
 ```sh
 python scripts/phase67/standalone.py windows WIN_TN WIN_MANAGER I4.zip target/win.tar --providers WIN_PROVIDERS WIN_PIN --candidate
-python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER ZIG.tar.xz target/linux.tar --providers LINUX_PROVIDERS LINUX_PIN --candidate
+python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER ZIG.tar.xz target/linux.tar --providers LINUX_PROVIDERS LINUX_PIN --zig-runtimes target/zig-rt RT_PIN --candidate
 python scripts/phase68/release.py target/win.tar target/linux.tar target/rc --managers WIN_MANAGER GNU_MANAGER
-python scripts/phase68/rehearse.py target/test-signer --sign target/rc
+python scripts/phase68/rehearse.py target/test-signer
+python scripts/phase67/zig_runtimes.py target/zig-rt --sign target/rc
 python scripts/phase68/guest.py target/test-signer target/rc --linux VM --log target/guest.log --whpx
 python scripts/phase68/guest.py target/test-signer target/rc --windows-iso target/test.iso
 ```
@@ -68,7 +77,8 @@ Run this before disposing of the test signer. Never publish the baseline.
 
 ```sh
 python scripts/phase68/release.py target/win.tar target/linux.tar target/plain --managers WIN_MANAGER GNU_MANAGER --plain-tar
-python scripts/phase68/rehearse.py target/test-signer --sign target/plain --baseline
+python scripts/phase68/rehearse.py target/test-signer
+python scripts/phase67/zig_runtimes.py target/zig-rt --sign target/plain --baseline
 python scripts/phase68/bench_install.py target/plain target/rc target/windows.log
 python scripts/phase68/bench_install.py target/plain target/rc target/linux.log --vm VM --whpx
 ```
@@ -100,6 +110,29 @@ The Linux median includes both boots. The first install on each fresh
 guest took about 18 seconds regardless of format. The remaining five
 samples per format had medians of 2.346 and 2.234 seconds. The Windows
 samples overlap. These are local observations with no download time.
+
+## Linux cold installation
+
+The original signed rehearsal on Ubuntu 24.04.5 (QEMU/WHPX, 4 vCPUs,
+6 GiB, RAM filesystem) took 18.113 s median across three fresh boots.
+The launcher appeared after 5.225 s. The remaining 12.888 s came mostly
+from Zig generating compiler-rt and the debug UBSan runtime. Repeating
+the diagnostic in the same VM hides that cost.
+
+The bundled glibc 2.28 toolchain now links the pinned runtimes in doctor
+and ordinary executable builds. Compile C with the normal instrumentation
+before linking. Explicit external toolchains, older SDKs, custom target
+features, additional link inputs and shared builds retain Zig defaults.
+
+Run this on each checkout with its own signed candidate. Each sample boots
+a new guest with the same read-only base. The script times activation,
+the remaining doctor step, the whole offline installation and the first
+run of a new project. The launcher line approximates the boundary between
+activation and doctor. Boot, download, PATH changes and removal are excluded.
+
+```sh
+python scripts/phase68/bench_cold.py target/test-signer target/rc VM target/cold.log --whpx --rounds 3
+```
 
 ## Release boundary
 

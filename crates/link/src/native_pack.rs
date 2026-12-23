@@ -30,20 +30,34 @@ fn installed() -> Option<PathBuf> {
 }
 
 fn sdk_pin(root: &Path) -> Result<String, String> {
+    sdk_file_pin(root, "share/typednative/native/index")
+}
+
+fn sdk_file_pin(root: &Path, name: &str) -> Result<String, String> {
     let manifest = fs::read_to_string(root.join("../../../phase63.json"))
         .map_err(|e| format!("native SDK manifest: {e}"))?;
     // format 5 uses sorted, indented JSON with one SHA-256 per line.
+    let prefix = format!("\"{name}\": \"");
     let mut pins = manifest.lines().filter_map(|line| {
         line.trim()
-            .strip_prefix("\"share/typednative/native/index\": \"")?
+            .strip_prefix(&prefix)?
             .trim_end_matches(',')
             .strip_suffix('"')
     });
-    let pin = pins.next().ok_or("missing native SDK index digest")?;
+    let pin = pins.next().ok_or("missing native SDK file digest")?;
     if pins.next().is_some() || pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid native SDK index digest".into());
+        return Err("invalid native SDK file digest".into());
     }
     Ok(pin.to_owned())
+}
+
+pub(crate) fn zig_runtime(root: &Path, name: &str) -> Result<PathBuf, String> {
+    let path = root.join("tn-rt").join(name);
+    let expected = sdk_file_pin(root, &format!("bin/native/linux-gnu/tn-rt/{name}"))?;
+    if digest(&path)? != expected {
+        return Err(format!("Zig runtime SHA256 mismatch: {name}"));
+    }
+    Ok(path)
 }
 
 pub(crate) fn recording() -> bool {
@@ -240,6 +254,57 @@ mod tests {
     }
 
     #[test]
+    fn zig_links_only_verified_archives_for_the_selected_mode() {
+        let dir = test_support::scratch::Scratch::new("zig-runtime-pin");
+        let root = dir.path().join("bin/native/linux-gnu");
+        fs::create_dir_all(root.join("tn-rt")).unwrap();
+        let mut native = super::super::toolchain::Native {
+            path: "zig".into(),
+            kind: super::super::toolchain::Toolchain::Zig,
+            args: vec!["cc"],
+            identity: String::new(),
+            portable: String::new(),
+            zig_rt: None,
+        };
+        let mut plain = native.command();
+        assert!(!native.link_runtimes(&mut plain, 0).unwrap());
+        assert_eq!(plain.get_args().count(), 1);
+        let names = [
+            "debug-libubsan_rt.a",
+            "debug-libcompiler_rt.a",
+            "release-libcompiler_rt.a",
+        ];
+        let mut entries = Vec::new();
+        for name in names {
+            fs::write(root.join("tn-rt").join(name), name).unwrap();
+            entries.push(format!(
+                r#""bin/native/linux-gnu/tn-rt/{name}": "{}""#,
+                sha(name.as_bytes())
+            ));
+        }
+        fs::write(
+            dir.path().join("phase63.json"),
+            format!("{{\n{}\n}}", entries.join(",\n")),
+        )
+        .unwrap();
+        native.zig_rt = Some(root.clone());
+        for (opt, expected) in [(0, &names[..2]), (2, &names[2..])] {
+            let mut cmd = native.command();
+            assert!(native.link_runtimes(&mut cmd, opt).unwrap());
+            let files: Vec<_> = cmd
+                .get_args()
+                .filter_map(|a| Path::new(a).file_name())
+                .filter_map(|a| a.to_str())
+                .filter(|s| s.ends_with(".a"))
+                .collect();
+            assert_eq!(files, expected);
+        }
+        fs::write(root.join("tn-rt").join(names[0]), "changed").unwrap();
+        assert!(native.link_runtimes(&mut native.command(), 0).is_err());
+        assert_eq!(native.command().get_args().count(), 1);
+    }
+
+    #[test]
     fn keys_separate_abi_options_sources_and_providers() {
         let t = Target::new(
             "x86_64-unknown-linux-gnu".into(),
@@ -267,6 +332,7 @@ mod tests {
             args: vec!["cc"],
             identity: String::new(),
             portable: "zig".into(),
+            zig_rt: None,
         });
         assert!(key(&zig, "object", 0, false, "gc").ends_with(".o"));
         let mut musl = t.clone();

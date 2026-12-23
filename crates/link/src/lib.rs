@@ -1291,6 +1291,12 @@ pub fn build_llvm_prepared(
             cmd.arg(format!("-l{lib}"));
         }
         link_runtime_math(&mut cmd, t);
+        // Keep Zig's defaults for custom inputs, CPUs and shared objects.
+        if !shared && t.link.is_empty() && t.cpu.is_empty() && t.features.is_empty() {
+            if let Some(native) = &t.native {
+                native.link_runtimes(&mut cmd, opt)?;
+            }
+        }
         let mut output = cmd.arg("-o").arg(&built).output().map_err(|e| {
             format!(
                 "failed to run {}: {e}. Check PATH and run `tn doctor`",

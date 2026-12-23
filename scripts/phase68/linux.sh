@@ -28,6 +28,11 @@ for opt in -O0 -O2; do
     done
 done
 cd /tmp
+# The packaged Zig driver must not rebuild either runtime during the first project.
+if test -d "$HOME/.local/share/typednative/managed/versions/0.0.2/sdk/bin/native/linux-gnu/tn-rt"; then
+    test -d "$HOME/.cache/zig"
+    test -z "$(find "$HOME/.cache/zig" -name 'lib*rt.a' -print)"
+fi
 "$manager" uninstall
 test ! -e "$HOME/.local/share/typednative/managed"
 if grep -q TypedNative "$HOME/.profile"; then exit 1; fi

@@ -13,10 +13,28 @@ fn probe(native: &link::toolchain::Native) -> Result<(), String> {
             "#include <stdio.h>\nint main(void){return puts(\"tn\")<0;}\n",
         )
         .map_err(|e| e.to_string())?;
-        let output = native
-            .command()
+        let mut link = native.command();
+        if native.link_runtimes(&mut link, 0)? {
+            let compile = native
+                .command()
+                .current_dir(&dir)
+                .args(["-c", "probe.c", "-o", "probe.o"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !compile.status.success() {
+                return Err(format!(
+                    "Native compilation failed ({}): {}",
+                    compile.status,
+                    String::from_utf8_lossy(&compile.stderr).trim()
+                ));
+            }
+            link.arg("probe.o");
+        } else {
+            link.arg("probe.c");
+        }
+        let output = link
             .current_dir(&dir)
-            .args(["probe.c", "-o", "probe.exe"])
+            .args(["-o", "probe.exe"])
             .output()
             .map_err(|e| e.to_string())?;
         if output.status.success() && dir.join("probe.exe").is_file() {
