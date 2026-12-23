@@ -725,6 +725,56 @@ Compare within each environment. These timings do not measure TLS handshakes.
 | Windows | 234229760 | 247480320 | b2bee89b45227139d8aecec40ea6bd54233f98793cde8a3f974209083fbc8958 |
 | Linux | 479047680 | 495104000 | f6a231924d49c104b6d6396957339632ff32dc8069219b7ba2c9c5981e3b5f10 |
 
+### TLS 1.3 loopback benchmark
+
+The SDK archives above were measured on a Ryzen 7 7800X3D. Windows ran
+natively with an isolated toolchain PATH. Ubuntu Base 24.04.5 ran in QEMU
+WHPX with four virtual CPUs. Compare profiles within each row. The results
+include scheduling, socket I/O and the TypeNative TLS wrapper. They are
+neither WAN latency nor a direct measure of the underlying cipher.
+
+Portable → assembly. The multiplier is portable time divided by assembly
+time for latency and assembly rate divided by portable rate for throughput.
+
+| Host | Opt | Memory | Full µs | Resumed µs | Payload MiB/s |
+| --- | --- | --- | ---: | ---: | ---: |
+| Windows | -O0 | GC | 3409.2 → 875.9 (3.89×) | 2222.8 → 694.5 (3.20×) | 59.87 → 150.22 (2.51×) |
+| Windows | -O0 | no GC | 3398.2 → 872.2 (3.90×) | 2237.5 → 674.2 (3.32×) | 61.12 → 161.97 (2.65×) |
+| Windows | -O2 | GC | 3308.9 → 793.2 (4.17×) | 2126.7 → 616.1 (3.45×) | 79.32 → 371.3 (4.68×) |
+| Windows | -O2 | no GC | 3265.5 → 802.3 (4.07×) | 2107.3 → 604.3 (3.49×) | 84.32 → 495.2 (5.87×) |
+| Linux | -O0 | GC | 4473.5 → 936.8 (4.78×) | 2819.3 → 693.3 (4.07×) | 42.32 → 106.33 (2.51×) |
+| Linux | -O0 | no GC | 4365.1 → 835.9 (5.22×) | 2820.3 → 647.4 (4.36×) | 43.18 → 112.27 (2.60×) |
+| Linux | -O2 | GC | 4310.8 → 715 (6.03×) | 2655.1 → 539.6 (4.92×) | 58.41 → 524.18 (8.97×) |
+| Linux | -O2 | no GC | 4203.3 → 711.6 (5.91×) | 2628.1 → 537 (4.89×) | 58.6 → 556.72 (9.50×) |
+
+Both endpoints used the same program, SDK and forced profile, verified in
+the build log. The client validated the offline server certificate at the
+fixture time. TLS 1.3 used TLS_AES_128_GCM_SHA256, TCP_NODELAY and a new
+loopback connection for each handshake. Timing covers the client handshake
+call after TCP connect. It excludes compilation, process startup, config
+construction, application data and shutdown. A fresh client configuration
+starts each pair. The client reads the reply to process the ticket and
+reuses that configuration on the second connection. Both endpoints check
+session_reused on every connection. A missing resumption fails the run.
+
+Each of three trials per profile drops five warmup pairs and measures 25
+full/resumed pairs. The final resumed stream carries ten 4 MiB batches
+in writes of up to 16 KiB. Timing includes an application acknowledgment
+after the server reads the entire batch. The first batch is discarded.
+Report the median of trial medians, reversing profile order in trial two.
+The largest Windows assembly throughput difference between memory modes
+was at -O2. All three GC trials were between 370 and 375 MiB/s and all
+three without GC between 486 and 502 MiB/s. This does not isolate GC time.
+
+Reproduce from the repository root with a writable log directory.
+Omit launch options to summarize a saved log.
+
+```
+python scripts/phase67/bench_tls.py windows.log --windows SDK/bin/tn.exe
+python scripts/phase67/bench_tls.py linux.log --vm VM --archive LINUX.tar --manager GNU_MANAGER --whpx
+python scripts/phase67/bench_tls.py linux.log
+```
+
 ### Repeating the gate
 
 Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles

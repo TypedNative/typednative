@@ -1,0 +1,94 @@
+// The harness prepends the same offline test certificates as provider_gate.
+function exchange(write stream: tls.TlsStream<std.net.TcpStream, std.net.NetError>,
+                  server: bool, bulk: bool, deadline: std.time.Deadline): bool {
+    let data = alloc.array.Array<u8>.new();
+    match (data.try_resize(16384, 73)) { Err(_) => { return false; }, Ok(_) => { }, }
+    let ack: [u8; 1] = [41];
+    let rounds = 1;
+    if (bulk) { rounds = 10; }
+    for round of 0..rounds {
+        let left: usize = 1;
+        if (bulk) { left = 4194304; }
+        let start = std.time.Instant.now();
+        while (left > 0) {
+            let limit: usize = 16384;
+            if (left < limit) { limit = left; }
+            if (server) {
+                let n = try stream.read_until(write data.slice_mut()[..limit], deadline) else { return false; };
+                if (n == 0 || n > limit || data.slice()[n - 1] != 73) { return false; }
+                left = left - n;
+            } else {
+                let n = try stream.write_until(data.slice()[..limit], deadline) else { return false; };
+                if (n == 0 || n > limit) { return false; }
+                left = left - n;
+            }
+        }
+        if (server) {
+            let n = try stream.write_until(ack[..], deadline) else { return false; };
+            if (n != 1) { return false; }
+        } else {
+            // Reading the reply also processes the post-handshake ticket.
+            let n = try stream.read_until(write ack[..], deadline) else { return false; };
+            let elapsed = start.elapsed().as_nanos();
+            if (n != 1 || ack[0] != 41) { return false; }
+            if (round > 0) { print("bulk "); println(elapsed); }
+        }
+    }
+    let closed = try stream.shutdown_write_until(deadline) else { return false; };
+    let end = try stream.read_until(write ack[..], deadline) else { return false; };
+    return end == 0;
+}
+
+function main(ctx: std.context.ProcessContext): void {
+    let at = try tls.VerificationTime.from_unix_seconds(1735689600) else { return; };
+    let args = ctx.environment.args();
+    let deadline = std.time.Deadline.after(std.time.Duration(120000000000));
+    let alpn = protocols();
+    if (args.len() == 1) {
+        let pem = engine_leaf_pem();
+        let key = engine_key_pem();
+        let cert = try tls.ServerIdentity.from_pem(pem.as_slice().as_bytes(), key.as_slice().as_bytes()) else { return; };
+        let roots: tls.TrustStore? = none;
+        let server = try tls.TlsServerConfig.new_with_options(cert, at, alpn.slice(), roots, true) else { return; };
+        let listener = try ctx.net.listen(std.net.SocketAddr.loopback_v4(0), 4) else { return; };
+        let bound = try listener.local_addr() else { return; };
+        println(bound.port);
+        let flushed = try ctx.stdio.stdout().flush() else { return; };
+        for pair of 0..30 {
+            for pass of 0..2 {
+                let tcp = try listener.accept_until(deadline) else { return; };
+                let delay = try tcp.set_nodelay(true) else { return; };
+                let stream = try tls.handshake_server_until<std.net.TcpStream, std.net.NetError>(tcp, server, deadline) else { return; };
+                if (stream.session_reused() != (pass == 1)) { return; }
+                if (!exchange(write stream, true, pair == 29 && pass == 1, deadline)) { return; }
+            }
+        }
+    } else {
+        let port: u16 = 0;
+        for byte of args.slice()[1].as_slice().as_bytes() {
+            let digit: u16 = byte - 48;
+            port = port * 10 + digit;
+        }
+        let endpoint = std.net.SocketAddr.loopback_v4(port);
+        for pair of 0..30 {
+            let pem = engine_ca_pem();
+            let trust = try tls.TrustStore.from_pem(pem.as_slice().as_bytes()) else { return; };
+            let identity: tls.ClientIdentity? = none;
+            let client = try tls.TlsClientConfig.new_with_options(trust, "localhost", at, alpn.slice(), identity, true) else { return; };
+            for pass of 0..2 {
+                let tcp = try ctx.net.connect_until(endpoint, deadline) else { return; };
+                let delay = try tcp.set_nodelay(true) else { return; };
+                let start = std.time.Instant.now();
+                let stream = try tls.handshake_client_until<std.net.TcpStream, std.net.NetError>(tcp, client, deadline) else { return; };
+                let ns = start.elapsed().as_nanos();
+                if (stream.session_reused() != (pass == 1)) { return; }
+                if (pair >= 5) {
+                    if (pass == 0) { print("full "); } else { print("resume "); }
+                    println(ns);
+                }
+                if (!exchange(write stream, false, pair == 29 && pass == 1, deadline)) { return; }
+            }
+        }
+    }
+    println("complete");
+}

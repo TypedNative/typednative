@@ -1,5 +1,6 @@
 """Run the standalone SDK in the stock base image without development packages."""
 import argparse
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import subprocess
@@ -13,7 +14,7 @@ sys.path.insert(0, str(HERE.parent / "phase63"))
 from installed import Payload, boot_image, guest_command
 from install import digest
 
-RUN = b"""set -eu
+SETUP = b"""set -eu
 cd /gate
 # Bring up loopback only. No NIC, compiler or development package is added.
 for pkg in *.deb; do dpkg-deb -x "$pkg" /; done
@@ -29,7 +30,9 @@ tar xf sdk.tar -C '/opt/clean sdk'
 tn='/opt/clean sdk/bin/tn'
 ./tn-sdk --help
 "$tn" doctor --json
-for opt in -O0 -O2; do
+"""
+
+RUN = SETUP + b"""for opt in -O0 -O2; do
     for mode in gc owned; do
         args=''
         if test "$mode" = owned; then args=--no-gc; fi
@@ -85,6 +88,19 @@ done
 """
 
 
+@contextmanager
+def sdk_guest(vm, files, whpx):
+    packages = vm / "net-gate/ubuntu/packages"
+    for name in ("iproute2", "libbpf1", "libelf1t64", "libmnl0", "libxtables12", "libbsd0"):
+        pkg, = packages.glob(name + "_*_amd64.deb")
+        files.append(pkg)
+    with boot_image(vm, files) as image:
+        cmd = guest_command(vm, image, "all", memory=6144, cpus=4)
+        if whpx:
+            cmd[cmd.index("-accel") + 1] = "whpx"
+        yield cmd
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("vm", "archive", "manager"):
@@ -96,14 +112,7 @@ def main():
         raise ValueError("changed gate input")
     files = [Payload("sdk.tar", args.archive.read_bytes()), Payload("tn-sdk", args.manager.read_bytes()),
              HERE / "runtime.tn", HERE / "bench_profiles.tn", Payload("providers.tn", program()), Payload("run.sh", RUN)]
-    packages = args.vm / "net-gate/ubuntu/packages"
-    for name in ("iproute2", "libbpf1", "libelf1t64", "libmnl0", "libxtables12", "libbsd0"):
-        pkg, = packages.glob(name + "_*_amd64.deb")
-        files.append(pkg)
-    with boot_image(args.vm, files) as image:
-        cmd = guest_command(args.vm, image, "all", memory=6144, cpus=4)
-        if args.whpx:
-            cmd[cmd.index("-accel") + 1] = "whpx"
+    with sdk_guest(args.vm, files, args.whpx) as cmd:
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as guest:
             timer = threading.Timer(2400, guest.kill)

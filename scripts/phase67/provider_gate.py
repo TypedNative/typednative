@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 CRATES = HERE.parents[1] / "crates"
 
 
-def program():
+def tls_prelude():
     fixtures = CRATES / "driver/tests/tls_fixtures"
     common = (fixtures / "common.tn").read_text().split("// Rust injects")[0]
     common += "function protocols(): alloc.array.Array<Slice<u8>> { return alloc.array.Array<Slice<u8>>.new(); }\n"
@@ -18,6 +18,12 @@ def program():
         if not pem.startswith("-----BEGIN"):
             raise ValueError(name)
         common += f"function {name}(): alloc.string.String {{ return owned({json.dumps(pem)}); }}\n"
+    return common
+
+
+def program():
+    fixtures = CRATES / "driver/tests/tls_fixtures"
+    common = tls_prelude()
     body = (fixtures / "mutual_resume.tn").read_text()
     for op in ("read", "write", "shutdown_write", "accept", "connect", "handshake_server", "handshake_client"):
         token = op.removeprefix("handshake_").removesuffix("_write").upper()
