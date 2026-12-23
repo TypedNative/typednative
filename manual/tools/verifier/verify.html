@@ -8,10 +8,12 @@
 :root{font:17px/1.55 system-ui,sans-serif;color-scheme:light dark}
 main{max-width:43rem;margin:6vh auto;padding:1.25rem}
 h1{font-size:2rem;line-height:1.2}strong{color:light-dark(#086859,#7adfc6)}
+#drop{border:2px dashed;border-radius:.75rem;padding:1rem}
+#drop[data-active]{outline:3px solid;outline-offset:3px}
 label{display:block;font-weight:600}input{font:inherit;max-width:100%;margin:1rem 0}
 output{display:block;border-left:4px solid;padding:.65rem 1rem;margin:1rem 0;overflow-wrap:anywhere}
 [data-state=ok]{color:light-dark(#086859,#7adfc6)}[data-state=error]{color:light-dark(#a62020,#ff9999)}
-pre{white-space:pre-wrap;font-size:.85rem}
+output,pre{white-space:pre-wrap}pre{font-size:.85rem}
 </style>
 <main>
 <strong>TypedNative · v@@VERSION@@</strong>
@@ -19,8 +21,11 @@ pre{white-space:pre-wrap;font-size:.85rem}
 <p>Open this page from the trusted TypedNative manual. Select the installer or VSIX
 and its matching <code>.minisig</code> together. You can check both pairs at once.
 Files stay on this device.</p>
-<label for="files">Downloads and signatures</label>
-<input type="file" id="files" multiple>
+<div id="drop">
+<label for="files">Drop files here or choose them together</label>
+<input type="file" id="files" multiple aria-describedby="hint">
+<div id="hint">Use one platform per check. Keep the original names.</div>
+</div>
 <output id="status" for="files" aria-live="polite">Waiting for files.</output>
 <p>Open only the files listed as verified. If a check fails, stop and download
 the matching files again from the same release. Keep their original names.</p>
@@ -32,9 +37,18 @@ const allowed = @@ASSETS@@;
 const wasm = Uint8Array.from(atob("@@MODULE@@"), c => c.charCodeAt(0));
 async function check(files) {
   const pairs = new Map(files.map(file => [file.name, file]));
-  const names = allowed.filter(name => pairs.has(name));
-  if (!names.length || names.length * 2 !== files.length || files.length !== pairs.size)
-    throw Error("Choose each supported file with its signature. Remove duplicates or unrelated files.");
+  if (!files.length) throw Error("Choose an installer or VSIX and its .minisig file.");
+  if (files.length !== pairs.size) throw Error("Remove duplicate files and try again.");
+  const names = new Set(files.map(file => file.name.replace(/\.minisig$/, "")));
+  const platforms = new Set();
+  for (const name of names) {
+    if (!allowed.includes(name)) throw Error("Unexpected download. Check this release and the original filenames.");
+    platforms.add(name.includes("-linux-") ? "Linux" : "Windows");
+    for (const required of [name, name + ".minisig"]) {
+      if (!pairs.has(required)) throw Error("Add " + required + " and select the files together.");
+    }
+  }
+  if (platforms.size !== 1) throw Error("Choose downloads for only one platform at a time.");
   for (const name of names) {
     const file = pairs.get(name);
     const sig = pairs.get(name + ".minisig");
@@ -51,18 +65,28 @@ async function check(files) {
     bytes.set(label, file.size + sig.size);
     if (!api.verify(file.size, sig.size)) throw Error("Invalid signature or filename for " + name);
   }
-  return names;
+  const windows = platforms.has("Windows");
+  const steps = ["Verified for " + (windows ? "Windows x64" : "Linux x86-64 (glibc)")];
+  for (const name of names) {
+    if (name.endsWith(".vsix")) steps.push(name + "\nIn VS Code, choose Extensions → … → Install from VSIX…");
+    else if (windows) steps.push(name + "\nDouble-click the installer and choose Install.");
+    else steps.push(name + "\nIn the download folder, run\nchmod +x " + name +
+      "\n./" + name + " install --version v@@VERSION@@");
+  }
+  return steps.join("\n\n");
 }
 const input = document.querySelector("#files");
 const result = document.querySelector("#status");
-input.addEventListener("change", async () => {
+const drop = document.querySelector("#drop");
+async function verify(files) {
+  if (input.disabled) return;
   result.dataset.state = "checking";
   result.textContent = "Checking signatures…";
   input.disabled = true;
   try {
-    const names = await check(Array.from(input.files));
+    const message = await check(Array.from(files));
     result.dataset.state = "ok";
-    result.textContent = "Verified — " + names.join(", ");
+    result.textContent = message;
   } catch (err) {
     result.dataset.state = "error";
     result.textContent = "Do not open these files. " + err.message;
@@ -70,6 +94,17 @@ input.addEventListener("change", async () => {
     input.value = "";
     input.disabled = false;
   }
+}
+input.addEventListener("change", () => verify(input.files));
+drop.addEventListener("dragover", event => {
+  event.preventDefault();
+  if (!input.disabled) drop.dataset.active = "";
+});
+drop.addEventListener("dragleave", () => delete drop.dataset.active);
+drop.addEventListener("drop", event => {
+  event.preventDefault();
+  delete drop.dataset.active;
+  return verify(event.dataTransfer.files);
 });
 </script>
 </html>

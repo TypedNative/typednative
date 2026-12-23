@@ -27,8 +27,9 @@ installer or VSIX. Before opening either file, choose one verification method.
 
 - **Browser** (when this version of the manual is published). Open
   [Verify downloads](https://typednative.github.io/typednative/verify.html)
-  directly from the trusted manual. Select the file and its signature
-  together, or both pairs. Check the version at the top and each filename
+  directly from the trusted manual. Drop or select the file and its signature
+  together, or both pairs for the same platform. If a file is missing,
+  add it and repeat the selection. Check the version at the top and each filename
   in the verified result. The page checks the original signed names and
   signatures locally with the release public key. It does not upload files.
   Never use a verifier supplied by an unknown download mirror.
