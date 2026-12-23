@@ -1,0 +1,78 @@
+"""Stage a local standalone pair for the existing Phase 65 signing gate."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/phase65"))
+from sign import TARGETS, digest, inventory, require
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def inspect_sdk(path, target):
+    info = json.loads(path.with_suffix(".json").read_bytes())
+    require(info["target"] == target and info["tar"] == digest(path), "wrong SDK or digest")
+    os_name = "windows" if target == TARGETS[0] else "linux"
+    exe = "bin/tn.exe" if os_name == "windows" else "bin/tn"
+    with tarfile.open(path, "r:") as tar:
+        def read(name):
+            item = tar.getmember(name)
+            require(item.isfile(), f"expected regular file {name}")
+            return tar.extractfile(item).read()
+
+        manifest = read("phase63.json")
+        require(hashlib.sha256(manifest).hexdigest() == info["manifest"], "manifest mismatch")
+        files = json.loads(manifest)["sha256"]
+        require(len(tar.getmembers()) == len(files) + 1 and
+                set(tar.getnames()) == set(files) | {"phase63.json"}, "unexpected archive members")
+        require(files[exe] == info["compiler"] == hashlib.sha256(read(exe)).hexdigest(),
+                "compiler mismatch")
+        require(read(f"bin/native/{os_name}-gnu/default") == b"1\n", "missing toolchain")
+        audit = json.loads(read("share/typednative/audit/components.json"))
+        require(audit["manager_sha256"] == info["manager"] and audit["target"] == target,
+                "wrong toolchain audit")
+        index = read("share/typednative/native/index").decode().splitlines()
+        for kind in ("cares-", "tls-asm-", "tls-portable-"):
+            require(any(line.startswith(kind) for line in index), f"missing {kind}")
+    return info
+
+
+def stage(args):
+    require(not git("status", "--porcelain"), "stage from a clean checkout")
+    rev = git("rev-parse", "HEAD")
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    report = dict(version=version, revision=rev, tree=git("rev-parse", "HEAD^{tree}"), targets={})
+    paths = [args.windows, args.linux]
+    for target, path in zip(TARGETS, paths):
+        report["targets"][target] = inspect_sdk(path, target)
+    for target, path in zip(TARGETS, paths):
+        info = report["targets"][target]
+        require(info.get("revision") == rev and info.get("version") == version,
+                f"rebuild {path} from the current clean checkout")
+    out = args.out
+    out.mkdir(parents=True, exist_ok=False)
+    files = [out / "verified.json"]
+    for target, path in zip(TARGETS, paths):
+        dest = out / f"tn-{version}-{target}.tar"
+        shutil.copyfile(path, dest)
+        files.append(dest)
+    files[0].write_bytes((json.dumps(report, indent=2, sort_keys=True) + "\n").encode())
+    (out / "SHA256SUMS").write_bytes("".join(f"{digest(p)}  {p.name}\n" for p in files).encode())
+    inventory(out, "v" + version, rev)
+    print("Staged", version, rev, out)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("windows", "linux", "out"):
+        parser.add_argument(arg, type=Path)
+    stage(parser.parse_args())

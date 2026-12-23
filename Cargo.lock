@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "analyses"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "analysis"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "analyses",
  "ast",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "ast"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "span",
  "symbol",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "build"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "codegen-c"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "codegen-llvm"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -90,14 +90,14 @@ dependencies = [
 
 [[package]]
 name = "diag"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "span",
 ]
 
 [[package]]
 name = "driver"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "analyses",
  "analysis",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "ffi-c"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "parser",
  "resolve",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "ffi-gen"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "hir"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -161,7 +161,7 @@ dependencies = [
 
 [[package]]
 name = "lexer"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "diag",
  "span",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "link"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "diag",
  "mir",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "mir"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "parser"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -205,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "pkg"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "diag",
  "span",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "pretty"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "lexer",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "resolve"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "runtime-c"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "link",
  "test-support",
@@ -245,23 +245,23 @@ dependencies = [
 
 [[package]]
 name = "span"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "symbol"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "target-facts"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "test-support"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "ty"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",

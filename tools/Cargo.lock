@@ -41,7 +41,7 @@ dependencies = [
 
 [[package]]
 name = "analyses"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "analysis"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "analyses",
  "ast",
@@ -81,7 +81,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "ast"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "span",
  "symbol",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "build"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "diag"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "span",
 ]
@@ -402,7 +402,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ffi-c"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "resolve",
  "ty",
@@ -565,7 +565,7 @@ checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
 
 [[package]]
 name = "hir"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "lexer"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "diag",
  "span",
@@ -691,7 +691,7 @@ checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
 
 [[package]]
 name = "mir"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "parser"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "pkg"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "diag",
  "span",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "pretty"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "span",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "resolve"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -1091,7 +1091,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "span"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "spki"
@@ -1180,7 +1180,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "symbol"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "syn"
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "target-facts"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "tempfile"
@@ -1239,11 +1239,11 @@ dependencies = [
 
 [[package]]
 name = "test-support"
-version = "0.0.1"
+version = "0.0.2"
 
 [[package]]
 name = "tn-sdk"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "minisign-verify",
@@ -1385,7 +1385,7 @@ dependencies = [
 
 [[package]]
 name = "ty"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "ast",
  "diag",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "typednative-lsp"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "analysis",
  "diag",

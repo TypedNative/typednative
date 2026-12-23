@@ -145,6 +145,7 @@ def main():
     parser.add_argument("system", choices=["windows", "linux"])
     for arg in ("tn", "manager", "toolchain", "dest"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--candidate", action="store_true", help="record the clean release revision")
     parser.add_argument("--providers", nargs=2, required=True, metavar=("DIR", "SHA256"))
     args = parser.parse_args()
     target = WINDOWS if args.system == "windows" else LINUX
@@ -161,6 +162,12 @@ def main():
         stage = Path(tmp) / "sdk.tar"
         info = package(ROOT, args.tn, target, stage, native=(folder, pin), extra=standalone(args, target))
         info.update(target=target, manager=digest(args.manager), bytes=stage.stat().st_size)
+        if args.candidate:
+            if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+                raise ValueError("candidate packaging requires a clean checkout")
+            info.update(revision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
+                                                         text=True).strip(),
+                        version=tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"])
         stage.replace(args.dest)
     args.dest.with_suffix(".json").write_text(json.dumps(info, sort_keys=True, indent=2), encoding="utf8")
     print(info)
