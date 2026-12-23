@@ -18,7 +18,10 @@ default changes during evaluation.
 3. **I3 implemented** ([Windows ABI matrix](../status/phase-67.md#i3-windows-gnu)).
    Qualify Windows GNU alongside MSVC for the Phase 49 C boundary, stack
    unwinding and native source debugging on x86-64.
-4. Package minimal Windows headers, import libraries and linker with notices.
+4. **I4 partial** ([package and audit](../status/phase-67.md#i4-windows-gnu-companion)).
+   Local Windows GNU package, compiler discovery, notices and process-isolated
+   tests implemented. Validation on a Windows installation without Visual
+   Studio and final third-party clearance remain open.
 5. Qualify glibc version floors and musl for Linux.
 6. Prebuild runtime variants and native providers per target.
 7. Evaluate direct LLVM and LLD integration against the qualified baseline.

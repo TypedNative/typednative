@@ -158,3 +158,77 @@ widths match. These tests do not permit foreign exceptions to cross
 TypedNative frames, passing arbitrary C aggregates by value or mixing C++
 runtimes. The I2 restrictions on shared library production, package C builds
 and native providers remain. No new third-party binaries ship with the SDK.
+
+## I4 Windows GNU companion
+
+Local experiment for x86-64 Windows with the Universal CRT. Build from the
+[upstream UCRT archive](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215)
+using Python 3.12+ in a trusted checkout. The packager rejects any source ZIP
+whose SHA-256 differs from the I1 pin. It reads selected files directly from
+the ZIP. The output is an unsigned companion, not a replacement SDK.
+
+```powershell
+py -3 -B scripts/phase67/windows_package.py target/phase67/llvm.zip target/phase67/tn-windows-gnu.zip
+py -3 -B scripts/phase67/test_windows_package.py target/phase67/tn-windows-gnu.zip target/debug/tn.exe
+```
+
+On a fresh Windows host, bring the checkout with fixtures, the trusted local
+ZIP and the matching prebuilt tn.exe. Append `--require-no-vs` to the second
+command. It checks common installation paths, VS Setup records and PATH.
+The test unpacks a temporary SDK, validates the inventory, launches the
+compiler with only Windows system directories on PATH and clears inherited
+development variables by constructing a new environment. It uses new
+runtime and incremental caches. The inventory is not proof of authenticity.
+
+For manual evaluation extract the ZIP beside a separate copy of tn.exe.
+Run `tn doctor --toolchain llvm-mingw --json` then
+`tn run app.tn --toolchain llvm-mingw`. An explicit TN_LLVM_MINGW override
+wins. A present but incomplete companion fails instead of selecting a host
+compiler. The inventory digest participates in native cache identity.
+Do not modify managed SDK directories or signed releases.
+
+| Local measurement | Full LLVM-MinGW | Companion | Reduction |
+| --- | ---: | ---: | ---: |
+| ZIP bytes | 190,743,735 | 55,751,109 | 70.8% |
+| Logical extracted bytes | 752,345,859 | 147,718,683 | 80.4% |
+
+Two local builds produced identical ZIP SHA-256
+`9b79ccc6914473321c623e020f9f5053002a7e83bcf22ab7eeb71ebd220d1146`.
+The 389 inventoried files plus manifest exclude tn.exe. The bin directory
+accounts for 134,765,716 bytes. Only x64 startup objects, selected CRT and
+import libraries, compiler-rt builtins, C headers, driver configuration,
+Clang, LLD and their runtime DLLs are included. This is a bounded C subset.
+It does not cover arbitrary Windows SDK APIs, C++ compilation, LLDB,
+sanitizers, TLS or other providers excluded by I2.
+
+### Validation evidence and limits
+
+The Windows process-isolated matrix passed doctor, build, execution and run
+at O0 and O2 with and without GC, O0 PDB checks, UDP loopback, missing
+compiler and invalid override tests. The C probe used Clang -H and LLD
+--verbose. It traced all 359 packaged headers and 16 linker inputs under
+the bundle or temporary workspace. The header list was seeded with Clang
+-M over windows_headers.c using the I2 Windows defines and pruned against
+-H. Repeat this audit when updating the pinned compiler or runtime.
+
+The strict clean-host check correctly refused this developer machine,
+which has Visual Studio installed. Windows Sandbox and a clean Windows VM
+were unavailable. A successful clean-host run is still required.
+
+### License audit and distribution decision
+
+- Retain LLVM LICENSE.TXT, including the LLVM exceptions and legacy terms,
+  plus individual header notices. See the [LLVM policy](https://llvm.org/docs/DeveloperPolicy.html)
+  and [Apache 2.0 section 4](https://www.apache.org/licenses/LICENSE-2.0).
+- Preserve all five MinGW-w64 COPYING files, covering ZPL 2.1 and component
+  notices including winpthreads and linked runtime code. Review
+  COPYING.MinGW-w64-runtime.txt when packaging resulting applications.
+  Full-distribution notices also discuss GCC, GNU binutils, profiler,
+  DirectX and DDK components. These are not selected for this subset.
+- Exclude MinGW include/stdarg.h, a GCC-derived header with a specific
+  exception, and the redundant include/stddef.h. Clang supplies both from
+  its resource directory. No MSVC or Windows SDK files are copied.
+- The [notice index](../../scripts/phase67/windows_notices.md) and manifest
+  ship inside the package. The file audit does not establish every static
+  dependency of the upstream DLLs. Reconcile those dependencies and their
+  license texts with the exact upstream build before signing or publishing.

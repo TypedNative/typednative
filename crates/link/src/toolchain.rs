@@ -54,6 +54,7 @@ impl Toolchain {
             Self::Zig => ("zig", Some("TN_ZIG")),
             Self::Mingw => ("x86_64-w64-mingw32-clang", Some("TN_LLVM_MINGW")),
         };
+        let mut bundle_id = String::new();
         let path = if let Some((key, value)) =
             setting.and_then(|key| env::var_os(key).map(|value| (key, value)))
         {
@@ -65,7 +66,28 @@ impl Toolchain {
             }
             path
         } else {
-            find(name).ok_or_else(|| format!("{name} not found on PATH. Run tn doctor"))?
+            let bundled = if cfg!(windows) && self == Self::Mingw {
+                env::current_exe().ok().and_then(|exe| {
+                    let root = exe.parent()?.join("native/windows-gnu");
+                    root.exists().then_some(root)
+                })
+            } else {
+                None
+            };
+            if let Some(root) = bundled {
+                // The compiler version alone does not identify the packaged
+                // headers, CRT and linker. Include the inventory in cache keys.
+                let manifest = std::fs::read(root.join("manifest.json")).map_err(|e| {
+                    format!(
+                        "incomplete Windows GNU bundle at {}: {e}. Run tn doctor",
+                        root.display()
+                    )
+                })?;
+                bundle_id = span::hash::file_hash(&manifest);
+                root.join("bin/clang-23.exe")
+            } else {
+                find(name).ok_or_else(|| format!("{name} not found on PATH. Run tn doctor"))?
+            }
         };
         let mut args = Vec::new();
         if self == Self::Zig {
@@ -117,7 +139,7 @@ impl Toolchain {
             meta.modified(),
             version.stdout
         );
-        native.identity = span::hash::file_hash(material.as_bytes());
+        native.identity = span::hash::file_hash(material.as_bytes()) + &bundle_id;
         Ok(native)
     }
 }

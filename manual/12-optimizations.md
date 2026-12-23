@@ -35,6 +35,12 @@ path. For LLVM-MinGW, use `x86_64-w64-mingw32-clang` on PATH or set
 `TN_LLVM_MINGW` to that executable's absolute path. A missing selection fails
 without retrying with another compiler. These tools are separate downloads.
 
+On Windows, after an explicit `TN_LLVM_MINGW` override, the development
+compiler checks `native/windows-gnu` beside its own executable before PATH.
+Use the [local companion package](../docs/status/phase-67.md#i4-windows-gnu-companion)
+only in a separate test SDK. The default remains Clang. The local archive
+is unsigned and is not part of the published SDK.
+
 The experimental drivers target x86-64 Windows GNU, and Zig also targets
 x86-64 Linux GNU. Zig defaults to the host OS. On Linux, specify
 `--target-triple x86_64-w64-windows-gnu` to cross-build with LLVM-MinGW.
