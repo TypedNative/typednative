@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 
 import { nativeTestArgs } from "./testing";
 import type { NativeTest } from "./testing";
-import { tnPath } from "./tasks";
+import { configuredArgs, tnPath } from "./tasks";
 import { TestDiscoveryIndex } from "./testIndex";
 import { TestRunQueue } from "./testRunQueue";
 import { terminateOwnedTestProcess } from "./testProcess";
@@ -435,6 +435,7 @@ export function registerTesting(context: vscode.ExtensionContext): void {
     run: vscode.TestRun,
     args = nativeTestArgs(entry.uri.fsPath, entry.test.display),
   ): Promise<ExecutionResult> => {
+    args = configuredArgs(args);
     const executable = tnPath();
     const folder = vscode.workspace.getWorkspaceFolder(entry.uri);
     const cwd = folder?.uri.fsPath ?? path.dirname(entry.uri.fsPath);

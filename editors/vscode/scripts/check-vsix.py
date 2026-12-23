@@ -34,7 +34,7 @@ def check_binary(data, target):
 def smoke(exe):
     root = exe.parent
     source = root / "hello.tn"
-    line = 'function main(): void { let doc = json.parse("null"); }'
+    line = 'function main(): void { let count = 42; let doc = json.parse("null"); }'
     source.write_text(f"import std.json as json;\n{line}\n", encoding="utf8")
     with subprocess.Popen([str(exe)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as p:
         def send(method, params, request=None):
@@ -79,7 +79,20 @@ def smoke(exe):
             for info in (hover, entry.get("documentation")):
                 check("function parse(" in str(info) and "Parse one complete JSON" in str(info),
                       f"Missing standard library documentation: {info}")
-            send("shutdown", None, 5)
+            for request, (needle, replacement, kind) in enumerate([
+                ("count", ": i32", "refactor"), ("42", "0x2A", "refactor.rewrite"),
+                ("42", None, "quickfix"),
+            ], 5):
+                pos = dict(line=1, character=line.index(needle) + 1)
+                actions = send("textDocument/codeAction", dict(textDocument=doc,
+                    range=dict(start=pos, end=pos), context=dict(diagnostics=[], only=[kind])), request)
+                if replacement is None:
+                    check(not actions, str(actions))
+                else:
+                    check(len(actions) == 1 and actions[0]["kind"] == "refactor.rewrite", str(actions))
+                    edits = next(iter(actions[0]["edit"]["changes"].values()))
+                    check(len(edits) == 1 and edits[0]["newText"] == replacement, str(edits))
+            send("shutdown", None, 8)
             send("exit", None)
             p.stdin.close()
             check(p.wait(timeout=10) == 0, "Server exit failed")

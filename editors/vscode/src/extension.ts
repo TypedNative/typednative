@@ -1,3 +1,4 @@
+import { analysisSettings } from "./compilerSettings";
 import { registerSdk } from "./sdkCommands";
 import * as fs from "node:fs";
 import * as vscode from "vscode";
@@ -174,18 +175,7 @@ async function startClient(context: vscode.ExtensionContext): Promise<void> {
     "rename.splitSharedImplementers",
     false,
   );
-  const targetFeatures = configuration.get<string[]>("analysis.targetFeatures", []);
-  const analysis: Record<string, unknown> = {
-    noGc: configuration.get<boolean>("analysis.noGc", false),
-    strictMemory: configuration.get<boolean>("analysis.strictMemory", false),
-    partialMoves: configuration.get<boolean>("analysis.partialMoves", false),
-    denyUnknownAttrs: configuration.get<boolean>("analysis.denyUnknownAttrs", false),
-    denyTrusted: configuration.get<boolean>("analysis.denyTrusted", false),
-    trustedBudget: configuration.get<number | null>("analysis.trustedBudget", null),
-    targetTriple: configuration.get<string>("analysis.targetTriple", ""),
-    targetCpu: configuration.get<string>("analysis.targetCpu", ""),
-    targetFeatures,
-  };
+  const analysis = analysisSettings(configuration);
   const workspace = vscode.workspace.workspaceFolders?.find(
     (folder) => folder.uri.scheme === "file",
   )?.uri.fsPath;

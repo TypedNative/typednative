@@ -26,6 +26,7 @@ pub mod global_allocator;
 mod hierarchy;
 mod highlight;
 mod inlay;
+mod rewrite;
 mod invalidation;
 mod lens;
 mod members;

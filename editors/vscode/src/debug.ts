@@ -29,7 +29,7 @@ import {
   TypedNativeLaunchConfiguration,
   validateLaunchConfiguration,
 } from "./debugConfig";
-import { tnPath } from "./tasks";
+import { configuredArgs, tnPath } from "./tasks";
 
 interface DapRequest {
   seq?: number;
@@ -166,6 +166,7 @@ class LaunchAdapter implements vscode.DebugAdapter {
     }
     const config = configuration as TypedNativeLaunchConfiguration;
     const plan = launchPlan(config, tnPath());
+    if (plan.build) plan.build.args = configuredArgs(plan.build.args);
     if (plan.build) {
       const built = await this.runBuild(requestSeq, plan.build);
       if (!built) {
@@ -421,6 +422,7 @@ async function resolveConfiguration(
   typed.program = path.resolve(workspaceDirectory, source);
   const plan = launchPlan(typed, tnPath(), process.platform, workspaceDirectory);
   if (plan.build) {
+    plan.build.args = configuredArgs(plan.build.args);
     const failure = await buildProgram(plan.build);
     if (failure) {
       void vscode.window.showErrorMessage(`TypedNative: ${failure}`);

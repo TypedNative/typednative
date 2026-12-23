@@ -136,7 +136,7 @@ function harness(stored?: unknown, scheme = "file") {
     exports, process, console, Buffer, TextDecoder, setTimeout, clearTimeout,
     require: (id: string) => {
       if (id === "vscode") return host;
-      if (id === "./tasks") return { tnPath: () => "tn" };
+      if (id === "./tasks") return { tnPath: () => "tn", configuredArgs: (args: string[]) => args };
       if (id === "./remoteFiles") return { enumerateRemoteSources: async () => { remoteScans++; return [...files.keys()].map((key) => uri(key.slice(`${scheme}:///workspace/`.length))); } };
       if (id === "node:fs/promises") return {
         mkdir: async () => {}, mkdtemp: async () => `/artifacts/run-${++artifactId}`,

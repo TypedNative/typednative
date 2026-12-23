@@ -196,6 +196,20 @@ Both are off by default and apply live to the next analysis.
   shared implementer itself, a virtual implementer or a recursive implementer is
   refused.
 
+## Refactoring and shared compiler settings
+
+Use **Refactor...** on an inferred local name in `let count = 42;` to add
+`: i32`. On a decimal or hexadecimal integer, switch bases without changing
+the value. Select the exact token or place the cursor inside it. Type insertion
+is limited to simple scalar bindings. Comments, strings and typed declarations
+do not receive an inferred type edit.
+
+Settings under `typednative.analysis` apply to the language server and new
+check, build, run, lint, explain, debug and Test Explorer invocations. For
+example, turn on `typednative.analysis.noGc` to check and build without GC.
+Task arguments follow shared flags. Formatting, SDK checks, program arguments
+and commands typed directly into a terminal are independent.
+
 Analysis settings (`typednative.analysis.*`) also apply live. Clearing
 `targetTriple` or `targetCpu` to `""` restores the defaults; setting
 `trustedBudget` to `null` clears the budget (`0` permits no trusted declarations).

@@ -1298,7 +1298,10 @@ impl LanguageServer for Backend {
                         work_done_progress_options: WorkDoneProgressOptions {
                             work_done_progress: None,
                         },
-                        code_action_kinds: Some(vec![CodeActionKind::QUICKFIX]),
+                        code_action_kinds: Some(vec![
+                            CodeActionKind::QUICKFIX,
+                            CodeActionKind::REFACTOR_REWRITE,
+                        ]),
                         resolve_provider: Some(true),
                     },
                 )),
@@ -3083,6 +3086,18 @@ impl LanguageServer for Backend {
         let actions = candidates
             .into_iter()
             .filter_map(|candidate| to_lsp_code_action(candidate, defer, &uris))
+            .filter(|action| {
+                params.context.only.as_ref().is_none_or(|only| {
+                    let kind = action.kind.as_ref().unwrap().as_str();
+                    only.iter().any(|k| {
+                        k.as_str().is_empty()
+                            || kind == k.as_str()
+                            || kind
+                                .strip_prefix(k.as_str())
+                                .is_some_and(|tail| tail.starts_with('.'))
+                    })
+                })
+            })
             .map(CodeActionOrCommand::CodeAction)
             .collect();
         Ok(Some(actions))
@@ -3148,8 +3163,14 @@ fn to_lsp_code_action(
         .flatten();
     Some(CodeAction {
         title: candidate.title,
-        kind: Some(CodeActionKind::QUICKFIX),
-        diagnostics: Some(vec![to_lsp_diagnostic(candidate.diagnostic, untitled)]),
+        kind: Some(if candidate.diagnostic.is_some() {
+            CodeActionKind::QUICKFIX
+        } else {
+            CodeActionKind::REFACTOR_REWRITE
+        }),
+        diagnostics: candidate
+            .diagnostic
+            .map(|d| vec![to_lsp_diagnostic(d, untitled)]),
         edit: (!defer).then_some(edit),
         command: None,
         is_preferred: Some(candidate.preferred),
@@ -4405,7 +4426,7 @@ fn apply_analysis_settings(options: &mut AnalysisOptions, settings: &Value) {
             .map(|feature| {
                 let (name, enabled) = match feature.strip_prefix('-') {
                     Some(name) => (name, false),
-                    None => (feature, true),
+                    None => (feature.strip_prefix('+').unwrap_or(feature), true),
                 };
                 (name.to_string(), enabled)
             })

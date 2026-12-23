@@ -651,7 +651,7 @@ fn code_actions_offer_the_write_mark_for_an_intersecting_diagnostic() {
     assert_eq!(actions.len(), 1, "{actions:#?}");
     assert_eq!(actions[0].title, "Add the `write` mark");
     assert!(actions[0].preferred);
-    assert_eq!(actions[0].diagnostic.code, "W1101");
+    assert_eq!(actions[0].diagnostic.as_ref().unwrap().code, "W1101");
     assert_eq!(actions[0].files.len(), 1);
     assert_eq!(actions[0].files[0].1[0].new_text, "write ");
 
@@ -1796,4 +1796,32 @@ fn stdlib_api_docs_reach_hover_and_completion() {
         parse.documentation.as_deref(),
         Some(entry.description().as_str())
     );
+}
+
+#[test]
+fn rewrite_only_real_literals_and_inferred_bindings() {
+    let scratch = Scratch::new("lsp-rewrites");
+    let path = scratch.path().join("main.tn");
+    let text = "function main(): void { let n = 42; let m: i32 = 0x2A; println(\"42\"); } // 42\n";
+    write(&path, text);
+    let mut session = Session::new(AnalysisOptions::default());
+    session.set_input(&path);
+    session.analyze_frontend(1, &Overlay::default()).unwrap();
+    for (needle, offset, expected) in [
+        ("n =", 0, Some(": i32")),
+        ("42;", 1, Some("0x2A")),
+        ("0x", 1, Some("42")),
+        ("m:", 0, None),
+        ("\"42", 1, None),
+        ("//", 3, None),
+    ] {
+        let col = text.find(needle).unwrap() as u32 + offset;
+        let actions = session.code_actions(&path, range((0, col), (0, col)));
+        let rewrite = actions.iter().find(|a| a.diagnostic.is_none());
+        assert_eq!(
+            rewrite.map(|a| a.files[0].1[0].new_text.as_str()),
+            expected,
+            "{needle}"
+        );
+    }
 }

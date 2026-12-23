@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { analysisSettings, compilerArgs } from "./compilerSettings";
 import { discover } from "./sdk";
 
 /** The `tn` subcommands a TypedNative task can run. */
@@ -22,6 +23,10 @@ interface TypedNativeTaskDefinition extends vscode.TaskDefinition {
 export function tnPath(): string {
   const configured = vscode.workspace.getConfiguration("typednative").get<string>("tn.path", "tn");
   return discover(configured)?.executable ?? configured;
+}
+
+export function configuredArgs(args: string[]): string[] {
+  return compilerArgs(args, analysisSettings(vscode.workspace.getConfiguration("typednative")));
 }
 
 function buildTask(
@@ -53,7 +58,7 @@ function buildTask(
     scope,
     label,
     "typednative",
-    new vscode.ShellExecution(tnPath(), args,
+    new vscode.ProcessExecution(tnPath(), configuredArgs(args),
       definition.command === "build" || definition.command === "run"
         ? { env: { TN_DAEMON: vscode.workspace.getConfiguration("typednative").get<boolean>("tn.daemon", true) ? "1" : "0" } }
         : undefined,

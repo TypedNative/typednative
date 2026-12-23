@@ -276,7 +276,7 @@ pub struct CodeActionCandidate {
     pub title: String,
     pub files: Vec<(PathBuf, Vec<TextEdit>)>,
     pub preferred: bool,
-    pub diagnostic: Diagnostic,
+    pub diagnostic: Option<Diagnostic>,
 }
 
 /// A rename refusal, rendered by the protocol layer as a request error.

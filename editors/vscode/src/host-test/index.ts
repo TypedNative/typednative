@@ -101,6 +101,26 @@ export async function run(): Promise<void> {
       (value) => !!value?.items.some((item) => (typeof item.label === "string" ? item.label : item.label.label) === "host_value"));
       assert.ok(completion.items.length > 0);
     });
+    await check("shared compiler settings in build tasks", async () => {
+      const settings = vscode.workspace.getConfiguration("typednative");
+      const before = settings.inspect<boolean>("analysis.noGc")?.workspaceValue;
+      try {
+        await settings.update("analysis.noGc", true, vscode.ConfigurationTarget.Workspace);
+        const tasks = await vscode.tasks.fetchTasks({ type: "typednative" });
+        const build = tasks.find(t => t.definition.command === "build")?.execution;
+        assert.ok(build instanceof vscode.ProcessExecution && build.args.includes("--no-gc"));
+      } finally {
+        await settings.update("analysis.noGc", before, vscode.ConfigurationTarget.Workspace);
+      }
+    });
+    await check("integer rewrite through VS Code provider", async () => {
+      const cursor = position(document, "42");
+      const actions = await waitFor("rewrite", () => vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider", document.uri, new vscode.Range(cursor, cursor),
+        "refactor.rewrite", 10), (value) => !!value?.some(a => a.title === "Convert to hexadecimal"));
+      const edit = actions.find(a => a.title === "Convert to hexadecimal")?.edit;
+      assert.equal(edit?.get(document.uri)[0].newText, "0x2A");
+    });
     await check("rename edits applied to the real document", async () => {
       const edit = await waitFor("rename", () => vscode.commands.executeCommand<vscode.WorkspaceEdit>(
         "vscode.executeDocumentRenameProvider", document.uri, position(document, "host_value"), "renamed_value"),

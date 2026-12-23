@@ -1479,6 +1479,22 @@ impl Session {
             }
         }
         let mut seen = std::collections::HashSet::new();
+        if self.coherent {
+            for (title, start, end, new_text) in frontend.rewrites(src, lo, hi) {
+                actions.push(CodeActionCandidate {
+                    title: title.into(),
+                    preferred: false,
+                    diagnostic: None,
+                    files: vec![(
+                        fallback.clone(),
+                        vec![TextEdit {
+                            range: byte_range(file, (start, end)),
+                            new_text,
+                        }],
+                    )],
+                });
+            }
+        }
         actions.retain(|action| {
             let mut key = action.title.clone();
             for (path, edits) in &action.files {
@@ -1591,7 +1607,7 @@ fn protocol_action(
         title: candidate.title,
         files: files.into_iter().collect(),
         preferred: candidate.preferred,
-        diagnostic: diagnostic.clone(),
+        diagnostic: Some(diagnostic.clone()),
     })
 }
 

@@ -53,7 +53,10 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
    server use the same catalog of public declarations and adjacent comments.
    The manual builds module pages in memory. The server loads modules on demand.
    Declarations without prose still show their signatures.
-10. Improve editor refactorings and align build and analysis settings.
+10. **I10, implemented.** Add explicit inferred scalar types and convert integer
+    literals between decimal and hexadecimal through LSP rewrite actions.
+    Share the nine analysis settings with compiler tasks, debugging and tests.
+    See [VS Code](../../editors/vscode/README.md#refactoring-and-shared-compiler-settings).
 11. Validate native debugging and improve value inspection.
 12. Manage multiple SDK versions and migrate older installation formats.
 13. Evaluate a bundled native toolchain, including size and licensing.
