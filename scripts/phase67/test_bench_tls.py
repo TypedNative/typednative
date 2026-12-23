@@ -4,9 +4,22 @@ from itertools import product
 from unittest.mock import patch
 
 from bench_tls import summarize
+from profile_tls import counters, marked
 
 
 class TlsMeasurements(unittest.TestCase):
+    def test_transfer_probe(self):
+        text = marked()
+        self.assertEqual(text.count(b"tn_tls_bench_mark("), 3)
+        self.assertLess(text.index(b"tn_tls_bench_mark(1)"), text.index(b"while (left > 0)"))
+        self.assertLess(text.index(b"tn_tls_bench_mark(0)"), text.index(b"stream.shutdown_write_until"))
+        line = "bulk_stats 200 102400 0 500 100000000 1 120000"
+        self.assertEqual(counters([line], "gc", True), line)
+        with self.assertRaisesRegex(ValueError, "16 KiB"):
+            counters([line.replace(" 0 500", " 1 500")], "gc", True)
+        with self.assertRaisesRegex(ValueError, "without GC"):
+            counters([line], "owned", False)
+
     def test_matrix(self):
         lines = []
         for opt, mode, profile in product(("-O0", "-O2"), ("gc", "owned"), ("portable", "asm")):

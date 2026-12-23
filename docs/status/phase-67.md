@@ -775,6 +775,67 @@ python scripts/phase67/bench_tls.py linux.log --vm VM --archive LINUX.tar --mana
 python scripts/phase67/bench_tls.py linux.log
 ```
 
+### Windows TLS buffer reuse
+
+The original Windows -O2 assembly run measured 33.4% higher throughput
+without GC. A fresh run with the old SDK reproduced the gap at 363.0 vs
+491.6 MiB/s. The pump allocated and initialized two 16 KiB arrays on
+every operation. Input is consumed synchronously by the native feed and
+output is drained before the next read. The sync and async streams now
+keep one reusable 16 KiB ciphertext buffer each. This costs 16 KiB of
+retained capacity per live stream plus a small ownership slot. The pump
+takes the buffer out of that slot while borrowing the stream exclusively.
+Abandoning an active async operation leaves the stream poisoned and
+releases the in-flight buffer with its task.
+
+Same full loopback matrix as above, on Windows with the same providers
+and a rebuilt compiler. Timings below exclude all profiling counters.
+
+| Optimization | Memory | Portable MiB/s before → after | Assembly MiB/s before → after |
+| --- | --- | ---: | ---: |
+| -O0 | GC | 59.87 → 83.98 | 150.22 → 573.95 |
+| -O0 | no GC | 61.12 → 86.00 | 161.97 → 570.53 |
+| -O2 | GC | 79.32 → 84.89 | 371.30 → 597.83 |
+| -O2 | no GC | 84.32 → 85.81 | 495.20 → 601.81 |
+
+The -O2 assembly difference fell to 0.7%. Two additional three-trial
+runs after the change measured 570.9 vs 571.5 and 595.8 vs 608.7 MiB/s.
+Treat small differences as run variability.
+
+Separate instrumented runs below cover the nine 4 MiB batches after
+warmup. Each cell is the median of three client-plus-server totals.
+
+| Counter | GC before | GC after | No GC before | No GC after |
+| --- | ---: | ---: | ---: | ---: |
+| Runtime allocations | 100806 | 93744 | 103050 | 93420 |
+| Requested bytes | 182692653 | 30960945 | 183347901 | 30866337 |
+| Requests of 16384 bytes | 9252 | 0 | 9252 | 0 |
+| TLS bridge copies and moves | 34677 | 34677 | 34677 | 34678 |
+| Bytes copied or moved | 273181984 | 267295786 | 267127848 | 268182056 |
+| Collection cycles | 152 | 2 | 0 | 0 |
+| Total collector time (ms) | 10.849 | 0.345 | 0 | 0 |
+
+The largest measured allocation source accounted for 144.56 MiB per
+36 MiB transferred. GC time includes safepoint, tracing and restart.
+The two processes can overlap, so the sum cannot be subtracted directly
+from elapsed time. Collection alone does not account for the gain.
+Reuse also avoids repeated allocation and initialization without GC.
+The amount copied depends on TCP segmentation and remained similar.
+
+Run the following with Rust available on the Windows benchmark host.
+Use a fresh work directory per run. Omit --check for the old SDK.
+The adapter instruments only benchmark runtime and TLS translation units.
+It counts the runtime allocation sites and nonempty memcpy/memmove calls
+in the TLS bridge, excluding OpenSSL internals, compiler-generated copies,
+zeroing and kernel activity. Each bulk_stats row lists allocation count,
+requested bytes, 16 KiB count, copy count, copied bytes, GC cycles and GC
+nanoseconds for the indicated endpoint. The profile script also measures
+throughput with a separate uninstrumented executable.
+
+```
+python scripts/phase67/profile_tls.py SDK/bin/tn.exe target/tls-profile --check
+```
+
 ### Repeating the gate
 
 Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles

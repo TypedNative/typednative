@@ -3,6 +3,7 @@
 export struct AsyncTlsStream<T: net.AsyncTransport<E>, E> {
     inner: array.Array<T>,
     state: TlsState,
+    scratch: array.Array<array.Array<u8>>,
     poisoned: bool,
     write_closed: bool,
     shutdown_complete: bool,
@@ -14,9 +15,11 @@ export struct AsyncTlsStream<T: net.AsyncTransport<E>, E> {
         // Task is dropped. Keep the stream terminal unless the pump succeeds.
         // Merely constructing the cold Task never reaches this assignment.
         self.poisoned = true;
-        let n = try await tls_pump<AsyncTlsStream<T, E>, E>(write self, handle, operation, data, maximum, token, deadline) else (let e) {
+        let scratch = try self.scratch.pop() else { return Err(TlsError.InvalidState); };
+        let n = try await tls_pump<AsyncTlsStream<T, E>, E>(write self, write scratch, handle, operation, data, maximum, token, deadline) else (let e) {
             self.poisoned = true; tn_tls_poison(self.state.handle); return Err(e);
         };
+        let restored = try self.scratch.try_push(scratch) else { return Err(TlsError.ResourceLimit); };
         self.poisoned = false;
         return Ok(n);
     }
@@ -127,7 +130,9 @@ trusted async function handshake_async_with<T: net.AsyncTransport<E>, E>(move tr
     let state = TlsState(handle);
     let slot = array.Array<T>.new();
     let inserted = try slot.try_push(transport) else { return Err(TlsError.ResourceLimit); };
-    let stream = AsyncTlsStream<T, E>(slot, state, false, false, false);
+    let buffers = array.Array<array.Array<u8>>.new();
+    let saved = try buffers.try_push(array.Array<u8>.new()) else { return Err(TlsError.ResourceLimit); };
+    let stream = AsyncTlsStream<T, E>(slot, state, buffers, false, false, false);
     let empty = array.Array<u8>.new();
     let authenticated = try await stream.operate(0, empty.slice(), 0, token, deadline) else (let e) { return Err(e); };
     return Ok(stream);

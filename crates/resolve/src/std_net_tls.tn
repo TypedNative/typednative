@@ -500,12 +500,13 @@ trusted async function tls_drain_output<T: TlsDriverTransport<E>, E>(write trans
 // This pump keeps all language pointers scoped to a synchronous native call.
 // Native owns ciphertext/plaintext across retries; the transport remains a generic T.
 @trusted_access
-trusted async function tls_pump<T: TlsDriverTransport<E>, E>(write transport: T, handle: i64, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
+trusted async function tls_pump<T: TlsDriverTransport<E>, E>(write transport: T, write scratch: array.Array<u8>, handle: i64, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
     let initial_budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
-    let input = array.Array<u8>.new();
-    let output = array.Array<u8>.new();
-    let in_ready = try input.try_resize(16384, 0) else { return Err(TlsError.ResourceLimit); };
-    let out_ready = try output.try_resize(16384, 0) else { return Err(TlsError.ResourceLimit); };
+    // Only ciphertext crosses the transport. Feed consumes it synchronously,
+    // and the drain finishes every partial write before the next read.
+    if (scratch.len() == 0) {
+        let ready = try scratch.try_resize(16384, 0) else { return Err(TlsError.ResourceLimit); };
+    }
     while (true) {
         let before = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
         let bound = tn_tls_set_budget(handle, token.handle, deadline.nanos);
@@ -521,14 +522,14 @@ trusted async function tls_pump<T: TlsDriverTransport<E>, E>(write transport: T,
             if (operation == 0) {
                 // Alert delivery is cleanup under the same budget; its failure
                 // cannot replace the original authentication/protocol finding.
-                let cleanup = await tls_drain_output<T, E>(write transport, handle, write output, token, deadline);
+                let cleanup = await tls_drain_output<T, E>(write transport, handle, write scratch, token, deadline);
             }
             return Err(original);
         }
         let checked = try after else (let e) { return Err(e); };
         // Drain before requesting input or publishing success, even if the provider
         // completed locally without another network read.
-        let drained = try await tls_drain_output<T, E>(write transport, handle, write output, token, deadline) else (let e) { return Err(e); };
+        let drained = try await tls_drain_output<T, E>(write transport, handle, write scratch, token, deadline) else (let e) { return Err(e); };
         if (step == 0) {
             let final_budget = try checkpoint<E>(token, deadline) else (let e) { return Err(e); };
             let count = tn_tls_result_count(handle);
@@ -539,12 +540,12 @@ trusted async function tls_pump<T: TlsDriverTransport<E>, E>(write transport: T,
             return Ok(n);
         }
         if (step == 1) {
-            let n = try await transport.driver_read(write input.slice_mut(), token, deadline) else (let e) { return Err(TlsError.Transport(e)); };
-            if (n > input.len()) { return Err(TlsError.ProtocolError); }
+            let n = try await transport.driver_read(write scratch.slice_mut(), token, deadline) else (let e) { return Err(TlsError.Transport(e)); };
+            if (n > scratch.len()) { return Err(TlsError.ProtocolError); }
             if (n == 0) {
                 tn_tls_eof(handle);
             } else {
-                let fed = tn_tls_feed(handle, bytes_address(input.slice()), n);
+                let fed = tn_tls_feed(handle, bytes_address(scratch.slice()), n);
                 if (fed < 0) { return Err(stream_error<E>(fed)); }
                 let accepted = try try_cast<usize>(fed) else { return Err(TlsError.ProtocolError); };
                 if (accepted != n) { return Err(TlsError.ProtocolError); }
@@ -560,6 +561,7 @@ trusted async function tls_pump<T: TlsDriverTransport<E>, E>(write transport: T,
 export struct TlsStream<T: net.Transport<E>, E> {
     inner: array.Array<T>,
     state: TlsState,
+    scratch: array.Array<array.Array<u8>>,
     poisoned: bool,
     write_closed: bool,
     shutdown_complete: bool,
@@ -567,7 +569,11 @@ export struct TlsStream<T: net.Transport<E>, E> {
     @trusted_access
     trusted function pump(write self, operation: i64, read data: Slice<u8>, maximum: usize, read token: cancel.CancelToken, deadline: time.Deadline): Result<usize, TlsError<E>> {
         let handle = self.state.handle;
-        return await tls_pump<TlsStream<T, E>, E>(write self, handle, operation, data, maximum, token, deadline);
+        // Move ownership out while the driver has exclusive access to self.
+        let scratch = try self.scratch.pop() else { return Err(TlsError.InvalidState); };
+        let result = await tls_pump<TlsStream<T, E>, E>(write self, write scratch, handle, operation, data, maximum, token, deadline);
+        let restored = try self.scratch.try_push(scratch) else { return Err(TlsError.ResourceLimit); };
+        return result;
     }
 
     @trusted_access
@@ -714,7 +720,9 @@ trusted function handshake_with<T: net.Transport<E>, E>(move transport: T, confi
     let state = TlsState(handle);
     let slot = array.Array<T>.new();
     let inserted = try slot.try_push(transport) else { return Err(TlsError.ResourceLimit); };
-    let stream = TlsStream<T, E>(slot, state, false, false, false);
+    let buffers = array.Array<array.Array<u8>>.new();
+    let saved = try buffers.try_push(array.Array<u8>.new()) else { return Err(TlsError.ResourceLimit); };
+    let stream = TlsStream<T, E>(slot, state, buffers, false, false, false);
     let empty = array.Array<u8>.new();
     let authenticated = try stream.operate(0, empty.slice(), 0, token, deadline) else (let e) { return Err(e); };
     return Ok(stream);

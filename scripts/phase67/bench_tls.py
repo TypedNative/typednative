@@ -67,10 +67,10 @@ def linux(args):
         raise RuntimeError("Linux matrix failed")
 
 
-def exchange(exe, work, env):
+def exchange(exe, work, env, server_err=None, client_err=None):
     capture = work / "server.log"
     with capture.open("wb") as stream, subprocess.Popen(
-            [exe], cwd=work, stdout=stream, env=env) as server:
+            [exe], cwd=work, stdout=stream, stderr=server_err, env=env) as server:
         try:
             end = time.monotonic() + 10
             while time.monotonic() < end:
@@ -84,7 +84,7 @@ def exchange(exe, work, env):
                 raise TimeoutError("no TLS listener")
             port = int(text.splitlines()[0])
             client = subprocess.check_output([exe, str(port)], cwd=work, env=env,
-                                             text=True, timeout=130)
+                                             text=True, stderr=client_err, timeout=130)
             if server.wait(timeout=10) or capture.read_text().splitlines() != [str(port), "complete"]:
                 raise RuntimeError("server exchange failed")
             return client
