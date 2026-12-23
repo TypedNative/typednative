@@ -1,6 +1,6 @@
 //! Native units for large unoptimized executables. Only partition the
 //! backend's marked definitions. The original IR remains the fallback.
-use super::{cache, clang_identity, target_args, Process, Target};
+use super::{cache, target_args, Target};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     fmt::Write,
@@ -418,7 +418,7 @@ pub(super) fn objects(ir: &str, dir: &Path, t: &Target) -> Option<Vec<PathBuf>> 
         ]
         .map(String::from),
     );
-    if clang_identity().is_empty() {
+    if t.native_identity().is_empty() {
         return None;
     }
     let trace = std::env::var_os("TN_INCR_LOG").is_some();
@@ -428,27 +428,34 @@ pub(super) fn objects(ir: &str, dir: &Path, t: &Target) -> Option<Vec<PathBuf>> 
     let (app, rest) = units.split_last()?;
     std::thread::scope(|scope| {
         let job = std::thread::Builder::new()
-            .spawn_scoped(scope, || object(rest.len(), app, dir, &args, trace))
+            .spawn_scoped(scope, || object(rest.len(), app, dir, &args, trace, t))
             .ok();
         let mut objects = rest
             .iter()
             .enumerate()
-            .map(|(i, text)| object(i, text, dir, &args, trace))
+            .map(|(i, text)| object(i, text, dir, &args, trace, t))
             .collect::<Option<Vec<_>>>()?;
         objects.push(match job {
             Some(job) => job.join().ok()??,
-            None => object(rest.len(), app, dir, &args, trace)?,
+            None => object(rest.len(), app, dir, &args, trace, t)?,
         });
         Some(objects)
     })
 }
 
-fn object(i: usize, text: &str, dir: &Path, args: &[String], trace: bool) -> Option<PathBuf> {
+fn object(
+    i: usize,
+    text: &str,
+    dir: &Path,
+    args: &[String],
+    trace: bool,
+    t: &Target,
+) -> Option<PathBuf> {
     let path = dir.join(format!("unit{i}.ll"));
     let obj = path.with_extension("o");
     let mut h = span::hash::Sha256::new();
     h.update(&(i as u64).to_le_bytes());
-    h.update(format!("unit-v1 {:?} {:?}", args, clang_identity()).as_bytes());
+    h.update(format!("unit-v1 {:?} {:?}", args, t.native_identity()).as_bytes());
     h.update(text.as_bytes());
     let key = format!("native-{}", span::hash::hex(&h.finish()));
     let reusable = std::env::var("TN_NATIVE_CACHE").as_deref() != Ok("0");
@@ -464,7 +471,8 @@ fn object(i: usize, text: &str, dir: &Path, args: &[String], trace: bool) -> Opt
         eprintln!("native miss {i} {key}");
     }
     std::fs::write(&path, text).ok()?;
-    let result = Process::new("clang")
+    let result = t
+        .compiler()
         .arg("-c")
         .arg(&path)
         .args(args)

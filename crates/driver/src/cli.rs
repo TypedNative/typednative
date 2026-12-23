@@ -26,6 +26,7 @@ pub enum Backend {
 pub struct Options {
     pub command: Command,
     pub backend: Backend,
+    pub toolchain: link::toolchain::Toolchain,
     pub input: Option<String>,
     pub output: Option<String>,
     pub emit_tokens: bool,
@@ -172,6 +173,7 @@ impl Default for Options {
         Options {
             command: Command::Check,
             backend: Backend::Llvm,
+            toolchain: link::toolchain::Toolchain::Clang,
             input: None,
             output: None,
             emit_tokens: false,
@@ -285,6 +287,7 @@ OPTIONS:
     -O[0-2]              Optimization level
     --target-cpu <CPU>   Target CPU (e.g. `native`)
     --target-feature <+F|-F>  Enable/disable a target feature (repeatable)
+    --toolchain <NAME>   Native compiler for build/run: clang (default), zig or llvm-mingw
     --target-triple <T>  LLVM target triple for the emitted module (x86_64/aarch64)
     --deny-unknown-attrs Reject attributes the compiler does not know (E3204)
     --trusted-report     List every `trusted` declaration
@@ -437,6 +440,7 @@ fn default_input(opts: &mut Options) -> Result<String, String> {
 /// Parses `args` (excluding the program name). Returns `Err(message)` on a
 /// malformed command line.
 pub fn parse(args: &[String]) -> Result<Options, String> {
+    let mut selection = None;
     let mut opts = Options::default();
     let mut command_seen = false;
     let mut i = 0;
@@ -635,6 +639,17 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "-O0" => opts.opt_level = 0,
             "-O1" => opts.opt_level = 1,
             "-O2" => opts.opt_level = 2,
+            _ if arg == "--toolchain" || arg.starts_with("--toolchain=") => {
+                let value = if let Some(name) = arg.strip_prefix("--toolchain=") {
+                    name
+                } else {
+                    i += 1;
+                    args.get(i).ok_or("--toolchain requires a value")?.as_str()
+                };
+                if selection.replace(value).is_some() {
+                    return Err("duplicate --toolchain".into());
+                }
+            }
             _ if arg.starts_with("--target-triple=") => {
                 opts.target_triple = Some(arg["--target-triple=".len()..].to_string());
             }
@@ -709,6 +724,28 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     }
     if opts.test.coverage.is_some() && opts.command != Command::Test {
         return Err("`--coverage` is only valid for `test`".into());
+    }
+    if matches!(opts.command, Command::Build | Command::Run) {
+        opts.toolchain = link::toolchain::Toolchain::select(selection)?;
+        opts.target_triple = opts.toolchain.target(opts.target_triple.as_deref())?;
+        if opts.toolchain != link::toolchain::Toolchain::Clang {
+            if opts.shared {
+                return Err("shared libraries require --toolchain clang in this SDK".into());
+            }
+            if opts.command == Command::Run
+                && !opts
+                    .target_triple
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains(std::env::consts::OS)
+            {
+                return Err(
+                    "tn run requires a native target. Use tn build to cross-compile".into(),
+                );
+            }
+        }
+    } else if selection.is_some() {
+        return Err("--toolchain requires build or run".into());
     }
     Ok(opts)
 }
@@ -864,6 +901,44 @@ mod tests {
         assert!(opts.require_hermetic);
         let opts = parse(&args(&["check", "a.tn"])).unwrap();
         assert!(!opts.require_hermetic);
+    }
+
+    #[test]
+    fn toolchain_selects_abi_before_analysis() {
+        let windows = "x86_64-w64-windows-gnu";
+        for kind in ["zig", "llvm-mingw"] {
+            let opts = parse(&args(&[
+                "build",
+                "--target-triple",
+                windows,
+                "--toolchain",
+                kind,
+                "a.tn",
+            ]))
+            .unwrap();
+            assert_eq!(opts.target_triple.as_deref(), Some(windows));
+        }
+        let opts = parse(&args(&["build", "--toolchain=clang", "a.tn"])).unwrap();
+        assert!(opts.target_triple.is_none());
+        for invalid in [
+            &[
+                "build",
+                "--toolchain=zig",
+                "--target-triple=x86_64-pc-windows-msvc",
+                "a.tn",
+            ][..],
+            &[
+                "build",
+                "--toolchain=llvm-mingw",
+                "--target-triple=x86_64-unknown-linux-gnu",
+                "a.tn",
+            ],
+            &["build", "--toolchain=clang", "--toolchain=zig", "a.tn"],
+            &["check", "--toolchain=zig", "a.tn"],
+            &["build", "a.tn", "--toolchain"],
+        ] {
+            assert!(parse(&args(invalid)).is_err(), "{invalid:?}");
+        }
     }
 
     #[test]

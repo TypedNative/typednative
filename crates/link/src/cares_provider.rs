@@ -162,6 +162,7 @@ pub fn fingerprint(t: &Target, opt: u8, shared: bool) -> Result<String, String> 
     let mut material = SUMS.as_bytes().to_vec();
     material.extend_from_slice(include_bytes!("cares_provider.rs"));
     for arg in target_args(t).into_iter().chain([
+        t.native_identity().to_string(),
         root.to_string_lossy().into_owned(),
         format!(
             "opt={opt};shared={shared};host={}-{}",

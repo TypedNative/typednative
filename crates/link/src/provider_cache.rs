@@ -96,6 +96,7 @@ mod watched {
                 env.push(0);
             }
         }
+        env.extend_from_slice(target.native_identity().as_bytes());
         let key = Key {
             root,
             triple: target.triple.clone(),

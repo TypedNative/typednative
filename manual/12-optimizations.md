@@ -18,6 +18,30 @@ LLVM is the default development backend; `-O0` is the CLI default. `-O1` is also
 
 LLVM is the only backend for new optimization development. The C backend is frozen and may diverge; matching its output is not the definition of optimization correctness. Compiler implementation profiling and your program's native execution time are separate measurements.
 
+### Choosing the native compiler (development builds)
+
+`tn build`, `tn run` and `tn doctor` accept `--toolchain clang|zig|llvm-mingw`.
+The flag overrides `TN_TOOLCHAIN`. The default is Clang on PATH.
+Use the same selection when diagnosing a build.
+
+```sh
+tn doctor --toolchain zig --json
+tn build app.tn --toolchain zig -O2
+tn run app.tn --toolchain zig
+```
+
+For Zig cc, put `zig` on PATH or set `TN_ZIG` to its absolute executable
+path. For LLVM-MinGW, use `x86_64-w64-mingw32-clang` on PATH or set
+`TN_LLVM_MINGW` to that executable's absolute path. A missing selection fails
+without retrying with another compiler. These tools are separate downloads.
+
+The experimental drivers target x86-64 Windows GNU, and Zig also targets
+x86-64 Linux GNU. Zig defaults to the host OS. On Linux, specify
+`--target-triple x86_64-w64-windows-gnu` to cross-build with LLVM-MinGW.
+Use `build` for a foreign OS. Keep `--toolchain clang` for MSVC, shared
+libraries, package C libraries and the TLS, crypto and c-ares providers.
+Windows GNU and MSVC libraries are not interchangeable by default.
+
 ## 12.2 Six implemented families, with bounded eligibility
 
 The `O1`…`O6` names below identify Phase 57 work areas, **not** command-line optimization levels or attributes.

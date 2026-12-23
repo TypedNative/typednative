@@ -358,7 +358,7 @@ pub fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Plan, String> {
             std::env::consts::OS,
             std::env::consts::ARCH
         ),
-        crate::clang_identity().to_string(),
+        target.native_identity().to_string(),
         tool_identities()?.to_string(),
     ]) {
         bytes.extend_from_slice(arg.as_bytes());

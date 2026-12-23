@@ -1253,6 +1253,16 @@ pub(crate) fn emit_llvm_and_link(
     let crypto = program_uses_std_module(sm, module_graph, "std.crypto");
     let archive = program_uses_std_module(sm, module_graph, "std.archive");
     let cares = program_uses_cares(sm, mir, defs);
+    if building && (tls || crypto || cares) && opts.toolchain != link::toolchain::Toolchain::Clang {
+        handler.emit(
+            diag::Diagnostic::error(
+                "E0702",
+                "TLS, crypto and c-ares providers require --toolchain clang in this SDK",
+            )
+            .unlocated(),
+        );
+        return false;
+    }
     let cares_test = std::env::var("TN_TEST_DNS_CARES").is_ok_and(|value| value == "1");
     let zones = program_uses_zones(sm, mir, defs);
     if zones && building {
@@ -1403,6 +1413,12 @@ pub(crate) fn emit_llvm_and_link(
                 return false;
             }
         }
+    }
+    if target.native.is_some() {
+        current.insert(
+            "<native:toolchain>".into(),
+            target.native_identity().to_owned(),
+        );
     }
     let program_fp = link::cache::program_fingerprint(&current);
     let prefix = link::cache::key_prefix(
@@ -1989,6 +2005,17 @@ fn run_inner(session: &mut Session, src: SourceId, opts: &Options) {
         opts.target_cpu.as_deref(),
         &opts.target_features,
     );
+    if matches!(opts.command, Command::Build | Command::Run) {
+        match opts.toolchain.discover(&target.triple) {
+            Ok(native) => target.native = Some(native),
+            Err(message) => {
+                session
+                    .handler
+                    .emit(diag::Diagnostic::error("E0702", message).unlocated());
+                return;
+            }
+        }
+    }
     target.link = opts.link_inputs.clone();
     target.debug = opts.debug_info;
     if run_check_via_analysis(session, src, opts, &target) {
@@ -2172,6 +2199,16 @@ fn run_inner(session: &mut Session, src: SourceId, opts: &Options) {
     // evaluator still reads no file system; this stage does, once.
     let (c_libraries, c_diagnostics) =
         buildgraph::expand_c(&package_resolution.graph, &build_analysis.c_libraries);
+    if !c_libraries.is_empty() && opts.toolchain != link::toolchain::Toolchain::Clang {
+        handler.emit(
+            diag::Diagnostic::error(
+                "E0702",
+                "package C libraries require --toolchain clang in this SDK",
+            )
+            .unlocated(),
+        );
+        return;
+    }
     for diagnostic in c_diagnostics {
         handler.emit(diagnostic);
     }
@@ -3715,6 +3752,12 @@ fn run_inner(session: &mut Session, src: SourceId, opts: &Options) {
         let fp = span::hash::file_hash(text.as_bytes());
         session.files.insert(name.clone(), fp.clone());
         current.insert(name.clone(), fp);
+    }
+    if target.native.is_some() {
+        current.insert(
+            "<native:toolchain>".into(),
+            target.native_identity().to_owned(),
+        );
     }
     let program_fp = link::cache::program_fingerprint(&current);
     let prefix = link::cache::key_prefix(

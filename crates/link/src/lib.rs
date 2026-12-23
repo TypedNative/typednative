@@ -39,6 +39,7 @@ pub mod cache;
 pub mod cares_provider;
 pub mod provider_cache;
 pub mod tls_provider;
+pub mod toolchain;
 
 // A recognized installation never falls back to checkout or mixed providers.
 fn installed_share(prefix: &Path) -> Option<PathBuf> {
@@ -82,6 +83,7 @@ pub struct Fragment {
 
 #[derive(Clone)]
 pub struct Target {
+    pub native: Option<toolchain::Native>,
     /// `--target-triple` value; empty means "host default".
     pub triple: String,
     /// `--target-cpu` value; empty means "no `-march` flag".
@@ -108,6 +110,7 @@ impl Target {
     /// Builds a `Target` from raw field strings.
     pub fn new(triple: String, cpu: String, features: String) -> Target {
         Target {
+            native: None,
             triple,
             cpu,
             features,
@@ -126,6 +129,7 @@ impl Target {
         features: &[(String, bool)],
     ) -> Target {
         Target {
+            native: None,
             link: Vec::new(),
             debug: false,
             scopes: Vec::new(),
@@ -159,7 +163,11 @@ pub fn target_args(t: &Target) -> Vec<String> {
     let mut out = Vec::new();
     // Pass the triple to the `clang` driver as well as embedding it in the IR,
     // so target selection does not silently fall back to the host default.
-    if !t.triple.is_empty() {
+    if !t.triple.is_empty()
+        && t.native
+            .as_ref()
+            .is_none_or(|n| n.kind == toolchain::Toolchain::Clang)
+    {
         out.push(format!("--target={}", t.triple));
     }
     // AArch64/ARM name CPUs with `-mcpu=`; `-march=` there expects an
@@ -587,7 +595,7 @@ pub fn build_c(
         let c_path = dir.join(format!("{stem}.c"));
         std::fs::write(&c_path, c_src).map_err(|e| format!("cannot write C source: {e}"))?;
         let built = dir.join(out.file_name().unwrap_or(std::ffi::OsStr::new("out")));
-        let mut cmd = Process::new("clang");
+        let mut cmd = t.compiler();
         cmd.arg(&c_path).arg(format!("-O{opt}"));
         // Phase 33 §2.9 (P33.2.9): `@fast_math` is the only place contraction is
         // allowed. clang's default is `-ffp-contract=on` (contract *within* a
@@ -604,14 +612,15 @@ pub fn build_c(
             cmd.arg(arg);
         }
         link_runtime_math(&mut cmd, t);
-        let output = cmd
-            .arg("-o")
-            .arg(&built)
-            .output()
-            .map_err(|e| format!("failed to run clang: {e}. Check PATH and run `tn doctor`"))?;
+        let output = cmd.arg("-o").arg(&built).output().map_err(|e| {
+            format!(
+                "failed to run {}: {e}. Check PATH and run `tn doctor`",
+                t.label()
+            )
+        })?;
         if !output.status.success() {
             return Err(clang_failure(
-                "clang failed to compile the generated C",
+                &format!("{} failed to compile the generated C", t.label()),
                 &output.stderr,
             ));
         }
@@ -880,7 +889,7 @@ fn compiled_object_with_args(
         &format!("-O{opt}"),
         &format!("pic={pic}"),
         &args.join("\u{1}"),
-        clang_identity(),
+        t.native_identity(),
     ] {
         material.extend_from_slice(part.as_bytes());
         material.push(0);
@@ -898,7 +907,7 @@ fn compiled_object_with_args(
     let runtime_path = dir.join(format!("{stem}.c"));
     std::fs::write(&runtime_path, rt_src).map_err(|e| format!("cannot write runtime: {e}"))?;
     let object = dir.join(format!("{stem}.o"));
-    let mut cmd = Process::new("clang");
+    let mut cmd = t.compiler();
     cmd.arg("-c")
         .arg(&runtime_path)
         .arg(format!("-O{opt}"))
@@ -910,14 +919,15 @@ fn compiled_object_with_args(
     for arg in &args {
         cmd.arg(arg);
     }
-    let output = cmd
-        .arg("-o")
-        .arg(&object)
-        .output()
-        .map_err(|e| format!("failed to run clang: {e}. Check PATH and run `tn doctor`"))?;
+    let output = cmd.arg("-o").arg(&object).output().map_err(|e| {
+        format!(
+            "failed to run {}: {e}. Check PATH and run `tn doctor`",
+            t.label()
+        )
+    })?;
     if !output.status.success() {
         return Err(clang_failure(
-            "clang failed to compile the generated LLVM IR",
+            &format!("{} failed to compile the generated LLVM IR", t.label()),
             &output.stderr,
         ));
     }
@@ -1168,7 +1178,7 @@ pub fn build_llvm_prepared(
             }
         }
         let built = dir.join(out.file_name().unwrap_or(std::ffi::OsStr::new("out")));
-        let mut cmd = Process::new("clang");
+        let mut cmd = t.compiler();
         let units = if opt == 0
             && !shared
             && t.link.is_empty()
@@ -1240,22 +1250,27 @@ pub fn build_llvm_prepared(
             cmd.arg(format!("-l{lib}"));
         }
         link_runtime_math(&mut cmd, t);
-        let mut output = cmd
-            .arg("-o")
-            .arg(&built)
-            .output()
-            .map_err(|e| format!("failed to run clang: {e}. Check PATH and run `tn doctor`"))?;
+        let mut output = cmd.arg("-o").arg(&built).output().map_err(|e| {
+            format!(
+                "failed to run {}: {e}. Check PATH and run `tn doctor`",
+                t.label()
+            )
+        })?;
         if let Some(objects) = units.filter(|_| !output.status.success()) {
             write_module()?;
-            output = Process::new("clang")
+            output = t
+                .compiler()
                 .arg(&ll_path)
-                .args(cmd.get_args().skip(objects.len()))
+                .args(
+                    cmd.get_args()
+                        .skip(objects.len() + t.native.as_ref().map_or(0, |n| n.args.len())),
+                )
                 .output()
                 .map_err(|e| e.to_string())?;
         }
         if !output.status.success() {
             return Err(clang_failure(
-                "clang failed to compile the generated LLVM IR",
+                &format!("{} failed to compile the generated LLVM IR", t.label()),
                 &output.stderr,
             ));
         }

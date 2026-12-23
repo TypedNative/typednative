@@ -11,7 +11,10 @@ default changes during evaluation.
 1. **I1 implemented** ([results](../status/phase-67.md)). Prototype Zig cc and LLVM-MinGW against the current Clang path. Compare
    emitted IR, native runtime compilation, linking, output, bytes and timing on
    Windows and Linux. LLVM-MinGW produces Windows binaries only.
-2. Isolate native compiler selection, target flags, diagnostics and cache keys.
+2. **I2 implemented** ([driver matrix](../status/phase-67.md#i2-driver-integration)).
+   Centralize compiler discovery, target flags, diagnostics and cache identity
+   for build, run and doctor. Keep the default Clang path and expose explicit
+   Zig cc and LLVM-MinGW choices for executable builds.
 3. Qualify Windows GNU alongside MSVC, including FFI, unwinding and debugging.
 4. Package minimal Windows headers, import libraries and linker with notices.
 5. Qualify glibc version floors and musl for Linux.

@@ -1,18 +1,10 @@
 //! Probe the host toolchain outside the project. Never run the linked program.
 use diag::json_string;
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{env, fs, path::PathBuf};
 
-const HELP: &str = "tn doctor [--json] [--verbose]\nChecks Clang, native headers and linking. LLDB is optional.\nNo packages are installed. Exit 0 ready, 1 unavailable, 2 invalid usage.";
+const HELP: &str = "tn doctor [--json] [--verbose] [--toolchain clang|zig|llvm-mingw]\nChecks Clang, native headers and linking. LLDB is optional.\nNo packages are installed. Exit 0 ready, 1 unavailable, 2 invalid usage.";
 
-fn find(name: &str) -> Option<PathBuf> {
-    let exe = format!("{name}{}", env::consts::EXE_SUFFIX);
-    env::split_paths(&env::var_os("PATH")?)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(&exe))
-        .find(|file| file.is_file())
-}
-
-fn probe(clang: &std::path::Path) -> Result<(), String> {
+fn probe(native: &link::toolchain::Native) -> Result<(), String> {
     let dir = env::temp_dir().join(format!("tn-doctor-{}", std::process::id()));
     fs::create_dir(&dir).map_err(|e| format!("Cannot create a temporary directory: {e}"))?;
     let result = (|| {
@@ -21,7 +13,8 @@ fn probe(clang: &std::path::Path) -> Result<(), String> {
             "#include <stdio.h>\nint main(void){return puts(\"tn\")<0;}\n",
         )
         .map_err(|e| e.to_string())?;
-        let output = Command::new(clang)
+        let output = native
+            .command()
             .current_dir(&dir)
             .args(["probe.c", "-o", "probe.exe"])
             .output()
@@ -42,8 +35,23 @@ fn probe(clang: &std::path::Path) -> Result<(), String> {
 
 pub fn run(args: &[String]) -> u8 {
     let (mut json, mut verbose) = (false, false);
-    for arg in args {
+    let mut args = args.iter();
+    let mut selection = None;
+    while let Some(arg) = args.next() {
         match arg.as_str() {
+            name if name == "--toolchain" || name.starts_with("--toolchain=") => {
+                let Some(value) = name
+                    .strip_prefix("--toolchain=")
+                    .or_else(|| args.next().map(String::as_str))
+                else {
+                    eprintln!("--toolchain requires a value");
+                    return 2;
+                };
+                if selection.replace(value).is_some() {
+                    eprintln!("duplicate --toolchain");
+                    return 2;
+                }
+            }
             "--json" => json = true,
             "--verbose" => verbose = true,
             "-h" | "--help" => {
@@ -58,15 +66,29 @@ pub fn run(args: &[String]) -> u8 {
     }
     let version = env!("CARGO_PKG_VERSION");
     let host = format!("{}-{}", env::consts::ARCH, env::consts::OS);
-    let clang = find("clang");
-    let debugger = find("lldb-dap");
-    let result = clang
-        .as_deref()
-        .ok_or_else(|| "clang not found on PATH".to_owned())
-        .and_then(probe);
+    let kind = match link::toolchain::Toolchain::select(selection) {
+        Ok(kind) => kind,
+        Err(err) => {
+            eprintln!("{err}");
+            return 2;
+        }
+    };
+    let name = match kind {
+        link::toolchain::Toolchain::Clang => "clang",
+        link::toolchain::Toolchain::Zig => "zig",
+        link::toolchain::Toolchain::Mingw => "llvm-mingw",
+    };
+    let native = kind
+        .target(None)
+        .and_then(|target| kind.discover(target.as_deref().unwrap_or_default()));
+    let clang = native.as_ref().ok().map(|n| n.path.clone());
+    let debugger = link::toolchain::find("lldb-dap");
+    let result = native.and_then(|n| probe(&n));
     let ok = result.is_ok();
     let help = if ok {
         ""
+    } else if kind != link::toolchain::Toolchain::Clang {
+        "Check the selected toolchain on PATH or set TN_ZIG or TN_LLVM_MINGW to its absolute executable path."
     } else if cfg!(windows) {
         "Install LLVM with Clang, MSVC C++ tools and Windows SDK. Add LLVM/bin to PATH and use an x64 Developer PowerShell."
     } else {
@@ -77,7 +99,7 @@ pub fn run(args: &[String]) -> u8 {
             p.map_or_else(|| "null".into(), |p| json_string(&p.to_string_lossy()))
         };
         println!(
-            r#"{{"version":"{version}","host":"{host}","ok":{ok},"clang":{},"lldb_dap":{},"error":{},"help":{}}}"#,
+            r#"{{"version":"{version}","host":"{host}","toolchain":"{name}","ok":{ok},"clang":{},"lldb_dap":{},"error":{},"help":{}}}"#,
             path(clang),
             path(debugger),
             result
@@ -87,7 +109,11 @@ pub fn run(args: &[String]) -> u8 {
         );
     } else {
         println!("tn {version} ({host})");
-        for (name, tool) in [("Clang", clang), ("lldb-dap (optional)", debugger)] {
+        println!("Toolchain: {name}");
+        for (name, tool) in [
+            ("Native compiler", clang),
+            ("lldb-dap (optional)", debugger),
+        ] {
             let detail = match tool {
                 None => "not found".to_owned(),
                 Some(p) if verbose => p.display().to_string(),

@@ -87,3 +87,44 @@ The VM uses the existing linux-vm tool directory with phase64 Python packages
 and net-gate Ubuntu packages. The home argument selects the prepared base
 image directory. A native Linux host with both compilers can instead run
 `python3 scripts/phase67/probe.py --tn target/debug/tn --zig /path/to/zig`.
+
+## I2 driver integration
+
+The [native driver policy](../../crates/link/src/toolchain.rs) resolves the
+selection and effective ABI before analysis. See the [CLI guide](../../manual/12-optimizations.md#choosing-the-native-compiler-development-builds).
+The default remains Clang. Explicit experimental selections fail closed for
+unqualified providers, shared libraries and package C libraries. I3 must
+qualify Windows GNU interoperability before relaxing those checks.
+
+The native fingerprint covers the selected driver, executable path, size,
+modification time, version output, driver arguments and target triple. The
+program receipt, partitioned LLVM objects, runtime, fragments and native
+provider keys incorporate it alongside their existing inputs. This is cache
+invalidation metadata, not signature verification or a full sysroot digest.
+The compiler runs a version probe during discovery even on warm builds.
+
+Run the [CLI matrix](../../scripts/phase67/driver_matrix.py) with
+`python -B scripts/phase67/driver_matrix.py PATH_TO_TN` on the target host.
+Supply Zig 0.17.1 and, on Windows, LLVM-MinGW UCRT via PATH or the executable
+overrides. Append `--full` for the four GC/optimization combinations. The
+default smoke modes are O0 with GC and O2 without GC. Each test uses one
+temporary project and one runtime cache for all toolchains. It checks compiler
+discovery, invalid selections, explicit option precedence, build, execution
+of the published executable, run via TN_TOOLCHAIN, cache separation and
+reuse after returning to the default.
+
+### Validation
+
+- Windows x64 passed all twelve combinations of Clang 22, Zig 0.17.1 and
+  LLVM-MinGW UCRT with GC on/off and O0/O2. Zig and LLVM-MinGW also ran
+  the sample at O1 without GC using a fresh runtime cache, a Windows-only
+  system PATH and cleared INCLUDE, LIB and LIBPATH. This tests PATH isolation
+  on a developer machine, not an OS installation without developer software.
+- Ubuntu 24.04.5 glibc 2.39 in QEMU ran the Linux tn binary and Linux
+  compilers (Clang 18 and Zig 0.17.1) in both default smoke modes.
+  All four combinations passed, including cache separation and reuse.
+  Windows-to-Linux Zig compilation also produced an AMD64 ELF.
+- Windows Rust tests passed for link (51), tn (50), doctor (2), cache_cli,
+  cache_symbols, daemon, program_cache_same_name, target_facts and
+  workspace_target (25 across the six integration suites). Clippy passed for
+  driver and link with --no-deps --lib --bins and warnings denied.

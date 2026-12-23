@@ -1,0 +1,168 @@
+//! Native driver policy shared by build, run and doctor.
+use std::{env, path::PathBuf, process::Command};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Toolchain {
+    #[default]
+    Clang,
+    Zig,
+    Mingw,
+}
+
+impl Toolchain {
+    pub fn select(option: Option<&str>) -> Result<Self, String> {
+        let setting = env::var("TN_TOOLCHAIN").ok();
+        match option.or(setting.as_deref()).unwrap_or("clang") {
+            "clang" => Ok(Self::Clang),
+            "zig" => Ok(Self::Zig),
+            "llvm-mingw" => Ok(Self::Mingw),
+            other => Err(format!(
+                "unknown toolchain '{other}', expected clang, zig or llvm-mingw"
+            )),
+        }
+    }
+
+    pub fn target(self, explicit: Option<&str>) -> Result<Option<String>, String> {
+        if self == Self::Clang {
+            return Ok(explicit.map(str::to_owned));
+        }
+        if explicit.is_none()
+            && !cfg!(all(
+                target_arch = "x86_64",
+                any(windows, target_os = "linux")
+            ))
+        {
+            return Err("experimental toolchains require Windows or Linux x86_64".into());
+        }
+        let host = if cfg!(windows) {
+            "x86_64-w64-windows-gnu"
+        } else {
+            "x86_64-unknown-linux-gnu"
+        };
+        let triple = explicit.unwrap_or(host);
+        match triple {
+            "x86_64-w64-windows-gnu" | "x86_64-unknown-windows-gnu" | "x86_64-pc-windows-gnu" => {}
+            "x86_64-unknown-linux-gnu" | "x86_64-pc-linux-gnu" if self == Self::Zig => {}
+            _ => return Err(format!("{self:?} does not support target '{triple}' in this SDK. Use --toolchain clang or select a supported GNU target.")),
+        }
+        Ok(Some(triple.to_owned()))
+    }
+
+    pub fn discover(self, triple: &str) -> Result<Native, String> {
+        let (name, setting) = match self {
+            Self::Clang => ("clang", None),
+            Self::Zig => ("zig", Some("TN_ZIG")),
+            Self::Mingw => ("x86_64-w64-mingw32-clang", Some("TN_LLVM_MINGW")),
+        };
+        let path = if let Some((key, value)) =
+            setting.and_then(|key| env::var_os(key).map(|value| (key, value)))
+        {
+            let path = PathBuf::from(value);
+            if !path.is_absolute() || !path.is_file() {
+                return Err(format!(
+                    "{key} must point to an absolute {name} executable. Run tn doctor"
+                ));
+            }
+            path
+        } else {
+            find(name).ok_or_else(|| format!("{name} not found on PATH. Run tn doctor"))?
+        };
+        let mut args = Vec::new();
+        if self == Self::Zig {
+            args.extend([
+                "cc",
+                "-target",
+                if triple.contains("windows") {
+                    "x86_64-windows-gnu"
+                } else {
+                    "x86_64-linux-gnu"
+                },
+            ]);
+        }
+        if self != Self::Clang && triple.contains("windows") {
+            args.extend(["-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A00000C"]);
+        }
+        let mut native = Native {
+            path,
+            args,
+            kind: self,
+            identity: String::new(),
+        };
+        let version = native
+            .command()
+            .arg("--version")
+            .output()
+            .map_err(|err| format!("cannot run {name}: {err}. Run tn doctor"))?;
+        if !version.status.success() || version.stdout.is_empty() {
+            return Err(format!(
+                "{name} --version failed: {}. Run tn doctor",
+                String::from_utf8_lossy(&version.stderr)
+            ));
+        }
+        // The prefixed MinGW wrapper chooses the ABI. A generic host clang
+        // supplied via TN_LLVM_MINGW must never silently produce MSVC objects.
+        if self == Self::Mingw
+            && !String::from_utf8_lossy(&version.stdout)
+                .lines()
+                .any(|line| {
+                    line.starts_with("Target: x86_64-") && line.trim_end().ends_with("-windows-gnu")
+                })
+        {
+            return Err(format!("{} is not an x86_64 Windows GNU driver. Check TN_LLVM_MINGW and run tn doctor --toolchain llvm-mingw", native.path.display()));
+        }
+        let meta = native.path.metadata().map_err(|e| e.to_string())?;
+        let material = format!(
+            "native-v1 {native:?} {triple} {} {:?} {:?}",
+            meta.len(),
+            meta.modified(),
+            version.stdout
+        );
+        native.identity = span::hash::file_hash(material.as_bytes());
+        Ok(native)
+    }
+}
+
+pub fn find(name: &str) -> Option<PathBuf> {
+    let exe = format!("{name}{}", env::consts::EXE_SUFFIX);
+    env::split_paths(&env::var_os("PATH")?)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(&exe))
+        .find(|file| file.is_file())
+}
+
+#[derive(Clone, Debug)]
+pub struct Native {
+    pub path: PathBuf,
+    pub(crate) args: Vec<&'static str>,
+    pub(crate) kind: Toolchain,
+    pub(crate) identity: String,
+}
+
+impl Native {
+    pub fn command(&self) -> Command {
+        let mut cmd = Command::new(&self.path);
+        cmd.args(&self.args);
+        cmd
+    }
+}
+
+impl super::Target {
+    pub fn native_identity(&self) -> &str {
+        self.native
+            .as_ref()
+            .map_or_else(|| super::clang_identity(), |n| n.identity.as_str())
+    }
+
+    pub(crate) fn label(&self) -> String {
+        match &self.native {
+            Some(n) if n.kind != Toolchain::Clang => format!("{:?} ({})", n.kind, n.path.display()),
+            _ => "clang".to_string(),
+        }
+    }
+
+    pub(crate) fn compiler(&self) -> Command {
+        self.native
+            .as_ref()
+            .map_or_else(|| Command::new("clang"), Native::command)
+    }
+}
