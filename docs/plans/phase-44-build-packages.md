@@ -1127,18 +1127,21 @@ private header edit that rebuilds the object; `import c` resolving a header thro
 
 ---
 
-## 22. `tn init` (rev 26)
+## 22. `tn init` (rev 26, updated by Phase 66 I2)
 
 <a id="P44.22.1"></a>
-1. **Surface.** `tn init [--lib] [--name NAME] [DIR]` is a standalone command like `tn abi` (its own
+1. **Surface.** `tn init [--lib] [--minimal] [--name NAME] [DIR]` is a standalone command like `tn abi` (its own
    argument grammar, dispatched before the shared `tn <COMMAND>` parser). `DIR` defaults to the current
    directory and is created when absent.
 <a id="P44.22.2"></a>
-2. **What it writes.** Exactly two files and the `src/` directory:
+2. **What it writes.** The minimal layout (`--minimal`) contains two files and the `src/` directory:
    - `package.tn.json`: `{ "name": NAME, "version": "0.1.0" }`;
    - `src/main.tn`, a program whose `main` prints a line (the default `Executable` of §14), or, with
      `--lib`, `src/lib.tn`, one `export function` (the default `Library` of §14).
-   It writes no `build.tn` (optional, §16), no lockfile and no other directory.
+   The default also creates `tests/main_test.tn`, sets `tests.root_dir` to `tests`
+   in the manifest, and adds README.md and .gitignore when absent. A conflicting
+   test file aborts initialization before any files are written. Both layouts
+   omit build.tn and the lockfile. Print next commands after the created paths.
 <a id="P44.22.3"></a>
 3. **The name.** `NAME` is `--name` when given, else the final component of the resolved `DIR`,
    lowercased, with every character outside `a-z`, `0-9`, `-`, `_` replaced by `-`. The result must satisfy
@@ -1154,7 +1157,7 @@ private header edit that rebuilds the object; `import c` resolving a header thro
    for a usage error, an invalid name or an existing file. Its errors are invocation errors in the style of
    `tn abi`: `error: <message>` on stderr, no diagnostic code (the command reads no source).
 
-Tests: a run in an empty directory creates the two files and the result builds and runs; `--lib` creates a
+Tests: a minimal run in an empty directory creates the two files and the result builds and runs; `--lib` creates a
 library that checks; a second run fails and changes nothing; an invalid derived name asks for `--name`;
 `--name` overrides the directory name; a target directory that does not exist is created.
 

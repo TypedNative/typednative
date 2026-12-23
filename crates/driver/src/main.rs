@@ -5,10 +5,10 @@ mod build_analysis;
 mod cache_tool;
 mod cli;
 mod daemon;
+mod doctor;
 mod explain_tool;
 mod gen_c_header;
 mod global_allocator;
-mod doctor;
 mod init_tool;
 mod install;
 mod lint;
@@ -136,8 +136,11 @@ fn run(args: &[String]) -> u8 {
                 return 0;
             }
             eprintln!("error: {message}");
-            eprintln!();
-            eprint!("{}", cli::USAGE);
+            if args.is_empty() {
+                eprint!("{}", cli::USAGE);
+            } else {
+                eprintln!("Run `tn --help` for usage.");
+            }
             return 2;
         }
     };

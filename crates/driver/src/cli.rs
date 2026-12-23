@@ -138,6 +138,8 @@ pub struct Options {
 /// `tn test` options for native tests.
 #[derive(Clone, Debug, Default)]
 pub struct TestOptions {
+    /// An implicit package falls back to its tests directory for directive tests.
+    pub implicit_package: bool,
     /// Compiler-owned identity of source bytes before appending a native harness.
     pub coverage_origin: Option<codegen_llvm::CoverageOrigin>,
     /// `--coverage <report>`: measured LLVM/O0 executable-line coverage.
@@ -224,7 +226,8 @@ pub const USAGE: &str = "\
 tn — the TypedNative compiler
 
 USAGE:
-    tn <COMMAND> [OPTIONS] <FILE>
+    tn <COMMAND> [OPTIONS] [FILE]
+    Inside a package, omit FILE to use src/main.tn or src/lib.tn.
 
 COMMANDS:
     doctor   Check the native toolchain (tn doctor [--json] [--verbose])
@@ -235,11 +238,11 @@ COMMANDS:
     run      Compile and run
     fmt      Format the source (`--write` to rewrite in place)
     lint     Run a lint (`tn lint trusted <FILE>`)
-    test     Run directive-driven `.tn` tests under a directory (default `tests`)
+    test     Run package tests (outside a package, defaults to `tests`)
     translate-c   Translate a C header to TypedNative source (see below)
     gen-c-header  Emit a C header from selected `extern(C)` declarations (alias: emit-c-header)
     abi           Dump or diff Public ABI manifests (`tn abi dump|diff`)
-    init          Create a minimal package (`tn init [--lib] [--name NAME] [DIR]`)
+    init          Create a package (`tn init [--lib] [--minimal] [--name NAME] [DIR]`)
     explain       Explain a diagnostic code (`tn explain E0301` or `--list`)
 
 C INTEROPERABILITY (own argument grammars):
@@ -250,6 +253,7 @@ C INTEROPERABILITY (own argument grammars):
         (selection: every top-level `extern(C)` declaration in FILE, reported on stderr)
 
 OPTIONS:
+    --release            Compile with -O2
     -o <PATH>            Output path for the produced executable
                          (default: <package>/target/<debug|release>/<stem>.exe;
                          <stem>.exe in the working directory outside a package)
@@ -389,6 +393,45 @@ pub fn compatibility_warnings(opts: &Options) -> Vec<String> {
         Command::Build | Command::Run => {}
     }
     warnings
+}
+
+/// Resolve only omitted inputs. Stay in the owning package, even in a workspace.
+fn default_input(opts: &mut Options) -> Result<String, String> {
+    let root = pkg::package_root_for(None);
+    if !root.join("package.tn.json").is_file() {
+        return if opts.command == Command::Test {
+            Ok("tests".into())
+        } else {
+            Err("no input file given. Pass a .tn file or create a package with `tn init`".into())
+        };
+    }
+    let input = if opts.command == Command::Test {
+        opts.test.implicit_package = true;
+        root
+    } else {
+        if opts.command == Command::Lint && opts.lint.is_none() {
+            opts.lint = Some("trusted".into());
+        }
+        let main = root.join("src/main.tn");
+        let lib = root.join("src/lib.tn");
+        if main.is_file() {
+            main
+        } else if lib.is_file() {
+            if opts.command == Command::Run {
+                return Err("library package has no src/main.tn. Use `tn check` or pass an executable .tn file".into());
+            }
+            lib
+        } else {
+            return Err(format!(
+                "no src/main.tn or src/lib.tn in `{}`. Pass the entry file explicitly",
+                root.display()
+            ));
+        }
+    };
+    input
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "package path is not UTF-8".into())
 }
 
 /// Parses `args` (excluding the program name). Returns `Err(message)` on a
@@ -588,7 +631,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 };
             }
             "-g" => opts.debug_info = true,
-            "-O" => opts.opt_level = 2,
+            "-O" | "--release" => opts.opt_level = 2,
             "-O0" => opts.opt_level = 0,
             "-O1" => opts.opt_level = 1,
             "-O2" => opts.opt_level = 2,
@@ -654,11 +697,10 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     }
 
     if opts.input.is_none() {
-        if opts.command == Command::Test {
-            opts.input = Some("tests".to_string());
-        } else {
+        if !command_seen {
             return Err("no input file given".to_string());
         }
+        opts.input = Some(default_input(&mut opts)?);
     }
     if opts.write_lock && !matches!(opts.command, Command::Build | Command::Run) {
         return Err(

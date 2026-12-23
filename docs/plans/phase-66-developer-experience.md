@@ -15,7 +15,14 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
    the program or modifying a package. LLDB is optional. Exit 0 means ready,
    1 means the probe failed and 2 means invalid usage. JSON reports version,
    host, ok, clang, lldb_dap, error and help. Installation belongs to I3.
-2. **I2.** Discover the nearest package and generate a testable starter.
+2. **I2, implemented.** For explicit check, build, run, fmt and lint commands
+   without a filename, use the nearest package's src/main.tn, then src/lib.tn.
+   Never implicitly run a library. A nested manifest stops discovery even if
+   no entry exists. Pass custom entry files explicitly. Bare lint selects
+   trusted and --release selects -O2. Bare test runs the package's tests
+   with a fallback to its tests directory for directive suites. Keep the
+   tests directory default outside packages. Explicit paths take precedence.
+   See [Phase 44 §22](phase-44-build-packages.md#P44.22.1) for starter files.
 3. **I3.** Verified per-user SDK installation, PATH setup and guided repairs.
 4. **I4.** SDK-first README, setup instructions and troubleshooting.
 5. **I5.** Package and test platform VSIX files with bundled language server.

@@ -93,3 +93,117 @@ fn init_in_the_current_directory_uses_its_name() {
     let manifest = std::fs::read_to_string(dir.join("package.tn.json")).unwrap();
     assert!(manifest.contains("\"name\": \"here\""), "{manifest}");
 }
+
+#[test]
+fn starter_works_from_nested_directory() {
+    let scratch = Scratch::new("init_nested");
+    let root = scratch.path().join("demo project");
+    let (code, _, err) = tn(scratch.path(), &["init", "demo project"]);
+    assert_eq!(code, Some(0), "{err}");
+    for name in ["README.md", ".gitignore", "tests/main_test.tn"] {
+        assert!(root.join(name).is_file(), "{name}");
+    }
+    let nested = root.join("src");
+    for args in [
+        &["check"][..],
+        &["fmt"],
+        &["lint"],
+        &["build", "--release"],
+        &["run"],
+        &["test"],
+    ] {
+        let (code, out, err) = tn(&nested, args);
+        assert_eq!(code, Some(0), "{args:?}: {out} {err}");
+        match args[0] {
+            "run" => assert_eq!(out.trim(), "Hello, TypedNative"),
+            "test" => assert!(out.contains("1 passed, 0 failed"), "{out}"),
+            _ => {}
+        }
+    }
+    let child = nested.join("inner");
+    std::fs::create_dir(&child).unwrap();
+    std::fs::write(
+        child.join("package.tn.json"),
+        r#"{"name":"inner","version":"0.1.0"}"#,
+    )
+    .unwrap();
+    assert_eq!(tn(&child, &["check"]).0, Some(2));
+    std::fs::write(child.join("other.tn"), "function main(): void {}").unwrap();
+    assert_eq!(tn(&child, &["check", "other.tn"]).0, Some(0));
+}
+
+#[test]
+fn library_can_be_tested_but_not_run_implicitly() {
+    let s = Scratch::new("init_lib_test");
+    assert_eq!(tn(s.path(), &["init", "--lib", "mathlib"]).0, Some(0));
+    let lib = s.path().join("mathlib");
+    let (status, out, err) = tn(&lib, &["test"]);
+    assert_eq!(status, Some(0), "{out} {err}");
+    assert!(out.contains("1 passed, 0 failed"));
+    assert_eq!(tn(&lib, &["check"]).0, Some(0));
+    let (status, _, err) = tn(&lib, &["run"]);
+    assert_eq!(status, Some(2));
+    assert!(err.contains("library") && err.contains("tn check"));
+    assert!(!err.contains("COMMANDS:"));
+}
+
+#[test]
+fn init_preserves_user_files_and_minimal_layout() {
+    let s = Scratch::new("init_preserve");
+    let root = s.path();
+    for path in ["README.md", ".gitignore"] {
+        std::fs::write(root.join(path), "keep").unwrap();
+    }
+    assert_eq!(tn(root, &["init", "--name", "demo"]).0, Some(0));
+    for path in ["README.md", ".gitignore"] {
+        assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), "keep");
+    }
+    let tiny = root.join("tiny");
+    assert_eq!(tn(root, &["init", "--minimal", "tiny"]).0, Some(0));
+    assert_eq!(std::fs::read_dir(&tiny).unwrap().count(), 2);
+    assert!(!tiny.join("tests").exists());
+    let taken = root.join("taken");
+    std::fs::create_dir_all(taken.join("tests")).unwrap();
+    std::fs::write(taken.join("tests/main_test.tn"), "old").unwrap();
+    assert_eq!(tn(root, &["init", "taken"]).0, Some(2));
+    assert!(!taken.join("src").exists());
+    assert!(!taken.join("package.tn.json").exists());
+    assert_eq!(
+        std::fs::read_to_string(taken.join("tests/main_test.tn")).unwrap(),
+        "old"
+    );
+}
+
+#[test]
+fn implicit_test_keeps_directive_suites_and_does_not_scan_the_package_tree() {
+    let s = Scratch::new("init_directives");
+    let root = s.path().join("demo");
+    assert_eq!(tn(s.path(), &["init", "--minimal", "demo"]).0, Some(0));
+    let tests = root.join("tests");
+    std::fs::create_dir(&tests).unwrap();
+    std::fs::write(
+        tests.join("valid.tn"),
+        "//@ run-pass\nfunction main(): void {}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("unrelated.tn"), "//@ run-pass\ninvalid").unwrap();
+    let (status, out, err) = tn(&root.join("src"), &["test"]);
+    assert_eq!(status, Some(0), "{out} {err}");
+    assert!(out.contains("1 passed, 0 failed"), "{out}");
+}
+
+#[test]
+fn init_stops_if_the_tests_directory_is_a_file() {
+    let s = Scratch::new("init_rollback");
+    std::fs::write(s.path().join("tests"), "keep").unwrap();
+    let (code, _, err) = tn(s.path(), &["init", "--name", "demo"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("tests"), "{err}");
+    for name in ["src", "package.tn.json", "README.md", ".gitignore"] {
+        assert!(!s.path().join(name).exists());
+    }
+    assert_eq!(
+        std::fs::read_to_string(s.path().join("tests")).unwrap(),
+        "keep"
+    );
+}

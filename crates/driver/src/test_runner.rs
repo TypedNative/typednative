@@ -259,10 +259,17 @@ pub fn run(opts: &crate::cli::Options) -> u8 {
     // `tn test` with no argument keeps the documented default: `tests`.
     let root = if default_input { "tests" } else { input };
     let mut files = Vec::new();
-    collect_tn_files(Path::new(root), &mut files);
+    let fallback;
+    let root = if opts.test.implicit_package {
+        fallback = Path::new(input).join("tests");
+        fallback.as_path()
+    } else {
+        Path::new(root)
+    };
+    collect_tn_files(root, &mut files);
     files.sort();
     if files.is_empty() {
-        eprintln!("no `.tn` tests found under `{root}`");
+        eprintln!("no `.tn` tests found under `{}`", root.display());
         return 2;
     }
 

@@ -123,7 +123,32 @@ tn init --lib --name geometry geometry
 tn run src/main.tn
 ```
 
-`tn run` takes a source file, not a package directory. Workspace discovery does not imply a general `--workspace` bulk build command.
+### Project shortcuts after v0.0.1
+
+With a development build, try this from a fresh directory.
+
+```sh
+tn init hello
+cd hello
+tn check
+tn run
+tn test
+tn build --release
+```
+
+Expect `Hello, TypedNative` and one passing test. The default starter includes
+`tests/main_test.tn` and sets `tests.root_dir` to `tests`. It preserves existing
+README.md and .gitignore files. Use `tn init --minimal hello` for the original
+manifest and source only. Library starters test the exported `add` function.
+
+From any subdirectory, `tn check`, `tn build`, `tn fmt` and `tn lint` use
+`src/main.tn` or, if absent, `src/lib.tn` in the nearest package. Formatting
+and linting operate on the entry file only. The default lint is `trusted`.
+`tn run` requires a main file. For custom layouts, pass the source path
+explicitly. `--release` is equivalent to `-O2`. Bare `tn test` runs package
+tests, falling back to the tests directory for directive suites.
+Outside a package, pass a source file or use `tn test` for the local tests directory.
+The released v0.0.1 SDK still needs explicit file paths.
 
 Evidence: [default executable](../tests/packages/default_exec/), [dependency chain](../tests/packages/chain/), [workspace](../tests/packages/workspace/). Implementation: [package crate](../crates/pkg/), [CLI](../crates/driver/src/cli.rs).
 
