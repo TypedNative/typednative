@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import zig_runtimes
-from standalone import imports, audit_imports
+from standalone import imports, audit_imports, include_zig_file
 from providers import ROOT, key, tree, validate
 from install import MANIFEST, TN, digest, manifest, native_files, verify
 
@@ -28,6 +28,15 @@ class Standalone(unittest.TestCase):
             file.unlink()
             with self.assertRaisesRegex(ValueError, "inventory"):
                 list(zig_runtimes.verify(directory, pin))
+
+    def test_linux_bundle_keeps_supported_headers_and_notices(self):
+        for target in ("generic-glibc", "x86-linux-gnu", "any-linux-any", "x86-linux-any",
+                       "x86_64-linux-musl", "generic-musl", "any-windows-any"):
+            self.assertTrue(include_zig_file(f"lib/libc/include/{target}/header.h"))
+        for target in ("generic-netbsd", "any-darwin-any", "arm-linux-musl"):
+            self.assertFalse(include_zig_file(f"lib/libc/include/{target}/sys/header.h"))
+            self.assertTrue(include_zig_file(f"lib/libc/include/{target}/LICENSE.txt"))
+        self.assertTrue(include_zig_file("lib/include/stdio.h"))
 
     def test_external_imports(self):
         with patch("standalone.output", return_value="NeededLibraries [\n  libLLVM.so\n]"):
@@ -65,6 +74,22 @@ class Standalone(unittest.TestCase):
             pin = digest(index)
             validate(root, pin, "linux-gnu")
             self.assertEqual(len(list(native_files(root, pin))), 11)
+            base = index.read_bytes()
+            for count in range(1, 5):
+                obj = root / ("object-" + str(count) * 64 + ".o")
+                obj.write_bytes(bytes([count]))
+                index.write_bytes(index.read_bytes() + f"{obj.name} {digest(obj)}\n".encode())
+                if count != 4:
+                    with self.assertRaisesRegex(ValueError, "ABI"):
+                        validate(root, digest(index), "linux-gnu")
+            validate(root, digest(index), "linux-gnu")
+            self.assertEqual(len(list(native_files(root, digest(index)))), 15)
+            obj.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                list(native_files(root, digest(index)))
+            for obj in root.glob("object-*.o"):
+                obj.unlink()
+            index.write_bytes(base)
             header.write_bytes(b"wrong")
             with self.assertRaisesRegex(ValueError, "profile mismatch"):
                 validate(root, pin, "linux-gnu")

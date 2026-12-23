@@ -100,6 +100,44 @@ struct Tar {
     sha256: String,
 }
 
+// The compressed input has already been authenticated. Keep the decoder
+// and hash on the calling thread, overlapping them with filesystem writes.
+// The bounded socket supplies backpressure even on a slow disk.
+fn extract_tar(reader: &mut impl Read, dir: &Path, size: u64) -> Result<()> {
+    fn unpack(src: impl Read, dir: &Path) -> Result<()> {
+        let mut buffered = BufReader::with_capacity(128 << 10, src);
+        inventory::extract(&mut buffered, dir)?;
+        // TAR can stop at its first zero block. Drain all padding and the
+        // frame footer before accepting the signed size and digest.
+        io::copy(&mut buffered, &mut io::sink())?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    if size >= 1 << 20 {
+        if let Ok((mut tx, rx)) = std::os::unix::net::UnixStream::pair() {
+            return std::thread::scope(|scope| {
+                let Ok(worker) =
+                    std::thread::Builder::new().spawn_scoped(scope, move || unpack(rx, dir))
+                else {
+                    return unpack(reader, dir);
+                };
+                let mut source = BufReader::with_capacity(128 << 10, reader);
+                let result = io::copy(&mut source, &mut tx);
+                drop(tx);
+                worker
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("SDK extraction worker panicked"))??;
+                result?;
+                Ok(())
+            });
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = size;
+    unpack(reader, dir)
+}
+
 impl Tar {
     fn from_report(info: &Value) -> Result<Self> {
         let bytes = info["bytes"].as_u64().context("missing TAR size")?;
@@ -117,12 +155,7 @@ impl Tar {
             source: decoder.take(self.bytes + 1),
             hash: Sha256::new(),
         };
-        // Hash whole blocks even when the tar reader requests small records.
-        // TAR readers may stop at the first zero block. Consume the padding
-        // and frame footer before accepting the signed uncompressed digest.
-        let mut buffered = BufReader::with_capacity(128 << 10, &mut reader);
-        inventory::extract(&mut buffered, dir)?;
-        io::copy(&mut buffered, &mut io::sink())?;
+        extract_tar(&mut reader, dir, self.bytes)?;
         ensure!(reader.source.limit() == 1, "unexpected TAR size");
         ensure!(
             format!("{:x}", reader.hash.finalize()) == self.sha256,
@@ -281,6 +314,39 @@ fn verify_expanded_archive_and_frame_boundary() -> Result<()> {
         .extract(&frame[..], &tmp.path().join("bad-padding"))
         .is_err());
     assert!(Tar::from_report(&json!({"bytes":LIMIT,"tar":hash(&[])})).is_err());
+    Ok(())
+}
+
+#[test]
+fn large_tar_drains_padding_and_stops_on_either_error() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut archive = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o644);
+    header.set_size(2 << 20);
+    archive.append_data(&mut header, "large", io::repeat(7).take(2 << 20))?;
+    let mut bytes = archive.into_inner()?;
+    bytes.resize(3 << 20, 0);
+    let dir = tmp.path().join("sdk");
+    let mut input = &bytes[..];
+    extract_tar(&mut input, &dir, bytes.len() as u64)?;
+    assert!(input.is_empty());
+    assert_eq!(fs::read(dir.join("large"))?, vec![7; 2 << 20]);
+    // A pre-existing directory fails before the producer can finish writing.
+    assert!(extract_tar(&mut &bytes[..], &dir, bytes.len() as u64).is_err());
+    // An input failure after the TAR terminator must still reject the archive.
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("bad footer"))
+        }
+    }
+    assert!(extract_tar(
+        &mut bytes.as_slice().chain(Broken),
+        &tmp.path().join("bad"),
+        bytes.len() as u64
+    )
+    .is_err());
     Ok(())
 }
 

@@ -83,6 +83,20 @@ def imports(program):
     return sorted(libs)
 
 
+def zig_manifest(runtimes):
+    return json.dumps(dict(source=ZIG, sha256=ZIG_SHA, runtimes=runtimes), sort_keys=True).encode()
+
+
+def include_zig_file(name):
+    # Only the supported x86-64 Linux and Windows ABIs need libc headers.
+    # Keep shared x86 headers, glibc, musl, MinGW and all notices.
+    directory, _, rest = name.removeprefix("lib/libc/include/").partition("/")
+    return (not name.startswith("lib/libc/include/") or not rest
+            or directory in {"generic-glibc", "generic-musl", "any-linux-any", "any-windows-any",
+                             "x86-linux-any", "x86-linux-gnu", "x86-linux-musl", "x86_64-linux-musl"}
+            or rest.split("/")[-1].upper().startswith(("LICENSE", "COPYING", "NOTICE", "COPYRIGHT")))
+
+
 def standalone(args, target):
     rows, notices = cargo_inventory(target)
     win = target == WINDOWS
@@ -126,6 +140,8 @@ def standalone(args, target):
                     if not entry.isfile() or not entry.name.startswith(ZIG + "/"):
                         raise ValueError(entry.name)
                     name = entry.name[len(ZIG) + 1:]
+                    if args.candidate and not include_zig_file(name):
+                        continue
                     data = archive.extractfile(entry).read()
                     if data:
                         required.discard(name)
@@ -143,8 +159,7 @@ def standalone(args, target):
                     runtimes[name] = sha(data)
                     yield native + "tn-rt/" + name, data, 0o644
             report["zig_runtimes"] = runtimes
-            manifest = dict(source=ZIG, sha256=ZIG_SHA, runtimes=runtimes)
-            yield native + "manifest.json", json.dumps(manifest, sort_keys=True).encode(), 0o644
+            yield native + "manifest.json", zig_manifest(runtimes), 0o644
     print(target, len(rows), "locked external packages", report.get("needed", ""), flush=True)
     yield AUDIT + "components.json", json.dumps(report, sort_keys=True, indent=2).encode(), 0o644
 
@@ -166,6 +181,9 @@ def main():
     folder, pin = args.providers
     folder = Path(folder)
     validate(folder, pin, args.system + "-gnu")
+    if args.system == "linux" and args.candidate:
+        if not any(line.startswith("object-") for line in (folder / "index").read_text().splitlines()):
+            parser.error("the Linux distribution requires the Phase 68 runtime objects")
     if args.dest.suffix != ".tar":
         parser.error("output must be a .tar archive")
     sources = {p.resolve() for p in (args.tn, args.manager, args.toolchain)}

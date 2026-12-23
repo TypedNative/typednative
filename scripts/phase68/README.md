@@ -38,9 +38,19 @@ Reuse the pinned archives for each reproduction. The SDK manifest covers
 all three archives. The installed SDK needs no writable shared Zig cache
 from the build host.
 
+Use the host driver built from this revision for HOST_TN. The Linux runtime
+step prints NATIVE_PIN for the combined provider and object directory.
+It records GC and owned objects at -O0 and -O2 against the exact target
+Zig manifest. The cross compiler needs Zig 0.17.1. Keep the directory and
+pin with RT_PIN for reproducible builds. The Linux guest requires four
+distinct object hits and checks the programs. Missing variants outside
+this matrix retain the normal source fallback. The SDK keeps libc headers
+for the supported x86-64 Linux and Windows ABIs, plus license notices.
+
 ```sh
 python scripts/phase67/standalone.py windows WIN_TN WIN_MANAGER I4.zip target/win.tar --providers WIN_PROVIDERS WIN_PIN --candidate
-python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER ZIG.tar.xz target/linux.tar --providers LINUX_PROVIDERS LINUX_PIN --zig-runtimes target/zig-rt RT_PIN --candidate
+python scripts/phase67/linux_runtime.py HOST_TN target/linux-native --providers LINUX_PROVIDERS LINUX_PIN --zig-runtimes target/zig-rt RT_PIN
+python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER ZIG.tar.xz target/linux.tar --providers target/linux-native NATIVE_PIN --zig-runtimes target/zig-rt RT_PIN --candidate
 python scripts/phase68/release.py target/win.tar target/linux.tar target/rc --managers WIN_MANAGER GNU_MANAGER
 python scripts/phase68/rehearse.py target/test-signer
 python scripts/phase67/zig_runtimes.py target/zig-rt --sign target/rc
@@ -123,6 +133,13 @@ The bundled glibc 2.28 toolchain now links the pinned runtimes in doctor
 and ordinary executable builds. Compile C with the normal instrumentation
 before linking. Explicit external toolchains, older SDKs, custom target
 features, additional link inputs and shared builds retain Zig defaults.
+
+The next baseline at 5481d0b measured 5.189 s through activation and
+1.032 s for the first run. The largest cost was writing the expanded TAR.
+On Linux a bounded local stream overlaps decoding and hashing with file
+creation. The decoder still authenticates the entire download first.
+The installed tree is checked before activation. A sequential path handles
+small inputs and systems without a socket pair or worker thread.
 
 Run this on each checkout with its own signed candidate. Each sample boots
 a new guest with the same read-only base. The script times activation,

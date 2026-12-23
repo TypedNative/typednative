@@ -21,12 +21,18 @@ for opt in -O0 -O2; do
     for memory in gc owned; do
         flags=''
         if test "$memory" = owned; then flags=--no-gc; fi
-        tn build "$opt" $flags -o /tmp/example
+        TN_NATIVE_LOG=1 TN_INCR_DIR="/tmp/check-$opt-$memory" tn build "$opt" $flags -o /tmp/example 2>/tmp/native.log || {
+            cat /tmp/native.log
+            exit 1
+        }
+        grep "native-pack hit object-" /tmp/native.log >>/tmp/runtime-hits
         test "$(/tmp/example)" = "Hello, TypedNative"
         test "$(tn run "$opt" $flags)" = "Hello, TypedNative"
         echo "passed $opt $memory"
     done
 done
+test "$(sort -u /tmp/runtime-hits | wc -l)" -eq 4
+cat /tmp/runtime-hits
 cd /tmp
 # The packaged Zig driver must not rebuild either runtime during the first project.
 if test -d "$HOME/.local/share/typednative/managed/versions/0.0.2/sdk/bin/native/linux-gnu/tn-rt"; then

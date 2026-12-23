@@ -884,6 +884,13 @@ fn compiled_object_with_args(
     let pic = shared && !windows;
     let mut args = target_args(t);
     args.extend_from_slice(extra_args);
+    let sdk_runtime = native_pack::recording()
+        && std::env::var_os("TN_NATIVE_RECORD_ZIG_MANIFEST").is_some()
+        && stem == "tn_runtime"
+        && t.triple.ends_with("-linux-gnu")
+        && t.native
+            .as_ref()
+            .is_some_and(|n| n.kind == toolchain::Toolchain::Zig);
     let mut material = Vec::new();
     for part in [
         rt_src,
@@ -894,6 +901,9 @@ fn compiled_object_with_args(
     ] {
         material.extend_from_slice(part.as_bytes());
         material.push(0);
+    }
+    if sdk_runtime {
+        material.extend_from_slice(b"zig-sdk-g0-relative");
     }
     let key = span::hash::file_hash(&material);
     // `TN_RUNTIME_CACHE=0` compiles the runtime for this build only (measurement,
@@ -939,9 +949,13 @@ fn compiled_object_with_args(
     std::fs::write(&runtime_path, rt_src).map_err(|e| format!("cannot write runtime: {e}"))?;
     let object = dir.join(format!("{stem}.o"));
     let mut cmd = t.compiler();
-    cmd.arg("-c")
-        .arg(&runtime_path)
-        .arg(format!("-O{opt}"))
+    if sdk_runtime {
+        // Keep local build paths out of debug metadata and UBSan locations.
+        cmd.current_dir(dir).args(["-g0", "-c", "tn_runtime.c"]);
+    } else {
+        cmd.arg("-c").arg(&runtime_path);
+    }
+    cmd.arg(format!("-O{opt}"))
         .arg("-ffp-contract=off")
         .arg("-fno-slp-vectorize");
     if pic {

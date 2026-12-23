@@ -118,6 +118,14 @@ impl Toolchain {
                 find(name).ok_or_else(|| format!("{name} not found on PATH. Run tn doctor"))?
             }
         };
+        // Cross-recording uses the target SDK's inventory, not the host
+        // installation path. Never accept this override in a user build.
+        if self == Self::Zig && triple.ends_with("-linux-gnu") && super::native_pack::recording() {
+            if let Some(path) = env::var_os("TN_NATIVE_RECORD_ZIG_MANIFEST") {
+                let manifest = std::fs::read(path).map_err(|e| format!("Zig SDK manifest: {e}"))?;
+                bundle_id = span::hash::file_hash(&manifest);
+            }
+        }
         let mut args = Vec::new();
         if self == Self::Zig {
             args.extend([

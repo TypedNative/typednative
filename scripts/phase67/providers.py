@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -28,7 +29,10 @@ def validate(folder, pin, abi):
     profiles = {key(abi, kind, vendor / "tls"): kind == "tls-asm"
                 for kind in ("tls-portable", "tls-asm")}
     dns = key(abi, "cares", vendor / "cares")
-    if {line.split()[0] for line in index.read_text().splitlines()} != {*profiles, dns}:
+    entries = [line.split()[0] for line in index.read_text().splitlines()]
+    objects = [k for k in entries if re.fullmatch(r"object-[a-f0-9]{64}\.o", k)]
+    if (len(entries) != len(set(entries)) or set(entries) != {*profiles, dns, *objects}
+            or (objects and (abi != "linux-gnu" or len(objects) != 4))):
         raise ValueError("incomplete or mismatched provider ABI")
     suffix = ".lib" if abi == "windows-gnu" else ".a"
     required = [folder / dns / "libcares.a", folder / dns / "include/ares.h"]
