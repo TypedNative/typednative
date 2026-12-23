@@ -1,11 +1,11 @@
-# Invoke from a trusted checkout. Never change execution policy or require elevation.
+# Use a trusted native bootstrap from the checkout, never a PATH lookup.
 $ErrorActionPreference = 'Stop'
-$script = Join-Path $PSScriptRoot 'scripts/phase66/sdk.py'
-if (Get-Command py.exe -ErrorAction SilentlyContinue) {
-    & py.exe -3 -I -B $script @args
-} elseif (Get-Command python.exe -ErrorAction SilentlyContinue) {
-    & python.exe -I -B $script @args
-} else {
-    throw 'Install Python 3.12+ and Minisign, and enable OpenSSH Client.'
+$manager = Join-Path $PSScriptRoot 'tn-sdk.exe'
+if (-not (Test-Path -LiteralPath $manager -PathType Leaf)) {
+    $manager = Join-Path $PSScriptRoot 'tools/target/release/tn-sdk.exe'
 }
+if (-not (Test-Path -LiteralPath $manager -PathType Leaf)) {
+    throw 'Missing tn-sdk.exe. From a trusted checkout run cargo build --locked --release --manifest-path tools/Cargo.toml -p tn-sdk --target-dir tools/target'
+}
+& $manager @args
 exit $LASTEXITCODE

@@ -3,7 +3,7 @@
 The [v0.0.1 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
 supports Windows x64 and Linux x86-64 with glibc. Choose **one** installation
 method. The manual download and per-user installer use the same prebuilt
-compiler and require no Rust toolchain.
+compiler. Building the native installer from source requires Rust once.
 
 | Choose this if… | Method |
 | --- | --- |
@@ -42,9 +42,17 @@ The first project uses no external libraries. For TLS builds, check the
 ## Per-user installer
 
 Use a trusted checkout of the [current repository](https://github.com/TypedNative/typednative)
-containing `install.ps1` and `install.sh`. The scripts were added after the v0.0.1
-tag. They require Python 3.12+, Minisign and OpenSSH with `ssh-keygen` on PATH.
-On Ubuntu these tools are in `python3`, `minisign` and `openssh-client`.
+containing `install.ps1` and `install.sh`. They invoke the native `tn-sdk`
+binary. The v0.0.1 release predates this manager. If you have a trusted
+`tn-sdk.exe` or `tn-sdk`, place it alongside the scripts. Otherwise use
+stable Rust and Cargo to build just the manager once from the project root.
+
+```sh
+cargo build --locked --release --manifest-path tools/Cargo.toml -p tn-sdk --target-dir tools/target
+```
+
+The manager includes the release public keys. Installation, migration and
+updates work without Python, Git, Minisign or SSH executables.
 The installer checks the Minisign signature, SSH tag, archive and installed
 files. Run it as your own user from the checkout root.
 

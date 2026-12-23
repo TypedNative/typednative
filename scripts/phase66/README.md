@@ -1,15 +1,19 @@
 # Install TypedNative for your user account
 
-Use a trusted copy of this repository that contains the installers. Run the
-commands from its root. Keep the scripts and the pinned public keys together.
-The installers download a prebuilt SDK. No Rust build or administrator
-access is required. The shell scripts are entry points into the same Python
-installer. Do not pipe an unverified download into a shell.
+The [native manager](../../tools/sdk) downloads and verifies a prebuilt SDK.
+The v0.0.1 release predates the manager. Use a trusted manager executable
+beside the install scripts, or build it once from a trusted current checkout.
+
+```sh
+cargo build --locked --release --manifest-path tools/Cargo.toml -p tn-sdk --target-dir tools/target
+```
+
+Run the following commands from the checkout root. The manager embeds
+the release keys and requires no Python, Git or external signature tools.
 
 ## Windows x64
 
-Install Python 3.12 or newer (with `py` or `python`), Minisign and the OpenSSH
-Client with `ssh-keygen` available on PATH. For compilation, install LLVM
+For compilation, install LLVM
 with Clang, Visual Studio C++ Build Tools and the Windows SDK. Open x64
 Developer PowerShell.
 
@@ -23,9 +27,7 @@ restart the terminal application. The default compiler is
 
 ## Linux x86-64 with glibc
 
-Use Python 3.12 or newer, Minisign and OpenSSH client tools.
-For example, on Ubuntu 24.04 with the universe repository enabled, the packages
-are `python3 minisign openssh-client clang build-essential`.
+On Ubuntu 24.04 install the packages `clang build-essential`.
 
 ```sh
 sh install.sh install --version v0.0.1
@@ -50,7 +52,7 @@ tn run src/main.tn
 
 Continue with [your first project](../../manual/tutorials/getting-started.md).
 
-The installer runs `tn doctor --verbose` when supported. The published
+The installer runs `tn doctor` when supported. The published
 v0.0.1 SDK predates this command, so it compiles a small program instead.
 Neither check executes the resulting program. Exit 0 means success, 1 means
 the SDK is installed but the native environment check failed, and 2 means
@@ -61,10 +63,8 @@ See the [release notes](../../RELEASE_NOTES.md) for extra TLS prerequisites.
 ## Manage versions
 
 Use the managed `tn` on PATH. A compiler from a manual archive or Cargo
-does not include the manager. Keep Python installed at its original path.
-Windows builds the small console launcher with Clang and the Windows SDK.
-Linux runs an executable shell wrapper. Both invoke the installed Python
-manager in isolated mode. No background service or automatic download runs.
+does not include the manager. The native launcher runs the selected
+compiler directly. No background service or automatic download runs.
 
 ```sh
 tn sdk list
@@ -132,8 +132,7 @@ lock or previous backup before retrying.
 
 Copy `SHA256SUMS`, `SHA256SUMS.minisig`, `verified.json` and your target's
 tar file from the [release](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
-into one directory. The checkout must include the annotated Git tag or you
-can supply the raw tag object in that directory. For example, from a trusted
+into one directory. Also supply the raw signed tag object in that directory. For example, from a trusted
 checkout containing the tag, run the following in Bash, preserving LF bytes.
 
 ```sh
@@ -147,8 +146,8 @@ Offline updates accept the same flags. Uninstallation requires no download.
 Both modes verify the signed checksum file with [Minisign](../phase65/release.pub),
 bind its digest and the report revision to the [SSH signer](../phase65/allowed_signers),
 then check the archive, extracted manifest and compiler version before activation.
-The installer uses the local release format and provider pins. If these change,
-obtain a matching trusted checkout. Keep the checkout used for each SDK.
+Keep the trusted installer for migration or removal. Update the installer
+when the signing keys or archive format change.
 
 ## Optional local Clang
 
@@ -178,10 +177,6 @@ See the [size and distribution review](../../docs/plans/phase-66-developer-exper
 
 ## Regression tests
 
-Run `python -I -B scripts/phase66/test_sdk.py` with the same dependencies.
-The tests use disposable keys, temporary prefixes and isolated PATH settings.
-Run `python -I -B scripts/phase66/test_migration.py DIR` with the signed
-v0.0.1 files to exercise a real legacy installation through removal.
-Run `python -I -B scripts/phase66/test_toolchain.py DIR CLANG` with those files
-and the native executable to measure a clean prefix and test compilation
-with the system Clang removed from PATH.
+See the [native manager checks](../../docs/status/phase-67.md#i9-native-sdk-manager).
+The Python scripts in this directory are retained for legacy fixtures
+and compatibility tests. Neither installation script launches them.

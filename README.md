@@ -25,9 +25,10 @@ to [build the compiler from source](manual/tutorials/installation.md#build-from-
 **Have an archive?** Follow the [signature and extraction instructions](RELEASE_NOTES.md#verify-before-extracting)
 before running the compiler. Keep `bin` and `share` together.
 
-**Have a trusted copy of this repository with the installers?** With Python
-3.12+, Minisign and OpenSSH installed, run the command for your platform
-from the repository root. The scripts download and verify the SDK for you.
+**Want managed updates?** The native `tn-sdk` installer verifies the SDK
+and signed Git tag itself. The v0.0.1 release predates this installer.
+From a trusted current checkout, [build the manager once](manual/tutorials/installation.md#per-user-installer)
+or place a trusted manager binary beside the scripts. Then run
 
 - Windows, x64 Developer PowerShell — `.\install.ps1 install --version v0.0.1`
 - Linux — `sh install.sh install --version v0.0.1`

@@ -35,8 +35,9 @@ default changes during evaluation.
 8. **I8 implemented** ([native component deduplication](../status/phase-67.md#i8-native-component-deduplication)).
    Share byte-identical headers and components within one pinned ABI and
    toolchain pack. Preserve logical paths, verification and copy fallback.
-9. Remove Python and external verification tools from SDK management while
-   preserving signed installation, rollback and migration.
+9. **I9 implemented** ([native SDK manager](../status/phase-67.md#i9-native-sdk-manager)).
+   Install and manage signed releases without Python or external verifiers.
+   Preserve explicit rollback and migration from both legacy layouts.
 10. Audit licensing and test clean systems without developer tools.
 
 Follow-up from the original I7 scope: evaluate direct LLVM and LLD integration

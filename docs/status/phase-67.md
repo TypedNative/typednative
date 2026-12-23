@@ -554,3 +554,58 @@ for both levels, which explains the larger saving. Different provider
 builds can give different results. Both clean installs passed eight builds
 and executions each (two fixtures, O0/O2, GC on/off), full verification
 and removal. The Linux run used the shared Ubuntu QEMU base.
+
+## I9 native SDK manager
+
+The installer and version launcher are now the same Rust executable,
+built in the tools workspace. The compiler workspace stays independent.
+The install scripts look beside themselves, then in tools/target/release.
+The manager downloads over HTTPS with rustls and embeds the two public
+keys from scripts/phase65. It checks prehashed Minisign signatures and
+the SSH signature in the git namespace, including the tag name, revision
+and checksum digest. It authenticates the report, target archive and
+complete manifest before testing the compiler version or activating it.
+Offline installs require the raw signed vX.Y.Z.tag next to the release
+files. No Git checkout is consulted at runtime.
+
+The new manager receipt uses format 3. Migration verifies the previous
+single-SDK or format 2 installation, stages the version directories and
+optional local Clang and replaces the old launcher. An installer lock,
+same-volume staging, atomic version selection and restoration on failed
+replacement protect the previous installation. Explicit rollback uses
+tn sdk use X.Y.Z. Downgrades through update remain blocked. Project pins
+and +X.Y.Z continue to override global selection. See the
+[installation guide](../../scripts/phase66/README.md).
+
+The public v0.0.1 SDK does not ship the manager. Build it from a trusted
+checkout or use a separately trusted native executable. The compiler
+requirements for producing native programs still apply. I10 must review
+the new dependency licenses and bootstrap distribution before publication.
+
+~~~text
+cargo build --locked --release --manifest-path tools/Cargo.toml -p tn-sdk --target-dir tools/target
+cargo test --locked --release --manifest-path tools/Cargo.toml -p tn-sdk
+python scripts/phase67/test_manager.py MANAGER OFFLINE_DIR
+python scripts/phase67/sdk_manager_linux.py VM GNU_MANAGER OFFLINE_DIR
+~~~
+
+The test host prepares release inputs and launches QEMU. The installed
+manager never invokes Python, Git, Minisign or ssh-keygen. Use the signed
+v0.0.1 metadata and the target archive from that release. For a Windows
+cross build the Phase 64 gnu_link adapter can also serve as
+CC_x86_64_unknown_linux_gnu for ring with llvm-ar as the archiver.
+The local release builds used opt-level 1 and stripped symbols.
+
+| Target | Manager bytes | Signed install | O0 GC / owned | O2 GC / owned |
+| --- | ---: | --- | --- | --- |
+| Windows x64 MSVC | 3,257,344 | online and offline | 2/2 | 2/2 |
+| Ubuntu 24.04 glibc 2.39 QEMU | 3,488,736 | offline | 2/2 | 2/2 |
+
+Both gates used the published compiler and exercised migration from
+reconstructed single-SDK and versioned receipts, doctor, signature
+rejection and removal. Linux also checked profile cleanup. Windows used
+isolated prefixes with --no-path and an inactive 0.0.0 fixture to test
+selection, rollback and update to the only published version. The fixture
+was never executed. Unit tests cover failed activation, exclusive selection
+and the I8 native hard-link restrictions. The Windows build imports
+VCRUNTIME140.dll. The Linux manager uses the system glibc loader.
