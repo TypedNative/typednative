@@ -14,27 +14,29 @@ import alloc.array.Array;
 function main(): void {
     let small: i16 = 7;
     let big: i32 = 35;
-    println(small + big);                 // 42: the common lossless type
-    let wide: i64 = big;                  // an exact widening is implicit
-    println(wide);                        // 35
+    println(small + big); // 42: the common lossless type
+    let wide: i64 = big; // an exact widening is implicit
+    println(wide); // 35
 
     // Narrowing is explicit: pick the policy.
-    println(try_cast<u8>(300) ?? 0);      // 0: 300 does not fit
-    println(wrapping_cast<u8>(300));      // 44
-    println(saturating_cast<u8>(300));    // 255
+    println(try_cast<u8>(300) ?? 0); // 0: 300 does not fit
+    println(wrapping_cast<u8>(300)); // 44
+    println(saturating_cast<u8>(300)); // 255
 
     let fixed: [i32; 3] = [1, 2, 3];
     let total = 0;
-    for v of fixed { total = total + v; }
-    println(total);                       // 6
+    for v of fixed {
+        total = total + v;
+    }
+    println(total); // 6
 
     let pair = (10, "ten");
-    println(pair.0);                      // 10
+    println(pair.0); // 10
 
     let missing: i32? = none;
-    println(missing ?? 9);                // 9
-    println(1.5 + 2.5 == 4.0);            // true
-    println(!false && true);              // true
+    println(missing ?? 9); // 9
+    println(1.5 + 2.5 == 4.0); // true
+    println(!false && true); // true
 }
 ```
 
@@ -118,6 +120,8 @@ is why the lesson prints comparisons rather than formatted floats.
 - `[T; N]` is fixed, `[T]` is owned, `Slice<T>` is borrowed.
 - `T?` is absence; `Result<T, E>` is success or a written error.
 - `??` is the short optional fallback.
+
+[Learning path](README.md) · [Previous lesson](01-hello.md)
 
 **Next:** [03 — Control flow](03-control.md).
 **Reference:** [02 — Types](../02-types.md).

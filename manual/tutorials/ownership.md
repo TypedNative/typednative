@@ -1,13 +1,10 @@
-# 3. Observe, change, and transfer a value
+# Lab — Predict when a ticket is dropped
 
-You will copy a small record, lend it to functions, and transfer a value with
-cleanup to another function. The printed messages let you see which value
-changes and when cleanup happens. This builds on the `read` slice parameter
-from [Types and collections](types-and-collections.md).
+After [06 — Ownership and memory](../tutorial/06-ownership.md) · [Learning path](../tutorial/README.md)
 
-## The complete program
+Draw two counters. Mark the one that changes. Then decide whether cleanup happens before or after the caller prints `back in main`.
 
-The fixture is [tutorial_ownership.tn](../examples/tutorial_ownership.tn).
+## [tutorial_ownership.tn](../examples/tutorial_ownership.tn)
 
 <!-- example: examples/tutorial_ownership.tn -->
 ```tn
@@ -45,50 +42,6 @@ function main(): void {
 }
 ```
 
-## Copy a plain value
-
-A `struct` groups named fields into a value. `Counter(4)` constructs a `Counter`
-whose `value` field is 4. This struct contains just an integer and has no custom
-cleanup, so it is copyable. `let copy = original;` creates an independent value.
-Changing `copy.value` does not change `original.value`.
-
-The name `copy` is just a local variable name here. Copy behavior comes from the
-type's properties, not from that name. A struct that owns a resource or declares
-cleanup can have different ownership behavior, as `Ticket` demonstrates below.
-
-## Declare what a function may do
-
-`inspect(read counter: Counter)` observes the caller's value. It can read
-`counter.value` and return the integer, but cannot mutate the counter or take
-ownership of it. An unmarked parameter also defaults to `read`; this lesson
-spells it out where access is the topic.
-
-`increment(write counter: Counter)` receives access to the caller's storage
-and changes its field. The call `increment(write copy)` explicitly marks the
-write access. After the call, `copy` contains 5 and the caller still owns it.
-A `write` parameter needs exclusive access while that access is active; it is
-not a request to make a separate copy for the function.
-
-Ordinary owner locals declared with `let` are already mutable. You do not need
-`let write` merely to update your own variable. A write view is an alias to
-storage, which is a separate concept from owning a mutable value.
-
-## Transfer cleanup responsibility
-
-`import core.ops;` makes the `ops.Drop` protocol available. The block
-`Ticket implements ops.Drop` supplies the `drop` method that runs when an owned
-ticket is destroyed. Here it prints a number, making cleanup easy to observe;
-a real resource wrapper might release something it owns.
-
-`finish(move ticket: Ticket)` declares that it takes ownership. At the call,
-`finish(move ticket)` transfers the local ticket to the function. The caller
-must not read that moved value afterwards. The function prints its message,
-then its owned ticket is dropped as the function exits. Only after that does
-execution resume in `main` and print `back in main`.
-
-This cleanup is tied to ownership, rather than waiting for a garbage collection.
-The example needs no raw pointers or manual memory operations.
-
 ## Run and check
 
 Save the program as `tutorial_ownership.tn`. From its directory, run:
@@ -106,8 +59,12 @@ drop ticket=7
 back in main
 ```
 
-Notice that the drop message appears exactly once and before the final message.
-The caller does not retain a second ticket that needs a second cleanup.
+## Check your prediction
+
+The assignment copies the counter. Only `copy` is lent for writing.
+The ticket takes a different path. Its owner changes at `finish(move ticket)`,
+so `finish` prints its number and drops it before returning. Count the drop
+lines to check the prediction.
 
 ## Try it yourself
 
@@ -119,9 +76,11 @@ again.
 
 ## Continue
 
-Next: [Modules and imports](modules.md).
-Reference: [Ownership and memory](../05-ownership-memory.md) and
+Next lesson · [07 — Generics and compile time](../tutorial/07-generics.md)
+
+See [Ownership and memory](../05-ownership-memory.md) and
 [Declarations](../03-declarations.md).
-Sources: [Whole-local moves](../../docs/plans/phase-09-whole-local-move.md),
+
+Sources include [Whole-local moves](../../docs/plans/phase-09-whole-local-move.md),
 [Read/write access](../../docs/plans/phase-11-read-write.md), and
 [Owned values and drop elaboration](../../docs/plans/phase-16-owned-heap.md).

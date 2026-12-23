@@ -73,15 +73,32 @@ validation:
     anchors: ignore
 nav:
   - Home: index.md
-  - Tutorials:
+  - Start here:
       - Install TypedNative: tutorials/installation.md
       - First project: tutorials/getting-started.md
-      - Functions and control flow: tutorials/basics.md
-      - Types and collections: tutorials/types-and-collections.md
-      - Ownership and access: tutorials/ownership.md
-      - Modules: tutorials/modules.md
-      - Generics: tutorials/generics.md
-      - Native values: tutorials/native-values.md
+      - Learning path: tutorial/README.md
+  - Language basics:
+      - 01 — Hello, world: tutorial/01-hello.md
+      - 02 — Values and types: tutorial/02-values.md
+      - 03 — Control flow: tutorial/03-control.md
+      - "Lab · Trace a running total": tutorials/basics.md
+      - "Lab · Sum two kinds of arrays": tutorials/types-and-collections.md
+      - 04 — Patterns and error flow: tutorial/04-patterns.md
+      - 05 — Declarations and objects: tutorial/05-objects.md
+  - Building programs:
+      - 06 — Ownership and memory: tutorial/06-ownership.md
+      - "Lab · Predict when a ticket is dropped": tutorials/ownership.md
+      - 07 — Generics and compile time: tutorial/07-generics.md
+      - "Lab · Change an array length at compile time": tutorials/generics.md
+      - 08 — Modules and packages: tutorial/08-modules.md
+      - "Lab · Call one function through two imports": tutorials/modules.md
+      - 09 — Errors and diagnostics: tutorial/09-errors.md
+      - 10 — The standard library: tutorial/10-stdlib.md
+  - Systems programming:
+      - 11 — Concurrency and parallelism: tutorial/11-concurrency.md
+      - 12 — The outside world: tutorial/12-os.md
+      - 13 — Vectors, layouts and boundaries: tutorial/13-lowlevel.md
+      - "Lab · Update a position by component": tutorials/native-values.md
   - Language reference:
       - Syntax: 01-syntax.md
       - Types: 02-types.md

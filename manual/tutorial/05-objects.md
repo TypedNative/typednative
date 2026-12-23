@@ -10,6 +10,7 @@ alias.
 [`examples/objects.tn`](examples/objects.tn):
 
 ```tn
+// Lesson 5 — declarations and object-oriented types.
 struct Vec2 { x: i32, y: i32 }
 
 extension Vec2 {
@@ -24,6 +25,7 @@ extension Vec2 {
 interface Shape { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
     function name(read self): string; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
     function area(read self): i32; @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
+    // A default method, shared by every implementer.
     function describe(read self): void {
         println(`${self.name()}: ${self.area()}`);
     }
@@ -161,6 +163,8 @@ by name (lesson 8).
 - `extension` adds methods from outside; a type's own pack is active with the type.
 - `distinct` is a new nominal type; `type` is only a spelling.
 - `virtual`/`override` and `extends` are the class dispatch surface.
+
+[Learning path](README.md) · [Previous lesson](04-patterns.md)
 
 **Next:** [06 — Ownership and memory](06-ownership.md).
 **Reference:** [03 — Declarations](../03-declarations.md).

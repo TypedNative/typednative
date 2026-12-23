@@ -1,4 +1,4 @@
-// Lesson 10 — concurrency and parallelism.
+// Lesson 11 — concurrency and parallelism.
 import core.atomic.{Atomic, AtomicOrdering};
 
 async function twice(x: i32): i32 {

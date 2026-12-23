@@ -43,7 +43,9 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
 
 ## P1 — Daily development
 
-7. Unify learning paths and index the existing course.
+7. **I7, implemented.** The [learning path](../../manual/tutorial/README.md)
+   connects 13 lessons and six optional labs. Check navigation order, complete
+   programs and expected output with `manual/tools/test_site.py`.
 8. Publish runnable examples and project templates.
 9. Generate module reference pages and editor documentation from one source.
 10. Improve editor refactorings and align build and analysis settings.

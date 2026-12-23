@@ -9,6 +9,7 @@ type's fields.
 [`examples/generics.tn`](examples/generics.tn):
 
 ```tn
+// Lesson 7 — generics and compile-time programming.
 interface Additive { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
     function plus(read self, read other: Self): Self;
 }
@@ -37,7 +38,7 @@ function arity<...Ts>(read q: Query<Ts>): usize {
     return n;
 }
 
-// An item set: every declaration that carries the `@part` attribute.
+// An item set: the declarations that carry the `@part` attribute.
 build input parts = items_with_attribute(@part);
 
 @part
@@ -218,6 +219,10 @@ their module and are not importable.
 - A pack expands with `for type`; a field list expands with `for field`.
 - `meta` runs at compile time; `const` stores the result.
 - Generic code is monomorphized, not boxed.
+
+[Learning path](README.md) · [Previous lesson](06-ownership.md)
+
+**Practice** · [Change an array length at compile time](../tutorials/generics.md)
 
 **Next:** [08 — Modules and packages](08-modules.md).
 **Reference:** [06 — Generics and compile time](../06-generics-meta.md).

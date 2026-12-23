@@ -8,6 +8,7 @@ the two standard wrappers `T?` and `Result<T, E>`.
 [`examples/patterns.tn`](examples/patterns.tn):
 
 ```tn
+// Lesson 4 — pattern matching and error flow.
 enum Shape { Circle(i32), Rectangle(i32, i32), Point, }
 
 function area(read s: Shape): i32 {
@@ -41,17 +42,20 @@ function main(): void {
     println(label(Shape.Circle(20)));        // big circle
     println(label(Shape.Rectangle(3, 3)));   // square
 
+    // `try ... else` extracts Ok and handles Err.
     let ok = try divide(8, 2) else (let e) {
         println(e);
         return;
     };
     println(ok);                             // 4
 
+    // Matching both arms of a Result.
     match (divide(1, 0)) {
         Ok(v) => { println(v); },
         Err(e) => { println(e); },           // division by zero
     }
 
+    // `is` tests a variant (or a type) without extracting its payload.
     let s = Shape.Rectangle(5, 5);
     println(s is Shape.Rectangle);           // true
     println(s is Shape.Point);               // false
@@ -146,6 +150,8 @@ outer `Result`, then the error in an inner `match` (lesson 9 shows this).
 - Guards refine an arm but do not make the match exhaustive.
 - `Option`/`Result` are matched with `some`/`none` and `Ok`/`Err`.
 - `is` tests without binding; use `match` when you need the payload.
+
+[Learning path](README.md) · [Previous lesson](03-control.md)
 
 **Next:** [05 — Declarations and objects](05-objects.md).
 **Reference:** [04 — Expressions and control flow](../04-expressions-control.md).

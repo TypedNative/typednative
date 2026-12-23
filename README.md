@@ -8,7 +8,7 @@ TypedNative is a statically typed language that compiles to native executables
 through LLVM. It combines TypeScript-inspired syntax with explicit ownership,
 borrowed views and an optional garbage collector.
 
-[Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Online manual](https://typednative.github.io/typednative/) · [Examples](manual/examples/) · [Known limitations](manual/10-status.md)
+[Install](manual/tutorials/installation.md) · [First project](manual/tutorials/getting-started.md) · [Learning path](manual/tutorial/README.md) · [Online manual](https://typednative.github.io/typednative/) · [Examples](manual/examples/) · [Known limitations](manual/10-status.md)
 
 ## Install the SDK
 
@@ -72,7 +72,7 @@ the released compiler.
 
 | Goal | Start here |
 | --- | --- |
-| Understand moves, borrowing and cleanup | [Ownership tutorial](manual/tutorials/ownership.md) and [memory modes](manual/05-ownership-memory.md) |
+| Understand moves, borrowing and cleanup | [Ownership lesson](manual/tutorial/06-ownership.md) and [memory modes](manual/05-ownership-memory.md) |
 | Work with arrays, structs and generics | [Types](manual/02-types.md) and [generics](manual/06-generics-meta.md) |
 | Use vectors, matrices and SIMD | [Native values](manual/tutorials/native-values.md) |
 | Explore async tasks, files, networking and data formats | [Standard library](manual/09-stdlib.md) |

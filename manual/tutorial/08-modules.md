@@ -15,9 +15,11 @@ package/
     greeting.tn
 ```
 
-`src/greeting.tn`:
+[`src/greeting.tn`](examples/package/src/greeting.tn)
 
 ```tn
+// A module of the package. `export` is visible to importers; `internal` only
+// inside this package; no modifier would be private to this file.
 export function greet(read name: string): string {
     return `hello, ${name}`;
 }
@@ -31,9 +33,10 @@ internal function helper(): i32 {
 }
 ```
 
-`src/main.tn`:
+[`src/main.tn`](examples/package/src/main.tn)
 
 ```tn
+// The package entry point. Modules under `src` are imported by their path.
 import greeting;
 import greeting.greet as welcome;
 
@@ -54,8 +57,7 @@ function main(): void {
 
 Run it from the package directory:
 
-```powershell
-cd manual\tutorial\examples\package
+```sh
 tn run src/main.tn
 ```
 
@@ -144,6 +146,7 @@ and compares the outcome (`Pass`, or `Abort` when the first statement is
 [`examples/tests.tn`](examples/tests.tn):
 
 ```tn
+// Native tests. Run with: tn test tests.tn
 import core.testing.assert;
 import core.testing.assert_eq;
 import core.testing.expect_abort;
@@ -167,7 +170,9 @@ function out_of_bounds(): void {
 }
 ```
 
-```powershell
+From the directory containing `tests.tn`, run the following command.
+
+```sh
 tn test tests.tn
 # ok tests::addition
 # ok arithmetic still works
@@ -206,6 +211,10 @@ and `--require-hermetic` rejects a host-dependent action.
 - A type's own extension pack travels with it; a foreign pack is opt-in.
 - `tn test` runs `@test` functions; `tn build` produces a package executable.
 - Dependencies are path-based and recorded in `tn.lock`.
+
+[Learning path](README.md) · [Previous lesson](07-generics.md)
+
+**Practice** · [Call one function through two imports](../tutorials/modules.md)
 
 **Next:** [09 — Errors and diagnostics](09-errors.md).
 **Reference:** [07 — Modules, packages and tooling](../07-modules-packages.md).

@@ -1,4 +1,4 @@
-// Lesson 6 — generics and compile-time programming.
+// Lesson 7 — generics and compile-time programming.
 interface Additive { @effect_ceiling("may_suspend,opaque_io", "may_suspend,opaque_io")
     function plus(read self, read other: Self): Self;
 }

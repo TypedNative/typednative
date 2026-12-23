@@ -8,6 +8,7 @@ propagate deliberately, and read the compiler's diagnostics instead of guessing.
 [`examples/errors.tn`](examples/errors.tn):
 
 ```tn
+// Lesson 9 — errors and diagnostics.
 enum TemperatureError { TooCold(i32), TooHot(i32) }
 
 function check(read c: i32): Result<i32, TemperatureError> {
@@ -22,6 +23,7 @@ function main(): void {
         match (check(c)) {
             Ok(v) => { println(`ok ${v}`); },
             Err(e) => {
+                // A nested qualified pattern is matched in an inner `match`.
                 match (e) {
                     .TooCold(t) => { println(`too cold: ${t}`); },
                     .TooHot(t) => { println(`too hot: ${t}`); },
@@ -30,9 +32,11 @@ function main(): void {
         }
     }
 
+    // An optional is for absence; `??` supplies a fallback.
     let missing: i32? = none;
     println(missing ?? -1);                 // -1
 
+    // `try ... else` is the error-propagating form; here it recovers.
     println(try check(20) else -1);         // 20
 }
 ```
@@ -144,6 +148,8 @@ the rule. Fixing it is the exercise.
 - A payload error enum is matched in an inner `match`.
 - Read the code, ask `tn explain`, and keep `tn check` in the loop.
 - A discarded `Result` warns; `let _ =` is the explicit discard.
+
+[Learning path](README.md) · [Previous lesson](08-modules.md)
 
 **Next:** [10 — The standard library](10-stdlib.md).
 **Reference:** [04 — Expressions and control flow](../04-expressions-control.md), [10 — Status](../10-status.md).

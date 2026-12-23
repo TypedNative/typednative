@@ -32,8 +32,9 @@ v1 in 2026
 
 ## Run it
 
-```powershell
-cd manual\tutorial\examples
+From the folder containing `hello.tn`, run the following command.
+
+```sh
 tn run hello.tn
 ```
 
@@ -89,6 +90,8 @@ tn fmt   hello.tn     # print the canonical formatting (add --write to rewrite)
 - `let` is an owned, mutable binding; `const` is a compile-time value.
 - `println(x)` = `print(x)` + a line break.
 - Templates (`` `…${expr}…` ``) are the idiomatic way to format output.
+
+[Learning path](README.md)
 
 **Next:** [02 — Values and types](02-values.md).
 **Reference:** [01 — Syntax](../01-syntax.md), [03 — Declarations](../03-declarations.md).

@@ -1,4 +1,4 @@
-// Lesson 9 — the standard library.
+// Lesson 10 — the standard library.
 import alloc.array;
 import alloc.collections;
 import alloc.rc;

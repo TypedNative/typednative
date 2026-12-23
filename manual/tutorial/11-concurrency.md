@@ -9,6 +9,7 @@ by accident: `parallel for`, reducers, atomics, `parallel`, `concurrent`, `spawn
 [`examples/concurrency.tn`](examples/concurrency.tn):
 
 ```tn
+// Lesson 11 — concurrency and parallelism.
 import core.atomic.{Atomic, AtomicOrdering};
 
 async function twice(x: i32): i32 {
@@ -20,6 +21,7 @@ function note(read mark: i32): void {
 }
 
 function main(): void {
+    // A data-parallel loop with a declared reducer.
     let items: [i32; 4] = [1, 2, 3, 4];
     let reduce total: i32 = 0 with saturating_add;
     parallel for i in 0..4 {
@@ -27,14 +29,17 @@ function main(): void {
     }
     println(total);                       // 10
 
+    // The call constructs a cold Task; await drives it and consumes the result.
     println(await twice(21));             // 42
 
+    // An atomic is updated by whole operations without a cross-iteration error.
     let processed = Atomic<u64>(0);
     parallel for i in 0..4 {
         processed.fetch_add(1, AtomicOrdering.Relaxed);
     }
     println(processed.load());            // 4
 
+    // A structured `parallel` region joins at its closing brace.
     let owner: [i32] = [0];
     let write slot: Slice<i32> = owner;
     parallel {
@@ -42,6 +47,7 @@ function main(): void {
     }
     println(slot[0]);                     // 7
 
+    // `concurrent` is the async lifetime; it also joins at its brace.
     concurrent {
         spawn note(9);
         spawn { note(10); };
@@ -164,6 +170,8 @@ forces one slot.
 - An atomic is the other legal cross-iteration update.
 - `parallel` is CPU work, `concurrent` is async work; each joins at its brace.
 - `spawn` needs a scope; `await` is only for async work.
+
+[Learning path](README.md) · [Previous lesson](10-stdlib.md)
 
 **Next:** [12 — The outside world](12-os.md).
 **Reference:** [04 §4.14](../04-expressions-control.md), Phase 47.

@@ -8,6 +8,7 @@ that replace most manual unwrapping: `if let` and `try … else`.
 [`examples/control.tn`](examples/control.tn):
 
 ```tn
+// Lesson 3 — control flow.
 function classify(read n: i32): string {
     if (n < 0) { return "negative"; }
     if (n == 0) { return "zero"; }
@@ -15,6 +16,7 @@ function classify(read n: i32): string {
 }
 
 function main(): void {
+    // while
     let i = 0;
     while (i < 3) {
         print(i);
@@ -22,17 +24,21 @@ function main(): void {
     }
     println("");                          // 012
 
+    // for over a range: `..` excludes the end, `..=` includes it
     for n of 1..=3 { print(n); }          // 123
     println("");
 
+    // for over a fixed array
     let xs: [i32; 4] = [1, 2, 3, 4];
     let total = 0;
     for v of xs { total = total + v; }
     println(total);                       // 10
 
+    // `for write` stores back into the collection
     for write v of xs { v = v * 2; }
     println(xs[3]);                       // 8
 
+    // if / else if / else
     let n = 7;
     if (n < 0) {
         println("negative");
@@ -42,12 +48,15 @@ function main(): void {
         println(classify(n));             // positive
     }
 
+    // while let: the loop ends when the optional is none
     let maybe: i32? = 5;
     if (let v = maybe) { println(v); }    // 5
 
+    // `??` gives a fallback for an optional
     let nothing: i32? = none;
     println(nothing ?? -1);               // -1
 
+    // try ... else: recover from a Result
     let bad: Result<i32, string> = Err("nope");
     let fallback = try bad else (let e) {
         println(e);
@@ -128,6 +137,10 @@ The else block above prints the error and yields `-1`, so `fallback` is an `i32`
 - `for write` is the in-place loop; plain `for` is a read loop.
 - `if let`/`while let` unwrap an optional; `??` is the expression fallback.
 - `try … else` is the result-propagating form.
+
+[Learning path](README.md) · [Previous lesson](02-values.md)
+
+**Practice** · [Trace a running total](../tutorials/basics.md) · [Sum two kinds of arrays](../tutorials/types-and-collections.md)
 
 **Next:** [04 — Patterns and error flow](04-patterns.md).
 **Reference:** [04 — Expressions and control flow](../04-expressions-control.md).

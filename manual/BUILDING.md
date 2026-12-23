@@ -10,6 +10,20 @@ From a trusted checkout, run `python -B scripts/phase66/first_steps.py --tn /pat
 with the release SDK and [native tools](tutorials/installation.md#prerequisites).
 This runs the examples in a temporary directory. It is separate from the HTML build.
 
+## Verify the course
+
+From the checkout root on Windows, run the lessons against the installed SDK.
+The script uses a scratch copy. Review output changes before using `-Update`.
+
+```powershell
+$env:TN_MANUAL_TN = (Get-Command tn -CommandType Application).Source
+powershell -File manual/tutorial/verify.ps1
+```
+
+Keep each lesson's full program and output in sync with `manual/tutorial/examples`.
+The six labs use `manual/examples` and the same source markers as the reference.
+Keep lesson and lab links in the [learning path](tutorial/README.md) and `mkdocs.yml` in order.
+
 ## Build the HTML
 
 Use Python 3.11 or newer. From the repository root, create a documentation-only

@@ -1,4 +1,4 @@
-// Lesson 8 — errors and diagnostics.
+// Lesson 9 — errors and diagnostics.
 enum TemperatureError { TooCold(i32), TooHot(i32) }
 
 function check(read c: i32): Result<i32, TemperatureError> {

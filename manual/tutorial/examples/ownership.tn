@@ -16,15 +16,15 @@ function main(): void {
     // A plain value is copied; each copy is independent.
     let a = Counter(1);
     let b = a;
-    bump(b);
+    bump(write b);
     print(peek(a));
     print(peek(b));
     println("");                     // 12
 
     // `write` lends the place mutably; `read` lends it read-only.
     let c = Counter(10);
-    bump(c);
-    bump(c);
+    bump(write c);
+    bump(write c);
     print(peek(c));
     println("");                     // 12
 

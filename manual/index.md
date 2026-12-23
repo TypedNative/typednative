@@ -8,36 +8,20 @@ with a hosted standard library and an LLVM backend.
 [First project](tutorials/getting-started.md){ .md-button }
 [Browse the reference](01-syntax.md){ .md-button }
 
-## Your first program
+## From installation to a working program
 
-The [v0.0.1 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
-includes a prebuilt compiler for Windows x64 and Linux x86-64 with glibc.
-After [installation](tutorials/installation.md), save this as
-[hello.tn](examples/hello.tn) in an empty directory.
-
-<!-- example: examples/hello.tn -->
-```tn
-// manual:no-gc
-function main(): void {
-    println("Hello, TypedNative!");
-}
-```
-
-```sh
-tn run hello.tn
-```
-
-You should see `Hello, TypedNative!`. Next, [create a project](tutorials/getting-started.md)
-to build a standalone executable and run your first test. This manual tracks
-`main`. The first project uses commands available in the published SDK.
+Use the [v0.0.1 SDK](tutorials/installation.md) on Windows x64 or Linux x86-64
+with glibc. In [your first project](tutorials/getting-started.md) you will
+edit a greeting, build an executable and run a test. Then follow the
+[13 lessons and six practice labs](tutorial/README.md) at your own pace.
 
 ## Choose a path
 
 | I want to… | Read |
 |---|---|
-| Learn by writing programs | [Tutorials](tutorials/getting-started.md) |
+| Learn by writing programs | [Learning path](tutorial/README.md) |
 | Find syntax, types or control flow | [Syntax](01-syntax.md), [types](02-types.md), [expressions](04-expressions-control.md) |
-| Understand ownership and memory | [Ownership tutorial](tutorials/ownership.md), [memory reference](05-ownership-memory.md) |
+| Understand ownership and memory | [Ownership lesson](tutorial/06-ownership.md), [memory reference](05-ownership-memory.md) |
 | Organize a project or use libraries | [Modules and tools](07-modules-packages.md), [standard library](09-stdlib.md) |
 | Call C or load a TypedNative library | [Native FFI](11-ffi.md), [Public ABI](08-public-abi.md) |
 | Understand optimization choices | [Compiler optimizations](12-optimizations.md) |

@@ -9,6 +9,7 @@ Public ABI shared library.
 [`examples/lowlevel.tn`](examples/lowlevel.tn):
 
 ```tn
+// Lesson 13 — vectors, layouts and the trusted boundary.
 @repr(C)
 struct Pair { a: i32, b: i32 }
 
@@ -24,6 +25,7 @@ trusted function read_through(read value: i32): i32 {
 }
 
 function main(): void {
+    // Vectors: construction, component-wise arithmetic, swizzles, indexing.
     let a = vec3(1.0, 2.0, 3.0);
     let b = vec3(4.0, 5.0, 6.0);
     let c = a + b;
@@ -33,14 +35,17 @@ function main(): void {
     let d = a * 2.0;                       // scalar broadcasting
     println(d.z);                          // 6
 
+    // Layout queries and the C representation.
     println(Pair.Size);                    // 8
     println(size_of<Pair>());              // 8
     println(Aligned.Align);                // 16
     println(Aligned.Size);                 // 16
 
+    // A distinct type is nominal: its value is not an i32.
     let m = Meters.distinct(3);
     println(m.underlying());               // 3
 
+    // `trusted` is the explicit unsafe boundary; the rest of the program is safe.
     let value = 41;
     println(read_through(value) + 1);      // 42
 }
@@ -163,5 +168,11 @@ type is `E5307`/`E5308` at check time.
 - `distinct` is nominal; only `underlying()` crosses back.
 - `trusted` is the narrow unsafe boundary; keep it auditable.
 - `extern(public)` + `@abi` + `--shared` is the Public ABI; `tn abi` inspects it.
+
+[Learning path](README.md) · [Previous lesson](12-os.md)
+
+**Practice** · [Update a position by component](../tutorials/native-values.md)
+
+Continue with the [FFI reference](../11-ffi.md) or explore [compiler optimizations](../12-optimizations.md).
 
 **Reference:** [02 — Types](../02-types.md), [08 — Public ABI](../08-public-abi.md), Phase 49.

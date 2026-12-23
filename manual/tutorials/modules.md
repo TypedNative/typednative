@@ -1,28 +1,12 @@
-# 4. Split a program into modules
+# Lab — Call one function through two imports
 
-You will run a two-file program and follow how its imports connect a rectangle
-type, a free function, and an extension method. This tutorial reuses the existing
-[modules example directory](../examples/modules/main.tn) unchanged. Read
-[Ownership](ownership.md) first for the meaning of `read` parameters.
+After [08 — Modules and packages](../tutorial/08-modules.md) · [Learning path](../tutorial/README.md)
 
-## Put the files together
+Predict which two calls share an implementation. Then find the import that makes `r.perimeter()` available.
 
-A module is a `.tn` file. For this example, keep these two files beside one
-another:
+Keep both files in the same directory.
 
-```text
-modules/
-    geometry.tn
-    main.tn
-```
-
-The filenames become module names. Use identifier names such as `geometry.tn`
-when creating your own modules. The program starts in `main.tn`; `geometry.tn`
-supplies definitions it imports.
-
-## The geometry module
-
-[geometry.tn](../examples/modules/geometry.tn) defines the shared type and operations:
+## [geometry.tn](../examples/modules/geometry.tn)
 
 <!-- example: examples/modules/geometry.tn -->
 ```tn
@@ -45,24 +29,7 @@ export extension RectMethods for Rect {     // an extension is active only where
 }
 ```
 
-`export` allows another module to import a declaration. Here that includes
-`Rect`, `area`, and the named extension `RectMethods`. `Rect(3, 4)` constructs
-a rectangle with `w = 3` and `h = 4`.
-
-An item without a visibility modifier is private to its file: `secret` is not
-part of the imported interface. `internal` grants package visibility, so
-`scale` is intended for use within the package. Code outside the module can call
-exported `area` without gaining access to every implementation detail it uses.
-This example needs no explicit package manifest.
-
-`area` multiplies width by height and passes that result to `scale`, which
-returns it unchanged. `RectMethods` groups an extension method for `Rect`.
-Its `perimeter` method observes its receiver with `read self` and calculates
-twice the sum of the dimensions. Neither operation changes the rectangle.
-
-## The entry module
-
-[main.tn](../examples/modules/main.tn) uses four import forms:
+## [main.tn](../examples/modules/main.tn)
 
 <!-- example: examples/modules/main.tn -->
 ```tn
@@ -79,22 +46,6 @@ function main(): void {
     print("\n");
 }
 ```
-
-Read the imports alongside the calls:
-
-- `import geometry;` permits the qualified name `geometry.area(r)`.
-- `import geometry.Rect;` brings `Rect` into the local scope so the constructor
-  can be written without the module prefix.
-- `import geometry.RectMethods;` makes the named extension's methods available
-  for the call `r.perimeter()`.
-- `import geometry.area as rect_area;` gives the imported function a local alias.
-  `rect_area(r)` and `geometry.area(r)` call the same function.
-
-This extension is declared in the same module as `Rect`, so importing `geometry`
-also activates it under the current same-module rule. The explicit
-`RectMethods` import makes its name visible in this example. Extensions declared
-in other modules need their own activation import. Imports select definitions;
-they are not calls that run arbitrary module initialization code.
 
 ## Run and check
 
@@ -115,6 +66,13 @@ Expected standard output:
 The area is `3 * 4 = 12` through either spelling. The perimeter is
 `2 * (3 + 4) = 14`.
 
+## Check your prediction
+
+The first two calls reach `geometry.area`. One uses the module name,
+the other the local alias `rect_area`. The last call needs `RectMethods` in
+scope. Remove only that import in a copy and check which line stops compiling.
+Restore it before continuing.
+
 ## Try it yourself
 
 Copy both files to your own example directory. Change the rectangle to
@@ -124,8 +82,10 @@ same: an alias changes the local spelling, not the calculation.
 
 ## Continue
 
-Next: [Generics](generics.md).
-Reference: [Modules and packages](../07-modules-packages.md) and
+Next lesson · [09 — Errors and diagnostics](../tutorial/09-errors.md)
+
+See [Modules and packages](../07-modules-packages.md) and
 [Declarations](../03-declarations.md).
-Sources: [Modules and imports specification](../../docs/plans/phase-43-modules-imports.md)
+
+Sources include [Modules and imports specification](../../docs/plans/phase-43-modules-imports.md)
 and [Name resolution](../../docs/plans/phase-02-name-resolution.md).

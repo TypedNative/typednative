@@ -97,7 +97,5 @@ again. Restore `2` to make it pass.
 
 ## Continue learning
 
-Continue with [functions and control flow](basics.md), then
-[types and collections](types-and-collections.md), [ownership](ownership.md),
-[modules](modules.md), [generics](generics.md), and [native values](native-values.md).
-Keep the [language reference](../01-syntax.md) open for exact rules.
+Start [lesson 01](../tutorial/01-hello.md) to build a message from variables,
+or use the [learning path](../tutorial/README.md) to choose a topic and practice lab.

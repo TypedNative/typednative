@@ -1,4 +1,4 @@
-// Lesson 12 — vectors, layouts and the trusted boundary.
+// Lesson 13 — vectors, layouts and the trusted boundary.
 @repr(C)
 struct Pair { a: i32, b: i32 }
 

@@ -36,6 +36,51 @@ class PublicDocumentation(unittest.TestCase):
         for page in (readme, guide, (site.MANUAL / 'index.md').read_text(encoding='utf-8')):
             self.assertNotIn('cargo build', page)
 
+    def test_learning_path_covers_lessons_and_labs_once_in_order(self):
+        course = site.MANUAL / 'tutorial'
+        index = (course / 'README.md').read_text(encoding='utf-8')
+        nav = (site.ROOT / 'mkdocs.yml').read_text(encoding='utf-8')
+        lessons = sorted(course.glob('[0-9]*.md'))
+        self.assertEqual([int(p.name[:2]) for p in lessons], list(range(1, 14)))
+        order = []
+        for i, lesson in enumerate(lessons):
+            text = lesson.read_text(encoding='utf-8')
+            self.assertIn(f']({lesson.name})', index)
+            self.assertIn('[Learning path](README.md)', text)
+            if i:
+                self.assertIn(f'[Previous lesson]({lessons[i-1].name})', text)
+            if i + 1 < len(lessons):
+                self.assertIn(f']({lessons[i+1].name})', text)
+            order.append('tutorial/' + lesson.name)
+            for lab in re.findall(r'\]\(\.\./tutorials/([\w-]+\.md)\)', text):
+                self.assertIn(f'](../tutorials/{lab})', index)
+                body = (site.MANUAL / 'tutorials' / lab).read_text(encoding='utf-8')
+                self.assertIn(f'](../tutorial/{lesson.name})', body)
+                order.append('tutorials/' + lab)
+        self.assertEqual(len(set(order)), 19)
+        self.assertEqual(re.findall(r': (tutorials?/[\w-]+\.md)$', nav, re.M),
+                         ['tutorials/installation.md', 'tutorials/getting-started.md',
+                          'tutorial/README.md', *order])
+
+    def test_course_uses_the_executed_programs_and_expected_output(self):
+        course = site.MANUAL / 'tutorial'
+        examples = course / 'examples'
+        for lesson in sorted(course.glob('[0-9]*.md')):
+            with self.subTest(lesson=lesson.name):
+                text = lesson.read_text(encoding='utf-8')
+                if lesson.stem == '08-modules':
+                    files = ['package/src/greeting.tn', 'package/src/main.tn', 'tests.tn']
+                    self.assertIn((examples / 'package/package.tn.json').read_text().strip(), text)
+                    self.assertIn('tn test tests.tn', text)
+                else:
+                    files = [lesson.stem[3:] + '.tn']
+                for file in files:
+                    source = (examples / file).read_text(encoding='utf-8').rstrip()
+                    self.assertIn('```tn\n' + source + '\n```', text)
+                output = 'package/main.expected' if len(files) > 1 else files[0].replace('.tn', '.expected')
+                expected = (examples / output).read_text(encoding='utf-8').rstrip()
+                self.assertIn('```text\n' + expected + '\n```', text)
+
     def test_tutorial_run_commands_and_output(self):
         pages = sorted((site.MANUAL / 'tutorials').glob('*.md'))
         lessons = [p for p in pages if p.stem not in ('getting-started', 'installation')]

@@ -9,6 +9,7 @@ allocation-free protocols, `alloc` for owning collections and smart pointers, an
 [`examples/stdlib.tn`](examples/stdlib.tn):
 
 ```tn
+// Lesson 10 — the standard library.
 import alloc.array;
 import alloc.collections;
 import alloc.rc;
@@ -28,6 +29,7 @@ function sum(write it: Iterator<i32>): i32 {
 }
 
 function main(): void {
+    // alloc.array + lazy iterator adapters (activated by the import above).
     let nums = alloc.array.Array<i32>.new();
     nums.push(1);
     nums.push(2);
@@ -37,6 +39,8 @@ function main(): void {
     let first_two = nums.iter().map((v: i32) => v * 2).take(2);
     println(sum(write first_two));                            // 2 + 4 = 6
 
+    // alloc.collections: a map keeps insertion order. Its key must be `Hashable`
+    // (`String` is; the built-in `string` is not).
     let counts = alloc.collections.Map<i32, i32>.new();
     let scores: [i32; 4] = [10, 20, 10, 30];
     for v of scores {
@@ -50,6 +54,7 @@ function main(): void {
     }
     println("");
 
+    // alloc.rc: the value drops when the last owner goes (the trailing `drop7`).
     let owner = alloc.rc.Rc<Handle>.new(Handle(7));
     println(owner.strong_count());                            // 1
 }
@@ -149,6 +154,8 @@ The full module table is [09 — The standard library](../09-stdlib.md).
   `core.iter_adapters`.
 - `Map`/`Set` keys must be `Hashable`; the built-in `string` is not.
 - `Rc`/`Arc` share; `Drop` releases exactly once.
+
+[Learning path](README.md) · [Previous lesson](09-errors.md)
 
 **Next:** [11 — Concurrency and parallelism](11-concurrency.md).
 **Reference:** [09 — The standard library](../09-stdlib.md).

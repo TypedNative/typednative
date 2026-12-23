@@ -162,5 +162,9 @@ in a hot loop.
 - Drop runs at the end of the owner's scope, exactly once.
 - `--explain-memory`, regions and allocators are the tools for where values live.
 
+[Learning path](README.md) · [Previous lesson](05-objects.md)
+
+**Practice** · [Predict when a ticket is dropped](../tutorials/ownership.md)
+
 **Next:** [07 — Generics and compile time](07-generics.md).
 **Reference:** [05 — Ownership and memory](../05-ownership-memory.md).
