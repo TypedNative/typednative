@@ -1,0 +1,22 @@
+// Eight MiB of authenticated round trips per sample. Key setup is untimed.
+import std.crypto;
+import std.time;
+import alloc.array;
+import core.result;
+
+function main(): void {
+    let key = try crypto.Key.generate_with(crypto.Aead.Aes256Gcm) else { return; };
+    let data = array.Array<u8>.new();
+    match (data.try_resize(16384, 97)) { Err(_) => { return; }, Ok(_) => { }, }
+    let aad: [u8; 3] = [1, 2, 3];
+    for sample of 0..10 {
+        let start = time.Instant.now();
+        for i of 0..512 {
+            let sealed = try key.encrypt(data.slice(), aad[..]) else { return; };
+            let plain = try key.decrypt(sealed, aad[..]) else { return; };
+            if (plain.len() != 16384 || plain.slice()[i] != 97) { return; }
+        }
+        let ns = start.elapsed().as_nanos();
+        if (sample != 0) { println(ns); }
+    }
+}

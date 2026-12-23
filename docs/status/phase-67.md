@@ -683,6 +683,48 @@ was exercised. The Windows compiler rejected a Linux provider pack (E0702).
 | Windows Server 2025 Core | 4/4 | 234229760 | 5e366c0c64e9840b77d2a4cc99a066f2a3677ff9f4ca5a0f50d0ed617b2a6641 |
 | Ubuntu Base 24.04.5 | 4/4 | 479047680 | 0fdb9f4c94b142daefac5f4ab43d77e5d36c8d4b336154d339098d1a9855f77e |
 
+### Standalone OpenSSL profiles
+
+Each standalone SDK now carries one c-ares provider and both portable and
+assembly-enabled OpenSSL 3.5.9. The assembly build uses the same pinned sources
+and options except for removing no-asm. No assembler is needed at application
+build time. Both header sets and archive trees have independent SHA-256 pins.
+
+TN_TLS_PROFILE defaults to auto. For native x86-64 with AES, PCLMULQDQ and
+AVX2 available, the driver prefers tls-asm. A generic or other explicitly
+named CPU, relevant disabled target features or a missing optional assembly
+entry select tls-portable. Explicit asm and portable requests require that
+exact profile. Corrupt entries and header/profile mismatches are errors.
+TN_NATIVE_LOG=1 reports the selected entry. These are compiler-time choices.
+OpenSSL retains its own runtime CPU dispatch.
+
+The installed SDK passed mutual TLS, resumption, crypto and loopback DNS for
+both profiles at -O0 and -O2, with and without GC (8 configurations per OS).
+Windows ran on the native host with isolated PATH, SDK directories and caches.
+Linux used Ubuntu Base 24.04.5 under QEMU WHPX. Auto selected assembly on
+both machines. Windows also exercised a generic target, an older portable-only
+index, a missing forced assembly entry and a corrupted assembly entry.
+
+The benchmark uses std.crypto AES-256-GCM at -O2. Each sample encrypts and
+decrypts 512 messages of 16 KiB (8 MiB of plaintext). Times include allocations
+and authenticated opening. They exclude key setup and one warmup batch.
+The table reports median elapsed milliseconds over nine batches.
+
+| Platform | Memory | Portable | Assembly | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| Windows | GC | 112.07 | 13.38 | 8.38x |
+| Windows | no GC | 107.03 | 6.53 | 16.39x |
+| Linux VM | GC | 151.36 | 9.19 | 16.47x |
+| Linux VM | no GC | 150.60 | 9.11 | 16.52x |
+
+A separate Windows run after the VM stopped measured 8.57x and 15.21x.
+Compare within each environment. These timings do not measure TLS handshakes.
+
+| SDK | Portable TAR bytes | Dual-profile TAR bytes | Dual-profile SHA-256 |
+| --- | ---: | ---: | --- |
+| Windows | 234229760 | 247480320 | b2bee89b45227139d8aecec40ea6bd54233f98793cde8a3f974209083fbc8958 |
+| Linux | 479047680 | 495104000 | f6a231924d49c104b6d6396957339632ff32dc8069219b7ba2c9c5981e3b5f10 |
+
 ### Repeating the gate
 
 Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles
@@ -717,7 +759,7 @@ PowerShell to coordinate the two test processes.
 ### Recorded deferrals
 
 The standalone gate targets native x86-64 executables. Shared libraries,
-general package C linking, custom TLS prebuilds and forced OpenSSL assembly
+general package C linking and custom TLS prebuilds
 still require a supported Clang setup. Musl, cross-ABI provider builds and
 debugger packaging are outside this result. Direct LLVM/LLD integration remains a follow-up.
 Review redistribution and source obligations separately before publishing

@@ -32,6 +32,10 @@ for %%o in (-O0 -O2) do (
   call :mode %%o gc || goto fail
   call :mode %%o owned --no-gc || goto fail
 )
+copy /y "%~dp0PROVIDE.TN" providers.tn >nul || goto fail
+copy /y "%~dp0PROVIDE.PS1" provide.ps1 >nul || goto fail
+copy /y "%~dp0BENCH.TN" bench.tn >nul || goto fail
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File "%~dp0PROFILES.PS1" -Compiler "%tn%" || goto fail
 echo TN_I10_PASS
 exit /b 0
 :mode
@@ -43,9 +47,6 @@ fc /b expected.txt build.txt || exit /b 1
 echo running %1 %2
 "%tn%" run app.tn %1 %3 >run.txt || exit /b 1
 fc /b expected.txt run.txt || exit /b 1
-copy /y "%~dp0PROVIDE.TN" providers.tn >nul || exit /b 1
-"%tn%" build providers.tn %1 %3 -o providers.exe || exit /b 1
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -File "%~dp0PROVIDE.PS1" || exit /b 1
 echo passed %1 %2
 exit /b 0
 :fail

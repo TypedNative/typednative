@@ -36,33 +36,50 @@ for opt in -O0 -O2; do
         "$tn" build runtime.tn "$opt" $args -o /tmp/hello
         test "$(/tmp/hello)" = ok
         test "$("$tn" run runtime.tn "$opt" $args)" = ok
-        echo "building providers $opt $mode"
-        "$tn" build providers.tn "$opt" $args -o /tmp/providers
-        : >/tmp/server
-        /tmp/providers >/tmp/server &
-        pid=$!
-        for tick in $(seq 1 200); do
-            test -s /tmp/server && break
-            sleep 0.05
-        done
-        port=$(head -1 /tmp/server)
-        test -n "$port"
-        /tmp/providers "$port" >/tmp/client
-        wait "$pid"
-        cat /tmp/client /tmp/server
-        exchange='false
+        for profile in portable asm; do
+            echo "building providers $opt $mode $profile"
+            TN_NATIVE_LOG=1 TN_TLS_PROFILE=$profile "$tn" build providers.tn "$opt" $args -o /tmp/providers 2>/tmp/log || { cat /tmp/log; exit 1; }
+            grep "native-pack hit tls-$profile-" /tmp/log
+            : >/tmp/server
+            /tmp/providers >/tmp/server &
+            pid=$!
+            for tick in $(seq 1 200); do
+                test -s /tmp/server && break
+                sleep 0.05
+            done
+            port=$(head -1 /tmp/server)
+            test -n "$port"
+            /tmp/providers "$port" >/tmp/client
+            wait "$pid"
+            cat /tmp/client /tmp/server
+            exchange='false
 true
 true
 true
 false
 true'
-        test "$(cat /tmp/client)" = "dns-crypto-ok
+            test "$(cat /tmp/client)" = "dns-crypto-ok
 rejected
 $exchange"
-        test "$(cat /tmp/server)" = "$port
+            test "$(cat /tmp/server)" = "$port
 client-required
 $exchange"
+        done
         echo "passed $opt $mode"
+    done
+done
+for mode in gc owned; do
+    args=''
+    if test "$mode" = owned; then args=--no-gc; fi
+    for profile in auto portable asm; do
+        TN_NATIVE_LOG=1 TN_TLS_PROFILE=$profile "$tn" build bench_profiles.tn -O2 $args -o "/tmp/$profile" 2>/tmp/log || { cat /tmp/log; exit 1; }
+        echo "profile $mode $profile"
+        grep "native-pack hit tls-" /tmp/log
+    done
+    for profile in portable asm; do
+        "/tmp/$profile" >/tmp/times
+        test "$(wc -l </tmp/times)" = 9
+        echo "bench $mode $profile $(sort -n /tmp/times | sed -n '5p')"
     done
 done
 """
@@ -78,7 +95,7 @@ def main():
     if digest(args.archive) != report["tar"] or digest(args.manager) != report["manager"]:
         raise ValueError("changed gate input")
     files = [Payload("sdk.tar", args.archive.read_bytes()), Payload("tn-sdk", args.manager.read_bytes()),
-             HERE / "runtime.tn", Payload("providers.tn", program()), Payload("run.sh", RUN)]
+             HERE / "runtime.tn", HERE / "bench_profiles.tn", Payload("providers.tn", program()), Payload("run.sh", RUN)]
     packages = args.vm / "net-gate/ubuntu/packages"
     for name in ("iproute2", "libbpf1", "libelf1t64", "libmnl0", "libxtables12", "libbsd0"):
         pkg, = packages.glob(name + "_*_amd64.deb")

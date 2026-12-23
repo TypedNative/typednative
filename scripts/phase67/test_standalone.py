@@ -1,5 +1,6 @@
 """I10 checks with local fixtures, without a network or a VM."""
 import json
+import shutil
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,8 +8,7 @@ from unittest.mock import patch
 
 from standalone import imports, audit_imports
 from providers import ROOT, key, tree, validate
-from install import native_files
-from install import MANIFEST, TN, digest, manifest, verify
+from install import MANIFEST, TN, digest, manifest, native_files, verify
 
 
 class Standalone(unittest.TestCase):
@@ -32,6 +32,7 @@ class Standalone(unittest.TestCase):
             root = Path(tmp)
             vendor = ROOT / "third_party"
             ssl = root / key("linux-gnu", "tls-portable", vendor / "tls")
+            asm = root / key("linux-gnu", "tls-asm", vendor / "tls")
             dns = root / key("linux-gnu", "cares", vendor / "cares")
             for folder, names in [(ssl, ["libssl.a", "libcrypto.a", "complete", "include/openssl/configuration.h"]),
                                   (dns, ["libcares.a", "include/ares.h"])]:
@@ -39,11 +40,18 @@ class Standalone(unittest.TestCase):
                     file = folder / name
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_bytes(b"test")
+            shutil.copytree(ssl, asm)
+            header = ssl / "include/openssl/configuration.h"
+            header.write_bytes(b"#define OPENSSL_NO_ASM")
             index = root / "index"
-            index.write_bytes("".join(f"{p.name} {tree(p)}\n" for p in (dns, ssl)).encode())
+            index.write_bytes("".join(f"{p.name} {tree(p)}\n" for p in (dns, ssl, asm)).encode())
             pin = digest(index)
             validate(root, pin, "linux-gnu")
-            self.assertEqual(len(list(native_files(root, pin))), 7)
+            self.assertEqual(len(list(native_files(root, pin))), 11)
+            header.write_bytes(b"wrong")
+            with self.assertRaisesRegex(ValueError, "profile mismatch"):
+                validate(root, pin, "linux-gnu")
+            header.write_bytes(b"#define OPENSSL_NO_ASM")
             with self.assertRaisesRegex(ValueError, "ABI"):
                 validate(root, pin, "windows-gnu")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):

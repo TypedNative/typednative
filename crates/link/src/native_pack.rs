@@ -95,13 +95,14 @@ pub(crate) fn key(t: &Target, kind: &str, opt: u8, shared: bool, source: &str) -
     format!("{kind}-{}{suffix}", sha(material.as_bytes()))
 }
 
-/// The portable static libraries are independent of app optimization and GC.
+/// The static libraries are independent of app optimization and GC.
 /// Never use one for another ABI or fall through to a host Clang build.
 pub(crate) fn provider(
     t: &Target,
     shared: bool,
     kind: &str,
     sums: &str,
+    allow_missing: bool,
 ) -> Result<Option<(PathBuf, String)>, String> {
     use super::toolchain::Toolchain;
     let abi = match t.native.as_ref().map(|n| n.kind) {
@@ -126,7 +127,12 @@ pub(crate) fn provider(
         "{kind}-{}",
         sha(format!("standalone-v1:{abi}:{sums}").as_bytes())
     );
-    lookup(&name)?.map(Some).ok_or_else(|| format!(
+    // Only an absent optional variant is a miss. Never mask a bad digest.
+    let entry = lookup(&name)?;
+    if allow_missing {
+        return Ok(entry);
+    }
+    entry.map(Some).ok_or_else(|| format!(
         "missing {abi} {kind} provider. Install the matching standalone SDK or use --toolchain clang"
     ))
 }

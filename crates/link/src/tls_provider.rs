@@ -158,12 +158,28 @@ impl Profile {
         }
     }
 
+    fn standalone_variants(self, modern: bool) -> &'static [bool] {
+        match self {
+            Self::Auto if modern => &[true, false],
+            Self::Asm => &[true],
+            _ => &[false],
+        }
+    }
+
     fn check(self, assembly: bool) -> Result<(), String> {
         if self != Self::Auto && (self == Self::Asm) != assembly {
             return Err("TLS provider does not match TN_TLS_PROFILE".into());
         }
         Ok(())
     }
+}
+
+#[test]
+fn standalone_profile_order_preserves_explicit_requests() {
+    assert_eq!(Profile::Auto.standalone_variants(true), &[true, false]);
+    assert_eq!(Profile::Auto.standalone_variants(false), &[false]);
+    assert_eq!(Profile::Asm.standalone_variants(false), &[true]);
+    assert_eq!(Profile::Portable.standalone_variants(true), &[false]);
 }
 
 fn modern_cpu(target: &Target) -> bool {
@@ -343,21 +359,27 @@ fn pack_name(t: &Target, opt: u8, shared: bool, config: &str, assembly: bool) ->
 }
 
 pub fn prepare(target: &Target, opt: u8, shared: bool) -> Result<Plan, String> {
-    if let Some((dir, pin)) = crate::native_pack::provider(
-        target,
-        shared,
-        "tls-portable",
-        include_str!("../../../third_party/tls/SHA256SUMS"),
-    )? {
+    let profile = Profile::requested()?;
+    for &assembly in profile.standalone_variants(modern_cpu(target)) {
+        let kind = if assembly { "tls-asm" } else { "tls-portable" };
+        let Some((dir, pin)) = crate::native_pack::provider(
+            target,
+            shared,
+            kind,
+            include_str!("../../../third_party/tls/SHA256SUMS"),
+            assembly && profile == Profile::Auto,
+        )?
+        else {
+            continue;
+        };
         if std::env::var_os("TN_TLS_PREBUILT_DIR").is_some() {
             return Err("custom TLS prebuilds require --toolchain clang".into());
         }
-        Profile::requested()?.check(false)?;
-        if bundle_assembly(&dir)? {
-            return Err("expected portable OpenSSL provider".into());
+        if bundle_assembly(&dir)? != assembly {
+            return Err("standalone OpenSSL profile mismatch".into());
         }
         return Ok(Plan {
-            assembly: false,
+            assembly,
             config: format!("{pin}\n{}", configuration(target, opt, shared)),
             key: pin,
             root: dir.clone(),

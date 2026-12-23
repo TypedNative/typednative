@@ -1,6 +1,6 @@
 # Phase 67 — Self-contained native toolchain
 
-> **Revision:** 4 · **Implementation status:** Done (with recorded deferrals)
+> **Revision:** 5 · **Implementation status:** Done (with recorded deferrals)
 
 ## Scope
 
@@ -43,7 +43,9 @@ default changes during evaluation.
     Linux. Only marked SDKs opt into bundled compilers. The
     [static provider follow-up](../status/phase-67.md#standalone-static-providers)
     extends executable builds to TLS, std.crypto and explicit DNS on x86-64
-    Windows GNU and Linux glibc. Debugger packaging remains deferred.
+    Windows GNU and Linux glibc. Both SDKs include
+    [automatic OpenSSL assembly selection](../status/phase-67.md#standalone-openssl-profiles).
+    Debugger packaging remains deferred.
 
 Follow-up from the original I7 scope: evaluate direct LLVM and LLD integration
 against the qualified baseline. This remains separate from packaging.

@@ -28,6 +28,8 @@ def main():
     gate = program()
     image.add_fp(io.BytesIO(gate), len(gate), iso_path="/PROVIDE.TN;1")
     for path, name in [(HERE / "check_providers.ps1", "PROVIDE.PS1"),
+                       (HERE / "test_profiles.ps1", "PROFILES.PS1"),
+                       (HERE / "bench_profiles.tn", "BENCH.TN"),
                        (HERE / "runtime.tn", "RUNTIME.TN"), (Path(__file__).with_suffix(".cmd"), "GATE.CMD")]:
         data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         image.add_fp(io.BytesIO(data), len(data), iso_path="/" + name + ";1")
