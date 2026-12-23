@@ -281,6 +281,7 @@ struct Generator<'a> {
     source_map: &'a span::SourceMap,
     /// The configured target triple (the descriptor records the target).
     triple: Option<String>,
+    readable_pdb: bool,
     shared: bool,
     /// Phase 18 §13: the runtime variant has no collector, so `main` neither
     /// initializes it nor registers storage roots.

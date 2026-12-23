@@ -196,6 +196,47 @@ Both are off by default and apply live to the next analysis.
   shared implementer itself, a virtual implementer or a recursive implementer is
   refused.
 
+## Inspect a stopped program
+
+Build with the matching SDK and set a breakpoint on the first `println`.
+Press F5 and open **Run and Debug → Variables**.
+
+```tn
+struct Pair { x: i32, y: i64 }
+function main(): void {
+    let count = 42;
+    let pair = Pair { x: 7, y: 13 };
+    let items: [i32; 3] = [11, 22, 33];
+    let pairs = [pair, Pair { x: 19, y: 23 }];
+    println(count);
+    println(pair.x);
+    println(items[1]);
+    println(pairs[1].y);
+}
+```
+
+Expand `pair` to see `x` and `y`, and `items` to inspect the three fixed
+elements. With CodeLLDB, expand `pairs → [1] → y` to read `23`. This uses
+the owned array metadata emitted by the updated compiler. Rebuild old
+executables and their symbols before testing. Use source breakpoints on
+executable statements after initialization. Optimized builds can omit locals.
+
+Turn on VS Code's `debug.inlineValues` to see up to four locals at the stopped
+line, with up to three fields or elements per preview. The preview uses scope
+and variable requests without evaluating expressions.
+
+`typednative.debugger.arrayFormatter` defaults to `auto`. CodeLLDB loads the
+bundled LLDB Python formatter. For a Python-enabled `lldb-dap` set it to `on`.
+Set it to `off` for raw fields. The formatter keeps `ptr` and `len` visible
+and exposes up to 256 indexed children per owned array. This formatter targets
+owned array literals, not the separate `alloc.array.Array<T>` container.
+
+For the native integration test, set `TN_VSCODE_HOST_ENTRY=native.js` and
+`TN_CODELLDB` to the extracted, trusted CodeLLDB extension directory. Run
+`npm run test:host` with the same compiler and server setup as the other
+Extension Host tests. The test requires a real breakpoint and reads the
+values through the Debug Adapter Protocol.
+
 ## Refactoring and shared compiler settings
 
 Use **Refactor...** on an inferred local name in `let count = 42;` to add

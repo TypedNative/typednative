@@ -397,6 +397,11 @@ fn emit_mode(
         body_facts: Vec::new(),
         source_map: inputs.source_map,
         triple: inputs.triple.map(str::to_string),
+        readable_pdb: inputs.readable_symbols
+            && inputs
+                .triple
+                .map(|t| triple_os(t) == TripleOs::Windows)
+                .unwrap_or(cfg!(windows)),
         shared: inputs.shared,
         no_gc: inputs.no_gc,
         scopes: inputs.scopes.to_vec(),
@@ -882,6 +887,9 @@ impl Generator<'_> {
     }
 
     pub(crate) fn emit_main(&mut self, mir: &Mir) {
+        // LLDB's PDB reader sets breakpoints on the out-of-line copy. Keep
+        // that copy on the execution path even when building with -O2 -g.
+        let entry_attr = if self.readable_pdb { " noinline" } else { "" };
         if self.shared {
             return;
         }
@@ -922,7 +930,7 @@ impl Generator<'_> {
                 if is_unit {
                     let _ = writeln!(
                         self.body,
-                        "define dso_local i32 @main(i32 %argc, ptr %argv) {{{boot}{setup}\n  call void @tn_f{}({arg})\n  ret i32 0\n}}",
+                        "define dso_local i32 @main(i32 %argc, ptr %argv) {{{boot}{setup}\n  call void @tn_f{}({arg}){entry_attr}\n  ret i32 0\n}}",
                         body.owner.0
                     );
                 } else {
@@ -962,7 +970,7 @@ impl Generator<'_> {
                     };
                     let _ = writeln!(
                         self.body,
-                        "define dso_local i32 @main(i32 %argc, ptr %argv) {{{boot}{setup}\n  %r = call {rty} @tn_f{}({arg})\n{convert}  ret i32 {value}\n}}",
+                        "define dso_local i32 @main(i32 %argc, ptr %argv) {{{boot}{setup}\n  %r = call {rty} @tn_f{}({arg}){entry_attr}\n{convert}  ret i32 {value}\n}}",
                         body.owner.0
                     );
                 }

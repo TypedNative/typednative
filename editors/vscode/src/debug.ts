@@ -29,6 +29,7 @@ import {
   TypedNativeLaunchConfiguration,
   validateLaunchConfiguration,
 } from "./debugConfig";
+import { inlineLocals } from "./inlineLocals";
 import { configuredArgs, tnPath } from "./tasks";
 
 interface DapRequest {
@@ -394,6 +395,7 @@ function locateEngine(): string | undefined {
 async function resolveConfiguration(
   folder: vscode.WorkspaceFolder | undefined,
   configuration: vscode.DebugConfiguration,
+  formatter: string,
 ): Promise<vscode.DebugConfiguration | undefined> {
   const config = configuration as Partial<TypedNativeLaunchConfiguration> &
     Record<string, unknown>;
@@ -436,6 +438,10 @@ async function resolveConfiguration(
     return undefined;
   }
   const engine = locateEngine();
+  const pretty = vscode.workspace.getConfiguration("typednative").get<string>("debugger.arrayFormatter", "auto");
+  const initCommands = pretty === "on" || (pretty === "auto" && !engine)
+    ? [`command script import ${JSON.stringify(formatter.replace(/\\/g, "/"))}`]
+    : [];
   if (engine === undefined && vscode.extensions.getExtension(CODELLDB_EXTENSION)) {
     // CodeLLDB provides the `lldb` debug type with its own LLDB: start that
     // session for the built executable and end this one.
@@ -445,7 +451,7 @@ async function resolveConfiguration(
     }
     const started = await vscode.debug.startDebugging(
       folder,
-      launch.configuration as vscode.DebugConfiguration,
+      { ...launch.configuration as vscode.DebugConfiguration, initCommands },
     );
     if (!started) void vscode.window.showErrorMessage("TypedNative: could not start the native CodeLLDB session.");
     return undefined;
@@ -471,6 +477,7 @@ async function resolveConfiguration(
   }
   return {
     ...launch.configuration,
+    ...(initCommands.length ? { initCommands } : {}),
     [ENGINE_KEY]: engine,
   } as unknown as vscode.DebugConfiguration;
 }
@@ -496,6 +503,22 @@ export async function startNativeDebugSession(
 /** Registers the `typednative` debug type and the `Debug Program` command. */
 export function registerDebugging(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
+    vscode.languages.registerInlineValuesProvider({ language: "typednative", scheme: "file" }, {
+      async provideInlineValues(document, range, context, token) {
+        const session = vscode.debug.activeDebugSession;
+        const stop = context.stoppedLocation.end;
+        if (!session || !range.contains(stop) || token.isCancellationRequested ||
+            (session.type !== DEBUG_TYPE && session.type !== "lldb")) return [];
+        // A continue/step can invalidate frame IDs during either request.
+        try {
+          const text = await inlineLocals(session, context.frameId, () => token.isCancellationRequested);
+          if (!text || token.isCancellationRequested || vscode.debug.activeDebugSession !== session) return [];
+          return [new vscode.InlineValueText(document.lineAt(stop.line).range, text)];
+        } catch {
+          return [];
+        }
+      },
+    }),
     vscode.commands.registerCommand("typednative.debug", debugActiveProgram),
     vscode.debug.registerDebugAdapterDescriptorFactory(
       DEBUG_TYPE,
@@ -508,7 +531,7 @@ export function registerDebugging(context: vscode.ExtensionContext): void {
       resolveDebugConfigurationWithSubstitutedVariables: (
         folder,
         configuration,
-      ) => resolveConfiguration(folder, configuration),
+      ) => resolveConfiguration(folder, configuration, context.asAbsolutePath("typednative_values.py")),
     }),
   );
 }

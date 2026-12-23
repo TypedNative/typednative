@@ -65,6 +65,7 @@ const args = [workspaceFile, "--new-window", "--skip-welcome", "--skip-release-n
   "--user-data-dir", userData, "--extensions-dir", extensions,
   `--extensionDevelopmentPath=${installed ?? extension}`,
   `--extensionTestsPath=${entry}`];
+if (process.env.TN_CODELLDB) args.push("--extensionDevelopmentPath=" + process.env.TN_CODELLDB);
 writeFileSync(path.join(run, "launch.json"), JSON.stringify({ executable, args, server, compiler, result }, null, 2));
 console.log(`Extension Host artifacts: ${run}`);
 if (process.argv.includes("--prepare-only")) process.exit(0);

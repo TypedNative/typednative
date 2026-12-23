@@ -57,7 +57,11 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
     literals between decimal and hexadecimal through LSP rewrite actions.
     Share the nine analysis settings with compiler tasks, debugging and tests.
     See [VS Code](../../editors/vscode/README.md#refactoring-and-shared-compiler-settings).
-11. Validate native debugging and improve value inspection.
+11. **I11, implemented.** [Native inspection](../../editors/vscode/README.md#inspect-a-stopped-program)
+    covers inline locals, struct fields, fixed arrays and owned array children.
+    The driver regression suite checks native stops, parameters, optimized
+    frames and worker threads. Use the native extension host fixture to test
+    the installed adapter with a real breakpoint.
 12. Manage multiple SDK versions and migrate older installation formats.
 13. Evaluate a bundled native toolchain, including size and licensing.
 

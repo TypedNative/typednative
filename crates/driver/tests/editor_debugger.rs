@@ -147,6 +147,46 @@ fn debug(engine: &Path, exe: &Path, commands: &[&str]) -> String {
 }
 
 #[test]
+fn native_owned_array_keeps_typed_elements_alongside_fixed_arrays() {
+    let Some(engine) = engine() else { return };
+    let scratch = Scratch::new("editor_debug_arrays");
+    let source = r#"struct Pair { x: i32, y: i64 }
+function main(): void {
+    let count = 42;
+    let pair = Pair { x: 7, y: 13 };
+    let items: [i32; 3] = [11, 22, 33];
+    let pairs = [pair, Pair { x: 19, y: 23 }];
+    println(count);
+    println(pair.x);
+    println(items[1]);
+    println(pairs[1].y);
+}
+"#;
+    let exe = build(&scratch, source, false);
+    let output = debug(
+        &engine,
+        &exe,
+        &[
+            "breakpoint set -f program.tn -l 7",
+            "run",
+            "frame variable count pair.y items[1] pairs.len pairs.ptr[1].y",
+            "next",
+            "continue",
+        ],
+    );
+    for expected in [
+        "count = 42",
+        "pair.y = 13",
+        "items[1] = 22",
+        "pairs.len = 2",
+        "pairs.ptr[1].y = 23",
+        "program.tn:8",
+    ] {
+        assert!(output.contains(expected), "missing {expected}: {output}");
+    }
+}
+
+#[test]
 fn native_addressed_parameters_show_values_instead_of_disappearing() {
     let Some(engine) = engine() else {
         return;
@@ -159,6 +199,10 @@ fn native_addressed_parameters_show_values_instead_of_disappearing() {
         &[
             "breakpoint set -n tn::inspect",
             "run",
+            // PDB symbol breakpoints stop before the prologue initializes
+            // the parameter slots. Inspect them at the first source statement.
+            #[cfg(windows)]
+            "thread until 3",
             "frame variable",
             "frame variable changed.x changed.y",
             "continue",

@@ -81,7 +81,12 @@ impl Generator<'_> {
             "!{sp} = distinct !DISubprogram(name: \"{}\", linkageName: \"{}\", \
              scope: !{file}, file: !{file}, line: {line}, scopeLine: {line}, \
              type: !{subrt}, spFlags: DISPFlagDefinition, unit: !{cu})",
-            dbg_escape(name),
+            // CodeView displays the subprogram name instead of its linkage name.
+            if self.readable_pdb && linkage.starts_with("tn_f") {
+                format!("tn::{}", dbg_escape(name))
+            } else {
+                dbg_escape(name)
+            },
             dbg_escape(linkage)
         ));
         sp
@@ -360,7 +365,7 @@ impl Generator<'_> {
                 self.dbg_types.insert(ty, id);
                 return Some(id);
             }
-            TyKind::Slice(elem) => {
+            TyKind::Slice(elem) | TyKind::OwnedSlice(elem) => {
                 let element = self.dbg_type(elem, depth + 1)?;
                 let ptr = self.alloc_dbg_node();
                 self.dbg_nodes.push(format!(

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import * as vm from "node:vm";
 import { test } from "node:test";
 
-function harness(engine?: string, codeLldb = false) {
+function harness(engine?: string, codeLldb = false, formatter = "auto") {
   let provider: any;
   const errors: string[] = [];
   const callbacks = new Set<(session: any) => void>();
@@ -12,7 +12,9 @@ function harness(engine?: string, codeLldb = false) {
   const launched: any[] = [];
   const host = {
     window: { showErrorMessage: (message: string) => errors.push(message), showWarningMessage() {} },
-    workspace: { getConfiguration: () => ({ get: () => "" }) },
+    languages: { registerInlineValuesProvider() {} },
+    workspace: { getConfiguration: () => ({ get: (key: string) =>
+      key === "debugger.arrayFormatter" ? formatter : "" }) },
     commands: { registerCommand() {} },
     extensions: { getExtension: () => codeLldb ? {} : undefined },
     debug: {
@@ -43,7 +45,7 @@ function harness(engine?: string, codeLldb = false) {
       return require(id.startsWith(".") ? path.resolve(path.dirname(filename), id) : id);
     },
   }, { filename });
-  exports.registerDebugging({ subscriptions: [] });
+  exports.registerDebugging({ subscriptions: [], asAbsolutePath: (file: string) => "/test path/" + file });
   return { exports, errors, launched, helpers, provider,
     startWith: (callback: typeof start) => { start = callback; },
     fire: (session: any) => { for (const callback of callbacks) callback(session); },
@@ -168,4 +170,19 @@ test("explicit file URIs resolve to local paths for native engines", async () =>
   });
   assert.equal(result.program, executable);
   assert.equal(result.typednativeProgram, source);
+});
+
+test("array formatter is automatic only for CodeLLDB and respects explicit overrides", async () => {
+  for (const [engine, mode, enabled] of [
+    [undefined, "auto", true], [undefined, "off", false],
+    ["lldb-dap", "auto", false], ["lldb-dap", "on", true],
+  ] as const) {
+    const h = harness(engine, !engine, mode);
+    const resolved = await h.provider.resolveDebugConfigurationWithSubstitutedVariables(undefined, {
+      ...h.helpers.defaultLaunchConfiguration("test.tn"), noBuild: true,
+    });
+    const config = resolved ?? h.launched[0];
+    assert.equal(config.initCommands?.[0], enabled
+      ? 'command script import "/test path/typednative_values.py"' : undefined);
+  }
 });

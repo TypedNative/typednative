@@ -210,6 +210,12 @@
           "default": [],
           "description": "Extra arguments passed to the language server."
         },
+        "typednative.debugger.arrayFormatter": {
+          "type": "string",
+          "enum": ["auto", "on", "off"],
+          "default": "auto",
+          "description": "Show indexed children for owned arrays. Auto uses CodeLLDB. Choose on for lldb-dap with Python support."
+        },
         "typednative.debugger.path": {
           "type": "string",
           "default": "",

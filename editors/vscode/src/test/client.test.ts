@@ -178,6 +178,7 @@ test("debug resolution uses the chosen workspace folder through native and fallb
     const debugging = load("debug", {
       vscode: {
         window: { showWarningMessage() {}, showErrorMessage() {} },
+        languages: { registerInlineValuesProvider() {} },
         workspace: { getConfiguration: () => ({ get: () => "" }) },
         commands: { registerCommand() {} },
         debug: {
@@ -190,7 +191,7 @@ test("debug resolution uses the chosen workspace folder through native and fallb
       "./tasks": { tnPath: () => "tn" },
       "./debugConfig": { ...helpers, findEngine: () => engine },
     });
-    debugging.registerDebugging({ subscriptions: [] });
+    debugging.registerDebugging({ subscriptions: [], asAbsolutePath: (file: string) => file });
     const result = await provider.resolveDebugConfigurationWithSubstitutedVariables(
       { uri: { scheme: "file", fsPath: workspace } },
       { ...helpers.defaultLaunchConfiguration("src/tool.tn"), noBuild: true, cwd: "run", executable: "bin/tool" },
