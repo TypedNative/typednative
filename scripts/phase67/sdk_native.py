@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import tarfile
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "phase64")]
@@ -16,12 +17,27 @@ from native_pack import build
 def validate(root, binary, pack, pin, work):
     target = WINDOWS if os.name == "nt" else LINUX
     archive = work / "sdk.tar"
-    info = package(root, binary, target, archive, (pack, pin))
+    # Stream the old layout to a byte counter rather than writing a second SDK.
+    class Counter:
+        size = 0
+
+        def write(self, data):
+            self.size += len(data)
+            return len(data)
+
+    counter = Counter()
+    with tarfile.open(fileobj=counter, mode="w|", format=tarfile.GNU_FORMAT) as old:
+        info = package(root, binary, target, archive, (pack, pin), baseline=old)
     print("SDK", target, info, flush=True)
     prefix = work / "clean sdk"
     manifest = change(prefix, archive, info["tar"])
     if manifest != info["manifest"]:
         raise ValueError("installed inventory mismatch")
+    files = [p.stat() for p in prefix.rglob("*") if p.is_file()]
+    unique = {(f.st_dev, f.st_ino): f.st_size for f in files}
+    print("SDK bytes", "tar", counter.size, archive.stat().st_size,
+          "installed", sum(f.st_size for f in files), sum(unique.values()),
+          "shared", len(files) - len(unique), flush=True)
     archive.unlink()
     args = argparse.Namespace(tn=prefix / TN, driver=None, target=None)
     env = {k: v for k, v in os.environ.items() if not k.startswith("TN_")}

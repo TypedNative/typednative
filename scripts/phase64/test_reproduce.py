@@ -42,6 +42,36 @@ class Reproduction(unittest.TestCase):
                         self.assertEqual(record["sha256"][name], sha(b"fixture"))
                 self.assertEqual(reports[0], reports[1])
 
+    def test_dedup_scope_and_reproducibility(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("reproduce.sources", return_value=[]):
+            root = Path(tmp)
+            for doc in DOCUMENTS:
+                (root / doc).write_bytes(b"same")
+            for source in PROGRAMS.values():
+                (root / source).parent.mkdir(parents=True, exist_ok=True)
+                (root / source).write_bytes(b"same")
+            binary = root / "compiler"
+            binary.write_bytes(b"same")
+            a, b, c = [NATIVE + "/tls-portable-" + k * 64 for k in "abc"]
+            other = NATIVE + "/tls-asm-" + "d" * 64
+            entries = []
+            for n, (part, body) in enumerate([(a + "/include/x.h", b"same"),
+                                               (b + "/include/x.h", b"same"),
+                                               (c + "/include/x.h", b"changed"),
+                                               (b + "/include/y.h", b"same"),
+                                               (other + "/include/x.h", b"same")]):
+                f = root / str(n)
+                f.write_bytes(body)
+                entries.append((part, f, sha(body)))
+            with patch("reproduce.native_files", return_value=entries):
+                for target in (LINUX, WINDOWS):
+                    dest = root / "sdk.tar"
+                    one = package(root, binary, target, dest, (root, "pin"))
+                    self.assertEqual(one, package(root, binary, target, dest, (root, "pin")))
+                    with tarfile.open(dest) as tar:
+                        links = [(m.name, m.linkname) for m in tar if m.islnk()]
+                        self.assertEqual(links, [(b + "/include/x.h", a + "/include/x.h")])
+
     def test_native_inventory(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

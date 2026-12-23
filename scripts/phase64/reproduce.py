@@ -14,7 +14,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/phase63"))
-from install import EXAMPLES, PROGRAMS, MANIFEST, digest, legal_files, manifest, native_files, sources
+from install import EXAMPLES, PROGRAMS, MANIFEST, digest, legal_files, manifest, native_component, native_files, sources
 
 WINDOWS = "x86_64-pc-windows-msvc"
 LINUX = "x86_64-unknown-linux-gnu"
@@ -28,16 +28,30 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def package(root, binary, target, dest, native=None):
+def package(root, binary, target, dest, native=None, *, baseline=None):
     """Use the installer's pinned inventory. Ignore host times, uid and mode."""
     name = "bin/tn.exe" if target == WINDOWS else "bin/tn"
     providers = {}
     vendor = root / "third_party"
+    # A single index pin scopes this table to one target/toolchain pack.
+    # The optional I7 comparison stream receives exactly the same inputs.
+    components = {}
     with tarfile.open(dest, "w", format=tarfile.GNU_FORMAT) as tar:
         def add(path, data, mode=0o644):
             entry = tarfile.TarInfo(path)
             entry.size = len(data)
             entry.mode = mode
+            if baseline is not None:
+                baseline.addfile(entry, io.BytesIO(data))
+            slot = native_component(path)
+            if slot is not None:
+                prior = components.setdefault((slot, providers[path]), path)
+                if prior != path:
+                    entry.type = tarfile.LNKTYPE
+                    entry.linkname = prior
+                    entry.size = 0
+                    tar.addfile(entry)
+                    return
             tar.addfile(entry, io.BytesIO(data))
 
         compiler = binary.read_bytes()

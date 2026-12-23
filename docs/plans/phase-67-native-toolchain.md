@@ -32,7 +32,9 @@ default changes during evaluation.
 7. **I7 implemented** ([installed native SDK](../status/phase-67.md#i7-installed-native-sdk)).
    Include independently pinned companions in the SDK inventory and discover
    them relative to the installed compiler. Preserve source-only installations.
-8. Deduplicate headers and cache components by ABI and toolchain fingerprint.
+8. **I8 implemented** ([native component deduplication](../status/phase-67.md#i8-native-component-deduplication)).
+   Share byte-identical headers and components within one pinned ABI and
+   toolchain pack. Preserve logical paths, verification and copy fallback.
 9. Remove Python and external verification tools from SDK management while
    preserving signed installation, rollback and migration.
 10. Audit licensing and test clean systems without developer tools.

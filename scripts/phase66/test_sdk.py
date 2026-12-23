@@ -103,7 +103,7 @@ class Lifecycle(unittest.TestCase):
         return subprocess.run(args, input=data, cwd=self.root, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, check=True).stdout
 
-    def bundle(self, binary=None, native=None):
+    def bundle(self, binary=None, native=None, links=None):
         tag = self.args.version
         body = binary or tag.encode()
         files = native or {}
@@ -112,7 +112,12 @@ class Lifecycle(unittest.TestCase):
         with tarfile.open(self.archive, "w") as tar:
             for name, data in [(TN, body), *files.items(), ("phase63.json", record)]:
                 item = tarfile.TarInfo(name)
-                item.mode = 0o755
+                item.mode = 0o755 if name == TN else 0o644
+                if links and name in links:
+                    item.type = tarfile.LNKTYPE
+                    item.linkname = links[name]
+                    tar.addfile(item)
+                    continue
                 item.size = len(data)
                 tar.addfile(item, io.BytesIO(data))
         digest = sha(self.archive.read_bytes())
@@ -139,10 +144,14 @@ class Lifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "native entry digest mismatch"):
             sdk.manage(self.args)
         self.assertEqual(self.binary.read_bytes(), b"v1.0.0")
-        self.bundle(native=files)
+        second = "object-" + "b" * 64
+        files[f"{NATIVE}/index"] += f"{second} {sha(data)}\n".encode()
+        files[f"{NATIVE}/{second}"] = data
+        self.bundle(native=files, links={f"{NATIVE}/{second}": f"{NATIVE}/{key}"})
         self.assertEqual(sdk.manage(self.args), 0)
         obj = self.binary.parents[1] / NATIVE / key
         self.assertEqual(obj.read_bytes(), data)
+        self.assertTrue(obj.samefile(obj.with_name(second)))
         obj.write_bytes(b"edited")
         self.args.action = "uninstall"
         with self.assertRaisesRegex(ValueError, "native entry digest mismatch"):

@@ -9,7 +9,7 @@ import tarfile
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "phase63"))
-from install import check_entry, verify
+from install import check_entry, native_component, verify
 
 
 def checked(prefix, expected):
@@ -30,18 +30,37 @@ def unpack(archive, expected, stage):
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:") as tar:
             seen = set()
+            regular = {}
             for item in tar:
                 parts = item.name.split("/")
                 key = os.path.normcase(item.name)
-                if (not item.isfile() or key in seen or "\\" in item.name or ":" in item.name
+                if (not (item.isfile() or item.islnk()) or key in seen or "\\" in item.name or ":" in item.name
                         or any(part in ("", ".", "..") for part in parts)):
                     raise ValueError(f"invalid package entry: {item.name}")
                 seen.add(key)
                 target = stage.joinpath(*parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
+                slot = native_component(item.name)
+                if item.islnk():
+                    # No link chains, arbitrary paths, forward references or
+                    # links outside this archive's native component group.
+                    source = regular.get(item.linkname)
+                    if (source is None or item.size or slot != native_component(item.linkname)
+                            or item.mode != 0o644):
+                        raise ValueError(f"invalid native link: {item.name}")
+                    try:
+                        os.link(source, target)
+                    except OSError:
+                        # Volumes without hard links still get a verified SDK.
+                        with source.open("rb") as src, target.open("xb") as out:
+                            shutil.copyfileobj(src, out)
+                        target.chmod(0o644)
+                    continue
                 with target.open("xb") as out:
                     shutil.copyfileobj(tar.extractfile(item), out)
                 target.chmod(item.mode & 0o755)
+                if slot is not None and item.mode == 0o644:
+                    regular[item.name] = target
     return verify(stage)
 
 

@@ -513,3 +513,44 @@ Both archives contained 3,468 files each. The matrix used O0 and O2 with
 GC enabled and disabled. Separate installer tests used disposable signing
 keys to check upgrade, rollback on an inconsistent object, and preservation
 of a locally modified installation.
+
+## I8 native component deduplication
+
+The SDK builder works on one target and one pinned I6 pack per invocation.
+I6 variant keys already include the ABI, compiler identity, flags, CPU
+features, optimization and source fingerprint. The sharing table lives
+only for that invocation. It groups files by provider family, relative
+member path and SHA-256. Standalone objects use their own family. Equal
+headers in different profiles remain separate. Mutable build caches,
+different SDK installations and different packs never share inodes.
+
+The first matching member is stored normally. Subsequent copies use GNU
+tar hard links. All logical paths retain their SHA-256 in format 5, so
+compilers and installed inventories are unchanged. Use the updated
+installer for deduplicated archives. It resolves only backward links to
+earlier regular native files in the same component slot and rejects chains,
+symlinks and links outside the pack. On volumes without hard links it
+copies the verified content instead. This preserves archive savings but
+loses the corresponding installed space savings. As with I7 the complete
+staged inventory must pass verification before activation.
+
+Run the I7 SDK gates to reproduce the comparison. The same inputs also
+feed an uncompressed I7 GNU tar writer backed by a byte counter, avoiding
+a second archive on disk. Installed payload is the sum of regular file
+lengths, first per logical path and then once per device and inode.
+This excludes filesystem metadata, block rounding and compression.
+
+| Platform and measure | I7 bytes | I8 bytes | Saved |
+| --- | ---: | ---: | ---: |
+| Windows MSVC tar | 167,342,080 | 164,536,320 | 1.68% |
+| Windows MSVC installed payload | 163,896,020 | 160,823,689 | 1.87% |
+| Ubuntu glibc tar | 107,847,680 | 93,900,800 | 12.93% |
+| Ubuntu glibc installed payload | 104,397,880 | 90,180,686 | 13.62% |
+
+Of 3,468 files on each platform, 356 Windows and 359 Linux paths reused
+another file. Windows had separate OpenSSL libraries for each optimization
+level. The I6 Linux fixture reused the same portable O2 OpenSSL build
+for both levels, which explains the larger saving. Different provider
+builds can give different results. Both clean installs passed eight builds
+and executions each (two fixtures, O0/O2, GC on/off), full verification
+and removal. The Linux run used the shared Ubuntu QEMU base.

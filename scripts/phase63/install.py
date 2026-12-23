@@ -120,6 +120,17 @@ LEGACY = "share/typenative"
 NATIVE = "share/typednative/native"
 
 
+def native_component(path):
+    """Stable component slot across I6 variants in one pinned target pack."""
+    if not path.startswith(NATIVE + "/"):
+        return None
+    variant, _, member = path[len(NATIVE) + 1:].partition("/")
+    match = re.fullmatch(r"(object|cares|tls-portable|tls-asm)-[a-f0-9]{64}(?:\.o)?", variant)
+    if match and (match[1] == "object") == (not member):
+        return match[1], member
+    return None
+
+
 def native_files(root, expected):
     """Verify the external I6 pin and expand exactly the indexed objects and trees."""
     check_entry(root)
