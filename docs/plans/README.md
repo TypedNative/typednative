@@ -179,7 +179,8 @@ current phase banners and does not promote draft features to frozen phases.
 | `phase-63-archive-crypto.md` | Archives and Cryptography | 37, 49, 50, 51, 60 | Done (with recorded deferrals) | Rev 1 draft. [Binary I/O, bounded archives and authenticated messages](phase-63-archive-crypto.md). [Release checks and work allocation](../status/phase-63.md). |
 | `phase-64-release-readiness.md` | Release Readiness | 63 | Partial | [Offline distribution and release gates](phase-64-release-readiness.md). [Evidence](../status/phase-64.md). |
 | `phase-65-public-launch.md` | Public Launch | 64 | Partial | [Privacy and licensing](phase-65-public-launch.md). [Evidence](../status/phase-65.md). |
-| `phase-66-developer-experience.md` | Developer Experience | 65 | I1–I13 complete, P2 conditional | [I1 diagnostics, I2 project discovery, I3 signed installers, I4 SDK-first manual, I5 platform VSIX packages, I6 VS Code SDK setup, I7 learning path, I8 example templates, I9 generated API reference, I10 refactoring and compiler settings, I11 native inspection, I12 SDK management, I13 optional local Clang](phase-66-developer-experience.md). |
+| `phase-66-developer-experience.md` | Developer Experience | 65 | Done (P2 deferred pending feedback) | [I1 diagnostics, I2 project discovery, I3 signed installers, I4 SDK-first manual, I5 platform VSIX packages, I6 VS Code SDK setup, I7 learning path, I8 example templates, I9 generated API reference, I10 refactoring and compiler settings, I11 native inspection, I12 SDK management, I13 optional local Clang](phase-66-developer-experience.md). |
+| `phase-67-native-toolchain.md` | Self-contained native toolchain | 66 | Partial | [I1 Zig cc and LLVM-MinGW](phase-67-native-toolchain.md), [measurements](../status/phase-67.md). |
 
 ---
 

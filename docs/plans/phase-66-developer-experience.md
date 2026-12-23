@@ -1,6 +1,6 @@
 # Phase 66 — Developer experience
 
-> **Revision:** 2 · **Implementation status:** I1–I13 complete. P2 awaits feedback.
+> **Revision:** 2 · **Implementation status:** Done (I1–I13 complete, P2 deferred pending feedback).
 
 The first goal is to go from installation to a running, tested project without
 building the compiler from source. Keep explicit file commands compatible.
