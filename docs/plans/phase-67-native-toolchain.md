@@ -1,6 +1,6 @@
 # Phase 67 — Self-contained native toolchain
 
-> **Revision:** 1 · **Implementation status:** Partial
+> **Revision:** 2 · **Implementation status:** Partial
 
 ## Scope
 
@@ -29,11 +29,16 @@ default changes during evaluation.
    Optional pinned packages for the runtime and stdlib fragments by target,
    memory mode and optimization. OpenSSL and c-ares use the supported native
    MSVC and glibc paths. GNU Windows and musl are runtime-only.
-7. Evaluate direct LLVM and LLD integration against the qualified baseline.
+7. **I7 implemented** ([installed native SDK](../status/phase-67.md#i7-installed-native-sdk)).
+   Include independently pinned companions in the SDK inventory and discover
+   them relative to the installed compiler. Preserve source-only installations.
 8. Deduplicate headers and cache components by ABI and toolchain fingerprint.
 9. Remove Python and external verification tools from SDK management while
    preserving signed installation, rollback and migration.
 10. Audit licensing and test clean systems without developer tools.
+
+Follow-up from the original I7 scope: evaluate direct LLVM and LLD integration
+against the qualified baseline. This remains separate from packaging.
 
 Require a separate distribution review before publishing any third-party
 binaries. Keep experiments under target and record unsupported combinations.

@@ -29,6 +29,8 @@ def main():
     parser.add_argument("--previous", type=Path)
     parser.add_argument("--qemu", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--native", nargs=2, metavar=("DIRECTORY", "SHA256"),
+                        help="include an independently pinned native package for the SDK target")
     args = parser.parse_args()
     if args.qemu and not args.previous:
         parser.error("Guest upgrade checks require --previous")
@@ -43,7 +45,8 @@ def main():
         root.mkdir()
         export(tree, root)
         dest = out / "sdk.tar"
-        info = package(root, build(root, target), target, dest)
+        native = (Path(args.native[0]).resolve(strict=True), args.native[1]) if args.native else None
+        info = package(root, build(root, target), target, dest, native)
         candidate = dest, info["tar"], info["manifest"]
         previous = artifact(args.previous, target) if args.previous else None
         brotli = root / "crates/driver/tests/phase63_brotli.tn"

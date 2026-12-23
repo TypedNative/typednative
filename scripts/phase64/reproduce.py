@@ -14,7 +14,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/phase63"))
-from install import EXAMPLES, PROGRAMS, MANIFEST, digest, legal_files, manifest, sources
+from install import EXAMPLES, PROGRAMS, MANIFEST, digest, legal_files, manifest, native_files, sources
 
 WINDOWS = "x86_64-pc-windows-msvc"
 LINUX = "x86_64-unknown-linux-gnu"
@@ -28,7 +28,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def package(root, binary, target, dest):
+def package(root, binary, target, dest, native=None):
     """Use the installer's pinned inventory. Ignore host times, uid and mode."""
     name = "bin/tn.exe" if target == WINDOWS else "bin/tn"
     providers = {}
@@ -45,7 +45,8 @@ def package(root, binary, target, dest):
             if path.encode() in compiler or path.encode("utf-16-le") in compiler:
                 raise ValueError(f"checkout path in {binary}")
         add(name, compiler, 0o755)
-        for path, src, expected in chain(sources(vendor / "tls", vendor / "cares"), legal_files(root)):
+        for path, src, expected in chain(sources(vendor / "tls", vendor / "cares"), legal_files(root),
+                                         native_files(*native) if native else ()):
             data = src.read_bytes()
             if sha(data) != expected:
                 raise ValueError(f"invalid source: {path}")
@@ -114,8 +115,14 @@ def main():
     p.add_argument("--rev", default="HEAD")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--target", choices=[WINDOWS, LINUX], action="append")
+    p.add_argument("--native", nargs=3, action="append", metavar=("TARGET", "DIRECTORY", "SHA256"))
     args = p.parse_args()
     targets = list(dict.fromkeys(args.target or [])) or [WINDOWS if os.name == "nt" else LINUX]
+    packs = {}
+    for target, folder, pin in args.native or []:
+        if target not in targets or target in packs:
+            p.error("expected one native package per selected target")
+        packs[target] = (Path(folder).resolve(strict=True), pin)
     rev = output("git", "rev-parse", "--verify", "--end-of-options", args.rev + "^{commit}")
     metadata = {"revision": rev, "tree": output("git", "rev-parse", rev + "^{tree}"),
                 "tools": tools(targets), "targets": {}}
@@ -134,7 +141,7 @@ def main():
             for target in targets:
                 dest = out / f"tn-{version}-{target}.tar"
                 path = dest if label == "a" else out / (dest.name + ".second")
-                record = package(root, build(root, target), target, path)
+                record = package(root, build(root, target), target, path, packs.get(target))
                 print(label, target, record, flush=True)
                 if label == "a":
                     metadata["targets"][target] = record

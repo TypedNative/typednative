@@ -18,7 +18,7 @@ import sdk
 import bootstrap
 import manager
 import user_path
-from install import manifest, TN
+from install import manifest, NATIVE, TN
 
 
 def sha(data):
@@ -103,13 +103,14 @@ class Lifecycle(unittest.TestCase):
         return subprocess.run(args, input=data, cwd=self.root, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, check=True).stdout
 
-    def bundle(self, binary=None):
+    def bundle(self, binary=None, native=None):
         tag = self.args.version
         body = binary or tag.encode()
-        record = manifest(sha(body), {})
+        files = native or {}
+        record = manifest(sha(body), {name: sha(data) for name, data in files.items()})
         self.archive = self.root / f"tn-{tag[1:]}-{sdk.target()}.tar"
         with tarfile.open(self.archive, "w") as tar:
-            for name, data in [(TN, body), ("phase63.json", record)]:
+            for name, data in [(TN, body), *files.items(), ("phase63.json", record)]:
                 item = tarfile.TarInfo(name)
                 item.mode = 0o755
                 item.size = len(data)
@@ -126,6 +127,28 @@ class Lifecycle(unittest.TestCase):
                    f"TypedNative {tag}\n\nSHA256SUMS {sha(sums)}\n").encode()
         signature = self.call("ssh-keygen", "-Y", "sign", "-n", "git", "-f", "ssh", data=payload)
         (self.root / (tag + ".tag")).write_bytes(payload + signature)
+
+    def test_signed_upgrade_to_native_sdk(self):
+        self.assertEqual(sdk.manage(self.args), 0)
+        self.args.action = "update"
+        self.args.version = "v1.0.1"
+        key = "object-" + "a" * 64
+        data = b"object"
+        files = {f"{NATIVE}/{key}": data, f"{NATIVE}/index": f"{key} {sha(data)}\n".encode()}
+        self.bundle(native={**files, f"{NATIVE}/{key}": b"broken"})
+        with self.assertRaisesRegex(ValueError, "native entry digest mismatch"):
+            sdk.manage(self.args)
+        self.assertEqual(self.binary.read_bytes(), b"v1.0.0")
+        self.bundle(native=files)
+        self.assertEqual(sdk.manage(self.args), 0)
+        obj = self.binary.parents[1] / NATIVE / key
+        self.assertEqual(obj.read_bytes(), data)
+        obj.write_bytes(b"edited")
+        self.args.action = "uninstall"
+        with self.assertRaisesRegex(ValueError, "native entry digest mismatch"):
+            sdk.manage(self.args)
+        obj.write_bytes(data)
+        self.assertEqual(sdk.manage(self.args), 0)
 
     def test_authenticated_upgrade_and_remove(self):
         self.assertEqual(sdk.manage(self.args), 0)

@@ -460,3 +460,56 @@ the five libc environments). LLVM-MinGW passed the four Windows GNU
 runtime checks. The Windows tests also exercised TLS configuration,
 DNS cancellation, rejected a bad manifest pin and verified local
 compilation for native CPU tuning.
+
+## I7 installed native SDK
+
+The release builder accepts one independently pinned I6 directory per
+selected target. The input pin comes from the trusted producer. Pass the
+same directory and pin to both rebuilds. Omit the option for a source-only
+SDK. For local qualification use the compiler built with TN_DISTRIBUTION=1
+and the same Clang version as the pack producer.
+
+~~~text
+python scripts/phase64/reproduce.py --target TARGET --native TARGET DIRECTORY SHA256 --out NEW_DIRECTORY
+python scripts/phase65/sdk.py --native DIRECTORY SHA256 --out NEW_DIRECTORY
+python scripts/phase67/sdk_native.py TN DIRECTORY SHA256
+python scripts/phase67/native_linux.py VM GNU_TN TLS_BUNDLES --sdk
+~~~
+
+The packager checks the index, objects and complete provider trees before
+accepting the archive. Format 5 adds every native file, including the index,
+to the canonical phase63.json inventory. Its digest is covered by the existing
+release verification process. Source-only inventories retain their previous
+format. Upgrade older installer scripts before consuming format 5.
+
+The installed compiler finds share/typednative/native relative to bin/tn.
+No shell setup is required. Explicit TN_NATIVE_DIR and TN_NATIVE_SHA256
+still select a separate companion. Recording bypasses automatic discovery.
+Each lookup checks the index against the installed manifest and the selected
+artifact against the index. Keep the installed SDK and its manifest in a
+trusted location. The linker does not authenticate release signatures itself.
+An unavailable variant uses the normal source path. A digest mismatch
+aborts the build.
+
+The clean-prefix gate installs the real tar through the lifecycle installer,
+checks its manifest against the package report, builds and runs two programs
+in all four modes, verifies the installed tree again and removes the prefix.
+It clears inherited TN_* settings, sets unavailable Perl and make paths,
+and uses empty project and runtime caches for each build. The gate requires
+object hits with no object misses and both provider hits for distribution.tn.
+That fixture exercises loopback DNS, gzip and authenticated encryption.
+
+This is local qualification. It keeps the I6 ABI and OpenSSL limitations.
+The native compiler, platform headers and linker are still required.
+Windows uses a new prefix on the MSVC host. Linux uses the reusable Ubuntu
+24.04 glibc 2.39 QEMU image. Neither gate publishes third-party binaries.
+
+| Installed target | Runtime | DNS, gzip and crypto | Verify and remove |
+| --- | ---: | ---: | --- |
+| Windows x86-64 MSVC | 4/4 | 4/4 | passed |
+| Ubuntu x86-64 GNU | 4/4 | 4/4 | passed |
+
+Both archives contained 3,468 files each. The matrix used O0 and O2 with
+GC enabled and disabled. Separate installer tests used disposable signing
+keys to check upgrade, rollback on an inconsistent object, and preservation
+of a locally modified installation.

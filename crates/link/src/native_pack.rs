@@ -9,7 +9,41 @@ use std::{
 };
 
 pub(crate) fn enabled() -> bool {
-    env::var_os("TN_NATIVE_DIR").is_some() || recording()
+    env::var_os("TN_NATIVE_DIR").is_some() || recording() || installed().is_some()
+}
+
+// Only use the SDK next to the executable. The installer authenticates the
+// canonical phase63.json inventory independently of the native index.
+fn installed() -> Option<PathBuf> {
+    static ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let exe = env::current_exe().ok()?;
+        let bin = exe.parent()?;
+        if !bin.ends_with("bin") {
+            return None;
+        }
+        let prefix = bin.parent()?;
+        let dir = prefix.join("share/typednative/native");
+        (prefix.join("phase63.json").is_file() && dir.exists()).then_some(dir)
+    })
+    .clone()
+}
+
+fn sdk_pin(root: &Path) -> Result<String, String> {
+    let manifest = fs::read_to_string(root.join("../../../phase63.json"))
+        .map_err(|e| format!("native SDK manifest: {e}"))?;
+    // format 5 uses sorted, indented JSON with one SHA-256 per line.
+    let mut pins = manifest.lines().filter_map(|line| {
+        line.trim()
+            .strip_prefix("\"share/typednative/native/index\": \"")?
+            .trim_end_matches(',')
+            .strip_suffix('"')
+    });
+    let pin = pins.next().ok_or("missing native SDK index digest")?;
+    if pins.next().is_some() || pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("invalid native SDK index digest".into());
+    }
+    Ok(pin.to_owned())
 }
 
 pub(crate) fn recording() -> bool {
@@ -93,12 +127,21 @@ pub(crate) fn lookup(name: &str) -> Result<Option<(PathBuf, String)>, String> {
     if name.starts_with("local-only-") {
         return Ok(None);
     }
-    let Some(root) = env::var_os("TN_NATIVE_DIR") else {
+    let (root, pin) = if let Some(dir) = env::var_os("TN_NATIVE_DIR") {
+        (
+            PathBuf::from(dir),
+            env::var("TN_NATIVE_SHA256")
+                .map_err(|_| "TN_NATIVE_SHA256 required for TN_NATIVE_DIR")?,
+        )
+    } else if recording() {
+        return Ok(None);
+    } else if let Some(dir) = installed() {
+        let pin = sdk_pin(&dir)?;
+        (dir, pin)
+    } else {
         return Ok(None);
     };
-    let pin =
-        env::var("TN_NATIVE_SHA256").map_err(|_| "TN_NATIVE_SHA256 required for TN_NATIVE_DIR")?;
-    let root = Path::new(&root);
+    let root = root.as_path();
     if !root.is_absolute() || recording() {
         return Err(
             "TN_NATIVE_DIR requires an absolute path and cannot be used while recording".into(),
@@ -138,6 +181,22 @@ fn verified(root: &Path, pin: &str, name: &str) -> Result<Option<(PathBuf, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sdk_requires_a_unique_manifest_pin() {
+        let dir = test_support::scratch::Scratch::new("sdk-native-pin");
+        let root = dir.path().join("share/typednative/native");
+        fs::create_dir_all(&root).unwrap();
+        let manifest = dir.path().join("phase63.json");
+        let hash = sha(b"index");
+        let entry = format!("    \"share/typednative/native/index\": \"{hash}\",\n");
+        fs::write(&manifest, &entry).unwrap();
+        assert_eq!(sdk_pin(&root).unwrap(), hash);
+        for invalid in [entry.repeat(2), entry.replace(&hash, "abc"), String::new()] {
+            fs::write(&manifest, invalid).unwrap();
+            assert!(sdk_pin(&root).is_err());
+        }
+    }
+
     #[test]
     fn keys_separate_abi_options_sources_and_providers() {
         let t = Target::new(

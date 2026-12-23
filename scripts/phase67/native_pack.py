@@ -70,9 +70,12 @@ def build(args, work, env, source, opt, gc, stage):
         elapsed = time.perf_counter() - start
         if run.returncode:
             raise RuntimeError(run.stderr.decode(errors="replace")[-1800:])
-        if stage == "packed" and (b"native-pack hit object-" not in run.stderr or
+        if stage in ("packed", "installed") and (b"native-pack hit object-" not in run.stderr or
                                   b"native-pack miss object-" in run.stderr):
             raise RuntimeError(run.stderr.decode(errors="replace")[-1800:])
+        if stage == "installed" and source.name == "distribution.tn":
+            if any(b"native-pack hit " + kind not in run.stderr for kind in (b"tls-", b"cares-")):
+                raise RuntimeError(run.stderr.decode(errors="replace")[-1800:])
         if not args.target:
             output = subprocess.check_output([out], cwd=tmp, env=env, timeout=120).strip()
             if output != b"ok":
@@ -90,7 +93,10 @@ def main():
     parser.add_argument("--driver", choices=["clang", "zig", "llvm-mingw"])
     parser.add_argument("--tls", type=Path, help="optional trusted Phase 63 TLS bundles")
     parser.add_argument("--samples", type=int, default=1)
+    parser.add_argument("--validate-sdk", type=Path, help="replay via an installed SDK using this source root")
     args = parser.parse_args()
+    if args.validate_sdk and (args.driver or args.target or args.samples != 1):
+        parser.error("SDK validation requires a native default toolchain and one sample")
     args.tn = args.tn.resolve(strict=True)
     args.dest = args.dest.resolve()
     if args.samples < 1 or args.dest.exists():
@@ -116,6 +122,12 @@ def main():
                               TN_TLS_PREBUILT_SHA256=tls.with_suffix(".pin").read_text().strip())
             build(args, work, record, source, opt, gc, "record")
         pin = publish(log, stage)
+        if args.validate_sdk:
+            from sdk_native import validate
+            validate(args.validate_sdk, args.tn, stage, pin, work)
+            stage.rename(args.dest)
+            print("TN_NATIVE_SHA256", pin)
+            return
         for source, opt, gc in cases:
             samples = []
             for _ in range(args.samples):

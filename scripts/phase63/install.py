@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -116,11 +117,63 @@ def sources(tls, cares):
 LEGACY = "share/typenative"
 
 
+NATIVE = "share/typednative/native"
+
+
+def native_files(root, expected):
+    """Verify the external I6 pin and expand exactly the indexed objects and trees."""
+    check_entry(root)
+    index = root / "index"
+    check_entry(index)
+    if digest(index) != expected:
+        raise ValueError("native index digest mismatch")
+    yield NATIVE + "/index", index, expected
+    seen = {"index"}
+
+    def visit(path, sha):
+        for child in sorted(path.iterdir(), key=lambda p: p.name):
+            check_entry(child)
+            name = child.name.encode()
+            sha.update(len(name).to_bytes(8, "little") + name)
+            if child.is_dir():
+                sha.update(b"D")
+                yield from visit(child, sha)
+            else:
+                data = child.read_bytes()
+                sha.update(b"F" + len(data).to_bytes(8, "little"))
+                sha.update(data)
+                yield NATIVE + "/" + child.relative_to(root).as_posix(), child, hashlib.sha256(data).hexdigest()
+        sha.update(bytes(8))
+
+    for line in index.read_text(encoding="ascii").splitlines():
+        if not re.fullmatch(r"(object-[a-f0-9]{64}(?:\.o)?|(?:cares|tls-portable|tls-asm)-[a-f0-9]{64}) [a-f0-9]{64}", line):
+            raise ValueError("invalid native entry")
+        name, pin = line.split()
+        if name in seen:
+            raise ValueError("duplicate native entry")
+        seen.add(name)
+        path = root / name
+        check_entry(path)
+        if name.startswith("object-"):
+            actual = digest(path)
+            yield NATIVE + "/" + name, path, actual
+        else:
+            sha = hashlib.sha256()
+            yield from visit(path, sha)
+            actual = sha.hexdigest()
+        if actual != pin:
+            raise ValueError(f"native entry digest mismatch: {name}")
+    if len(seen) == 1 or seen != {p.name for p in root.iterdir()}:
+        raise ValueError("empty or unexpected native inventory")
+
+
 def manifest(compiler_hash, provider, binary=TN):
     files = {binary: compiler_hash, **provider}
     version = 3 if any(name.startswith((EXAMPLES + "/", LEGACY + "/examples/")) for name in files) else 2
     if any(name.startswith(LICENSES + "/") for name in files):
         version = 4
+    if NATIVE + "/index" in files:
+        version = 5
     record = {"format": version, "providers": ["OpenSSL 3.5.9", "c-ares 1.34.9"], "sha256": files}
     return (json.dumps(record, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
@@ -154,6 +207,9 @@ def verify(out, expected=None):
     # Pre-I2 packages have no license directory and retain their original digest.
     if root != LEGACY and (out / LICENSES).exists():
         provider.update((name, sha) for name, _, sha in legal_files(out / LICENSES))
+    if root != LEGACY and (out / NATIVE).exists():
+        native = out / NATIVE
+        provider.update((name, sha) for name, _, sha in native_files(native, digest(native / "index")))
     record = manifest(digest(out / TN), provider)
     if (out / MANIFEST).read_bytes() != record or (expected is not None and record != expected):
         raise ValueError("installation manifest mismatch")

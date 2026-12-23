@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from reproduce import EXAMPLES, PROGRAMS, LINUX, WINDOWS, MANIFEST, package, sha
-from install import DOCUMENTS, LICENSES
+from install import DOCUMENTS, LICENSES, NATIVE, native_files
 
 
 class Reproduction(unittest.TestCase):
@@ -41,6 +41,27 @@ class Reproduction(unittest.TestCase):
                         self.assertEqual(record["format"], 4)
                         self.assertEqual(record["sha256"][name], sha(b"fixture"))
                 self.assertEqual(reports[0], reports[1])
+
+    def test_native_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            key = "object-" + "b" * 64
+            (root / key).write_bytes(b"obj")
+            entry = f"{key} {sha(b'obj')}\n"
+            index = root / "index"
+            index.write_bytes(entry.encode())
+            pin = sha(index.read_bytes())
+            paths = [p for p, _, _ in native_files(root, pin)]
+            self.assertEqual(paths, [NATIVE + "/index", NATIVE + "/" + key])
+            with self.assertRaisesRegex(ValueError, "index digest"):
+                list(native_files(root, "0" * 64))
+            (root / "unexpected").touch()
+            with self.assertRaisesRegex(ValueError, "unexpected"):
+                list(native_files(root, pin))
+            for invalid in ("", entry * 2, "../" + entry, entry.replace("object-", "other-")):
+                index.write_bytes(invalid.encode())
+                with self.subTest(index=invalid), self.assertRaises(ValueError):
+                    list(native_files(root, sha(index.read_bytes())))
 
     def test_missing_licenses(self):
         with tempfile.TemporaryDirectory() as tmp, patch("reproduce.sources", return_value=[]):
