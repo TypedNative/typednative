@@ -38,7 +38,8 @@ Qualify each increment on Windows x64 and Linux x64 with glibc.
    installed extension host test, set `TN_VSCODE_PACKAGE_ROOT` to the absolute
    installed extension directory and run `npm run test:host` in `editors/vscode`.
    This leaves `typednative.server.path` at its default.
-6. **I6.** SDK discovery, environment checks and project creation in VS Code.
+6. **I6, implemented.** [VS Code SDK discovery, toolchain checks and project creation](../../editors/vscode/README.md#create-a-project-in-vs-code).
+   Exercise the current compiler and the original v0.0.1 SDK with the extension integration tests.
 
 ## P1 — Daily development
 

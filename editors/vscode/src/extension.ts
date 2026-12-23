@@ -1,3 +1,4 @@
+import { registerSdk } from "./sdkCommands";
 import * as fs from "node:fs";
 import * as vscode from "vscode";
 import {
@@ -83,6 +84,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.tasks.registerTaskProvider("typednative", new TypedNativeTaskProvider()),
   );
+  registerSdk(vscode, context);
   registerTesting(context);
   registerDebugging(context);
   for (const scheme of ["typednative-stdlib", "typednative-generated"]) {

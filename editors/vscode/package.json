@@ -223,7 +223,7 @@
         "typednative.tn.path": {
           "type": "string",
           "default": "tn",
-          "description": "Path to the `tn` compiler used by the TypedNative tasks and the Run / Run test code lenses."
+          "description": "Compiler executable. The default searches PATH and then the managed per-user SDK. Set an absolute path to override discovery."
         },
         "typednative.rename.outsideRootPackage": {
           "type": "boolean",
@@ -401,6 +401,14 @@
       }
     ],
     "commands": [
+      {
+        "command": "typednative.doctor",
+        "title": "TypedNative: Check SDK and Toolchain"
+      },
+      {
+        "command": "typednative.newProject",
+        "title": "TypedNative: New Project..."
+      },
       {
         "command": "typednative.restartServer",
         "title": "TypedNative: Restart Language Server"

@@ -86,6 +86,11 @@ export async function run(): Promise<void> {
       assert.ok(path.isAbsolute(config.get<string>("tn.path")!));
       await hover(document, "host_value");
     });
+    await check("SDK commands and toolchain check", async () => {
+      const commands = await vscode.commands.getCommands();
+      assert.ok(commands.includes("typednative.newProject"));
+      assert.equal(await vscode.commands.executeCommand("typednative.doctor"), true);
+    });
     await check("hover and definition through VS Code providers", async () => {
       await hover(document, "host_value");
       await definition(document, "host_value");

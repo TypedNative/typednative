@@ -88,7 +88,7 @@ def verify(path, target, staged, run):
         check([n for n in names if n.startswith("extension/server/")] == [entry], "Wrong server set")
         check(not any("/target/" in n or n.startswith(("extension/src/", "extension/out/test/",
                   "extension/out/host-test/")) for n in names), "Development files included")
-        for f in ("LICENSE.txt", "out/extension.js", "out/testing.js", "out/testController.js",
+        for f in ("LICENSE.txt", "out/extension.js", "out/sdk.js", "out/sdkCommands.js", "out/testing.js", "out/testController.js",
                   "out/debug.js", "out/debugConfig.js", "node_modules/vscode-languageclient/node.js",
                   "schemas/package.tn.json", "snippets/typednative.json", "syntaxes/typednative.tmLanguage.json"):
             check(z.getinfo("extension/" + f).file_size, f)

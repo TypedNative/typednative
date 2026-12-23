@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { discover } from "./sdk";
 
 /** The `tn` subcommands a TypedNative task can run. */
 const COMMANDS = ["check", "build", "run", "fmt", "test", "lint", "explain"] as const;
@@ -19,9 +20,8 @@ interface TypedNativeTaskDefinition extends vscode.TaskDefinition {
 }
 
 export function tnPath(): string {
-  return vscode.workspace
-    .getConfiguration("typednative")
-    .get<string>("tn.path", "tn");
+  const configured = vscode.workspace.getConfiguration("typednative").get<string>("tn.path", "tn");
+  return discover(configured)?.executable ?? configured;
 }
 
 function buildTask(

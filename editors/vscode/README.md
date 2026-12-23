@@ -27,6 +27,27 @@ if startup fails and check the TypedNative output channel. You only need the
 [SDK](https://github.com/TypedNative/typednative/blob/main/manual/tutorials/installation.md)
 for compiler tasks such as running programs or tests. The VSIX does not include `tn`.
 
+## Create a project in VS Code
+
+Open the Command Palette (`Ctrl+Shift+P`) in a trusted window.
+
+1. Run **TypedNative: Check SDK and Toolchain**. The **TypedNative SDK**
+   output shows the selected executable, its origin and the diagnostic result.
+   Newer compilers use `tn doctor --json`. The original v0.0.1 SDK uses a
+   temporary native build without running the program. Missing LLDB only affects debugging.
+2. Run **TypedNative: New Project...** and choose **Application** or **Library**.
+3. Enter a lowercase package name, choose a local parent folder and select
+   **Open in New Window**. The extension runs `tn init` in a new subfolder.
+   Existing folders are never reused. Open `src/main.tn` or `src/lib.tn`.
+
+Tasks, Test Explorer, debugging and these commands use `typednative.tn.path`.
+The default searches absolute PATH entries first, then the per-user installer
+under `%LOCALAPPDATA%\TypedNative\managed\sdk\bin` on Windows or
+`~/.local/share/typednative/managed/sdk/bin` on Linux. Set an absolute compiler
+path to pin another installation. A stale explicit path takes precedence
+until you reset it. If the check fails, verify the native toolchain and
+restart VS Code from a developer shell after changing PATH.
+
 ## Build from source
 
 Requires VS Code 1.88 or newer.
@@ -38,6 +59,10 @@ npm ci
 npm run compile
 npm test
 ```
+
+For SDK integration tests, set `TN_TEST_SDK` to the development compiler and
+`TN_TEST_LEGACY_SDK` to the original v0.0.1 executable before running `npm test`.
+Use absolute paths. Tests without a supplied SDK skip its integration case.
 
 `npm test` compiles the client and runs the `node:test` cases for the Test
 Explorer's lexical `@test` discovery, launch paths, grammar structure, and client
