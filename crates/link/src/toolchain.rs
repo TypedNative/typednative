@@ -1,5 +1,9 @@
 //! Native driver policy shared by build, run and doctor.
-use std::{env, path::PathBuf, process::Command};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Toolchain {
@@ -176,7 +180,11 @@ impl Toolchain {
         {
             return Err(format!("{} is not an x86_64 Windows GNU driver. Check TN_LLVM_MINGW and run tn doctor --toolchain llvm-mingw", native.path.display()));
         }
-        native.portable = format!("{}\n{bundle_id}", String::from_utf8_lossy(&version.stdout));
+        native.portable = portable_version(
+            &native.path,
+            &String::from_utf8_lossy(&version.stdout),
+            &bundle_id,
+        );
         let meta = native.path.metadata().map_err(|e| e.to_string())?;
         let material = format!(
             "native-v1 {native:?} {triple} {} {:?} {:?}",
@@ -187,6 +195,31 @@ impl Toolchain {
         native.identity = span::hash::file_hash(material.as_bytes()) + &bundle_id;
         Ok(native)
     }
+}
+
+// Only the SDK's own config moves with the executable. Keep external
+// config paths and the complete manifest digest in the native pack key.
+fn portable_version(driver: &Path, version: &str, bundle: &str) -> String {
+    if bundle.is_empty() || !driver.ends_with("clang-23.exe") {
+        return format!("{version}\n{bundle}");
+    }
+    let mut portable = String::new();
+    for line in version.lines() {
+        if let Some(config) = line.strip_prefix("Configuration file: ") {
+            let path = Path::new(config);
+            if path.parent() == driver.parent() {
+                if let Some(name @ ("x86_64-w64-windows-gnu.cfg" | "mingw32-common.cfg")) =
+                    path.file_name().and_then(|s| s.to_str())
+                {
+                    portable.push_str(&format!("Configuration file: {name}\n"));
+                    continue;
+                }
+            }
+        }
+        portable.push_str(line);
+        portable.push('\n');
+    }
+    format!("{portable}\n{bundle}")
 }
 
 pub fn find(name: &str) -> Option<PathBuf> {
@@ -262,6 +295,21 @@ impl super::Target {
 #[cfg(test)]
 mod tests {
     use super::Toolchain;
+
+    #[test]
+    fn relocation_only_normalizes_bundled_mingw_configs() {
+        let key = |root: &str, config: &str, pin: &str| {
+            super::portable_version(
+                &std::path::Path::new(root).join("clang-23.exe"),
+                &format!("Configuration file: {config}/x86_64-w64-windows-gnu.cfg"),
+                pin,
+            )
+        };
+        assert_eq!(key("a", "a", "pin"), key("b", "b", "pin"));
+        assert_ne!(key("a", "a", "pin"), key("b", "b", "changed"));
+        assert_ne!(key("a", "custom", "pin"), key("b", "b", "pin"));
+        assert_ne!(key("a", "a", ""), key("b", "b", ""));
+    }
 
     #[test]
     fn linux_abis_are_explicit_and_zig_only_for_experimental_drivers() {

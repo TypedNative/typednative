@@ -51,13 +51,12 @@ def inspect_sdk(path, target):
                 require(files[member] == pin == hashlib.sha256(read(member)).hexdigest(),
                         "Linux runtime digest mismatch")
         index = read("share/typednative/native/index").decode().splitlines()
-        if os_name == "linux":
-            objects = [line.split() for line in index if line.startswith("object-")]
-            require(len({name for name, _ in objects}) == len(objects) == 4, "missing runtime variants")
-            for name, pin in objects:
-                member = "share/typednative/native/" + name
-                require(files[member] == pin == hashlib.sha256(read(member)).hexdigest(),
-                        "TypeNative runtime digest mismatch")
+        objects = [line.split() for line in index if line.startswith("object-")]
+        require(len({name for name, _ in objects}) == len(objects) == 4, "missing runtime variants")
+        for name, pin in objects:
+            member = "share/typednative/native/" + name
+            require(files[member] == pin == hashlib.sha256(read(member)).hexdigest(),
+                    "TypeNative runtime digest mismatch")
         for kind in ("cares-", "tls-asm-", "tls-portable-"):
             require(any(line.startswith(kind) for line in index), f"missing {kind}")
     return info

@@ -2,7 +2,10 @@ use super::*;
 use std::{collections::HashMap, io::Read};
 
 pub fn check(path: &Path) -> Result<fs::Metadata> {
-    let m = path.symlink_metadata()?;
+    check_metadata(path, path.symlink_metadata()?)
+}
+
+fn check_metadata(path: &Path, m: fs::Metadata) -> Result<fs::Metadata> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -21,28 +24,33 @@ pub fn check(path: &Path) -> Result<fs::Metadata> {
 }
 
 pub fn names(dir: &Path) -> Result<Vec<String>> {
+    Ok(entries(dir)?.into_iter().map(|(name, _)| name).collect())
+}
+
+fn entries(dir: &Path) -> Result<Vec<(String, bool)>> {
     check(dir)?;
     let mut names = Vec::new();
     for entry in dir.read_dir()? {
         let e = entry?;
-        check(&e.path())?;
-        names.push(
-            e.file_name()
-                .into_string()
-                .map_err(|_| anyhow::anyhow!("non UTF-8 entry"))?,
-        );
+        // DirEntry already carries non-following metadata on Windows.
+        let meta = check_metadata(&e.path(), e.metadata()?)?;
+        let name = e
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("non UTF-8 entry"))?;
+        names.push((name, meta.is_dir()));
     }
     names.sort();
     Ok(names)
 }
 
 fn inventory(dir: &Path, base: &str, files: &mut Map<String, Value>) -> Result<()> {
-    let children = names(dir)?;
+    let children = entries(dir)?;
     ensure!(!children.is_empty(), "empty directory {}", dir.display());
-    for name in children {
+    for (name, is_dir) in children {
         let path = dir.join(&name);
         let key = format!("{base}{name}");
-        if path.is_dir() {
+        if is_dir {
             inventory(&path, &format!("{key}/"), files)?
         } else {
             files.insert(key, digest(fs::File::open(path)?)?.into());
@@ -114,8 +122,51 @@ fn component(name: &str) -> Option<(&str, &str)> {
     .then_some((kind, member))
 }
 pub fn extract(reader: impl Read, root: &Path) -> Result<()> {
+    #[cfg(windows)]
+    return std::thread::scope(|scope| {
+        // Only independent regular files can be queued. Keep both memory and
+        // outstanding writes bounded. Native hard-link sources stay synchronous.
+        let mut writers = Vec::new();
+        let mut workers = Vec::new();
+        // At most 24 queued files of 64 KiB each. If no threads are available,
+        // the extraction loop below writes all files itself.
+        for _ in 0..3 {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<(PathBuf, Vec<u8>)>(8);
+            let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                use std::io::Write;
+                for (path, data) in rx {
+                    fs::File::create_new(path)?.write_all(&data)?;
+                }
+                std::io::Result::Ok(())
+            });
+            if let Ok(worker) = worker {
+                workers.push(worker);
+                writers.push(tx);
+            }
+        }
+        let result = extract_entries(reader, root, &writers);
+        drop(writers);
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| anyhow::anyhow!("SDK writer panicked"))??;
+        }
+        result
+    });
+    #[cfg(not(windows))]
+    extract_entries(reader, root)
+}
+
+fn extract_entries(
+    reader: impl Read,
+    root: &Path,
+    #[cfg(windows)] writers: &[std::sync::mpsc::SyncSender<(PathBuf, Vec<u8>)>],
+) -> Result<()> {
+    #[cfg(windows)]
+    let mut next = 0;
     fs::create_dir(root)?;
     let mut sources = HashMap::new();
+    let mut previous = PathBuf::new();
     for item in tar::Archive::new(reader).entries()? {
         let mut item = item?;
         let name = String::from_utf8(item.path_bytes().into_owned())?;
@@ -127,7 +178,11 @@ pub fn extract(reader: impl Read, root: &Path) -> Result<()> {
             "invalid archive path {name}"
         );
         let path = root.join(&name);
-        fs::create_dir_all(path.parent().unwrap())?;
+        let parent = path.parent().unwrap();
+        if previous != parent {
+            fs::create_dir_all(parent)?;
+            previous = parent.to_owned();
+        }
         let kind = item.header().entry_type();
         let mode = item.header().mode()?;
         if kind.is_hard_link() {
@@ -144,7 +199,28 @@ pub fn extract(reader: impl Read, root: &Path) -> Result<()> {
             }
         } else {
             ensure!(kind.is_file(), "unexpected archive entry {name}");
+            #[cfg(windows)]
+            if !writers.is_empty() && item.size() <= 64 << 10 && component(&name).is_none() {
+                let mut data = vec![0; item.size() as usize];
+                item.read_exact(&mut data)?;
+                writers[next]
+                    .send((path, data))
+                    .context("SDK writer stopped")?;
+                next = (next + 1) % writers.len();
+                continue;
+            }
             let mut file = fs::File::create_new(&path)?;
+            // Avoid thousands of small WriteFile calls for the LLVM DLLs.
+            #[cfg(windows)]
+            if item.size() > 8192 {
+                use std::io::{BufWriter, Write};
+                let mut dest = BufWriter::with_capacity(128 << 10, &mut file);
+                std::io::copy(&mut item, &mut dest)?;
+                dest.flush()?;
+            } else {
+                std::io::copy(&mut item, &mut file)?;
+            }
+            #[cfg(not(windows))]
             std::io::copy(&mut item, &mut file)?;
             #[cfg(unix)]
             {
@@ -154,6 +230,47 @@ pub fn extract(reader: impl Read, root: &Path) -> Result<()> {
             if mode == 0o644 && component(&name).is_some() {
                 sources.insert(name, path);
             }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn writer_failure_closes_a_full_queue() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut archive = tar::Builder::new(Vec::new());
+    for _ in 0..80 {
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o644);
+        header.set_size(1);
+        archive.append_data(&mut header, "same", &b"x"[..])?;
+    }
+    assert!(extract(&archive.into_inner()?[..], &tmp.path().join("sdk")).is_err());
+    Ok(())
+}
+
+#[test]
+fn repeated_directories_still_reject_duplicate_files() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    for duplicate in [false, true] {
+        let mut archive = tar::Builder::new(Vec::new());
+        for name in ["a/x", "a/y", "b/z", if duplicate { "a/y" } else { "a/w" }] {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o644);
+            header.set_size(1);
+            archive.append_data(&mut header, name, &b"x"[..])?;
+        }
+        let root = tmp.path().join(duplicate.to_string());
+        let result = extract(&archive.into_inner()?[..], &root);
+        if duplicate {
+            assert!(result.is_err());
+        } else {
+            result?;
+            let mut files = Map::new();
+            inventory(&root, "", &mut files)?;
+            assert_eq!(files.len(), 4);
+            assert_eq!(files["a/w"], hash(b"x"));
         }
     }
     Ok(())

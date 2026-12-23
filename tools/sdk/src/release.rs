@@ -102,7 +102,7 @@ struct Tar {
 
 // The compressed input has already been authenticated. Keep the decoder
 // and hash on the calling thread, overlapping them with filesystem writes.
-// The bounded socket supplies backpressure even on a slow disk.
+// The bounded pipe or socket supplies backpressure even on a slow disk.
 fn extract_tar(reader: &mut impl Read, dir: &Path, size: u64) -> Result<()> {
     fn unpack(src: impl Read, dir: &Path) -> Result<()> {
         let mut buffered = BufReader::with_capacity(128 << 10, src);
@@ -113,9 +113,13 @@ fn extract_tar(reader: &mut impl Read, dir: &Path, size: u64) -> Result<()> {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     if size >= 1 << 20 {
-        if let Ok((mut tx, rx)) = std::os::unix::net::UnixStream::pair() {
+        #[cfg(windows)]
+        let pair = io::pipe().map(|(rx, tx)| (tx, rx));
+        #[cfg(target_os = "linux")]
+        let pair = std::os::unix::net::UnixStream::pair();
+        if let Ok((mut tx, rx)) = pair {
             return std::thread::scope(|scope| {
                 let Ok(worker) =
                     std::thread::Builder::new().spawn_scoped(scope, move || unpack(rx, dir))
@@ -133,7 +137,7 @@ fn extract_tar(reader: &mut impl Read, dir: &Path, size: u64) -> Result<()> {
             });
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let _ = size;
     unpack(reader, dir)
 }

@@ -885,12 +885,15 @@ fn compiled_object_with_args(
     let mut args = target_args(t);
     args.extend_from_slice(extra_args);
     let sdk_runtime = native_pack::recording()
-        && std::env::var_os("TN_NATIVE_RECORD_ZIG_MANIFEST").is_some()
         && stem == "tn_runtime"
-        && t.triple.ends_with("-linux-gnu")
-        && t.native
-            .as_ref()
-            .is_some_and(|n| n.kind == toolchain::Toolchain::Zig);
+        && t.native.as_ref().is_some_and(|n| match n.kind {
+            toolchain::Toolchain::Zig => {
+                t.triple.ends_with("-linux-gnu")
+                    && std::env::var_os("TN_NATIVE_RECORD_ZIG_MANIFEST").is_some()
+            }
+            toolchain::Toolchain::Mingw => t.triple.ends_with("-windows-gnu"),
+            _ => false,
+        });
     let mut material = Vec::new();
     for part in [
         rt_src,
@@ -903,7 +906,7 @@ fn compiled_object_with_args(
         material.push(0);
     }
     if sdk_runtime {
-        material.extend_from_slice(b"zig-sdk-g0-relative");
+        material.extend_from_slice(b"sdk-g0-relative");
     }
     let key = span::hash::file_hash(&material);
     // `TN_RUNTIME_CACHE=0` compiles the runtime for this build only (measurement,

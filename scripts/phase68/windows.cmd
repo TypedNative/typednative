@@ -41,6 +41,7 @@ for %%o in (-O0 -O2) do (
   call :mode %%o gc || goto fail
   call :mode %%o owned --no-gc || goto fail
 )
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "if ((Get-Content runtime-hits.txt | Sort-Object -Unique).Count -ne 4) { exit 1 }" || goto fail
 cd .. || goto fail
 "%manager%" uninstall --prefix "%prefix%" || goto fail
 if exist "%prefix%" goto fail
@@ -52,7 +53,12 @@ rem Rust writes LF even on Windows. Compare exactly one line with either line en
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$s=[IO.File]::ReadAllText('%~1'); if (($s -creplace '\r?\n\z','') -cne '%~2') { Write-Output $s; exit 1 }"
 exit /b %errorlevel%
 :mode
-tn build %1 %3 -o sample.exe || exit /b 1
+setlocal
+set "TN_NATIVE_LOG=1"
+set "TN_INCR_DIR=%work%\check-%1-%2"
+tn build %1 %3 -o sample.exe 2>native.log || (type native.log & exit /b 1)
+findstr /b /c:"native-pack hit object-" native.log >>runtime-hits.txt || exit /b 1
+endlocal
 sample.exe >build.txt || exit /b 1
 fc /b out.txt build.txt || exit /b 1
 tn run %1 %3 >run.txt || exit /b 1

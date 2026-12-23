@@ -54,13 +54,21 @@ class Standalone(unittest.TestCase):
                     audit_imports(root, Path("tn.exe"), Path("tn-sdk.exe"))
 
     def test_static_provider_abi_and_integrity(self):
+        for abi in ("linux-gnu", "windows-gnu"):
+            with self.subTest(abi=abi):
+                self.check_static_provider(abi)
+
+    def check_static_provider(self, abi):
+        other = "windows-gnu" if abi == "linux-gnu" else "linux-gnu"
+        suffix = ".a" if abi == "linux-gnu" else ".lib"
+        obj_suffix = ".o" if abi == "linux-gnu" else ""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             vendor = ROOT / "third_party"
-            ssl = root / key("linux-gnu", "tls-portable", vendor / "tls")
-            asm = root / key("linux-gnu", "tls-asm", vendor / "tls")
-            dns = root / key("linux-gnu", "cares", vendor / "cares")
-            for folder, names in [(ssl, ["libssl.a", "libcrypto.a", "complete", "include/openssl/configuration.h"]),
+            ssl = root / key(abi, "tls-portable", vendor / "tls")
+            asm = root / key(abi, "tls-asm", vendor / "tls")
+            dns = root / key(abi, "cares", vendor / "cares")
+            for folder, names in [(ssl, ["libssl" + suffix, "libcrypto" + suffix, "complete", "include/openssl/configuration.h"]),
                                   (dns, ["libcares.a", "include/ares.h"])]:
                 for name in names:
                     file = folder / name
@@ -72,38 +80,38 @@ class Standalone(unittest.TestCase):
             index = root / "index"
             index.write_bytes("".join(f"{p.name} {tree(p)}\n" for p in (dns, ssl, asm)).encode())
             pin = digest(index)
-            validate(root, pin, "linux-gnu")
+            validate(root, pin, abi)
             self.assertEqual(len(list(native_files(root, pin))), 11)
             base = index.read_bytes()
             for count in range(1, 5):
-                obj = root / ("object-" + str(count) * 64 + ".o")
+                obj = root / ("object-" + str(count) * 64 + obj_suffix)
                 obj.write_bytes(bytes([count]))
                 index.write_bytes(index.read_bytes() + f"{obj.name} {digest(obj)}\n".encode())
                 if count != 4:
                     with self.assertRaisesRegex(ValueError, "ABI"):
-                        validate(root, digest(index), "linux-gnu")
-            validate(root, digest(index), "linux-gnu")
+                        validate(root, digest(index), abi)
+            validate(root, digest(index), abi)
             self.assertEqual(len(list(native_files(root, digest(index)))), 15)
             obj.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 list(native_files(root, digest(index)))
-            for obj in root.glob("object-*.o"):
+            for obj in root.glob("object-*"):
                 obj.unlink()
             index.write_bytes(base)
             header.write_bytes(b"wrong")
             with self.assertRaisesRegex(ValueError, "profile mismatch"):
-                validate(root, pin, "linux-gnu")
+                validate(root, pin, abi)
             header.write_bytes(b"#define OPENSSL_NO_ASM")
             with self.assertRaisesRegex(ValueError, "ABI"):
-                validate(root, pin, "windows-gnu")
+                validate(root, pin, other)
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
-                validate(root, "0" * 64, "linux-gnu")
-            (ssl / "libcrypto.a").write_bytes(b"oops")
+                validate(root, "0" * 64, abi)
+            (ssl / ("libcrypto" + suffix)).write_bytes(b"oops")
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 list(native_files(root, pin))
             (dns / "libcares.a").unlink()
             with self.assertRaisesRegex(ValueError, "missing provider"):
-                validate(root, pin, "linux-gnu")
+                validate(root, pin, abi)
 
     def test_inventory(self):
         with tempfile.TemporaryDirectory() as tmp, patch("install.sources", return_value=[]):

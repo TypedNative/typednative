@@ -181,9 +181,9 @@ def main():
     folder, pin = args.providers
     folder = Path(folder)
     validate(folder, pin, args.system + "-gnu")
-    if args.system == "linux" and args.candidate:
+    if args.candidate:
         if not any(line.startswith("object-") for line in (folder / "index").read_text().splitlines()):
-            parser.error("the Linux distribution requires the Phase 68 runtime objects")
+            parser.error("the distribution requires the Phase 68 runtime objects")
     if args.dest.suffix != ".tar":
         parser.error("output must be a .tar archive")
     sources = {p.resolve() for p in (args.tn, args.manager, args.toolchain)}

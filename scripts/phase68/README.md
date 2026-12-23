@@ -38,22 +38,27 @@ Reuse the pinned archives for each reproduction. The SDK manifest covers
 all three archives. The installed SDK needs no writable shared Zig cache
 from the build host.
 
+Build Windows objects on Windows with WIN_TN from this revision and the
+pinned I4.zip. The Windows runtime step prints WIN_NATIVE_PIN for the
+combined directory. Record with the same bundled LLVM-MinGW configuration
+used after installation. Its manifest digest stays in the key when moved.
+
 Use the host driver built from this revision for HOST_TN. The Linux runtime
 step prints NATIVE_PIN for the combined provider and object directory.
 It records GC and owned objects at -O0 and -O2 against the exact target
 Zig manifest. The cross compiler needs Zig 0.17.1. Keep the directory and
-pin with RT_PIN for reproducible builds. The Linux guest requires four
+pin with RT_PIN for reproducible builds. Each guest requires four
 distinct object hits and checks the programs. Missing variants outside
 this matrix retain the normal source fallback. The SDK keeps libc headers
 for the supported x86-64 Linux and Windows ABIs, plus license notices.
 
 ```sh
-python scripts/phase67/standalone.py windows WIN_TN WIN_MANAGER I4.zip target/win.tar --providers WIN_PROVIDERS WIN_PIN --candidate
+python scripts/phase67/windows_runtime.py WIN_TN I4.zip target/win-native --providers WIN_PROVIDERS WIN_PIN
+python scripts/phase67/standalone.py windows WIN_TN WIN_MANAGER I4.zip target/win.tar --providers target/win-native WIN_NATIVE_PIN --candidate
 python scripts/phase67/linux_runtime.py HOST_TN target/linux-native --providers LINUX_PROVIDERS LINUX_PIN --zig-runtimes target/zig-rt RT_PIN
 python scripts/phase67/standalone.py linux GNU_TN GNU_MANAGER ZIG.tar.xz target/linux.tar --providers target/linux-native NATIVE_PIN --zig-runtimes target/zig-rt RT_PIN --candidate
 python scripts/phase68/release.py target/win.tar target/linux.tar target/rc --managers WIN_MANAGER GNU_MANAGER
-python scripts/phase68/rehearse.py target/test-signer
-python scripts/phase67/zig_runtimes.py target/zig-rt --sign target/rc
+python scripts/phase68/rehearse.py target/test-signer --sign target/rc
 python scripts/phase68/guest.py target/test-signer target/rc --linux VM --log target/guest.log --whpx
 python scripts/phase68/guest.py target/test-signer target/rc --windows-iso target/test.iso
 ```
@@ -87,8 +92,7 @@ Run this before disposing of the test signer. Never publish the baseline.
 
 ```sh
 python scripts/phase68/release.py target/win.tar target/linux.tar target/plain --managers WIN_MANAGER GNU_MANAGER --plain-tar
-python scripts/phase68/rehearse.py target/test-signer
-python scripts/phase67/zig_runtimes.py target/zig-rt --sign target/plain --baseline
+python scripts/phase68/rehearse.py target/test-signer --sign target/plain --baseline
 python scripts/phase68/bench_install.py target/plain target/rc target/windows.log
 python scripts/phase68/bench_install.py target/plain target/rc target/linux.log --vm VM --whpx
 ```
@@ -120,6 +124,27 @@ The Linux median includes both boots. The first install on each fresh
 guest took about 18 seconds regardless of format. The remaining five
 samples per format had medians of 2.346 and 2.234 seconds. The Windows
 samples overlap. These are local observations with no download time.
+
+## Windows cold installation
+
+Run on native x86-64 Windows with the signed rehearsal matching HEAD.
+
+```sh
+python scripts/phase68/bench_windows.py target/test-signer target/rc target/windows-cold.log --rounds 3
+```
+
+The benchmark uses a fresh prefix, temporary directory, project and runtime
+and incremental caches per sample. Only System32 is on PATH. The OS file
+cache is left alone. The activation timestamp is observed on the launcher's
+output stream. Installation includes the final doctor check. The combined
+median uses each installation plus its first successful `tn run`, excluding
+`tn init` and uninstall. The command verifies output and removes the prefix
+after each run. Logs report nanoseconds and the console prints seconds.
+
+The Windows extractor overlaps decoding with file writes through a bounded
+pipe. Up to three writers handle small independent files. Hard-link sources
+stay ordered. The signed archive, frame, expanded digest and installed tree
+are all verified before activation.
 
 ## Linux cold installation
 
