@@ -4,6 +4,7 @@ from itertools import product
 from unittest.mock import patch
 
 from bench_tls import summarize
+from check_tls_linux import verify
 from profile_tls import counters, marked
 
 
@@ -19,6 +20,23 @@ class TlsMeasurements(unittest.TestCase):
             counters([line.replace(" 0 500", " 1 500")], "gc", True)
         with self.assertRaisesRegex(ValueError, "without GC"):
             counters([line], "owned", False)
+
+    def test_linux_gate(self):
+        rows = []
+        for opt, mode in product(("-O0", "-O2"), ("gc", "owned")):
+            rows.append(f"probe {opt} {mode}")
+            rows.extend(["bulk_stats 30 128000 0 500 100000000 0 0"] * 2)
+        with patch("builtins.print") as output:
+            verify(rows, True)
+            self.assertEqual(output.call_count, 8)
+            old = rows[:-1] + [rows[-1].replace(" 0 500", " 1 500")]
+            verify(old, True, baseline=True)
+            with self.assertRaisesRegex(ValueError, "16 KiB"):
+                verify(old, True)
+            with self.assertRaises(ValueError):
+                verify(rows[:-3], True)
+            with self.assertRaises(ValueError):
+                verify(["test result: ok. 9 passed; 0 failed;"] * 3, False)
 
     def test_matrix(self):
         lines = []

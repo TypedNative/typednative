@@ -14,7 +14,7 @@ from provider_gate import HERE, tls_prelude
 from standalone_linux import Payload, SETUP, digest, sdk_guest
 
 
-LINUX = SETUP + b"""
+LINUX = b"""
 for opt in -O0 -O2; do
     for mode in gc owned; do
         flags=''
@@ -54,17 +54,21 @@ def source():
     return (tls_prelude() + (HERE / "bench_tls.tn").read_text()).encode()
 
 
-def linux(args):
+def linux_guest(args, script, payloads):
     info = json.loads(args.archive.with_suffix(".json").read_bytes())
     if digest(args.archive) != info["tar"] or digest(args.manager) != info["manager"]:
         raise ValueError("changed SDK input")
     files = [Payload("sdk.tar", args.archive.read_bytes()), Payload("tn-sdk", args.manager.read_bytes()),
-             Payload("tls.tn", source()), Payload("run.sh", LINUX)]
+             *payloads, Payload("run.sh", SETUP + script)]
     with sdk_guest(args.vm, files, args.whpx) as cmd:
         with args.log.open("wb") as log:
             subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=3600)
     if "TN_VM_EXIT=0" not in args.log.read_text(errors="replace").splitlines():
         raise RuntimeError("Linux matrix failed")
+
+
+def linux(args):
+    linux_guest(args, LINUX, [Payload("tls.tn", source())])
 
 
 def exchange(exe, work, env, server_err=None, client_err=None):

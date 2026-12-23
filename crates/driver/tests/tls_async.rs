@@ -21,6 +21,17 @@ fn compiler() -> PathBuf {
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into())
 }
 
+fn fixture_compiler() -> Command {
+    if let Some(zig) = std::env::var_os("TN_TEST_ZIG") {
+        let mut command = Command::new(zig);
+        // The test object is linked by tn, outside Zig's sanitizer runtime.
+        command.args(["cc", "-fno-sanitize=undefined", "-fPIC"]);
+        command
+    } else {
+        Command::new("clang")
+    }
+}
+
 fn bounded(command: Command) -> Output {
     bounded_for(command, Duration::from_secs(180))
 }
@@ -207,7 +218,7 @@ fn abandoning_a_started_tls_read_poisons_the_stream() {
     let native = scratch.join("step.c");
     let object = scratch.join("step.o");
     std::fs::write(&native, include_str!("tls_fixtures/async_step.c")).unwrap();
-    let mut command = Command::new("clang");
+    let mut command = fixture_compiler();
     command.arg("-c").arg(&native).arg("-o").arg(&object);
     let output = bounded(command);
     assert!(
@@ -229,10 +240,10 @@ fn abandoning_a_started_tls_read_poisons_the_stream() {
 #[test]
 fn abandoning_underlying_transport_shutdown_poisons_tls() {
     let scratch = scratch("tls-async-shutdown-step");
-    let native = scratch.join("step.c");
-    let object = scratch.join("step.o");
+    let native = scratch.join("shutdown_step.c");
+    let object = scratch.join("shutdown_step.o");
     std::fs::write(&native, include_str!("tls_fixtures/async_shutdown_step.c")).unwrap();
-    let mut command = Command::new("clang");
+    let mut command = fixture_compiler();
     command.arg("-c").arg(&native).arg("-o").arg(&object);
     let output = bounded(command);
     assert!(

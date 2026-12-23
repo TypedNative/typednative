@@ -836,6 +836,64 @@ throughput with a separate uninstrumented executable.
 python scripts/phase67/profile_tls.py SDK/bin/tn.exe target/tls-profile --check
 ```
 
+### Linux TLS buffer reuse
+
+The same synchronous loopback benchmark ran on Ubuntu 24.04.5 with
+glibc 2.39 under QEMU/WHPX (four vCPUs and 6 GiB). The baseline used
+the pre-reuse Linux SDK from the assembly gate. The second SDK used
+9d0fbdc with the same manager, Zig and OpenSSL providers. Each VM ran
+separately. The table reports medians of three trial medians without
+profiling. The async tests below cover correctness only.
+
+| Optimization | Memory | Provider | Full µs before → after | Resumed µs before → after | MiB/s before → after |
+| --- | --- | --- | ---: | ---: | ---: |
+| -O0 | GC | Portable | 4437.2 → 4309.3 | 2781.1 → 2696.9 | 42.33 → 66.07 |
+| -O0 | GC | Assembly | 884.4 → 799.9 | 679.2 → 610.0 | 119.43 → 642.84 |
+| -O0 | no GC | Portable | 4503.7 → 4168.4 | 2802.1 → 2663.0 | 43.50 → 59.75 |
+| -O0 | no GC | Assembly | 929.5 → 897.7 | 682.4 → 632.2 | 129.90 → 657.14 |
+| -O2 | GC | Portable | 4290.4 → 4355.5 | 2633.9 → 2701.9 | 58.34 → 60.75 |
+| -O2 | GC | Assembly | 750.9 → 790.1 | 541.1 → 558.2 | 524.03 → 854.57 |
+| -O2 | no GC | Portable | 4224.3 → 4306.5 | 2674.1 → 2692.6 | 57.93 → 60.72 |
+| -O2 | no GC | Assembly | 791.3 → 784.8 | 563.6 → 551.0 | 549.30 → 893.14 |
+
+At -O2 with assembly the slowest new transfer trial exceeded the fastest
+old trial in both modes. With GC the full handshake took 5.2% longer and
+resumption took 3.2% longer. These measurements include both processes
+and guest scheduling. They do not establish a general latency improvement.
+
+One separate instrumented assembly run per configuration counted the
+following client-plus-server totals for the nine measured batches (36 MiB).
+Each endpoint dropped from 4626 requests of 16 KiB to zero. The runtime
+still allocates smaller objects and the bridge still copies ciphertext.
+
+| Optimization | Memory | Runtime bytes requested before → after | GC cycles before → after | Bridge copies and moves before → after |
+| --- | --- | ---: | ---: | ---: |
+| -O0 | GC | 181813149 → 27989553 | 154 → 2 | 34677 → 34686 |
+| -O0 | no GC | 179789589 → 27369345 | 0 → 0 | 34677 → 34745 |
+| -O2 | GC | 179640669 → 27670689 | 150 → 1 | 34682 → 34685 |
+| -O2 | no GC | 180019101 → 28949649 | 0 → 0 | 34684 → 34693 |
+
+All 36 focused integration test runs passed with the assembly provider.
+Each optimization level ran nine sync cases and nine async cases covering
+both memory modes, including cancellation, truncation, resumption, buffer
+loans, owned cleanup and abandoned reads and shutdowns.
+
+Use the distribution environment and GNU linker from the gate below.
+The integration tests use the installed compiler and build two async
+fixture helpers with the SDK's Zig. The shutdown helper's signed loop
+counter introduced an undefined reference to __ubsan_handle_add_overflow
+with Zig defaults. The fixture compiler now omits Zig's implicit UBSan
+instrumentation when linking these C objects into a tn executable.
+The probe runs in a separate guest and checks both endpoints after
+warmup. Add --baseline only when measuring the previous SDK.
+
+```
+cargo test --offline --locked --release -p driver --target x86_64-unknown-linux-gnu --test tls --test tls_async --no-run --message-format=json > target/tls.jsonl
+rustc --edition 2021 --target x86_64-unknown-linux-gnu -C linker=GNU_LINKER scripts/phase67/tls_probe.rs -o target/tls-probe
+python scripts/phase67/check_tls_linux.py tests.log --vm VM --archive LINUX.tar --manager GNU_MANAGER --whpx --tests target/tls.jsonl
+python scripts/phase67/check_tls_linux.py probe.log --vm VM --archive LINUX.tar --manager GNU_MANAGER --whpx --probe target/tls-probe
+```
+
 ### Repeating the gate
 
 Build distribution binaries with `TN_DISTRIBUTION=1`, locked release profiles
