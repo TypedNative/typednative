@@ -287,7 +287,7 @@ OPTIONS:
     -O[0-2]              Optimization level
     --target-cpu <CPU>   Target CPU (e.g. `native`)
     --target-feature <+F|-F>  Enable/disable a target feature (repeatable)
-    --toolchain <NAME>   Native compiler for build/run: clang (default), zig or llvm-mingw
+    --toolchain <NAME>   Native compiler for build/run/test: clang, zig or llvm-mingw
     --target-triple <T>  LLVM target triple for the emitted module (x86_64/aarch64)
     --deny-unknown-attrs Reject attributes the compiler does not know (E3204)
     --trusted-report     List every `trusted` declaration
@@ -725,27 +725,32 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     if opts.test.coverage.is_some() && opts.command != Command::Test {
         return Err("`--coverage` is only valid for `test`".into());
     }
-    if matches!(opts.command, Command::Build | Command::Run) {
+    if matches!(opts.command, Command::Build | Command::Run | Command::Test) {
         opts.toolchain = link::toolchain::Toolchain::select(selection)?;
         opts.target_triple = opts.toolchain.target(opts.target_triple.as_deref())?;
         if opts.toolchain != link::toolchain::Toolchain::Clang {
             if opts.shared {
                 return Err("shared libraries require --toolchain clang in this SDK".into());
             }
-            if opts.command == Command::Run
+            if matches!(opts.command, Command::Run | Command::Test)
                 && !opts
                     .target_triple
                     .as_deref()
                     .unwrap_or_default()
                     .contains(std::env::consts::OS)
             {
-                return Err(
-                    "tn run requires a native target. Use tn build to cross-compile".into(),
-                );
+                return Err(format!(
+                    "tn {} requires a native target. Use tn build to cross-compile",
+                    if opts.command == Command::Test {
+                        "test"
+                    } else {
+                        "run"
+                    }
+                ));
             }
         }
     } else if selection.is_some() {
-        return Err("--toolchain requires build or run".into());
+        return Err("--toolchain requires build, run or test".into());
     }
     Ok(opts)
 }
@@ -901,6 +906,26 @@ mod tests {
         assert!(opts.require_hermetic);
         let opts = parse(&args(&["check", "a.tn"])).unwrap();
         assert!(!opts.require_hermetic);
+    }
+
+    #[test]
+    fn tests_select_the_native_toolchain() {
+        let opts = parse(&args(&["test", "--toolchain=zig", "a.tn"])).unwrap();
+        assert_eq!(opts.toolchain, link::toolchain::Toolchain::Zig);
+        assert!(opts.target_triple.unwrap().contains(std::env::consts::OS));
+        let foreign = if cfg!(windows) {
+            "x86_64-unknown-linux-gnu"
+        } else {
+            "x86_64-w64-windows-gnu"
+        };
+        assert!(parse(&args(&[
+            "test",
+            "--toolchain=zig",
+            "--target-triple",
+            foreign,
+            "a.tn"
+        ]))
+        .is_err());
     }
 
     #[test]

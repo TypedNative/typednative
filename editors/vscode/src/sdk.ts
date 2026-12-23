@@ -62,7 +62,13 @@ async function run(sdk: Sdk, cwd: string, args: string[], doctor = false) {
 }
 
 export function managed(sdk: Sdk): boolean {
-  return fs.existsSync(path.resolve(path.dirname(sdk.executable), "../../manager/phase66/manager.py"));
+  const manager = path.resolve(path.dirname(sdk.executable), "../../manager");
+  if (fs.existsSync(path.join(manager, "phase66", "manager.py"))) return true;
+  try {
+    return fs.readFileSync(path.join(manager, "version"), "utf8").trim() === "3";
+  } catch {
+    return false;
+  }
 }
 
 export async function sdkCommand(sdk: Sdk, cwd: string, args: string[]) {
@@ -102,7 +108,7 @@ export async function diagnose(sdk: Sdk, project = process.cwd()) {
     if (typeof d?.ok !== "boolean" || d.ok !== result.success) throw new Error("Invalid tn doctor report.");
     return {
       ok: d.ok as boolean,
-      details: ["tn " + d.version + " (" + d.host + ")", "Clang: " + (d.clang || "missing"),
+      details: ["tn " + d.version + " (" + d.host + ")", "Native compiler (" + (d.toolchain || "clang") + "): " + (d.clang || "missing"),
         "LLDB DAP: " + (d.lldb_dap || "not found (optional for debugging)"), d.error, d.help]
         .filter(Boolean).join("\n"),
     };

@@ -80,7 +80,7 @@ for (const [key, legacy] of [["TN_TEST_SDK", false], ["TN_TEST_LEGACY_SDK", true
     t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
     const ui = harness(sdk.executable, parent);
     await ui.invoke("doctor");
-    assert.match(ui.messages.join("\n"), legacy ? /Native compilation succeeded/ : /Clang:/);
+    assert.match(ui.messages.join("\n"), legacy ? /Native compilation succeeded/ : /Native compiler/);
     assert.match(ui.messages.at(-1)!, /ready to build/);
     await ui.invoke("newProject");
     const templates = await projectTemplates(sdk);
@@ -103,13 +103,22 @@ for (const [key, legacy] of [["TN_TEST_SDK", false], ["TN_TEST_LEGACY_SDK", true
     assert.ok(fs.existsSync(path.join(app, "src/main.tn")));
     if (!legacy) {
       const original = process.env.PATH;
+      const toolchain = process.env.TN_TOOLCHAIN;
       try {
         process.env.PATH = parent;
+        if (process.env.TN_TEST_STANDALONE === "1") {
+          const bundled = await diagnose(sdk);
+          assert.ok(bundled.ok, bundled.details);
+          assert.match(bundled.details, /Native compiler \((zig|llvm-mingw)\)/);
+        }
+        process.env.TN_TOOLCHAIN = "clang";
         const failed = await diagnose(sdk);
         assert.equal(failed.ok, false);
         assert.match(failed.details, /clang/i);
       } finally {
         process.env.PATH = original;
+        if (toolchain === undefined) delete process.env.TN_TOOLCHAIN;
+        else process.env.TN_TOOLCHAIN = toolchain;
       }
     }
   });
