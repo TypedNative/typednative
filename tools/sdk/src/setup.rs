@@ -289,6 +289,16 @@ fn activate(prefix: &Path, stage: Option<&Path>, old: bool, change_path: bool) -
     result
 }
 
+pub fn default_prefix() -> Result<PathBuf> {
+    Ok(if cfg!(windows) {
+        PathBuf::from(env::var("LOCALAPPDATA")?)
+            .join("TypedNative")
+            .join("managed")
+    } else {
+        PathBuf::from(env::var("HOME")?).join(".local/share/typednative/managed")
+    })
+}
+
 pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
     let action = args.first().map(String::as_str).unwrap_or("--help");
     if action == "--zstd-license" {
@@ -297,6 +307,8 @@ pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
     }
     if matches!(action, "--help" | "-h") {
         println!("tn-sdk install|update|migrate|uninstall [--prefix DIR] [--version vX.Y.Z] [--offline DIR] [--no-path] [--bundle-clang FILE]");
+        #[cfg(windows)]
+        println!("Double-click or run tn-sdk --gui [--prefix DIR] [--offline DIR] [--no-path]");
         println!("Show the bundled Zstandard license with --zstd-license");
         return Ok(0);
     }
@@ -334,10 +346,7 @@ pub fn run(exe: &Path, args: &[String]) -> Result<i32> {
             );
             std::path::absolute(p)?
         }
-        None if cfg!(windows) => PathBuf::from(env::var("LOCALAPPDATA")?)
-            .join("TypedNative")
-            .join("managed"),
-        None => PathBuf::from(env::var("HOME")?).join(".local/share/typednative/managed"),
+        None => default_prefix()?,
     };
     #[cfg(windows)]
     let prefix = PathBuf::from(

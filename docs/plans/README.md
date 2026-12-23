@@ -182,6 +182,7 @@ current phase banners and does not promote draft features to frozen phases.
 | `phase-66-developer-experience.md` | Developer Experience | 65 | Done (P2 deferred pending feedback) | [I1 diagnostics, I2 project discovery, I3 signed installers, I4 SDK-first manual, I5 platform VSIX packages, I6 VS Code SDK setup, I7 learning path, I8 example templates, I9 generated API reference, I10 refactoring and compiler settings, I11 native inspection, I12 SDK management, I13 optional local Clang](phase-66-developer-experience.md). |
 | `phase-67-native-toolchain.md` | Self-contained native toolchain | 66 | Done (with recorded deferrals) | [I1 Zig cc and LLVM-MinGW, I2 native driver selection, I3 Windows GNU ABI, I4 Windows GNU package validated on Server Core, I5 Linux glibc and musl, I6 precompiled native companions, I7 SDK integration, I8 native component deduplication, I9 native SDK manager, I10 clean SDK gates](phase-67-native-toolchain.md), [measurements](../status/phase-67.md). |
 | `phase-68-distribution.md` | Standalone SDK and first run | 65,66,67 | Done (local gates only) | Local GitHub Releases candidates for Windows and Linux x86-64. |
+| `phase-69-first-use.md` | First use | 68 | In progress | Windows setup, signature verification and VS Code. |
 
 ---
 

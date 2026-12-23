@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
 };
+#[cfg(windows)]
+mod gui;
 mod inventory;
 mod release;
 mod setup;
@@ -323,6 +325,14 @@ fn run() -> Result<i32> {
     if exe.ends_with(Path::new("sdk").join(BIN)) {
         launch(exe.ancestors().nth(3).context("missing prefix")?, &args)
     } else {
+        #[cfg(windows)]
+        if let Some((flag, rest)) = args.split_first() {
+            if flag == "--gui" {
+                return gui::run(&exe, rest);
+            }
+        } else if gui::double_click() {
+            return gui::run(&exe, &[]);
+        }
         setup::run(&exe, &args)
     }
 }

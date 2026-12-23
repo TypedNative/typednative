@@ -39,7 +39,15 @@ It includes the decompressor. No separate Zstandard installation is needed.
 Use the installer from this release because older managers only read TAR files.
 Keep the installer outside the installation directory for updates and removal.
 
-Windows PowerShell, in your download directory
+On Windows, double-click the verified installer. Check the version and
+destination, then choose **Install**. Keep the console open while setup
+checks the package and runs the compiler diagnostic. Reopen the installer
+to **Update** to that installer's version or **Uninstall** all managed
+versions. Removal requires confirmation. **Cancel** leaves the SDK alone.
+You can also open the dialog from a terminal with `--gui`.
+
+For a command-line install in Windows PowerShell, run this from your
+download directory
 
 ```powershell
 .\tn-sdk-0.0.2-windows-x64.exe install --version v0.0.2
