@@ -113,13 +113,16 @@ test("a launch plan builds in the package root and honours overrides", () => {
     assert.deepEqual(plan.args, ["one"]);
     assert.equal(plan.cwd, packageRoot.root);
 
+    // Explicit paths use the host filesystem even when testing a Windows target.
+    const executable = path.join(packageRoot.root, "tools", "custom.exe");
+    const cwd = path.join(packageRoot.root, "work");
     const noBuild = launchPlan(
       {
         type: "typednative",
         request: "launch",
         program: packageRoot.source,
-        executable: "C:\\tools\\custom.exe",
-        cwd: "C:\\work",
+        executable,
+        cwd,
         noBuild: true,
         release: true,
       },
@@ -127,20 +130,20 @@ test("a launch plan builds in the package root and honours overrides", () => {
       "win32",
     );
     assert.equal(noBuild.build, undefined);
-    assert.equal(noBuild.executable, "C:\\tools\\custom.exe");
-    assert.equal(noBuild.cwd, "C:\\work");
+    assert.equal(noBuild.executable, executable);
+    assert.equal(noBuild.cwd, cwd);
 
     const overriddenCwd = launchPlan(
       {
         type: "typednative",
         request: "launch",
         program: packageRoot.source,
-        cwd: "C:\\work",
+        cwd,
       },
       "tn",
       "win32",
     );
-    assert.equal(overriddenCwd.cwd, "C:\\work");
+    assert.equal(overriddenCwd.cwd, cwd);
     assert.equal(
       overriddenCwd.build?.cwd,
       packageRoot.root,
