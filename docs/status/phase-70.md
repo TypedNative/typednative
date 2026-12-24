@@ -1,0 +1,150 @@
+# Phase 70 · I1 source qualification
+
+The [plan](../plans/phase-70-release-qualification.md) covers the v0.0.2
+research preview. I1 has a local pass and a hosted pass. The hosted pass
+is pending. Keep the signing keys and release environment out of both.
+
+## Hosted check
+
+After approval to send the candidate, select the trusted revision in
+[Phase 70 source qualification](../../.github/workflows/phase70-qualification.yml).
+Record the run URL and SHA. The workflow has read-only repository permissions
+and runs on manual dispatch. Its final job requires seven successful results.
+
+- Scan full history before running the other jobs.
+- Reuse Phase 65 for privacy, notices, dependency advisories, the installed
+  SDK, the Phase 63 release suite and the Phase 64 platform matrix. The
+  latter includes networking, HTTP/2, math and collections.
+- Run the Linux data, text and serialization workflows on the same revision.
+- Check packaging, signing with disposable test keys, the manual and its
+  offline verifier.
+- Run the compiler, tools, corpus, SDK manager and editor on Windows x64
+  and Linux x86-64 glibc. Build a VSIX for each host in the runner.
+
+A skipped or cancelled dependency blocks the result. Repeat qualification
+after changes to the candidate. Keep the approval for publishing separate.
+
+## Reproduce locally
+
+Use a full checkout with the signed v0.0.1 tag, the repository Rust toolchain,
+LLVM 22 including opt, Python 3.14, Node 24 and the platform build dependencies
+listed in the workflow. On Windows, use a Visual Studio x64 developer shell
+and run scripts/build-env.ps1. Install the locked editor dependencies with
+`npm ci --ignore-scripts --no-audit` in editors/vscode on a clean checkout.
+Run `npm audit --package-lock-only --ignore-scripts` there too.
+
+```sh
+python -B scripts/phase70/test_history.py
+python -B scripts/phase70/history.py
+python -B scripts/phase65/test_privacy.py
+python -B scripts/phase65/privacy.py
+python -B scripts/phase65/privacy.py --history
+python -B scripts/phase65/notices.py
+python -B scripts/phase63/test_distribution.py
+python -B scripts/phase64/test_reproduce.py
+python -B scripts/phase64/test_lifecycle.py
+python -B scripts/phase65/test_dependencies.py
+python -B scripts/phase65/dependencies.py
+python -B scripts/phase70/suite.py
+python -B scripts/phase70/distribution.py
+```
+
+The suite accepts `--legacy-offline DIRECTORY` with the original v0.0.1
+tar for this host, SHA256SUMS, SHA256SUMS.minisig, verified.json and the
+raw annotated tag object in v0.0.1.tag. Otherwise it fetches the four assets
+from the published release and reads the tag from Git. The manager verifies
+them before installation into a temporary prefix with PATH changes disabled.
+The distribution checks require minisign, OpenSSH, the dependencies from
+manual/requirements.txt and the wasm32-unknown-unknown Rust target.
+
+Use Gitleaks 8.30.1. The history check compares the complete multiset of
+commit, rule, file and line ranges to the immutable [Phase 65 snapshot](phase-65.md#export-qualification).
+Every change requires private review, including a repeated finding at the
+same location in a different commit. There are no directory exclusions.
+Review other refs separately before publishing them. Keep raw reports private.
+
+## Local evidence
+
+The local run used the individual commands behind these jobs, with locked
+Cargo dependencies and the existing editor installation. Windows hosted the
+general suite. A glibc Linux guest under QEMU also exercised the native
+manager. Neither result qualifies the final packages for distribution.
+
+- The full Cargo run completed with 3,170 passes, six failures and ten
+  intentionally ignored tests, including benchmarks, stress and the separate
+  h2spec gate. Two driver targets accounted for all failures. The CLI lost
+  `--keep-native-tests` and the entry point still removed the requested
+  bodies before build and run. The extended F0b check now requires E0301
+  from check, build and run. Five workspace tests inherited TN_INCR_DIR.
+  Their subprocesses now isolate cache overrides before applying each test's
+  settings. The final driver rerun passed 96 tests with both parent overrides
+  set, including every failed case. We reran affected targets after fixes,
+  including 427 analysis and backend tests, and checked the WebSocket client.
+  A single full run of the resulting revision remains a hosted requirement.
+- The language corpus passed 2,719 cases. The tools workspace passed 169.
+  The first project ran and all 116 editor tests ran with current and legacy
+  SDK discovery. Existing VSIX archives passed structure checks for both hosts.
+  The Windows archive also passed the language server startup test.
+- The manager checks used the signed v0.0.1 SDK on Windows and Linux, including
+  migration, tamper rejection, removal and builds at -O0 and -O2 with GC on
+  and off. The v0.0.2 upgrade rehearsal belongs to I3.
+- Distribution and manual checks passed 45 tests and verified 23,929 local
+  references across 105 pages. The WebAssembly verifier accepted valid test
+  signatures and rejected altered or mismatched files. The history, privacy,
+  dependency and earlier packaging regressions passed 21 tests.
+- Gitleaks reported 129 matches from the reviewed root and zero new findings.
+  The independent repository privacy checks inspect the index and history.
+- OSV checked 353 distinct coordinates across six sources. The only exclusion,
+  OSV-2020-1611, concerns the omitted LibYAML emitter. The existing check
+  validates its absence against both upstream coordinates. The npm audit
+  reported zero alerts for 147 dependencies. The manager inventory verified
+  checksums, license identifiers and notices for 72 Windows and 70 Linux crates.
+  These automated checks do not establish the security of the implementation.
+  No independent security audit has been performed. Avoid production use.
+
+```yaml
+spec_ref: "Phase 70 rev 1, status draft"
+files_changed:
+  - path: ".github/workflows/"
+    why: "Consolidate the source checks behind a manual read-only workflow."
+  - path: "scripts/phase70/"
+    why: "Share local and hosted history, distribution and native checks."
+  - path: "scripts/phase65/"
+    why: "Include the offline verifier lockfile in the inventory."
+  - path: "crates/"
+    why: "Restore the native test option and resolve rustfmt and Clippy findings."
+  - path: "manual/07-modules-packages.md"
+    why: "Explain how to check native test bodies without executing them."
+  - path: "docs/"
+    why: "Record the plan, evidence and remaining approval steps."
+invariants_preserved: [existing platform gates, signed legacy SDK, no publication]
+spec_gaps_found: []
+tests_added: [native test CLI parsing, history fingerprint and failure handling, verifier lockfile inventory]
+commands_run:
+  - cmd: "cargo test --workspace --locked --no-fail-fast"
+    result: fail
+    note: "Six failures in two targets. Both passed in the focused rerun below."
+  - cmd: "cargo test --locked -p driver --bin tn --test f0b --test native_tests --test workspace_target"
+    result: pass
+    note: "96 passed with parent cache overrides set."
+  - cmd: "cargo fmt --all -- --check"
+    result: pass
+  - cmd: "cargo clippy --workspace --locked --all-targets --all-features -- -D warnings"
+    result: pass
+  - cmd: "cargo check --workspace --locked --all-targets"
+    result: pass
+  - cmd: "cargo build --locked -p codegen-c"
+    result: pass
+  - cmd: "tn test tests"
+    result: pass
+  - cmd: "python -B scripts/phase70/distribution.py"
+    result: pass
+  - cmd: "python -B scripts/phase65/dependencies.py"
+    result: pass
+  - cmd: "python -B scripts/phase70/history.py"
+    result: pass
+  - cmd: "actionlint"
+    result: pass
+metrics_exceeded: []
+open_risks: [hosted run pending, final package qualification pending]
+```

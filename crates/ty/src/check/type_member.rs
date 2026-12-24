@@ -355,17 +355,29 @@ impl<'a> Checker<'a> {
             }
             // alloc.array's checked consuming conversion supplies two typed
             // places. Derive the count from the destination, never from a caller.
-            if name == "move_range" && args.len() == 2 && self.current_callable.is_some_and(|id| {
-                self.defs.get(id).name.as_ref() == "into_fixed"
-                    && self.defs.module_path(id).is_some_and(|p|p.ends_with("::alloc::array"))
-            }) {
+            if name == "move_range"
+                && args.len() == 2
+                && self.current_callable.is_some_and(|id| {
+                    self.defs.get(id).name.as_ref() == "into_fixed"
+                        && self
+                            .defs
+                            .module_path(id)
+                            .is_some_and(|p| p.ends_with("::alloc::array"))
+                })
+            {
                 let dst = self.check_expr(&args[0]);
                 let src = self.check_expr(&args[1]);
                 if !matches!(self.cx.kind(self.cx.resolve(dst)), TyKind::Array(t, _) if *t==of)
                     || !matches!(self.cx.kind(self.cx.resolve(src)), TyKind::NonNull(t) if *t==of)
                     || !matches!(args[0].kind, ExprKind::Path(_))
                 {
-                    self.errors.push(Diagnostic::error("E0301","expected a fixed array and matching element storage").with_primary(span,"incompatible move"));
+                    self.errors.push(
+                        Diagnostic::error(
+                            "E0301",
+                            "expected a fixed array and matching element storage",
+                        )
+                        .with_primary(span, "incompatible move"),
+                    );
                 }
                 return Some(self.cx.unit());
             }

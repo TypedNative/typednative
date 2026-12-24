@@ -51,8 +51,13 @@ fn serve(listener: TcpListener, case: u16) {
     }
     if matches!(case, 39 | 41 | 42) {
         let host = format!("127.0.0.1:{}", socket.local_addr().unwrap().port());
-        assert_eq!(request, format!("GET /one HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes());
-        socket.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
+        assert_eq!(
+            request,
+            format!("GET /one HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()
+        );
+        socket
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .unwrap();
         if matches!(case, 41 | 42) {
             let mut end = [0];
             assert_eq!(socket.read(&mut end).unwrap(), 0);
@@ -62,7 +67,9 @@ fn serve(listener: TcpListener, case: u16) {
         let mut next = vec![0; expected.len()];
         socket.read_exact(&mut next).unwrap();
         assert_eq!(next, expected.as_bytes());
-        socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+        socket
+            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+            .unwrap();
         let mut end = [0];
         assert_eq!(socket.read(&mut end).unwrap(), 0);
         return;
@@ -281,7 +288,11 @@ fn serve_parallel_pool(listener: &TcpListener) {
         };
         assert!(!seen[index], "{head:?}");
         seen[index] = true;
-        let status = if index == 0 { "201 Created" } else { "202 Accepted" };
+        let status = if index == 0 {
+            "201 Created"
+        } else {
+            "202 Accepted"
+        };
         let reply = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         peer.write_all(reply.as_bytes()).unwrap();
     }
@@ -298,14 +309,20 @@ fn until_head(peer: &mut TcpStream, head: &mut Vec<u8>) {
 
 fn serve_persistent(mut peer: TcpStream, case: u16, first: &[u8]) {
     let host = format!("127.0.0.1:{}", peer.local_addr().unwrap().port());
-    assert_eq!(first, format!("GET /one HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes());
+    assert_eq!(
+        first,
+        format!("GET /one HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes()
+    );
     if case == 38 {
         let mut response = b"HTTP/1.1 200 OK\r\nContent-Length: 4055\r\n\r\n".to_vec();
         response.resize(4097, b'x');
         peer.write_all(&response).unwrap();
         let mut unexpected = [0];
         let end = peer.read(&mut unexpected);
-        assert!(matches!(end, Ok(0)) || matches!(end, Err(ref err) if err.kind() == std::io::ErrorKind::ConnectionReset));
+        assert!(
+            matches!(end, Ok(0))
+                || matches!(end, Err(ref err) if err.kind() == std::io::ErrorKind::ConnectionReset)
+        );
         return;
     }
     if case != 33 && case != 37 {
@@ -335,12 +352,14 @@ fn serve_persistent(mut peer: TcpStream, case: u16, first: &[u8]) {
         assert_eq!(peer.read(&mut unexpected).unwrap(), 0);
         return;
     }
-    peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n").unwrap();
+    peer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n")
+        .unwrap();
     let expected = format!("POST /two HTTP/1.1\r\nHost: {host}\r\nContent-Length: 3\r\n\r\nxyz");
     let mut request = vec![0; expected.len()];
     peer.read_exact(&mut request).unwrap();
     assert_eq!(request, expected.as_bytes());
-    peer.write_all(b"HTTP/1.1 204 No Content\r\nConnection: other, ClOsE\r\n\r\n").unwrap();
+    peer.write_all(b"HTTP/1.1 204 No Content\r\nConnection: other, ClOsE\r\n\r\n")
+        .unwrap();
     let mut unexpected = [0];
     assert_eq!(peer.read(&mut unexpected).unwrap(), 0);
 }
@@ -389,7 +408,10 @@ fn streams_http_responses_and_honors_the_request_budget() {
     let source = scratch.path().join("main.tn");
     std::fs::write(&source, include_str!("http_client_cases.tn")).unwrap();
     let tn = std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
-    for options in [network_profiles::flags(false, "-O0"), network_profiles::flags(true, "-O2")] {
+    for options in [
+        network_profiles::flags(false, "-O0"),
+        network_profiles::flags(true, "-O2"),
+    ] {
         let exe = scratch.path().join(if !options.contains(&"--no-gc") {
             "http.exe"
         } else {

@@ -14,8 +14,8 @@ mod class_layout;
 mod collect;
 pub mod completion;
 mod configure;
-mod constant_time;
 mod conformance;
+mod constant_time;
 mod deprecation;
 mod exhaustiveness;
 mod expr;
@@ -7480,7 +7480,11 @@ impl<'a> Checker<'a> {
             .unwrap_or_default();
         let mut map: HashMap<DefId, TyId> = HashMap::new();
         let mut result_substs: Vec<TyId> = Vec::new();
-        for (generic, sub) in generics.iter().filter(|p| !self.tables.const_param_defs.contains(*p)).zip(substs.types().iter()) {
+        for (generic, sub) in generics
+            .iter()
+            .filter(|p| !self.tables.const_param_defs.contains(*p))
+            .zip(substs.types().iter())
+        {
             let sub = self.cx.resolve(*sub);
             if matches!(self.cx.kind(sub), TyKind::Param(g) if g == generic) {
                 let fresh = self.cx.fresh();

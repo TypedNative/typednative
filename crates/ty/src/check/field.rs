@@ -146,8 +146,11 @@ impl<'a> Checker<'a> {
                 && self.defs.get(*def).span.src != span.src
             {
                 self.errors.push(
-                    Diagnostic::error("E4009", "ConcurrentMap storage requires synchronized access")
-                        .with_primary(name_span, "use the map operations"),
+                    Diagnostic::error(
+                        "E4009",
+                        "ConcurrentMap storage requires synchronized access",
+                    )
+                    .with_primary(name_span, "use the map operations"),
                 );
                 return self.cx.error();
             }

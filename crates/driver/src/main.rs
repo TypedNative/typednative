@@ -188,13 +188,13 @@ fn run(args: &[String]) -> u8 {
     link::cache::anchor_to_target(&pkg::target_dir_for(Some(std::path::Path::new(&path))));
     let mut session = session::Session::new();
     session.load_from_disk();
-    let src = session.sm.add(path.clone(), text.clone());
+    let mut src = session.sm.add(path.clone(), text.clone());
 
-    // Native tests (Phase 32 section 5.6): validate `@test`/`expect_abort`, and compile the
-    // file without its test functions.
+    // Native tests (Phase 32 section 5.6): validate `@test`/`expect_abort`, then
+    // strip test functions unless the caller explicitly requested their bodies.
     // Formatting consumes the complete source AST; test elision is only for
     // compilation. Filtering here would make `fmt --write` delete tests.
-    let src = if opts.command != cli::Command::Fmt && native_tests::may_have_native_tests(&text) {
+    if opts.command != cli::Command::Fmt && native_tests::may_have_native_tests(&text) {
         let module = std::path::Path::new(&path)
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -203,15 +203,13 @@ fn run(args: &[String]) -> u8 {
         for diagnostic in scanned.diagnostics.iter().cloned() {
             session.handler.emit(diagnostic);
         }
-        let stripped = native_tests::for_build(&text, &scanned);
-        if stripped != text {
-            session.sm.add(path, stripped)
-        } else {
-            src
+        if !opts.keep_native_tests {
+            let stripped = native_tests::for_build(&text, &scanned);
+            if stripped != text {
+                src = session.sm.add(path, stripped);
+            }
         }
-    } else {
-        src
-    };
+    }
 
     pipeline::run(&mut session, src, &opts);
 

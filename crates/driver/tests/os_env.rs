@@ -61,7 +61,8 @@ fn build(scratch: &Path) -> PathBuf {
     } else {
         "env_probe"
     });
-    let compiler = std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
+    let compiler =
+        std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
     let out = Command::new(compiler)
         .current_dir(scratch)
         .arg("build")

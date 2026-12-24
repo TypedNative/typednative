@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{printing_program, run_stdout, tn_build, write_file, Tree};
+use common::{printing_program, run_stdout, write_file, Tree};
 use std::path::Path;
 use std::process::Command;
 
@@ -19,6 +19,18 @@ fn manifest(name: &str, workspaces: &[&str]) -> String {
             list.join(", ")
         )
     }
+}
+
+// The tests own their workspace and select any overrides explicitly.
+fn workspace_cache(mut command: Command) -> Command {
+    command
+        .env_remove("TN_INCR_DIR")
+        .env_remove("TN_TARGET_DIR");
+    command
+}
+
+fn tn_build(cwd: &Path, args: &[&str]) -> Command {
+    workspace_cache(common::tn_build(cwd, args))
 }
 
 fn build_ok(cwd: &Path, args: &[&str]) {
@@ -210,7 +222,7 @@ fn action_cache_lives_in_the_workspace_target() {
 ",
     );
 
-    let status = Command::new(env!("CARGO_BIN_EXE_tn"))
+    let status = workspace_cache(Command::new(env!("CARGO_BIN_EXE_tn")))
         .current_dir(tree.join("app"))
         .args([
             "check",

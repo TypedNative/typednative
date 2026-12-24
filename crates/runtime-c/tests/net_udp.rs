@@ -20,7 +20,9 @@ fn run_suite(case: &str) {
     if case == "happy-stagger" {
         let original = "    int result = connect(socket, (struct sockaddr*)&endpoint, len);";
         assert!(runtime.contains(original));
-        runtime = runtime.replace(original, r#"
+        runtime = runtime.replace(
+            original,
+            r#"
     int result;
     ++tn_happy_test_starts;
     if (record[19]) {
@@ -34,9 +36,13 @@ fn run_suite(case: &str) {
     } else {
         result = connect(socket, (struct sockaddr*)&endpoint, len);
     }
-"#);
+"#,
+        );
         runtime = runtime.replace("#define TN_HAPPY_MAX 32", "#define TN_HAPPY_MAX 32\nstatic tn_net* tn_happy_test_pending;\nint tn_happy_test_closed, tn_happy_test_starts;");
-        runtime = runtime.replace("        if (!pending[i]) continue;", "        if (!pending[i] || pending[i] == tn_happy_test_pending) continue;");
+        runtime = runtime.replace(
+            "        if (!pending[i]) continue;",
+            "        if (!pending[i] || pending[i] == tn_happy_test_pending) continue;",
+        );
         runtime = runtime.replace("    DWORD rc = WaitForMultipleObjects(size +", "    if (!size && !token_handle) { Sleep((DWORD)ms); return 0; }\n    DWORD rc = WaitForMultipleObjects(size +");
         runtime = runtime.replace("if (i != winner && pending[i]) tn_net_dispose(pending[i]);", "if (i != winner && pending[i]) { if (pending[i] == tn_happy_test_pending) ++tn_happy_test_closed; tn_net_dispose(pending[i]); }");
     } else {
@@ -189,9 +195,17 @@ fn socket_passing_validates_and_owns_received_descriptors() {
         .arg(&exe)
         .output()
         .unwrap();
-    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
     let result = Command::new(&exe).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -217,8 +231,16 @@ fn raw_ip_loopback_packet_boundaries() {
         .arg(&exe)
         .output()
         .unwrap();
-    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
     let result = Command::new(&exe).output().unwrap();
     eprintln!("{}", String::from_utf8_lossy(&result.stdout));
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }

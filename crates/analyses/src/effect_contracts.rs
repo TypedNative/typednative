@@ -225,7 +225,7 @@ fn contains_task(checked: &CheckResult, ty: ty::TyId, seen: &mut HashSet<ty::TyI
                 .any(|(_, t)| contains_task(checked, *t, seen))
         }
         ty::TyKind::Enum(def, args) => {
-            ty::enum_payload_tys(&checked.tables, &checked.cx, *def, &args)
+            ty::enum_payload_tys(&checked.tables, &checked.cx, *def, args)
                 .iter()
                 .flatten()
                 .any(|t| contains_task(checked, *t, seen))
@@ -283,7 +283,7 @@ fn cleanup_type(
                 .map(|(_, t)| t),
         ),
         ty::TyKind::Enum(def, args) => nested.extend(
-            ty::enum_payload_tys(&checked.tables, &checked.cx, *def, &args)
+            ty::enum_payload_tys(&checked.tables, &checked.cx, *def, args)
                 .into_iter()
                 .flatten(),
         ),

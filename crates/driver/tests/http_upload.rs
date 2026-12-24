@@ -101,7 +101,10 @@ fn cookies_and_streamed_files_follow_redirects_and_retry() {
     let scratch = Scratch::new("http_upload");
     let compiler =
         std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
-    for flags in [network_profiles::flags(false, "-O0"), network_profiles::flags(true, "-O2")] {
+    for flags in [
+        network_profiles::flags(false, "-O0"),
+        network_profiles::flags(true, "-O2"),
+    ] {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let source = scratch.path().join("main.tn");

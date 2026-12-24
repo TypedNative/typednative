@@ -262,9 +262,13 @@ impl<'a> Checker<'a> {
             if !self.tables.impl_receiver_params.contains_key(&def) {
                 continue;
             }
-            let insts: Vec<usize> = self.struct_instances.iter().enumerate()
-                .filter(|(_,i)|i.def==def && (!i.substs.is_empty() || !i.consts.is_empty()))
-                .map(|(idx,_)|idx).collect();
+            let insts: Vec<usize> = self
+                .struct_instances
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| i.def == def && (!i.substs.is_empty() || !i.consts.is_empty()))
+                .map(|(idx, _)| idx)
+                .collect();
             if insts.is_empty() {
                 continue;
             }
@@ -295,8 +299,11 @@ impl<'a> Checker<'a> {
         iface_seed.sort();
         iface_seed.dedup();
         for (def, idx, mdef) in iface_seed {
-            let instance=&self.struct_instances[idx];
-            let args=GenericArgs{types:instance.substs.clone(),consts:instance.consts.clone()};
+            let instance = &self.struct_instances[idx];
+            let args = GenericArgs {
+                types: instance.substs.clone(),
+                consts: instance.consts.clone(),
+            };
             let Some(receiver_params) = self.tables.impl_receiver_params.get(&def).cloned() else {
                 continue;
             };
@@ -309,11 +316,16 @@ impl<'a> Checker<'a> {
                 .filter(|g| !self.tables.const_param_defs.contains(g))
                 .zip(args.types.iter().copied())
                 .collect();
-            let constants=receiver_params.iter().filter(|g|self.tables.const_param_defs.contains(g)).map(|g|g.0).zip(args.consts.iter().cloned()).collect();
+            let constants = receiver_params
+                .iter()
+                .filter(|g| self.tables.const_param_defs.contains(g))
+                .map(|g| g.0)
+                .zip(args.consts.iter().cloned())
+                .collect();
             let mut tys: Vec<TyId> = vec![sig.ret];
             tys.extend(sig.params.iter().copied());
             for t in tys {
-                let substituted = self.substitute_const(t, &map,&constants);
+                let substituted = self.substitute_const(t, &map, &constants);
                 self.record_instance_type(substituted);
             }
 

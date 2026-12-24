@@ -368,9 +368,7 @@ impl Generator<'_> {
                             Some(mdef) => {
                                 // A default method is instantiated at its receiver type (C5c).
                                 let target = if concrete.is_some() {
-                                    mir.instance_names
-                                        .get(&(mdef, substs.clone()))
-                                        .cloned()
+                                    mir.instance_names.get(&(mdef, substs.clone())).cloned()
                                 } else {
                                     mir.generic_default_instance(self.cx, def, &substs, mdef)
                                 };
@@ -713,7 +711,10 @@ impl Generator<'_> {
                 // so it never needs drop. Declared here (the descriptor below
                 // takes its address) and defined by `emit_env_drops` after the
                 // prototypes, since it calls the captures' destructor glues.
-                let _ = writeln!(self.out, "static void tn_drop_env{id}(void* p, size_t __size);");
+                let _ = writeln!(
+                    self.out,
+                    "static void tn_drop_env{id}(void* p, size_t __size);"
+                );
                 // `sizeof(tn_env{id})` keeps the aggregate's padding; the LLVM
                 // backend derives the same value from its `%tn_env{id}` type
                 // instead of summing the capture sizes (CR-codegen-llvm-06).
@@ -1067,12 +1068,12 @@ impl Generator<'_> {
             // (E0701) rather than a recursive typedef.
             TyKind::Enum(def, substs) => {
                 if ty::enum_repr(self.tables, *def).is_none()
-                    && ty::enum_layout_truncated(self.tables, self.cx, *def, &substs)
+                    && ty::enum_layout_truncated(self.tables, self.cx, *def, substs)
                 {
                     self.note_unsupported(ty);
                     return "int32_t".to_string();
                 }
-                self.enum_type_name(*def, &substs)
+                self.enum_type_name(*def, substs)
             }
             _ => {
                 self.note_unsupported(ty);

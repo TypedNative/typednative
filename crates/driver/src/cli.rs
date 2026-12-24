@@ -131,8 +131,7 @@ pub struct Options {
     pub c_sysroot: Option<String>,
     /// The flags of `tn test` for native tests (Phase 44 section 25 item 5).
     pub test: TestOptions,
-    /// Internal: the test-mode build keeps the `@test` functions of every module (a normal
-    /// build blanks them out of the modules it imports).
+    /// Keep `@test` bodies during analysis, as the native test runner does.
     pub keep_native_tests: bool,
 }
 
@@ -280,6 +279,7 @@ OPTIONS:
     --emit-build-graph   Print the default `BuildGraph` (debug)
     --emit-namespace-roots  Print the finalized `NamespaceRootTable` (debug)
     --explain-memory     Explain storage decisions
+    --keep-native-tests  Include native test bodies in check, build or run
     --strict-memory      Forbid implicit GC fallback
     --no-gc              Collector-free mode: E2004/E2005 for collector-backed constructs
     --partial-moves      Enable partial field moves (`let move f = obj.f`)
@@ -493,6 +493,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--emit-build-graph" => opts.emit_build_graph = true,
             "--emit-namespace-roots" => opts.emit_namespace_roots = true,
             "--explain-memory" => opts.explain_memory = true,
+            "--keep-native-tests" => opts.keep_native_tests = true,
             "--strict-memory" => opts.strict_memory = true,
             "--no-gc" => opts.no_gc = true,
             "--partial-moves" => opts.partial_moves = true,
@@ -711,6 +712,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         i += 1;
     }
 
+    if opts.keep_native_tests
+        && !matches!(opts.command, Command::Check | Command::Build | Command::Run)
+    {
+        return Err("`--keep-native-tests` is only valid for `check`, `build` or `run`".into());
+    }
     if opts.input.is_none() {
         if !command_seen {
             return Err("no input file given".to_string());
@@ -1009,6 +1015,22 @@ mod tests {
         assert!(opts.partial_moves);
         let opts = parse(&args(&["check", "a.tn"])).unwrap();
         assert!(!opts.partial_moves);
+    }
+
+    #[test]
+    fn keeping_native_test_bodies_is_opt_in() {
+        for command in ["check", "build", "run"] {
+            assert!(!parse(&args(&[command, "a.tn"])).unwrap().keep_native_tests);
+            assert!(
+                parse(&args(&[command, "--keep-native-tests", "a.tn"]))
+                    .unwrap()
+                    .keep_native_tests
+            );
+        }
+        for command in ["fmt", "lint", "test"] {
+            let err = parse(&args(&[command, "--keep-native-tests", "a.tn"])).unwrap_err();
+            assert!(err.contains("--keep-native-tests"), "{err}");
+        }
     }
 
     #[test]

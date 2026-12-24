@@ -16,10 +16,10 @@ fn accept_proof(key: &str) -> String {
     block.resize(120, 0);
     block.extend(bits.to_be_bytes());
     let mut digest: [u32; 5] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-    for chunk in block.chunks_exact(64) {
+    for chunk in block.as_chunks::<64>().0 {
         let mut words = [0u32; 80];
-        for (word, bytes) in words.iter_mut().zip(chunk.chunks_exact(4)) {
-            *word = u32::from_be_bytes(bytes.try_into().unwrap());
+        for (word, bytes) in words.iter_mut().zip(chunk.as_chunks::<4>().0) {
+            *word = u32::from_be_bytes(*bytes);
         }
         for i in 16..80 {
             words[i] = (words[i - 3] ^ words[i - 8] ^ words[i - 14] ^ words[i - 16]).rotate_left(1);

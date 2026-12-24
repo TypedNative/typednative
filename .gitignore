@@ -29,6 +29,7 @@ target/
 !/.github/workflows/phase65-inventory.yml
 !/.github/workflows/phase65-qualification.yml
 !/.github/workflows/phase65-attest.yml
+!/.github/workflows/phase70-qualification.yml
 # LLVM docs: only .github/skills/llvm-doc-extract is committed. The corpus is a
 # local build artifact, and the fetch cache only exists to feed that build.
 # Rebuild with: sphinx_extract.py --release 22.1.0 --fetch-depth 3 --out .llvm-docs

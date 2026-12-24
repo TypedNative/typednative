@@ -12,6 +12,18 @@ class AdvisoryChecks(unittest.TestCase):
         for ecosystem in ("crates.io", "npm", "PyPI", "GitHub Actions", "Git", "OSS-Fuzz"):
             self.assertTrue(any(p[0] == ecosystem for p in packages), ecosystem)
 
+    def test_manual_verifier_lock_is_checked_independently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for directory in ("tools", "manual/tools/verifier"):
+                (root / directory).mkdir(parents=True)
+            for file in ("Cargo.lock", "tools/Cargo.lock"):
+                (root / file).write_text("package = []")
+            (root / "manual/tools/verifier/Cargo.lock").write_text(
+                '[[package]]\nname = "example"\nversion = "1"\nsource = "untrusted"\n')
+            with self.assertRaisesRegex(ValueError, "manual/tools/verifier"):
+                list(inventory(root))
+
     def test_incomplete_or_unknown_response_fails(self):
         for response in ([], [{}, {}], [{"next_page_token": "more"}], [{"error": "bad"}]):
             with self.assertRaises(ValueError):

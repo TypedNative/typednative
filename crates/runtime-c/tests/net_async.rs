@@ -37,11 +37,7 @@ fn socket_events_park_without_spin_and_exceed_64_registrations() {
         ),
     )
     .unwrap();
-    std::fs::write(
-        &network,
-        runtime_c::NET_ASYNC_RUNTIME,
-    )
-    .unwrap();
+    std::fs::write(&network, runtime_c::NET_ASYNC_RUNTIME).unwrap();
     for opt in ["-O0", "-O2"] {
         for no_gc in [false, true] {
             let exe = scratch.path().join("suite.exe");

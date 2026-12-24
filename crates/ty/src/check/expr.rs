@@ -757,8 +757,15 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
-                if let Some(def)=self.res.def_of(count.id).filter(|d|self.res.const_params.contains(d)) {
-                    return self.cx.mk(TyKind::Array(elem,crate::const_generic::ConstTerm::Param(def.0)));
+                if let Some(def) = self
+                    .res
+                    .def_of(count.id)
+                    .filter(|d| self.res.const_params.contains(d))
+                {
+                    return self.cx.mk(TyKind::Array(
+                        elem,
+                        crate::const_generic::ConstTerm::Param(def.0),
+                    ));
                 }
                 match self.repeat_count(count) {
                     Some(n) => {

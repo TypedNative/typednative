@@ -137,10 +137,7 @@ impl Generator<'_> {
                 // Read reborrows of owning payloads also carry an address.
                 if let Stmt::Assign(
                     local,
-                    Rvalue::AccessRef {
-                        by_ref: true,
-                        ..
-                    }
+                    Rvalue::AccessRef { by_ref: true, .. }
                     | Rvalue::Payload { by_ref: true, .. }
                     | Rvalue::AccessIndexRef { .. }
                     | Rvalue::EnvAddr { .. }

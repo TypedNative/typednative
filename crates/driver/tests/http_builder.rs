@@ -236,7 +236,10 @@ fn builds_and_sends_http_requests() {
     let source = scratch.path().join("main.tn");
     let compiler =
         std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
-    for flags in [network_profiles::flags(false, "-O0"), network_profiles::flags(true, "-O2")] {
+    for flags in [
+        network_profiles::flags(false, "-O0"),
+        network_profiles::flags(true, "-O2"),
+    ] {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let other = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let other_port = other.local_addr().unwrap().port();

@@ -302,8 +302,7 @@ fn a_program_watches_signals_and_signals_a_child() {
         // with the pending signal first (2)
         "2", "true", "2",
         // Async timeout and cancellation, then delivery to a fresh watcher.
-        "true", "true",
-        // An empty set is InvalidOptions (arm 0).
+        "true", "true", // An empty set is InvalidOptions (arm 0).
         "0",
     ];
     if cfg!(windows) {

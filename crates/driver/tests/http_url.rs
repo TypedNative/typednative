@@ -10,7 +10,10 @@ fn parses_and_normalizes_http_origins() {
     std::fs::write(&source, include_str!("http_url_cases.tn")).unwrap();
     let compiler =
         std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
-    for opt in [network_profiles::flags(false, "-O0"), network_profiles::flags(true, "-O2")] {
+    for opt in [
+        network_profiles::flags(false, "-O0"),
+        network_profiles::flags(true, "-O2"),
+    ] {
         let exe = scratch.path().join(if !opt.contains(&"--no-gc") {
             "url.exe"
         } else {

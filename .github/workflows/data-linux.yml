@@ -1,6 +1,7 @@
 name: Linux YAML, CSV, rand, log, tracing and metrics
 
 on:
+  workflow_call:
   workflow_dispatch:
   pull_request:
     paths:

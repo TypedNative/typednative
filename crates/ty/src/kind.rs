@@ -78,8 +78,12 @@ impl GenericArgs {
     /// Shared C/LLVM interface-table identity. Keep the original type-only
     /// spelling and delimit constants so e.g. <T, 12> cannot alias <T, 1, 2>.
     pub fn interface_key(&self, cx: &crate::TyCtx) -> String {
-        let mut parts: Vec<_> = self.types.iter().map(|t|cx.resolve(*t).0.to_string()).collect();
-        parts.extend(self.consts.iter().map(|n|format!("n{n}")));
+        let mut parts: Vec<_> = self
+            .types
+            .iter()
+            .map(|t| cx.resolve(*t).0.to_string())
+            .collect();
+        parts.extend(self.consts.iter().map(|n| format!("n{n}")));
         parts.join("_")
     }
 

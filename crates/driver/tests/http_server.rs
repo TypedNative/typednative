@@ -89,12 +89,15 @@ fn persistent_request(peer: &mut TcpStream, case: u16) {
     let first = b"POST /one HTTP/1.1\r\nHost: localhost\r\nContent-Length: 3\r\n\r\n";
     if case == 19 {
         let mut requests = first.to_vec();
-        requests.extend_from_slice(b"abcGET /two HTTP/1.1\r\nHost: localhost\r\nConnection: example, ClOsE\r\n\r\n");
+        requests.extend_from_slice(
+            b"abcGET /two HTTP/1.1\r\nHost: localhost\r\nConnection: example, ClOsE\r\n\r\n",
+        );
         peer.write_all(&requests).unwrap();
     } else {
         peer.write_all(first).unwrap();
         if case == 21 {
-            peer.write_all(b"abcGET /two HTTP/1.1\r\nHost: local").unwrap();
+            peer.write_all(b"abcGET /two HTTP/1.1\r\nHost: local")
+                .unwrap();
             peer.shutdown(std::net::Shutdown::Write).unwrap();
         } else if case == 22 {
             peer.write_all(b"abc").unwrap();
@@ -106,7 +109,8 @@ fn persistent_request(peer: &mut TcpStream, case: u16) {
         bytes.resize(expected.len(), 0);
         peer.read_exact(&mut bytes).unwrap();
         assert_eq!(bytes, expected);
-        peer.write_all(b"GET /two HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        peer.write_all(b"GET /two HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
     }
     peer.read_to_end(&mut bytes).unwrap();
     if case == 20 {
@@ -116,7 +120,10 @@ fn persistent_request(peer: &mut TcpStream, case: u16) {
     assert!(bytes.starts_with(expected), "{bytes:?}");
     let tail = &bytes[expected.len()..];
     if matches!(case, 19 | 22) {
-        assert_eq!(tail, b"HTTP/1.1 204 No Content\r\nConnection: close\r\nX-Reply: fixture\r\n\r\n");
+        assert_eq!(
+            tail,
+            b"HTTP/1.1 204 No Content\r\nConnection: close\r\nX-Reply: fixture\r\n\r\n"
+        );
     } else {
         assert!(tail.is_empty(), "{tail:?}");
     }
@@ -147,7 +154,11 @@ fn run(exe: &Path, asynchronous: bool, case: u16) {
         peer.write_all(request).unwrap();
         if case == 30 || case == 31 {
             let header = read_head(&mut peer);
-            let expected: &[u8] = if case == 30 { b"HTTP/1.1 200 OK\r\n" } else { b"HTTP/1.1 204 No Content\r\n" };
+            let expected: &[u8] = if case == 30 {
+                b"HTTP/1.1 200 OK\r\n"
+            } else {
+                b"HTTP/1.1 204 No Content\r\n"
+            };
             assert!(header.starts_with(expected), "{header:?}");
         }
         let mut end = [0];
@@ -161,26 +172,49 @@ fn run(exe: &Path, asynchronous: bool, case: u16) {
         std::thread::sleep(Duration::from_millis(180));
         let mut peer = TcpStream::connect(("127.0.0.1", port)).unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
         let header = read_head(&mut peer);
-        assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+        assert!(
+            header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+            "{header:?}"
+        );
     } else if case == 34 {
         let mut first = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        first.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        first.write_all(b"GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        first
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        first
+            .write_all(b"GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
         let mut second = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        second.write_all(b"GET /fast HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        second
+            .write_all(b"GET /fast HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
         let header = read_head(&mut first);
-        assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+        assert!(
+            header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+            "{header:?}"
+        );
         let mut byte = [0];
         assert_eq!(first.read(&mut byte).unwrap(), 0);
 
-        second.set_read_timeout(Some(Duration::from_millis(80))).unwrap();
+        second
+            .set_read_timeout(Some(Duration::from_millis(80)))
+            .unwrap();
         let pending = second.read(&mut byte).unwrap_err();
-        assert!(matches!(pending.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock));
-        second.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        assert!(matches!(
+            pending.kind(),
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+        ));
+        second
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let header = read_head(&mut second);
-        assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+        assert!(
+            header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+            "{header:?}"
+        );
     } else if case == 27 || case == 33 {
         let mut slow = TcpStream::connect(("127.0.0.1", port)).unwrap();
         slow.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -193,16 +227,23 @@ fn run(exe: &Path, asynchronous: bool, case: u16) {
         }
         let mut fast = TcpStream::connect(("127.0.0.1", port)).unwrap();
         fast.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        fast.write_all(b"GET /fast HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        fast.write_all(b"GET /fast HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
         let header = read_head(&mut fast);
-        assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+        assert!(
+            header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+            "{header:?}"
+        );
         if case == 33 {
             slow.write_all(&[42]).unwrap();
         } else {
             slow.write_all(b" localhost\r\n\r\n").unwrap();
         }
         let header = read_head(&mut slow);
-        assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+        assert!(
+            header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+            "{header:?}"
+        );
     } else if case == 26 {
         let mut peers = [
             TcpStream::connect(("127.0.0.1", port)).unwrap(),
@@ -210,11 +251,15 @@ fn run(exe: &Path, asynchronous: bool, case: u16) {
         ];
         for peer in &mut peers {
             peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-            peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+            peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                .unwrap();
         }
         for peer in &mut peers {
             let header = read_head(peer);
-            assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+            assert!(
+                header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+                "{header:?}"
+            );
         }
     } else if case == 23 || case == 24 {
         if case == 24 {
@@ -230,9 +275,13 @@ fn run(exe: &Path, asynchronous: bool, case: u16) {
         }
         let mut peer = TcpStream::connect(("127.0.0.1", port)).unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
         let header = read_head(&mut peer);
-        assert!(header.starts_with(b"HTTP/1.1 204 No Content\r\n"), "{header:?}");
+        assert!(
+            header.starts_with(b"HTTP/1.1 204 No Content\r\n"),
+            "{header:?}"
+        );
         let mut end = [0];
         assert_eq!(peer.read(&mut end).unwrap(), 0);
     } else if case != 5 && case != 25 {
@@ -263,7 +312,10 @@ fn streams_http_requests_and_responses_under_one_budget() {
     let tn = std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
     for (options, name) in [
         (network_profiles::flags(false, "-O0"), "http-server.exe"),
-        (network_profiles::flags(true, "-O2"), "http-server-no-gc.exe"),
+        (
+            network_profiles::flags(true, "-O2"),
+            "http-server-no-gc.exe",
+        ),
     ] {
         let exe = scratch.path().join(name);
         let output = Command::new(&tn)

@@ -99,18 +99,25 @@ fn unix_stream_roundtrip_permissions_and_ownership() {
             path.display()
         );
         let source = scratch.path().join("case.tn");
-        let exe = scratch.path().join(format!("case{}", std::env::consts::EXE_SUFFIX));
+        let exe = scratch
+            .path()
+            .join(format!("case{}", std::env::consts::EXE_SUFFIX));
         let passing = cfg!(target_os = "linux");
         let program = PROGRAM
             .replace("@PATH@", &format!("{:?}", path.to_str().unwrap()))
             .replace("@SUPPORTED@", if passing { "true" } else { "false" });
         std::fs::write(&source, program).unwrap();
-        let compiler = std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
+        let compiler =
+            std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
         let mut build = Command::new(compiler);
         build.arg("build").arg(&source).arg("-o").arg(&exe);
         build.args(network_profiles::flags(no_gc, "-O0"));
         let output = build.output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         let output = Command::new(&exe).output().unwrap();
         assert!(
             std::fs::symlink_metadata(&path).is_ok(),
@@ -120,7 +127,11 @@ fn unix_stream_roundtrip_permissions_and_ownership() {
             String::from_utf8_lossy(&output.stderr)
         );
         std::fs::remove_file(&path).unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert_eq!(
             String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
             format!("relative-rejected\nrestricted\noccupied\ncancelled\n1\ntrue\n0\ncold\n1\ntrue\n{}closed\n",

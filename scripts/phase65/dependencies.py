@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def inventory(root):
-    for file in ("Cargo.lock", "tools/Cargo.lock"):
+    for file in ("Cargo.lock", "tools/Cargo.lock", "manual/tools/verifier/Cargo.lock"):
         for pkg in tomllib.loads((root / file).read_text(encoding="utf8"))["package"]:
             if "source" in pkg:
                 if pkg["source"] != "registry+https://github.com/rust-lang/crates.io-index" or not pkg.get("checksum"):

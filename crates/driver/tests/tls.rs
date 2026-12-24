@@ -173,7 +173,10 @@ fn build(dir: &Path, name: &str, program: &str, no_gc: bool) -> PathBuf {
     // Release the slot before starting either peer, even on a build failure.
     #[cfg(windows)]
     let _slot = {
-        use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        };
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         static SLOTS: [Mutex<()>; 2] = [Mutex::new(()), Mutex::new(())];
         SLOTS[NEXT.fetch_add(1, Ordering::Relaxed) % SLOTS.len()]
@@ -590,7 +593,10 @@ fn authenticated_dot_uses_tls_framing_and_observes_authority() {
         let peer = build(
             scratch.path(),
             "dot_server",
-            &source(&format!("{}\n{SERVER}", include_str!("tls_fixtures/dot.tn"))),
+            &source(&format!(
+                "{}\n{SERVER}",
+                include_str!("tls_fixtures/dot.tn")
+            )),
             no_gc,
         );
         let client = build(scratch.path(), "dot_client", &source(CLIENT), no_gc);
@@ -599,7 +605,11 @@ fn authenticated_dot_uses_tls_framing_and_observes_authority() {
         let mut command = Command::new(client);
         command.arg(port.to_string());
         let mut client = Running::start(&mut command, scratch.path(), "dot-client");
-        assert!(client.wait(Duration::from_secs(20)).success(), "{}", client.diagnostics());
+        assert!(
+            client.wait(Duration::from_secs(20)).success(),
+            "{}",
+            client.diagnostics()
+        );
         assert_eq!(
             client.output(),
             "denied\ncancelled\ntrue\ntrue\nmalformed\nuntrusted\nexpired\n",
@@ -607,8 +617,17 @@ fn authenticated_dot_uses_tls_framing_and_observes_authority() {
             client.diagnostics(),
             server.diagnostics(),
         );
-        assert!(server.wait(Duration::from_secs(20)).success(), "{}", server.diagnostics());
-        assert_eq!(server.output(), format!("{port}\ntrue\ntrue\ntrue\ntrue\ntrue\n"), "{}", server.diagnostics());
+        assert!(
+            server.wait(Duration::from_secs(20)).success(),
+            "{}",
+            server.diagnostics()
+        );
+        assert_eq!(
+            server.output(),
+            format!("{port}\ntrue\ntrue\ntrue\ntrue\ntrue\n"),
+            "{}",
+            server.diagnostics()
+        );
     }
 }
 
@@ -690,11 +709,29 @@ fn authenticated_doh_posts_dns_messages() {
         let mut command = Command::new(client);
         command.arg(port.to_string());
         let mut client = Running::start(&mut command, scratch.path(), "doh-client");
-        assert!(client.wait(Duration::from_secs(20)).success(), "{}", client.diagnostics());
-        assert_eq!(client.output(), "denied\ncancelled\ntrue\ntrue\n",
-                   "client: {}\nserver: {}", client.diagnostics(), server.diagnostics());
-        assert!(server.wait(Duration::from_secs(20)).success(), "{}", server.diagnostics());
-        assert_eq!(server.output(), format!("{port}\ntrue\ntrue\ntrue\ntrue\n"), "{}", server.diagnostics());
+        assert!(
+            client.wait(Duration::from_secs(20)).success(),
+            "{}",
+            client.diagnostics()
+        );
+        assert_eq!(
+            client.output(),
+            "denied\ncancelled\ntrue\ntrue\n",
+            "client: {}\nserver: {}",
+            client.diagnostics(),
+            server.diagnostics()
+        );
+        assert!(
+            server.wait(Duration::from_secs(20)).success(),
+            "{}",
+            server.diagnostics()
+        );
+        assert_eq!(
+            server.output(),
+            format!("{port}\ntrue\ntrue\ntrue\ntrue\n"),
+            "{}",
+            server.diagnostics()
+        );
     }
 }
 
@@ -704,8 +741,15 @@ fn engine_pem_functions(names: &[&str]) -> String {
     for name in names {
         let (_, definition) = PEM_FIXTURES.split_once(&format!("{name}[] =")).unwrap();
         let mut pem = String::new();
-        for line in definition.lines().map(str::trim).take_while(|line| *line != ";") {
-            if let Some(line) = line.strip_prefix('"').and_then(|line| line.strip_suffix("\\n\"")) {
+        for line in definition
+            .lines()
+            .map(str::trim)
+            .take_while(|line| *line != ";")
+        {
+            if let Some(line) = line
+                .strip_prefix('"')
+                .and_then(|line| line.strip_suffix("\\n\""))
+            {
                 pem.push_str(line);
                 pem.push('\n');
             }
@@ -720,13 +764,28 @@ fn engine_pem_functions(names: &[&str]) -> String {
 
 #[test]
 fn mutual_tls_resumes_through_the_public_api() {
-    let fixture = engine_pem_functions(&["engine_ca_pem", "engine_leaf_pem", "engine_key_pem", "engine_client_pem"]);
-    let template = format!("{fixture}\n{}", include_str!("tls_fixtures/mutual_resume.tn"));
+    let fixture = engine_pem_functions(&[
+        "engine_ca_pem",
+        "engine_leaf_pem",
+        "engine_key_pem",
+        "engine_client_pem",
+    ]);
+    let template = format!(
+        "{fixture}\n{}",
+        include_str!("tls_fixtures/mutual_resume.tn")
+    );
     let scratch = Scratch::new("tls_mutual_resume");
     for asynchronous in [false, true] {
         let mut program = template.replace("@ASYNC@", if asynchronous { "async " } else { "" });
         program = program.replace("@AWAIT@", if asynchronous { "await " } else { "" });
-        program = program.replace("@STREAM@", if asynchronous { "AsyncTlsStream" } else { "TlsStream" });
+        program = program.replace(
+            "@STREAM@",
+            if asynchronous {
+                "AsyncTlsStream"
+            } else {
+                "TlsStream"
+            },
+        );
         for (placeholder, operation) in [
             ("@READ@", "read"),
             ("@WRITE@", "write"),
@@ -736,26 +795,45 @@ fn mutual_tls_resumes_through_the_public_api() {
             ("@SERVER@", "handshake_server"),
             ("@CLIENT@", "handshake_client"),
         ] {
-            let suffix = if asynchronous { "_async_until" } else { "_until" };
+            let suffix = if asynchronous {
+                "_async_until"
+            } else {
+                "_until"
+            };
             program = program.replace(placeholder, &format!("{operation}{suffix}"));
         }
         for no_gc in [false, true] {
             let exe = build(scratch.path(), "mutual_resume", &source(&program), no_gc);
-            let mut server = Running::start(&mut Command::new(&exe), scratch.path(), "mutual-server");
+            let mut server =
+                Running::start(&mut Command::new(&exe), scratch.path(), "mutual-server");
             let port = server.ready_port();
             let mut command = Command::new(exe);
             command.arg(port.to_string());
             let mut client = Running::start(&mut command, scratch.path(), "mutual-client");
-            assert!(client.wait(Duration::from_secs(20)).success(), "{}", client.diagnostics());
-            assert!(server.wait(Duration::from_secs(20)).success(), "{}", server.diagnostics());
+            assert!(
+                client.wait(Duration::from_secs(20)).success(),
+                "{}",
+                client.diagnostics()
+            );
+            assert!(
+                server.wait(Duration::from_secs(20)).success(),
+                "{}",
+                server.diagnostics()
+            );
             let expected = "false\ntrue\ntrue\ntrue\nfalse\ntrue\n";
             assert_eq!(
                 server.output(),
                 format!("{port}\nclient-required\n{expected}"),
                 "async={asynchronous} no_gc={no_gc}\nserver: {}\nclient: {}",
-                server.diagnostics(), client.diagnostics(),
+                server.diagnostics(),
+                client.diagnostics(),
             );
-            assert_eq!(client.output(), format!("rejected\n{expected}"), "{}", client.diagnostics());
+            assert_eq!(
+                client.output(),
+                format!("rejected\n{expected}"),
+                "{}",
+                client.diagnostics()
+            );
         }
     }
 }
@@ -846,8 +924,10 @@ fn https_url_client_and_tls_listener_share_deadline_and_identity() {
         include_str!("tls_fixtures/http_https.tn")
     ));
     // The fixture leaf and root have fixed validity from 2020 through 2040.
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock before Unix epoch").as_secs();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock before Unix epoch")
+        .as_secs();
     let clock_case = match now {
         ..1_577_836_800 => 13,
         2_208_988_800.. => 12,
@@ -861,7 +941,9 @@ fn https_url_client_and_tls_listener_share_deadline_and_identity() {
             no_gc,
         );
         for asynchronous in [false, true] {
-            for case in (0..11).chain([clock_case, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]) {
+            for case in (0..11).chain([
+                clock_case, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+            ]) {
                 let client_role = if asynchronous { "3" } else { "1" };
                 let server_role = if asynchronous { "2" } else { "0" };
                 let mut server = (!matches!(case, 6 | 7 | 19 | 20)).then(|| {
@@ -986,10 +1068,7 @@ fn run_https_proxy_connect_preserves_tls_identity_and_header_isolation(no_gc: bo
             Command::new(&exe)
                 .env("TN_HTTPS_ROLE", cli)
                 .env("TN_HTTPS_CASE", "29")
-                .env(
-                    "TN_HTTPS_URL",
-                    "https://127.0.0.1:8443/secure?q=%2F",
-                ),
+                .env("TN_HTTPS_URL", "https://127.0.0.1:8443/secure?q=%2F"),
             dir,
             "client",
         );
@@ -1090,14 +1169,21 @@ fn run_https_proxy_connect_nested_tls_and_challenge(no_gc: bool) {
 fn https_http2_alpn_multiplex_and_flow_control() {
     let scratch = Scratch::new("http2");
     let dir = scratch.path();
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls_fixtures/http2_server.cjs");
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tls_fixtures/http2_server.cjs"
+    );
     let mut server = Running::start(Command::new("node").arg(script), dir, "h2-server");
     let mut fallback = Running::start(
         Command::new("node").arg(script).arg("--http1"),
         dir,
         "h1-server",
     );
-    fs::write(dir.join("data.bin"), (0..196_613).map(|i| (i % 251) as u8).collect::<Vec<_>>()).unwrap();
+    fs::write(
+        dir.join("data.bin"),
+        (0..196_613).map(|i| (i % 251) as u8).collect::<Vec<_>>(),
+    )
+    .unwrap();
     fs::write(dir.join("empty.bin"), []).unwrap();
     let port = server.ready_port();
     let pem = engine_pem_functions(&["engine_ca_pem"]);
@@ -1109,7 +1195,12 @@ fn https_http2_alpn_multiplex_and_flow_control() {
         let exe = build(dir, name, &source(&format!("{pem}\n{fixture}")), no_gc);
         let mut client = Running::start(Command::new(&exe).arg(dir), dir, name);
         let status = client.wait(Duration::from_secs(30));
-        assert!(status.success(), "{name} {status} {}, server {}", client.diagnostics(), server.diagnostics());
+        assert!(
+            status.success(),
+            "{name} {status} {}, server {}",
+            client.diagnostics(),
+            server.diagnostics()
+        );
     }
 }
 
@@ -1127,8 +1218,15 @@ fn http2_conformance() {
         let name = if no_gc { "spec_owned" } else { "spec_gc" };
         let exe = build(dir, name, &source(&format!("{pem}\n{fixture}")), no_gc);
         for role in ["0", "1"] {
-            let bridge = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls_fixtures/http2_spec.cjs");
-            let mut tunnel = Running::start(Command::new("node").arg(bridge).arg(&exe).env("ROLE", role), dir, "tunnel");
+            let bridge = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/tls_fixtures/http2_spec.cjs"
+            );
+            let mut tunnel = Running::start(
+                Command::new("node").arg(bridge).arg(&exe).env("ROLE", role),
+                dir,
+                "tunnel",
+            );
             let local = tunnel.ready_port().to_string();
             let mut spec = Running::start(
                 // Include cold adapter startup on busy hosts. The server still
@@ -1140,9 +1238,10 @@ fn http2_conformance() {
             let status = spec.wait(Duration::from_secs(360));
             println!("{name} role={role} {}", spec.diagnostics());
             // A zero exit code alone does not prove the pinned suite ran in full.
-            let complete = spec.output().lines().any(|line| {
-                line.trim() == "146 tests, 146 passed, 0 skipped, 0 failed"
-            });
+            let complete = spec
+                .output()
+                .lines()
+                .any(|line| line.trim() == "146 tests, 146 passed, 0 skipped, 0 failed");
             if !status.success()
                 || !complete
                 || tunnel.child.try_wait().unwrap().is_some()
@@ -1162,10 +1261,20 @@ fn build_h2_load() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/h2_load");
     fs::create_dir_all(&dir).unwrap();
     for (kind, pem, fixture) in [
-        ("client", engine_pem_functions(&["engine_ca_pem"]), include_str!("tls_fixtures/http2_load.tn")),
-        ("server", engine_pem_functions(&["engine_ip_pem", "engine_key_pem"]), include_str!("tls_fixtures/http2_load_server.tn")),
+        (
+            "client",
+            engine_pem_functions(&["engine_ca_pem"]),
+            include_str!("tls_fixtures/http2_load.tn"),
+        ),
+        (
+            "server",
+            engine_pem_functions(&["engine_ip_pem", "engine_key_pem"]),
+            include_str!("tls_fixtures/http2_load_server.tn"),
+        ),
     ] {
-        if std::env::var("H2_BUILD").is_ok_and(|only| only != kind) { continue; }
+        if std::env::var("H2_BUILD").is_ok_and(|only| only != kind) {
+            continue;
+        }
         for no_gc in [false, true] {
             let mode = if no_gc { "owned" } else { "gc" };
             let program = source(&format!("{pem}\n{fixture}")).replace("H2_PORT", "43582");
@@ -1182,7 +1291,10 @@ fn build_h2_load() {
 fn bench_h2_client() {
     let scratch = Scratch::new("bench_h2_client");
     let dir = scratch.path();
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls_fixtures/http2_server.cjs");
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tls_fixtures/http2_server.cjs"
+    );
     let mut server = Running::start(Command::new("node").arg(script), dir, "peer");
     let pem = engine_pem_functions(&["engine_ca_pem"]);
     let fixture = include_str!("tls_fixtures/http2_bench.tn")
@@ -1195,7 +1307,10 @@ fn bench_h2_client() {
                 let mut client = Running::start(Command::new(&exe).env("ROLE", mode), dir, name);
                 let status = client.wait(Duration::from_secs(20));
                 assert!(status.success(), "{status} {}", client.diagnostics());
-                println!("client {no_gc} {mode} {}", client.output().trim().parse::<u64>().unwrap() as f64 / 1e6);
+                println!(
+                    "client {no_gc} {mode} {}",
+                    client.output().trim().parse::<u64>().unwrap() as f64 / 1e6
+                );
             }
         }
     }
@@ -1225,40 +1340,70 @@ fn bench_router(role: &str) {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn K32GetProcessMemoryInfo(h: RawHandle, counters: *mut u32, len: u32) -> i32;
-        fn GetProcessTimes(h: RawHandle, start: *mut u64, end: *mut u64,
-                           kernel: *mut u64, user: *mut u64) -> i32;
+        fn GetProcessTimes(
+            h: RawHandle,
+            start: *mut u64,
+            end: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
     }
     let scratch = Scratch::new("bench_h2");
     let dir = scratch.path();
     let pem = engine_pem_functions(&["engine_ip_pem", "engine_key_pem"]);
     let fixture = include_str!("tls_fixtures/http2_router.tn");
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls_fixtures/http2_client.cjs");
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tls_fixtures/http2_client.cjs"
+    );
     for no_gc in [false, true] {
-        let exe = build(dir, if no_gc { "owned" } else { "gc" },
-                        &source(&format!("{pem}\n{fixture}")), no_gc);
+        let exe = build(
+            dir,
+            if no_gc { "owned" } else { "gc" },
+            &source(&format!("{pem}\n{fixture}")),
+            no_gc,
+        );
         for width in [1, 16] {
             for _ in 0..5 {
-                let mut server = Running::start(Command::new(&exe).env("ROLE", role), dir, "router");
+                let mut server =
+                    Running::start(Command::new(&exe).env("ROLE", role), dir, "router");
                 let port = server.ready_port();
                 let mut peer = Running::start(
-                    Command::new("node").arg(script).arg(port.to_string()).arg("bench")
-                        .arg(width.to_string()), dir, "peer");
+                    Command::new("node")
+                        .arg(script)
+                        .arg(port.to_string())
+                        .arg("bench")
+                        .arg(width.to_string()),
+                    dir,
+                    "peer",
+                );
                 let client = peer.wait(Duration::from_secs(15));
                 let status = server.wait(Duration::from_secs(12));
-                assert!(client.success() && status.success(), "peer {client} {}, server {status} {}",
-                        peer.diagnostics(), server.diagnostics());
+                assert!(
+                    client.success() && status.success(),
+                    "peer {client} {}, server {status} {}",
+                    peer.diagnostics(),
+                    server.diagnostics()
+                );
                 let h = server.child.as_raw_handle();
                 let (mut start, mut end, mut kernel, mut user) = (0, 0, 0, 0);
                 // PROCESS_MEMORY_COUNTERS has two DWORDs followed by eight SIZE_Ts.
                 let mut mem = [0usize; 8 + 8 / std::mem::size_of::<usize>()];
                 let size = std::mem::size_of_val(&mem) as u32;
                 unsafe {
-                    assert_ne!(GetProcessTimes(h, &mut start, &mut end, &mut kernel, &mut user), 0);
+                    assert_ne!(
+                        GetProcessTimes(h, &mut start, &mut end, &mut kernel, &mut user),
+                        0
+                    );
                     assert_ne!(K32GetProcessMemoryInfo(h, mem.as_mut_ptr().cast(), size), 0);
                 }
                 let peak = mem[8 / std::mem::size_of::<usize>()];
-                println!("workers {no_gc} {width} {} {} {}", peer.output().trim(),
-                         (kernel + user) as f64 / 10000.0, peak / 1024);
+                println!(
+                    "workers {no_gc} {width} {} {} {}",
+                    peer.output().trim(),
+                    (kernel + user) as f64 / 10000.0,
+                    peak / 1024
+                );
             }
         }
     }
@@ -1270,7 +1415,10 @@ fn https_http2_server_router() {
     let dir = scratch.path();
     let pem = engine_pem_functions(&["engine_ip_pem", "engine_key_pem"]);
     let fixture = include_str!("tls_fixtures/http2_router.tn");
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/tls_fixtures/http2_client.cjs");
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/tls_fixtures/http2_client.cjs"
+    );
     for no_gc in [false, true] {
         let name = if no_gc { "server_owned" } else { "server_gc" };
         let exe = build(dir, name, &source(&format!("{pem}\n{fixture}")), no_gc);
@@ -1282,15 +1430,22 @@ fn https_http2_server_router() {
             let mode = if rounds == 2 { 0 } else { role };
             let launch = || {
                 let mut peer = Running::start_with_input(
-                    Command::new("node").arg(script).arg("--wait-port").arg(mode.to_string()),
-                    dir, "peer", Stdio::piped(),
+                    Command::new("node")
+                        .arg(script)
+                        .arg("--wait-port")
+                        .arg(mode.to_string()),
+                    dir,
+                    "peer",
+                    Stdio::piped(),
                 );
                 assert_eq!(peer.ready_line(), "ready");
                 peer
             };
             let mut peer = launch();
             let mut server = Running::start(
-                Command::new(&exe).env("ROLE", role.to_string()), dir, "router",
+                Command::new(&exe).env("ROLE", role.to_string()),
+                dir,
+                "router",
             );
             let port = server.ready_port();
             for round in 0..rounds {
@@ -1302,12 +1457,19 @@ fn https_http2_server_router() {
                 let client = peer.wait(Duration::from_secs(if mode == 20 { 70 } else { 12 }));
                 if !client.success() {
                     let status = server.wait(Duration::from_secs(12));
-                    panic!("{name} role {role} round {round}, peer {client} {}, server {status} {}",
-                           peer.diagnostics(), server.diagnostics());
+                    panic!(
+                        "{name} role {role} round {round}, peer {client} {}, server {status} {}",
+                        peer.diagnostics(),
+                        server.diagnostics()
+                    );
                 }
             }
             let status = server.wait(Duration::from_secs(12));
-            assert!(status.success(), "{name} role {role}, server {status} {}", server.diagnostics());
+            assert!(
+                status.success(),
+                "{name} role {role}, server {status} {}",
+                server.diagnostics()
+            );
         }
     }
 }

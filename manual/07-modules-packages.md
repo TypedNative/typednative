@@ -274,6 +274,11 @@ On Windows volumes with transparent compression, the compiler enables compressio
 
 There are two test surfaces. Directive-driven file tests compile fixtures with expected outcomes; native `@test` functions test an application or library inside a generated harness.
 
+Ordinary checks and builds skip native test bodies. Use
+`tn check --keep-native-tests app.tn` to catch errors inside `@test`
+functions without running them. The same flag works with `tn build`
+and `tn run`. Use `tn test` to execute the tests.
+
 ```tn
 //@ compile-fail
 //~ ERROR E0801

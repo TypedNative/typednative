@@ -31,13 +31,24 @@ function main(): i32 {
 "#).unwrap();
     let tn = std::env::var_os("TN_TEST_TN").unwrap_or_else(|| env!("CARGO_BIN_EXE_tn").into());
     for no_gc in [false, true] {
-        let exe = scratch.path().join(if cfg!(windows) { "idna.exe" } else { "idna" });
+        let exe = scratch
+            .path()
+            .join(if cfg!(windows) { "idna.exe" } else { "idna" });
         let mut build = Command::new(&tn);
         build.arg("build").arg(&source).arg("-o").arg(&exe);
         build.args(network_profiles::flags(no_gc, "-O0"));
         let built = build.output().unwrap();
-        assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+        assert!(
+            built.status.success(),
+            "{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
         let out = Command::new(exe).output().unwrap();
-        assert_eq!(out.status.code(), Some(19), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(19),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }

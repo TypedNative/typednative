@@ -380,7 +380,10 @@ fn concreteness_inner(cx: &TyCtx, ty: TyId, depth: u32) -> Concreteness {
         TyKind::Struct(_, s) | TyKind::Enum(_, s) | TyKind::Class(_, s) => {
             // A type such as Pair<N> has no type arguments. Its layout is
             // still symbolic until every const argument is materialized.
-            if s.consts.iter().any(|c| crate::const_generic::as_value(c).is_none()) {
+            if s.consts
+                .iter()
+                .any(|c| crate::const_generic::as_value(c).is_none())
+            {
                 return Concreteness::NotConcrete;
             }
             combine_concreteness(cx, s.types(), depth)

@@ -492,12 +492,10 @@ pub fn type_copyable_of(
         },
         // An enum is `Copyable` when every payload of every variant is (the payload walk
         // `needs_drop_of` uses), so a `string` or class payload makes the enum non-`Copyable`.
-        TyKind::Enum(def, substs) => {
-            crate::layout::enum_payload_tys(tables, cx, def, &substs)
-                .iter()
-                .flatten()
-                .all(|field| type_copyable_of(cx, tables, instances, *field))
-        }
+        TyKind::Enum(def, substs) => crate::layout::enum_payload_tys(tables, cx, def, &substs)
+            .iter()
+            .flatten()
+            .all(|field| type_copyable_of(cx, tables, instances, *field)),
         // S17 (2026-11-12): `string` is an immutable handle to a buffer the
         // allocator owns and never frees per value (Phase 16: `tn_dealloc` is a
         // nop), so a copy is a second handle - the same argument Phase 25 §5.1
@@ -1075,12 +1073,10 @@ pub fn needs_drop_of(
             // payload does. `type_fields_of` is empty for enums, so descend the
             // per-variant payload types directly (the same source the layout and
             // both backends' traces use).
-            TyKind::Enum(def, substs) => {
-                crate::layout::enum_payload_tys(tables, cx, def, &substs)
-                    .iter()
-                    .flatten()
-                    .any(|field| go(cx, tables, instances, *field, seen))
-            }
+            TyKind::Enum(def, substs) => crate::layout::enum_payload_tys(tables, cx, def, &substs)
+                .iter()
+                .flatten()
+                .any(|field| go(cx, tables, instances, *field, seen)),
             _ => false,
         }
     }
@@ -1319,12 +1315,10 @@ pub fn pointer_free_of(
             TyKind::Struct(_, _) => type_fields_of(cx, tables, instances, resolved)
                 .iter()
                 .all(|(_, field)| go(cx, tables, instances, *field, seen)),
-            TyKind::Enum(def, substs) => {
-                crate::layout::enum_payload_tys(tables, cx, def, &substs)
-                    .iter()
-                    .flatten()
-                    .all(|field| go(cx, tables, instances, *field, seen))
-            }
+            TyKind::Enum(def, substs) => crate::layout::enum_payload_tys(tables, cx, def, &substs)
+                .iter()
+                .flatten()
+                .all(|field| go(cx, tables, instances, *field, seen)),
             _ => false,
         }
     }

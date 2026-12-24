@@ -355,8 +355,14 @@ function main(ctx: std.context.ProcessContext): void {
 "#;
 
 fn check_packet_info(tag: &str, local: &str, target: &str) {
-    let program = PACKET_INFO.replace("LOCAL_ADDR", local).replace("TARGET_ADDR", target);
-    run_udp_program(tag, &program, "disabled\ncancelled\ntrue\ntrue\ntruncated\ntrue\ntimeout\n");
+    let program = PACKET_INFO
+        .replace("LOCAL_ADDR", local)
+        .replace("TARGET_ADDR", target);
+    run_udp_program(
+        tag,
+        &program,
+        "disabled\ncancelled\ntrue\ntrue\ntruncated\ntrue\ntimeout\n",
+    );
 }
 
 #[test]

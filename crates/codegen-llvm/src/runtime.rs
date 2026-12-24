@@ -1008,6 +1008,10 @@ impl Generator<'_> {
     }
 }
 
+pub fn unicode_text_fragment_source() -> &'static str {
+    runtime_c::UNICODE_TEXT_RUNTIME
+}
+
 #[cfg(test)]
 mod target_tests {
     use super::*;
@@ -1057,8 +1061,4 @@ mod target_tests {
         assert!(target.datalayout.contains("n32:64"));
         assert!(module_target("riscv64-unknown-linux-gnu").is_none());
     }
-}
-
-pub fn unicode_text_fragment_source() -> &'static str {
-    runtime_c::UNICODE_TEXT_RUNTIME
 }

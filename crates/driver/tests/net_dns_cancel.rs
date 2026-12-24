@@ -64,9 +64,12 @@ fn matrix(source: &str, expected: &str, only_no_gc: bool) {
                 continue;
             }
             eprintln!("DNS public contract: {opt} no_gc={no_gc}");
-            let exe = scratch.path().join(format!("contract{}", std::env::consts::EXE_SUFFIX));
+            let exe = scratch
+                .path()
+                .join(format!("contract{}", std::env::consts::EXE_SUFFIX));
             let mut build = Command::new(compiler());
-            build.current_dir(scratch.path())
+            build
+                .current_dir(scratch.path())
                 .arg("build")
                 .args(network_profiles::flags(no_gc, opt))
                 .arg(&src)
@@ -456,7 +459,9 @@ fn dns_options_use_the_selected_server_tcp_and_search_suffix() {
     let server = DnsStub::new();
     let scratch = Scratch::new("dns_options");
     let src = scratch.path().join("options.tn");
-    let exe = scratch.path().join(format!("options{}", std::env::consts::EXE_SUFFIX));
+    let exe = scratch
+        .path()
+        .join(format!("options{}", std::env::consts::EXE_SUFFIX));
     let source = r#"import std.context;
 import std.net;
 import std.time;
@@ -512,7 +517,10 @@ function main(ctx: std.context.ProcessContext): void {
             "{}",
             String::from_utf8_lossy(&built.stderr)
         );
-        assert_eq!(success(bounded(Command::new(&exe))), "denied\ntrue\ntrue\ntrue\ntrue\ntrue\ndenied-udp\ntrue\ninvalid\n");
+        assert_eq!(
+            success(bounded(Command::new(&exe))),
+            "denied\ntrue\ntrue\ntrue\ntrue\ntrue\ndenied-udp\ntrue\ninvalid\n"
+        );
     }
     assert_eq!(server.received_count("node.inner.example.test"), 8);
     assert_eq!(server.received_count("node"), 4);

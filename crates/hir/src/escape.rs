@@ -1368,7 +1368,8 @@ fn expr_locals(expr: &Expr) -> Vec<HirLocalId> {
 pub(crate) fn collect_expr_locals(expr: &Expr, out: &mut Vec<HirLocalId>) {
     diag::cancel::checkpoint();
     match expr {
-        Expr::ArrayLen(_,_) | Expr::Const(_, _)
+        Expr::ArrayLen(_, _)
+        | Expr::Const(_, _)
         | Expr::Error(_)
         | Expr::EnvLoad { .. }
         | Expr::FnRef { .. }

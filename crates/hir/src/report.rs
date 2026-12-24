@@ -117,7 +117,7 @@ fn dump_stmts(stmts: &[Stmt], level: usize, out: &mut String) {
 
 fn expr_kind(expr: &Expr) -> &'static str {
     match expr {
-        Expr::ArrayLen(_,_) | Expr::Const(_, _) => "const",
+        Expr::ArrayLen(_, _) | Expr::Const(_, _) => "const",
         Expr::Local(..) => "local",
         Expr::Global(..) => "global",
         Expr::Static(..) => "static",
@@ -223,7 +223,8 @@ fn expr_kind(expr: &Expr) -> &'static str {
 /// Static type recorded on any expression node.
 pub fn expr_type(expr: &Expr) -> TyId {
     match expr {
-        Expr::ArrayLen(_,ty) | Expr::Const(_, ty)
+        Expr::ArrayLen(_, ty)
+        | Expr::Const(_, ty)
         | Expr::Local(_, ty, _)
         | Expr::Global(_, ty, _)
         | Expr::Static(_, ty, _)

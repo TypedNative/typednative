@@ -558,8 +558,13 @@ impl<'a> Checker<'a> {
         // so its methods are monomorphized per receiver
         // instantiation (like an `extension<T>` block generic,
         // Phase 48). A concrete receiver is not generic.
-        let decl_params = self.tables.struct_generics.get(&type_def)
-            .or_else(|| self.tables.enum_generics.get(&type_def)).cloned().unwrap_or_default();
+        let decl_params = self
+            .tables
+            .struct_generics
+            .get(&type_def)
+            .or_else(|| self.tables.enum_generics.get(&type_def))
+            .cloned()
+            .unwrap_or_default();
         let recv = self.lower_type(&decl.ty);
         let canonical = self.ty_of_def(type_def);
         let receiver_at_decl_params = !decl_params.is_empty()

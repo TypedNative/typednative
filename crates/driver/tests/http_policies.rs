@@ -83,7 +83,10 @@ fn serve(listener: TcpListener) {
 
 #[test]
 fn managed_http_policies() {
-    for flags in [network_profiles::flags(false, "-O0"), network_profiles::flags(true, "-O2")] {
+    for flags in [
+        network_profiles::flags(false, "-O0"),
+        network_profiles::flags(true, "-O2"),
+    ] {
         run_policies(flags);
     }
 }

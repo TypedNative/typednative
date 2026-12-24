@@ -542,17 +542,18 @@ fn a_native_test_file_uses_the_analysis_result() {
         "check must use the analysis path: {}",
         text(&check.stderr)
     );
-    let kept = tn(
-        scratch.path(),
-        &["check", "--keep-native-tests", path],
-        true,
-    );
-    assert!(!kept.status.success(), "the kept test body must be checked");
-    assert!(
-        text(&kept.stderr).contains("E0301"),
-        "{}",
-        text(&kept.stderr)
-    );
+    for verb in ["check", "build", "run"] {
+        let kept = tn(scratch.path(), &[verb, "--keep-native-tests", path], true);
+        assert!(
+            !kept.status.success(),
+            "{verb} must check the kept test body"
+        );
+        assert!(
+            text(&kept.stderr).contains("E0301"),
+            "{verb}: {}",
+            text(&kept.stderr)
+        );
+    }
     let exe = scratch.path().join("program.exe");
     let build = tn(
         scratch.path(),
