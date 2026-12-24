@@ -356,6 +356,8 @@ fn a_cancelled_request_is_request_cancelled() {
     let text = "function main(): void { let value: i32 = true; }\n";
     write(&root, text);
     let mut child = Command::new(env!("CARGO_BIN_EXE_typednative-lsp"))
+        // Keep the analysis pending until hover and its cancellation are queued.
+        .env("TN_LSP_TEST_ANALYSIS_PAUSE_MS", "400")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -392,9 +394,6 @@ fn a_cancelled_request_is_request_cancelled() {
             break;
         }
     }
-    let big: String = (0..3000)
-        .map(|index| format!("struct P{index} {{ x: i32 }}\n"))
-        .collect();
     send(
         &mut stdin,
         json!({
@@ -402,7 +401,7 @@ fn a_cancelled_request_is_request_cancelled() {
             "method": "textDocument/didChange",
             "params": {
                 "textDocument": { "uri": uri, "version": 2 },
-                "contentChanges": [{ "text": big }]
+                "contentChanges": [{ "text": "struct Point { x: i32 }" }]
             }
         }),
     );
@@ -416,7 +415,6 @@ fn a_cancelled_request_is_request_cancelled() {
             }
         }),
     );
-    std::thread::sleep(Duration::from_millis(20));
     send(
         &mut stdin,
         json!({

@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { terminateOwnedTestProcess } from "../testProcess";
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 30));
-async function until(check: () => Promise<boolean>, message: string): Promise<void> {
-  const end = Date.now() + 4_000;
+async function until(check: () => Promise<boolean>, message: string, timeout = 4_000): Promise<void> {
+  const end = Date.now() + timeout;
   while (Date.now() < end) { if (await check()) return; await pause(); }
   assert.fail(message);
 }
@@ -35,7 +35,22 @@ test("owned supervisor and actual started child are terminated; unrelated proces
   await fs.mkdir(root, { recursive: true });
   const directory = await fs.mkdtemp(path.join(root, "family-"));
   const source = path.join(directory, "child.tn");
-  await fs.writeFile(source, "@test function hangs(): void { while (true) { let write count: i32 = 0; while (count < 10000000) { count = count + 1; } println(1); } }\n");
+  // Have the real child report its PID. WMI can take longer than the test
+  // on a cold Windows host, and querying the process table races child exit.
+  const windows = process.platform === "win32";
+  const pid = windows ? "_getpid" : "getpid";
+  await fs.writeFile(source, `import core.mem;
+extern(C) function ${pid}(): i32;
+extern(C) function fflush(stream: Ptr<u8>): i32;
+${windows ? "extern(C) function Sleep(ms: u32): void;" : "extern(C) function sleep(seconds: u32): u32;"}
+trusted function wait_for_cancel(): void {
+  print("native-child=");
+  println(${pid}());
+  if (fflush(Ptr<u8>.from_address(0)) != 0) { return; }
+  while (true) { ${windows ? "Sleep(1000);" : "sleep(1);"} }
+}
+@test function hangs(): void { wait_for_cancel(); }
+`);
   const compiler = process.env.TYPEDNATIVE_TN ?? process.env.TYPENATIVE_TN ?? path.resolve(__dirname, "../../../..", "target/debug", process.platform === "win32" ? "tn.exe" : "tn");
   const owned = spawn(compiler, ["test", "--no-capture", "--test-timeout", "60", source], { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
   let text = "";
@@ -44,15 +59,13 @@ test("owned supervisor and actual started child are terminated; unrelated proces
   const unrelated = spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], { stdio: "ignore", windowsHide: true });
   let descendant: number | undefined;
   try {
-    await until(async () => text.includes("tn-test: start"), "actual native test child never entered its body");
-    const query = process.platform === "win32"
-      ? await probe("powershell", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; @((Get-CimInstance Win32_Process -Filter 'ParentProcessId = ${owned.pid}').ProcessId) | ConvertTo-Json -Compress`])
-      : await probe("ps", ["-o", "pid=", "--ppid", String(owned.pid)]);
-    assert.ok(query.stdout.trim(), `native supervisor ended before PID query: ${text}`);
-    const ids = process.platform === "win32" ? JSON.parse(query.stdout) : query.stdout.trim().split(/\s+/).map(Number);
-    descendant = Array.isArray(ids) ? ids[0] : ids;
-    assert.ok(descendant && descendant > 0, `native child PID missing: ${query.stdout}`);
-    assert.ok(alive(descendant!));
+    const report = /native-child=(\d+)\r?\n/;
+    await until(async () => (report.test(text) && text.includes("tn-test: start")) || owned.exitCode !== null, "native test child did not report its PID", 30_000);
+    assert.match(text, /tn-test: start/);
+    assert.match(text, report);
+    descendant = Number(report.exec(text)![1]);
+    assert.ok(descendant > 0 && descendant !== owned.pid);
+    assert.ok(alive(descendant));
     console.log(`owned supervisor ${owned.pid}, started native child ${descendant}, unrelated ${unrelated.pid}`);
     await terminateOwnedTestProcess(owned);
     await until(async () => !alive(owned.pid!) && !alive(descendant!), "owned native child survived cancellation");

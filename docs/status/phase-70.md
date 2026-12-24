@@ -86,6 +86,10 @@ The initial hosted checks exposed these differences from the local run.
   Pass explicit test file patterns to Node 24 on both platforms.
   The DNS timeout fixture now allows 1.5 seconds for worker startup and
   checks both c-ares submissions as well as packets received by the stub.
+- Keep the hover request pending with the LSP worker's test delay instead
+  of relying on the time to analyze 3,000 declarations. The native child
+  reports its PID directly before sleeping. Check that cancellation stops
+  both owned processes and leaves the unrelated process alive.
 
 ## Local evidence
 
