@@ -5,6 +5,7 @@
 //! test reads the PDB with `llvm-pdbutil` when the tool is installed, and always checks the
 //! file exists.
 
+#[cfg(windows)]
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use test_support::scratch::Scratch;
@@ -22,6 +23,7 @@ function main(): void {
 }
 ";
 
+#[cfg(windows)]
 fn build(scratch: &Path, optimization: Option<&str>) -> PathBuf {
     let source = scratch.join("prog.tn");
     std::fs::write(&source, SOURCE).unwrap();
@@ -46,6 +48,7 @@ fn build(scratch: &Path, optimization: Option<&str>) -> PathBuf {
     exe
 }
 
+#[cfg(windows)]
 fn pdbutil() -> Option<PathBuf> {
     let candidate = Command::new("llvm-pdbutil")
         .arg("--version")

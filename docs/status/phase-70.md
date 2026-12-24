@@ -54,7 +54,7 @@ tar for this host, SHA256SUMS, SHA256SUMS.minisig, verified.json and the
 raw annotated tag object in v0.0.1.tag. Otherwise it fetches the four assets
 from the published release and reads the tag from Git. The manager verifies
 them before installation into a temporary prefix with PATH changes disabled.
-The distribution checks require minisign, OpenSSH, the dependencies from
+The distribution checks require Minisign 2.0.1, OpenSSH, the dependencies from
 manual/requirements.txt and the wasm32-unknown-unknown Rust target.
 
 Use Gitleaks 8.30.1. The history check compares the complete multiset of

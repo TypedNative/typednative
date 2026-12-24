@@ -612,7 +612,7 @@ pub fn for_test_mode(text: &str, scan: &Scan) -> String {
 const START_MARKER: &str = "tn-test: start";
 #[cfg(windows)]
 const ABORT_CODE: Option<i32> = Some(-1_073_740_791);
-#[cfg(not(windows))]
+#[cfg(not(any(unix, windows)))]
 const ABORT_CODE: Option<i32> = None;
 
 /// Whether the text of a file may carry native tests (a cheap filter before parsing).
