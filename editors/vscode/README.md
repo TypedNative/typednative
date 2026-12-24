@@ -15,12 +15,12 @@ or CodeLLDB, with a launch-only fallback when neither is installed.
 
 ## Install a VSIX
 
-The v0.0.2 candidate is local. Once released, use the matching VSIX and
-its detached signature from the same [GitHub release](https://github.com/TypedNative/typednative/releases)
+Use the matching VSIX and
+its detached signature from the same [v0.0.2 release](https://github.com/TypedNative/typednative/releases/tag/v0.0.2)
 as the SDK. Follow the [verification instructions](https://github.com/TypedNative/typednative/blob/main/manual/tutorials/installation.md#verify-the-download)
 before installation. The v0.0.1 release predates these VSIX packages.
 
-Use VS Code 1.88 or newer. With the candidate manager, run `tn sdk vscode`
+Use VS Code 1.88 or newer. With the v0.0.2 manager, run `tn sdk vscode`
 to install the signed VSIX for the globally active SDK. The command looks
 for the standard Windows installation or the Linux `code` command on PATH.
 Restart VS Code and choose **TypedNative: New Project...**.

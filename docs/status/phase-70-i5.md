@@ -1,6 +1,7 @@
 # Phase 70 · I5 signed preview and GitHub draft
 
-**Unpublished.** The draft targets the [qualified source](https://github.com/TypedNative/typednative/commit/acc2c141b1f9f74a44164c6d574f3861b7e2c953).
+**Historical draft record.** See [I6](phase-70-i6.md) for the public release.
+The draft targeted the [qualified source](https://github.com/TypedNative/typednative/commit/acc2c141b1f9f74a44164c6d574f3861b7e2c953).
 The separate I4 documentation commit supplies the release text. It does
 not replace the source commit that produced the SDK and extension bytes.
 
@@ -36,13 +37,10 @@ I2 inventory and I3 test keys do not qualify the signed files.
 
 ## Publication boundary
 
-The SSH tag is local. The remote tag was absent after the readback.
-The GitHub draft has `draft=true`, `prerelease=true` and no publication
-timestamp. The [Windows guest replay](phase-70-i3.md#signed-windows-guest-replay)
-passed after signing. Obtain I6 approval before publication. Preserve
-the annotated tag object when sending it to the remote. Verify its object
-ID and signature before publishing the draft. Do not let GitHub generate
-a lightweight tag. Public installation, Pages and attestations remain I6 work.
+At the end of I5 the SSH tag was local and the GitHub release was an
+unpublished draft. The [Windows guest replay](phase-70-i3.md#signed-windows-guest-replay)
+passed after signing. [I6](phase-70-i6.md) published the original annotated
+tag and all 17 assets after approval.
 
 ## Engineering record
 
@@ -70,5 +68,5 @@ commands_run:
     result: pass
     note: "All 17 server digests and streamed download hashes matched the local files."
 metrics_exceeded: []
-open_risks: [independent security review, public verification pending I6 approval]
+open_risks: [independent security review]
 ```

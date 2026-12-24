@@ -1,8 +1,6 @@
 # Migrate from v0.0.1 to v0.0.2
 
-**v0.0.2 is an unpublished research preview.** Follow this guide after
-the signed release is available. Until then, use the
-[published v0.0.1 instructions](tutorials/installation.md#published-preview).
+Use the [signed v0.0.2 installer](https://github.com/TypedNative/typednative/releases/tag/v0.0.2) for this upgrade.
 TypedNative is co-developed with AI. Its standard library has had no
 independent external security audit. **Do not use it in production.**
 
@@ -17,7 +15,7 @@ any project, check `tn --version`. Use `Get-Command tn` in PowerShell or
 | --- | --- |
 | You extracted a TAR and added its `bin` directory to PATH | [Install alongside the archive](#manual-archive) |
 | You ran the installer or installation scripts and have `receipt.json` at the installation root | [Update in place](#managed-installation) |
-| You built `tn` from source | Keep the checkout separate and [install the standalone SDK](tutorials/installation.md#standalone-candidate) in a new directory. |
+| You built `tn` from source | Keep the checkout separate and [install the standalone SDK](tutorials/installation.md#standalone-sdk) in a new directory. |
 
 Download and [verify the v0.0.2 installer](tutorials/installation.md#verify-the-download)
 for your platform. The old manager may only understand uncompressed TAR

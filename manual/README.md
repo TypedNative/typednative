@@ -7,10 +7,10 @@
 English tutorials and reference for TypedNative users. Markdown is the editable
 source; the same pages generate a searchable HTML site for GitHub Pages.
 
-- **New here?** [Install v0.0.1](tutorials/installation.md#published-preview), [build from source](tutorials/installation.md#build-from-source), [contribute](../CONTRIBUTING.md) or [report a vulnerability](../SECURITY.md).
-- **Start learning** with [your first project](tutorials/getting-started.md#published-preview).
+- **New here?** [Install v0.0.2](tutorials/installation.md#standalone-sdk), [build from source](tutorials/installation.md#build-from-source), [contribute](../CONTRIBUTING.md) or [report a vulnerability](../SECURITY.md).
+- **Start learning** with [your first project](tutorials/getting-started.md#standalone-first-run).
 - Follow the [13 lessons and six practice labs](tutorial/README.md).
-- Prepare for the unpublished v0.0.2 preview with the [release notes](../RELEASE_NOTES.md), [installation guide](tutorials/installation.md#standalone-candidate), [migration guide](migration.md) and [VS Code setup](tutorials/installation.md#optional-vs-code-setup).
+- Read the v0.0.2 [release notes](../RELEASE_NOTES.md), [installation guide](tutorials/installation.md#standalone-sdk), [migration guide](migration.md) and [VS Code setup](tutorials/installation.md#optional-vs-code-setup).
 - [Create a project from a runnable example](projects/index.md) in the terminal or VS Code.
 - [Browse the standard library API](api/index.md) in the generated manual.
 - **Look up a rule:** [Syntax](01-syntax.md), [types](02-types.md),

@@ -6,7 +6,7 @@ third-party package. Each has an entry point, a `logic` module and a test.
 
 ## Create a project
 
-Use the [local standalone candidate](../tutorials/installation.md#standalone-candidate)
+Use the [v0.0.2 standalone SDK](../tutorials/installation.md#standalone-sdk)
 or [build from source](../tutorials/installation.md#build-from-source) for
 `tn init --list-templates`. The original v0.0.1 SDK only supports the default
 application and `--lib`. The language server bundled with the VSIX is separate

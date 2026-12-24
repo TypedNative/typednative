@@ -4,21 +4,18 @@
 library has not undergone an independent external security audit.
 [Read the security policy](../../SECURITY.md).
 
-- For the public download, follow [v0.0.1 Developer Preview](#published-preview).
-- For the unpublished v0.0.2 candidate, see [standalone setup](#standalone-candidate)
-  and [VS Code integration](#optional-vs-code-setup).
+[Download v0.0.2 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.2) for Windows x64 or Linux x86-64 with glibc 2.28+.
+For the original preview, use the [v0.0.1 instructions](#legacy-v001).
 
-## Standalone candidate
+<a id="standalone-candidate"></a>
 
-**v0.0.2 is unpublished.** Use [v0.0.1](#published-preview) for downloads
-available today. The following steps apply after official signing and
-publication. Do not install rehearsal binaries or trust test signatures.
+## Standalone SDK
 
 Already using v0.0.1? Start with the [migration guide](../migration.md).
 It covers manual archives, managed installations and rollback. See the
 [release notes](../../RELEASE_NOTES.md) for the changes and limitations.
 
-Choose your platform on [GitHub Releases](https://github.com/TypedNative/typednative/releases).
+Choose your platform on the [v0.0.2 release page](https://github.com/TypedNative/typednative/releases/tag/v0.0.2).
 Download the installer and its `.minisig`. The SDK manager can get the
 matching VSIX for you. Download the VSIX and its signature separately
 only if you choose manual installation.
@@ -41,7 +38,7 @@ It says nothing about the safety or correctness of the code inside.
 Keep the downloaded names and save the matching `.minisig` beside each
 installer or VSIX. Before opening either file, choose one verification method.
 
-- **Browser** (when this version of the manual is published). Open
+- **Browser**. Open
   [Verify downloads](https://typednative.github.io/typednative/verify.html)
   directly from the trusted manual. Drop or select the file and its signature
   together, or both pairs for the same platform. If a file is missing,
@@ -146,7 +143,9 @@ Keep the exact version. An offline installation cannot resolve `latest`.
 For editor support, include the [VSIX and signature](#optional-vs-code-setup)
 and run `tn sdk vscode --offline .` from the same directory.
 
-## Published preview
+<a id="published-preview"></a>
+
+## Legacy v0.0.1
 
 The [v0.0.1 Developer Preview](https://github.com/TypedNative/typednative/releases/tag/v0.0.1)
 supports Windows x64 and Linux x86-64 with glibc. Choose **one** installation
@@ -236,7 +235,7 @@ clang --version
 
 The pinned compiler prints `tn 0.0.1`. To check which executable your shell
 selected, run `Get-Command tn` in PowerShell or `command -v tn` on Linux.
-Continue with [your first project](getting-started.md#published-preview).
+Continue with [your first project](getting-started.md#legacy-v001).
 
 ## Select an SDK
 

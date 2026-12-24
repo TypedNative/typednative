@@ -45,7 +45,8 @@ class PublicDocumentation(unittest.TestCase):
         guide = (site.MANUAL / 'tutorials/getting-started.md').read_text(encoding='utf-8')
         notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
         blocks = re.findall(r'```sh\n(.*?)```', guide, re.S)
-        self.assertEqual(blocks.pop(0),
+        standalone = blocks.pop(0)
+        self.assertEqual(standalone,
                          'tn doctor\ntn init hello\ncd hello\ntn check\ntn run\ntn test\ntn build -O2\n')
         self.assertEqual(blocks, [
             'tn --version\ntn init hello\ncd hello\ntn check src/main.tn\ntn run src/main.tn\n',
@@ -53,7 +54,9 @@ class PublicDocumentation(unittest.TestCase):
             'tn build -O2 --no-gc src/main.tn -o hello.exe\n./hello.exe\n',
             'tn test tests.tn\n',
         ])
-        self.assertIn(blocks[0], readme)
+        self.assertIn(standalone, readme)
+        self.assertIn(standalone, notes)
+        self.assertIn("releases/tag/v0.0.2", readme)
         self.assertIn(blocks[2], notes)
         self.assertIn(re.findall(r'```tn\n(.*?)```', guide, re.S)[1], notes)
         for page in (readme, guide, (site.MANUAL / 'index.md').read_text(encoding='utf-8')):

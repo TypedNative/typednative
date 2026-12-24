@@ -196,5 +196,5 @@ commands_run:
     result: pass
     note: "Signed acc2c14 on clean Server Core. All 12 mode checks, reactivation and uninstall passed."
 metrics_exceeded: []
-open_risks: [public verification pending I6 approval]
+open_risks: [independent security review]
 ```

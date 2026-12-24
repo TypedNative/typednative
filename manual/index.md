@@ -9,19 +9,18 @@ Learn the language through runnable programs, then look up the rules you need.
 TypedNative combines typed native code, explicit ownership and borrowed access,
 with a hosted standard library and an LLVM backend.
 
-[Install v0.0.1](tutorials/installation.md#published-preview){ .md-button .md-button--primary }
-[First project](tutorials/getting-started.md#published-preview){ .md-button }
+[Install v0.0.2](tutorials/installation.md#standalone-sdk){ .md-button .md-button--primary }
+[First project](tutorials/getting-started.md#standalone-first-run){ .md-button }
 [Browse the reference](01-syntax.md){ .md-button }
 
 ## From installation to a working program
 
-Use the [v0.0.1 SDK](tutorials/installation.md#published-preview) on Windows x64 or Linux x86-64
-with glibc. In [your first project](tutorials/getting-started.md#published-preview) you will
+Use the [v0.0.2 SDK](tutorials/installation.md#standalone-sdk) on Windows x64 or Linux x86-64
+with glibc 2.28+. In [your first project](tutorials/getting-started.md#standalone-first-run) you will
 edit a greeting, build an executable and run a test. Then follow the
 [13 lessons and six practice labs](tutorial/README.md) at your own pace.
 
-**Preparing for v0.0.2?** The [standalone SDK](tutorials/installation.md#standalone-candidate)
-is still unpublished. Review the [draft release notes](../RELEASE_NOTES.md),
+**Upgrading from v0.0.1?** Read the [release notes](../RELEASE_NOTES.md),
 [upgrade and rollback steps](migration.md) and
 [optional VS Code setup](tutorials/installation.md#optional-vs-code-setup).
 

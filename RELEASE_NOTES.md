@@ -1,10 +1,7 @@
 # TypedNative v0.0.2 Developer Preview
 
-> **Release candidate · Unpublished.** The signed public preview is still
-> [v0.0.1](#typednative-v001-developer-preview). Use the instructions below
-> only after the official v0.0.2 assets appear on
-> [GitHub Releases](https://github.com/TypedNative/typednative/releases).
->
+[Download v0.0.2 on GitHub Releases](https://github.com/TypedNative/typednative/releases/tag/v0.0.2) · [Signature and installation checks](docs/status/phase-70-i6.md)
+
 > **TypedNative is a research project co-developed with AI. Do not use it in production.**
 > No independent external audit has validated the security or correctness
 > of the standard library or its native integrations, including cryptography

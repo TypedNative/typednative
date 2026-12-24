@@ -1,7 +1,7 @@
 # Phase 70 · I4 release documentation
 
-The [draft release notes](../../RELEASE_NOTES.md) and the manual separate
-the published v0.0.1 SDK from the unpublished v0.0.2 candidate. The
+The [release notes](../../RELEASE_NOTES.md) and the manual separate
+the legacy v0.0.1 SDK from the standalone v0.0.2 preview. The
 [migration guide](../../manual/migration.md) covers manual and
 managed installations, project pins, rollback and removal. The
 [installation guide](../../manual/tutorials/installation.md) covers
@@ -47,9 +47,9 @@ The Linux recording CLI covered negative cases separately.
 ## Release boundary
 
 The [signed draft](phase-70-i5.md) and the [clean Windows guest replay](phase-70-i3.md#signed-windows-guest-replay)
-subsequently passed their checks. Keep the candidate unpublished until
-I6 approval. I6 includes public download checks. A different candidate
-SHA or changed package needs fresh qualification.
+subsequently passed their checks. [I6](phase-70-i6.md) records publication
+and public verification. A different candidate SHA or changed package
+needs fresh qualification.
 
 ## Engineering record
 
@@ -78,5 +78,5 @@ commands_run:
     result: pass
     note: "Two open probes and no regressions. Manually verified two stale records and checked both again in strict mode."
 metrics_exceeded: []
-open_risks: [independent security review, publication approval]
+open_risks: [independent security review]
 ```
