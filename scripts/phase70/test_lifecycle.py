@@ -1,0 +1,36 @@
+"""Regression checks for the Phase 70 installation gate."""
+from pathlib import Path
+import tempfile
+import unittest
+
+from lifecycle_linux import markers
+from rehearsal import check_files
+from rebuild import digest
+
+
+class Lifecycle(unittest.TestCase):
+    def test_same_size_substitution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            file = root / "editor.vsix"
+            file.write_bytes(b"first")
+            report = {"artifacts": {file.name: {"bytes": 5, "sha256": digest(file)}}}
+            check_files(root, report)
+            file.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "candidate mismatch"):
+                check_files(root, report)
+
+    def test_guest_must_finish_every_mode_once(self):
+        rows = [f"I3 {stage} {opt} {mode}" for stage in ("clean", "upgraded", "rollback")
+                for opt in ("-O0", "-O2") for mode in ("gc", "owned")]
+        rows += ["TN_I3_PASS", "TN_VM_EXIT=0"]
+        markers("\r\n".join(rows))
+        for i, row in enumerate(rows):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                markers("\n".join(rows[:i] + rows[i + 1:]))
+            with self.subTest(duplicate=row), self.assertRaises(ValueError):
+                markers("\n".join(rows + [row]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,18 @@
+{
+  "SHA256SUMS": {
+    "bytes": 294,
+    "sha256": "d172e06aceaed1d87f34a20a4860be03d0e755df13a7b92542eaf2b6891c96dc"
+  },
+  "typednative-linux-x64-0.1.0.vsix": {
+    "bytes": 6670729,
+    "sha256": "9b6d05e21eec0e91893c2175ea0e177bad1ff649de751b7567ef04ccd279bf3a"
+  },
+  "typednative-win32-x64-0.1.0.vsix": {
+    "bytes": 6666029,
+    "sha256": "ddef0f3668a6bfed888b7dd815f42a099fb16cbfec21c93436ab0689590f847c"
+  },
+  "verified.json": {
+    "bytes": 1896,
+    "sha256": "412502822c8208a1d6db87bc46556c7395e0b8f7ec86211f0be195b5d723753e"
+  }
+}

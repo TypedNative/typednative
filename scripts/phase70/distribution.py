@@ -16,7 +16,7 @@ def main():
     run("scripts/check_status.py")
     for test in ("phase65/test_sign", "phase66/test_sdk", "phase67/test_windows_audit",
                  "phase67/test_standalone", "phase67/test_bench_tls", "phase68/test_compression",
-                 "phase70/test_rebuild"):
+                 "phase70/test_rebuild", "phase70/test_lifecycle"):
         run(f"scripts/{test}.py")
     run("manual/tools/test_site.py")
     site = ROOT / "target/phase70/site"

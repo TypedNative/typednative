@@ -12,6 +12,8 @@ passed on `f8eb313b1d3a8c25cec02e08700e20a832da992f`. The Windows and Linux
 compiler workspaces passed 3,179 and 3,171 tests with 10 and 7 ignored.
 Both platforms passed 2,719 corpus cases, 116 extension tests and VSIX startup.
 The [I2 report](phase-70-i2.md) records the local package builds.
+The [I3 desktop rehearsal](phase-70-i3.md) found a Linux launch defect.
+Repeat source and package qualification before signing a corrected pair.
 
 ## Hosted check
 

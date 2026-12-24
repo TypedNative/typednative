@@ -86,7 +86,8 @@ export function packageRootFor(
 export function executableExtension(
   platform: NodeJS.Platform = process.platform,
 ): string {
-  return platform === "win32" ? ".exe" : "";
+  // tn_link::output_path also names Linux ELF executables <stem>.exe.
+  return platform === "win32" || platform === "linux" ? ".exe" : "";
 }
 
 /** The executable `tn build` publishes for a `.tn` source. */

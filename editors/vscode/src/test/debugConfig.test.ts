@@ -71,7 +71,7 @@ test("the executable follows the package target directory or the source director
     );
     assert.equal(
       executableFor(packageRoot.source, { platform: "linux" }),
-      path.join(packageRoot.root, "target", "debug", "main"),
+      path.join(packageRoot.root, "target", "debug", "main.exe"),
     );
   } finally {
     packageRoot.cleanup();
@@ -81,7 +81,7 @@ test("the executable follows the package target directory or the source director
     const source = path.join(standalone, "tool.tn");
     assert.equal(
       executableFor(source, { platform: "linux" }),
-      path.join(standalone, "tool"),
+      path.join(standalone, "tool.exe"),
     );
   } finally {
     fs.rmSync(standalone, { recursive: true, force: true });
@@ -250,6 +250,7 @@ test("the engine launch names the built executable and carries the program's env
 test("a release build says it is optimized", () => {
   const configuration = { ...defaultLaunchConfiguration("/p/src/main.tn"), release: true };
   const plan = launchPlan(configuration, "tn", "linux");
+  assert.equal(path.basename(plan.executable), "main.exe");
   const { notes } = engineLaunchConfiguration(configuration, plan);
   assert.equal(notes.length, 1);
   assert.match(notes[0], /is optimized/);
