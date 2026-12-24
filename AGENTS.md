@@ -178,7 +178,9 @@ What to do with the result:
 
 After every run, update the record below (date, commit, counts). A run that was not recorded did not happen.
 
-**Last run:** 2026-12-19, Phase 50 rev 135 working tree on a73c3c64, Windows LLVM. `scripts/reverify_gaps.py --tn target/debug/tn.exe` returned OPEN=4 DRIFT=0 REGRESSION=0 ok=250.
+**Last run:** 2026-12-24, Phase 70 I4 on acc2c14, Windows LLVM. `scripts/reverify_gaps.py --tn target/debug/tn.exe` returned OPEN=2 DRIFT=2 REGRESSION=0 ok=250. Manually confirmed A41-15 and PERF-OWNER-COPY-INDEX and recorded both in closed.tsv. Each targeted rerun with `--strict --gap` returned OPEN=0 DRIFT=0 REGRESSION=0 ok=1.
+
+**Previous run:** 2026-12-19, Phase 50 rev 135 working tree on a73c3c64, Windows LLVM. `scripts/reverify_gaps.py --tn target/debug/tn.exe` returned OPEN=4 DRIFT=0 REGRESSION=0 ok=250.
 
 **Previous run:** 2026-12-18, Phase 50 rev 134 working tree on a73c3c64, Windows LLVM. `scripts/reverify_gaps.py --tn target/debug/tn.exe` returned OPEN=4 DRIFT=0 REGRESSION=0 ok=250.
 

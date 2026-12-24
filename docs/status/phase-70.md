@@ -7,13 +7,13 @@ to verify the exact revision. Only a green final job qualifies its SHA. Keep the
 
 ## Hosted result
 
-[All 24 jobs](https://github.com/TypedNative/typednative/actions/runs/51592075130)
-passed on `f8eb313b1d3a8c25cec02e08700e20a832da992f`. The Windows and Linux
+[All 24 jobs](https://github.com/TypedNative/typednative/actions/runs/51630710962)
+passed on `acc2c141b1f9f74a44164c6d574f3861b7e2c953`. The Windows and Linux
 compiler workspaces passed 3,179 and 3,171 tests with 10 and 7 ignored.
 Both platforms passed 2,719 corpus cases, 116 extension tests and VSIX startup.
-The [I2 report](phase-70-i2.md) records the local package builds.
-The [I3 desktop rehearsal](phase-70-i3.md) found a Linux launch defect.
-Repeat source and package qualification before signing a corrected pair.
+The [I4 record](phase-70-i4.md) links the new inventory and the I3 replay.
+The [initial I2 report](phase-70-i2.md) and [I3 desktop rehearsal](phase-70-i3.md)
+describe the earlier Linux launch defect and its correction.
 
 ## Hosted check
 
@@ -184,5 +184,5 @@ commands_run:
   - cmd: "actionlint"
     result: pass
 metrics_exceeded: []
-open_risks: [recheck the hosted result for each SHA, final package qualification pending]
+open_risks: [recheck the hosted result for each SHA, fresh Windows guest pending]
 ```

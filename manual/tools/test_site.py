@@ -130,6 +130,33 @@ class PublicDocumentation(unittest.TestCase):
                 output = source.with_suffix('.expected').read_text(encoding='utf-8')
                 self.assertIn('```text\n' + output.rstrip('\n') + '\n```', text)
 
+    def test_standalone_release_walkthrough(self):
+        notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
+        guide = (site.MANUAL / 'tutorials/getting-started.md').read_text(encoding='utf-8')
+        expected = re.search(r'```sh\n(.*?)```', guide, re.S).group(1)
+        candidate, legacy = notes.split('## TypedNative v0.0.1 Developer Preview', 1)
+        self.assertIn('```sh\n' + expected + '```', candidate)
+        self.assertIn('### Verify before extracting', legacy)
+        self.assertIn('### Update or remove', legacy)
+
+    def test_candidate_assets_and_upgrade(self):
+        import json
+        inventory = site.ROOT / 'docs/status/phase-70-acc2c14.json'
+        assets = json.loads(inventory.read_bytes())['artifacts']
+        guide = (site.MANUAL / 'tutorials/installation.md').read_text(encoding='utf-8')
+        migration = (site.MANUAL / 'migration.md').read_text(encoding='utf-8')
+        notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
+        for name in assets:
+            with self.subTest(asset=name):
+                self.assertIn(f'`{name}`', guide)
+                if name.endswith('.vsix') or name.startswith('tn-sdk-'):
+                    self.assertIn(f'`{name}`', notes)
+                if name.startswith('tn-sdk-'):
+                    self.assertIn(f'{name} update --version v0.0.2', migration)
+                    self.assertIn(f'{name} uninstall', migration)
+        self.assertIn('tn sdk use 0.0.1', migration)
+        self.assertIn('tn +0.0.2 --version', migration)
+
     def test_sdk_verification_uses_release_key(self):
         notes = (site.ROOT / 'RELEASE_NOTES.md').read_text(encoding='utf-8')
         key = (site.ROOT / 'scripts/phase65/release.pub').read_text().splitlines()[1]

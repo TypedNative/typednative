@@ -20,10 +20,10 @@ with glibc. In [your first project](tutorials/getting-started.md#published-previ
 edit a greeting, build an executable and run a test. Then follow the
 [13 lessons and six practice labs](tutorial/README.md) at your own pace.
 
-The [v0.0.2 candidate](tutorials/installation.md#standalone-candidate)
-is local. Its graphical Windows installer, offline signature verifier and
-[optional VS Code setup](tutorials/installation.md#optional-vs-code-setup)
-are separate from the published preview.
+**Preparing for v0.0.2?** The [standalone SDK](tutorials/installation.md#standalone-candidate)
+is still unpublished. Review the [draft release notes](../RELEASE_NOTES.md),
+[upgrade and rollback steps](migration.md) and
+[optional VS Code setup](tutorials/installation.md#optional-vs-code-setup).
 
 ## Choose a path
 

@@ -78,6 +78,7 @@ nav:
   - Start here:
       - Install TypedNative: tutorials/installation.md
       - First project: tutorials/getting-started.md
+      - Upgrade from v0.0.1: migration.md
       - Learning path: tutorial/README.md
       - Example projects: projects/index.md
   - Language basics:

@@ -5,15 +5,18 @@ library has not undergone an independent external security audit.
 [Read the security policy](../../SECURITY.md).
 
 - For the public download, follow [v0.0.1 Developer Preview](#published-preview).
-- For the local v0.0.2 candidate, see [standalone setup](#standalone-candidate)
+- For the unpublished v0.0.2 candidate, see [standalone setup](#standalone-candidate)
   and [VS Code integration](#optional-vs-code-setup).
 
 ## Standalone candidate
 
-**v0.0.2 is being tested locally.** For downloads available today, use
-[the published preview](#published-preview). These instructions apply
-once the candidate has been officially signed and released. Discard
-rehearsal binaries. Their test signatures are not release signatures.
+**v0.0.2 is unpublished.** Use [v0.0.1](#published-preview) for downloads
+available today. The following steps apply after official signing and
+publication. Do not install rehearsal binaries or trust test signatures.
+
+Already using v0.0.1? Start with the [migration guide](../migration.md).
+It covers manual archives, managed installations and rollback. See the
+[release notes](../../RELEASE_NOTES.md) for the changes and limitations.
 
 Choose your platform on [GitHub Releases](https://github.com/TypedNative/typednative/releases).
 Download the installer and its `.minisig`. The SDK manager can get the
@@ -120,10 +123,28 @@ editor location, verify the VSIX as described above and choose
 
 ### Manage your SDK
 
-To manage versions run `tn sdk list` and `tn sdk use 0.0.2`. From the
-download directory run the same installer with `update --version vX.Y.Z`
-for a newer published version or `uninstall` to remove the managed SDK.
-Use the appropriate executable prefix for your shell as above.
+Run `tn sdk list --json` to compare the active default with the SDK selected
+by the current project. Use `tn sdk use 0.0.2` to activate an installed
+version. See [project pins](../migration.md#check-the-upgrade),
+[rollback](../migration.md#roll-back-a-managed-sdk) and
+[removal](../migration.md#remove-an-sdk).
+
+### Offline setup
+
+On a connected machine, collect these official files from the **same**
+v0.0.2 release. Keep the filenames intact.
+
+- Your platform's installer and its `.minisig`.
+- `SHA256SUMS`, `SHA256SUMS.minisig`, `verified.json` and `v0.0.2.tag`.
+- Windows x64 uses `tn-0.0.2-x86_64-pc-windows-msvc.tar.zst`.
+  Linux x86-64 uses `tn-0.0.2-x86_64-unknown-linux-gnu.tar.zst`.
+
+Transfer the files together. [Verify the installer](#verify-the-download)
+before running it. From that directory, append `--offline .` to the
+`install --version v0.0.2` or `update --version v0.0.2` command.
+Keep the exact version. An offline installation cannot resolve `latest`.
+For editor support, include the [VSIX and signature](#optional-vs-code-setup)
+and run `tn sdk vscode --offline .` from the same directory.
 
 ## Published preview
 

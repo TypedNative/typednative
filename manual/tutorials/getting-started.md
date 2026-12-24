@@ -6,7 +6,7 @@ project and [unsuitable for production](../../SECURITY.md#research-use-only).
 
 ## Standalone first run
 
-For the [local v0.0.2 candidate](installation.md#standalone-candidate),
+For the [unpublished v0.0.2 candidate](installation.md#standalone-candidate),
 start in a writable folder without an existing `hello` directory.
 
 ```sh
@@ -19,9 +19,13 @@ tn test
 tn build -O2
 ```
 
-Expect `Hello, TypedNative` and a passing starter test. The compiler
-locates the project using `package.tn.json`. Try a [runnable template](../projects/index.md)
-next, or continue with [editing the program](#write-and-run-a-program).
+Expect `Hello, TypedNative` and one passing starter test. The compiler
+locates the project using `package.tn.json`. The optimized program is
+`target/release/main.exe` on both platforms. On Linux it is a native ELF
+executable. Run it with `./target/release/main.exe`.
+
+Try a [runnable template](../projects/index.md) next. For an existing
+project, [check which SDK it selects](../migration.md#check-the-upgrade).
 
 Prefer VS Code? Follow the [candidate extension setup](installation.md#optional-vs-code-setup).
 Open the Command Palette, choose **TypedNative: New Project...**, then

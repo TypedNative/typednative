@@ -60,10 +60,9 @@ are desktop journeys at default settings, separate from the CLI matrix.
 Windows also exercised the editor after reactivation. No marketplace
 upload or online update was performed.
 
-**Release hold.** The original Linux VSIX fails the desktop gate. Repeat
-I1 on a revision including this fix and rebuild the entire I2 pair before
-running I3 again without overrides. Never sign the diagnostic pair with
-release keys.
+**Requalification.** The original Linux VSIX failed the desktop gate.
+The [acc2c14 replay](phase-70-i4.md) passed with the rebuilt pair and
+no VSIX overrides. Never sign the original or diagnostic pair.
 
 ## Repeat locally
 

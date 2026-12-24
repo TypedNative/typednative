@@ -12,7 +12,7 @@
 > See the [security policy](SECURITY.md) for the scope of testing and how to report a vulnerability privately.
 
 [![Manual CI](https://github.com/TypedNative/typednative/actions/workflows/manual.yml/badge.svg?branch=main)](https://github.com/TypedNative/typednative/actions/workflows/manual.yml)
-[![SDK v0.0.1 preview](.github/badges/preview.svg)](RELEASE_NOTES.md)
+[![SDK v0.0.1 preview](.github/badges/preview.svg)](RELEASE_NOTES.md#typednative-v001-developer-preview)
 [![MIT OR Apache-2.0](.github/badges/license.svg)](#license)
 
 TypedNative is a statically typed language that compiles to native executables
@@ -25,12 +25,13 @@ borrowed views and an optional garbage collector.
 
 [GitHub Releases](https://github.com/TypedNative/typednative/releases) is
 the only distribution channel. The public preview is **v0.0.1**. The
-**v0.0.2 candidate is local** and has no public download yet.
+**v0.0.2 research preview is unpublished**. Read the [draft release notes](RELEASE_NOTES.md)
+and [migration guide](manual/migration.md) before switching an existing project.
 
 | Version | How to get started |
 | --- | --- |
 | [v0.0.1 Developer Preview](#install-the-sdk) | Verify and extract the signed SDK archive. Use Clang, a native linker and explicit source paths. |
-| [v0.0.2 local candidate](manual/tutorials/installation.md#standalone-candidate) | The standalone SDK bundles the native toolchain, OpenSSL and DNS support. Windows setup offers the optional VS Code extension. On either platform, the new manager can verify and install it with [`tn sdk vscode`](manual/tutorials/installation.md#optional-vs-code-setup). |
+| [v0.0.2 candidate](manual/tutorials/installation.md#standalone-candidate) | The standalone SDK bundles the native toolchain, OpenSSL and DNS support. Windows setup offers the optional VS Code extension. On either platform, the new manager can verify and install it with [`tn sdk vscode`](manual/tutorials/installation.md#optional-vs-code-setup). |
 
 The candidate targets Windows x64 and Linux x86-64 with glibc 2.28+.
 Its installer and matching VSIX are separate release assets. The
@@ -92,7 +93,7 @@ function main(): void {
 The first line is a comment used by the manual tests. Continue with
 [building an executable and writing a test](manual/tutorials/getting-started.md#build-an-executable).
 
-**Version note.** Use explicit source paths with v0.0.1. The local
+**Version note.** Use explicit source paths with v0.0.1. The v0.0.2
 standalone SDK adds `tn doctor`, package shortcuts such as `tn run`
 and an initial test. Installing v0.0.1 from this checkout still installs
 the released compiler.
@@ -128,7 +129,7 @@ source compatibility, diagnostics, the ABI or the package format. The
 manual on `main` follows development. Use the signed release assets and
 their matching notes when reproducing an older build.
 
-Read the [upgrade checklist](RELEASE_NOTES.md#update-or-remove) and
+Read the [upgrade and rollback guide](manual/migration.md) and
 [known limitations](manual/10-status.md) before switching a project.
 
 ## Upgrading from TypeNative

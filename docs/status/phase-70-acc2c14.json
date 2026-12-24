@@ -1,0 +1,96 @@
+{
+  "artifacts": {
+    "SHA256SUMS": {
+      "bytes": 294,
+      "sha256": "7490032d395a1219484196cdb3b6f628a6e60faa9e0afbbbeae8bd6df876b448"
+    },
+    "tn-0.0.2-x86_64-pc-windows-msvc.tar.zst": {
+      "bytes": 56972184,
+      "sha256": "eb937d9d47ae601614f348fa376b145e0f83c1b09825e570e41afd78c4c2e3d4"
+    },
+    "tn-0.0.2-x86_64-unknown-linux-gnu.tar.zst": {
+      "bytes": 76653141,
+      "sha256": "e408b1647069160f7c7073c74ee2b9177949bd4d8b64a2071a882d57e04953de"
+    },
+    "tn-sdk-0.0.2-linux-x64": {
+      "bytes": 3794256,
+      "sha256": "b31cafa4977ed4ea11cd9bf03a43519d4670e1c4d23cee4d33508ae58399bc7b"
+    },
+    "tn-sdk-0.0.2-windows-x64.exe": {
+      "bytes": 4066816,
+      "sha256": "68372281baf9f272f5e6395f106cbece4709dc890e7e5db832074449b15fd926"
+    },
+    "typednative-linux-x64-0.1.0.vsix": {
+      "bytes": 6670729,
+      "sha256": "d9a4439e7f3883306e34682a0f4cbdb3c1c5e210d2482d6a08fa6dcab5a68ebf"
+    },
+    "typednative-win32-x64-0.1.0.vsix": {
+      "bytes": 6666029,
+      "sha256": "a60a6c9693a3ca452310f8a896b3875892cf2db6fea027be5ccb8f34805f6bec"
+    },
+    "verified.json": {
+      "bytes": 1896,
+      "sha256": "43f370e3c2a76aefa59e57703b7b4deeff7ca1805b6740c2d6fcea51ea27565c"
+    }
+  },
+  "revision": "acc2c141b1f9f74a44164c6d574f3861b7e2c953",
+  "targets": {
+    "x86_64-pc-windows-msvc": {
+      "files": 3846,
+      "imports": {
+        "tn": [
+          "api-ms-win-core-synch-l1-2-0.dll",
+          "bcryptprimitives.dll",
+          "kernel32.dll",
+          "ntdll.dll",
+          "userenv.dll"
+        ],
+        "tn-sdk": [
+          "advapi32.dll",
+          "api-ms-win-core-synch-l1-2-0.dll",
+          "bcrypt.dll",
+          "bcryptprimitives.dll",
+          "kernel32.dll",
+          "ntdll.dll",
+          "user32.dll",
+          "ws2_32.dll"
+        ],
+        "typednative-lsp": [
+          "api-ms-win-core-synch-l1-2-0.dll",
+          "bcryptprimitives.dll",
+          "kernel32.dll",
+          "ntdll.dll"
+        ]
+      },
+      "manager_packages": 72,
+      "tar": "12aa148f7329d66e2bd68a4eea82d24d429430e9b478b6dca0fe1770b43bcac3"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "files": 15573,
+      "imports": {
+        "tn": [
+          "ld-linux-x86-64.so.2",
+          "libc.so.6",
+          "libdl.so.2",
+          "libpthread.so.0"
+        ],
+        "tn-sdk": [
+          "ld-linux-x86-64.so.2",
+          "libc.so.6",
+          "libdl.so.2",
+          "libpthread.so.0"
+        ],
+        "typednative-lsp": [
+          "ld-linux-x86-64.so.2",
+          "libc.so.6",
+          "libdl.so.2",
+          "libm.so.6",
+          "libpthread.so.0"
+        ]
+      },
+      "manager_packages": 70,
+      "tar": "34fa830504ab4d02fec8165174741d704bf9cf3c2e02a5c4773bc03b2154f066"
+    }
+  },
+  "tree": "800cf82df01bd5047608376f99431221ca572593"
+}

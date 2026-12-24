@@ -7,11 +7,19 @@ library. **Do not use it in production.** See the [security policy](../SECURITY.
 | Build | Scope |
 | --- | --- |
 | [Published v0.0.1](tutorials/installation.md#published-preview) | Windows x64 and Linux x86-64 with glibc. Requires native build tools and explicit source paths. See [release qualification](../docs/status/phase-65.md). |
-| [Local v0.0.2 candidate](tutorials/installation.md#standalone-candidate) | Bundled toolchain, managed SDK, signature verification and optional VSIX. See [distribution checks](../docs/plans/phase-68-distribution.md) and [first-use checks](../docs/plans/phase-69-first-use.md). |
+| [Unpublished v0.0.2 candidate](tutorials/installation.md#standalone-candidate) | Bundled toolchain, managed SDK, signature verification and optional VSIX. See [distribution checks](../docs/plans/phase-68-distribution.md) and [first-use checks](../docs/plans/phase-69-first-use.md). |
 
-The candidate passed local tests with disposable signing keys. The editor
-journey ran in VS Code on Windows. The Linux VM used a recording CLI for
-the extension handoff. These results do not indicate a public release.
+The [v0.0.2 release notes](../RELEASE_NOTES.md) cover platform limits.
+See [migration and rollback](migration.md) if you already have v0.0.1.
+
+Revision `acc2c14` passed [all 24 CI jobs](https://github.com/TypedNative/typednative/actions/runs/51630710962).
+Two clean builds on one host produced eight identical unsigned files.
+The installation rehearsal used disposable test keys. It covered a fresh
+Windows profile on a developer machine and a clean Ubuntu guest. VS Code
+1.151.1 ran the installed VSIX on both systems, including a native breakpoint
+and inspection of scalar, struct and array values. Linux also used a simulated
+CLI to check rejected installations. A fresh Windows VM remains untested
+for this revision. Official signing and public download checks are pending.
 
 The source of truth for each phase is its implementation-status banner, indexed
 in [the phase registry](../docs/plans/README.md). Reproducible implementation gaps

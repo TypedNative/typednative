@@ -1,5 +1,8 @@
 # Phase 70 · I2 unsigned distribution
 
+**Historical build.** Use the [acc2c14 record](phase-70-i4.md) for the
+corrected VSIX pair. This page preserves the original build procedure.
+
 The [I1 run](https://github.com/TypedNative/typednative/actions/runs/51592075130)
 passed all 24 jobs at `f8eb313b1d3a8c25cec02e08700e20a832da992f`.
 That commit supplies all application sources, the editor and its version,
