@@ -31,7 +31,7 @@ static void thread_join(host_thread t) { WaitForSingleObject(t, INFINITE); Close
 #include <pthread.h>
 #define LOADLIB(p) dlopen((p), RTLD_NOW | RTLD_LOCAL)
 #define SYM(h, n) dlsym((h), (n))
-#define UNLOAD(h) dlclose(h)
+#define UNLOAD(h) (dlclose(h) == 0)
 typedef pthread_t host_thread;
 #define THREAD_FN(name) static void* name(void* arg)
 #define THREAD_RET return 0

@@ -1,6 +1,6 @@
 # Phase 70 — v0.0.2 release qualification
 
-> **Revision:** 1 · **Implementation status:** Partial (I1 local checks, hosted run pending)
+> **Revision:** 1 · **Implementation status:** Partial (I1 source qualification, I2–I6 pending)
 >
 > Draft. The research preview targets Windows x64 and Linux x86-64 with glibc.
 > GitHub Releases is the only distribution channel. Keep the VSIX alongside

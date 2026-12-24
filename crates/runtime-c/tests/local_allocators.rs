@@ -22,7 +22,13 @@ fn scratch_allocators_preserve_alignment_liveness_and_budgets() {
                     "-DTN_ALLOC_COUNTERS",
                     "-Wno-deprecated-declarations",
                 ])
+                .args(if cfg!(target_os = "linux") {
+                    &["-D_GNU_SOURCE"][..]
+                } else {
+                    &[]
+                })
                 .arg(&source)
+                .args(test_support::runtime_link_args())
                 .arg("-o")
                 .arg(&exe)
                 .output()

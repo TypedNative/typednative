@@ -36,6 +36,7 @@ fn compile_and_run(name: &str, driver: &str) -> Result<String, String> {
         .arg(&c_path)
         .arg("-O0")
         .arg("-Wno-deprecated-declarations")
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&exe)
         .output()
@@ -118,4 +119,32 @@ fn a_region_slot_keeps_a_managed_object_alive() {
         after_exit, base,
         "the object must be reclaimed after the region exits: {out}"
     );
+}
+
+#[test]
+fn primitive_string_bytes_survive_nested_regions() {
+    if !clang_available() {
+        return;
+    }
+    let driver = format!(
+        "typedef struct {{ const char* ptr; int64_t len; }} tn_string;\n#define TN_LINK\n{}\n{}",
+        runtime_c::STD_WRAPPERS,
+        r#"
+int main(void) {
+    void* root = 0;
+    tn_gc_init(&root);
+    size_t before = tn_gc_object_count();
+    tn_region_enter();
+    tn_region_enter();
+    tn_string value;
+    tn_i64_to_str(&value, -123);
+    if (tn_region_block_count() != 0 || tn_gc_object_count() != before + 1) return 1;
+    tn_region_exit();
+    tn_region_exit();
+    if (value.len != 4 || memcmp(value.ptr, "-123", 4) != 0) return 2;
+    return 0;
+}
+"#
+    );
+    compile_and_run("tn_gc_region_string", &driver).expect("check string storage");
 }

@@ -1,11 +1,8 @@
 //! CR-runtime-c-11: the runtime's POSIX thread backend and its "no thread API" stub are
 //! compiled on every host.
 //!
-//! `_WIN32` is defined wherever the driver is developed, so the `__unix__`/`__APPLE__`
-//! branch (pthread creation, `sysconf`) and the single-slot stub were otherwise dead in
-//! every `cargo test`. The test includes the C library headers first, then undefines
-//! `_WIN32` (and defines `__unix__` for the POSIX case) right before the fragment, and
-//! supplies minimal `pthread.h`/`unistd.h` declarations, so the branch is parsed and
+//! Unix hosts use the real headers. Other hosts use minimal declarations.
+//! The test includes the C library headers before selecting the backend. Each branch is
 //! type-checked by clang with `-Wall -Wextra -Werror`. It does not run the threads; it
 //! proves the branch builds and keeps building as the fragment grows.
 //!
@@ -202,23 +199,25 @@ fn syntax_check(name: &str, platform_defines: &str) -> Result<(), String> {
         .join("runtime_c_tests")
         .join(name);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("pthread.h"), PTHREAD_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("unistd.h"), UNISTD_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("dlfcn.h"), DLFCN_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("time.h"), TIME_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("dirent.h"), DIRENT_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("fcntl.h"), FCNTL_H).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(dir.join("sys")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("sys").join("stat.h"), STAT_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("sys").join("file.h"), FILE_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("sys").join("wait.h"), WAIT_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("signal.h"), SIGNAL_H).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("poll.h"), POLL_H).map_err(|e| e.to_string())?;
+    if !cfg!(unix) {
+        std::fs::write(dir.join("pthread.h"), PTHREAD_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("unistd.h"), UNISTD_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("dlfcn.h"), DLFCN_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("time.h"), TIME_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("dirent.h"), DIRENT_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("fcntl.h"), FCNTL_H).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir.join("sys")).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("sys").join("stat.h"), STAT_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("sys").join("file.h"), FILE_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("sys").join("wait.h"), WAIT_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("signal.h"), SIGNAL_H).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("poll.h"), POLL_H).map_err(|e| e.to_string())?;
+    }
     // Headers first (they key on the real platform), then the platform switch, then the
     // fragment. `tn_string` is declared the way both backends do before the wrappers.
     let source = format!(
         "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\
-         #ifdef _WIN32\n#undef _WIN32\n#endif\n{platform_defines}\n\
+         #undef _WIN32\n#undef __unix__\n#undef __APPLE__\n{platform_defines}\n\
          typedef struct {{ const char* ptr; int64_t len; }} tn_string;\n{}\n\
          #define TN_LINK static\n{}#undef TN_LINK\n",
         runtime_c::GC_RUNTIME,
@@ -226,7 +225,11 @@ fn syntax_check(name: &str, platform_defines: &str) -> Result<(), String> {
     );
     let c_path = dir.join(format!("{name}.c"));
     std::fs::write(&c_path, source).map_err(|e| e.to_string())?;
-    let out = Command::new("clang")
+    let mut compiler = Command::new("clang");
+    if !cfg!(unix) {
+        compiler.arg("-I").arg(&dir);
+    }
+    let out = compiler
         .arg("-fsyntax-only")
         .arg("-Wall")
         .arg("-Wextra")
@@ -236,8 +239,6 @@ fn syntax_check(name: &str, platform_defines: &str) -> Result<(), String> {
         .arg("-Wno-unused-function")
         .arg("-Wno-unused-variable")
         .arg("-Wno-deprecated-declarations")
-        .arg("-I")
-        .arg(&dir)
         .arg(&c_path)
         .output()
         .map_err(|e| format!("failed to run clang: {e}"))?;
@@ -266,5 +267,5 @@ fn the_no_thread_api_stub_compiles() {
         eprintln!("skipping: clang is not on PATH");
         return;
     }
-    syntax_check("stub_branch", "").expect("single-slot stub branch");
+    syntax_check("stub_branch", "#undef __linux__").expect("single-slot stub branch");
 }

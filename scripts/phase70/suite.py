@@ -60,7 +60,9 @@ def main():
     run("cargo", "clippy", "--locked", "--workspace", "--all-targets", "--all-features",
         "--", "-D", "warnings")
     run("cargo", "build", "--locked", "-p", "codegen-c", "-p", "driver")
-    run("cargo", "test", "--locked", "--workspace", "--no-fail-fast")
+    # Preserve the workspace failure while collecting independent corpus,
+    # tools, manager and editor results on the same runner.
+    workspace = subprocess.run(["cargo", "test", "--locked", "--workspace", "--no-fail-fast"], cwd=ROOT)
     compiler = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "debug" / ("tn" + EXE)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -80,6 +82,7 @@ def main():
         offline = args.legacy_offline or legacy_release(work / "signed")
         run(sys.executable, "-B", "scripts/phase67/test_manager.py", manager, offline)
         editor(compiler, manager, work / "legacy sdk", offline)
+    workspace.check_returncode()
 
 
 if __name__ == "__main__":

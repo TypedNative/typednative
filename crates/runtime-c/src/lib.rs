@@ -8882,11 +8882,21 @@ TN_LINK void tn_dealloc(void* p) {
     (void)p;
 #endif
 }
+/* Primitive strings are copyable. Their bytes may outlive the current
+   region even when the string was built by a callee in that region. */
+static char* tn_string_bytes(int64_t length) {
+    size_t size = (size_t)(length > 0 ? length : 1);
+#ifdef TN_NO_GC
+    return (char*)tn_alloc_checked_desc(size, 8, &tn_desc_bytes);
+#else
+    return (char*)tn_gc_alloc_atomic(size, 8);
+#endif
+}
 TN_LINK void tn_i64_to_str(tn_string* out, int64_t v) {
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%lld", (long long)v);
     if (n < 0) n = 0;
-    char* p = (char*)tn_alloc_checked_desc((size_t)(n > 0 ? n : 1), 8, &tn_desc_bytes);
+    char* p = tn_string_bytes(n);
     if (n > 0) memcpy(p, buf, (size_t)n);
     out->ptr = p; out->len = n;
 }
@@ -8894,14 +8904,14 @@ TN_LINK void tn_u64_to_str(tn_string* out, uint64_t v) {
     char buf[24];
     int n = snprintf(buf, sizeof buf, "%llu", (unsigned long long)v);
     if (n < 0) n = 0;
-    char* p = (char*)tn_alloc_checked_desc((size_t)(n > 0 ? n : 1), 8, &tn_desc_bytes);
+    char* p = tn_string_bytes(n);
     if (n > 0) memcpy(p, buf, (size_t)n);
     out->ptr = p; out->len = n;
 }
 TN_LINK void tn_bool_to_str(tn_string* out, uint8_t v) {
     const char* s = v ? "true" : "false";
     int64_t n = v ? 4 : 5;
-    char* p = (char*)tn_alloc_checked_desc((size_t)n, 8, &tn_desc_bytes);
+    char* p = tn_string_bytes(n);
     memcpy(p, s, (size_t)n);
     out->ptr = p; out->len = n;
 }
@@ -8909,7 +8919,7 @@ TN_LINK void tn_f64_to_str(tn_string* out, double v) {
     char buf[32];
     int n = snprintf(buf, sizeof buf, "%g", v);
     if (n < 0) n = 0;
-    char* p = (char*)tn_alloc_checked_desc((size_t)(n > 0 ? n : 1), 8, &tn_desc_bytes);
+    char* p = tn_string_bytes(n);
     if (n > 0) memcpy(p, buf, (size_t)n);
     out->ptr = p; out->len = n;
 }

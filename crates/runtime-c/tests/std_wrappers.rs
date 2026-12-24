@@ -60,6 +60,7 @@ fn run(name: &str, link: &str) -> String {
         .arg("-O0")
         .arg("-Wno-deprecated-declarations")
         .arg("-Wno-unused-function")
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&exe)
         .output()

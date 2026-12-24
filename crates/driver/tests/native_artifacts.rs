@@ -66,9 +66,10 @@ fn single_file_package_roots_match_retained_roots_for_nested_members_and_standal
             "{name}: {}",
             String::from_utf8_lossy(&ordinary.stdout)
         );
-        let exe = scratch
-            .path()
-            .join(format!("{name}{}", if cfg!(windows) { ".exe" } else { "" }));
+        let exe = scratch.path().join(format!(
+            "{name}-tests{}",
+            if cfg!(windows) { ".exe" } else { "" }
+        ));
         let built = Command::new(env!("CARGO_BIN_EXE_tn"))
             .current_dir(&outer)
             .args(["test", "--no-run", "-o"])

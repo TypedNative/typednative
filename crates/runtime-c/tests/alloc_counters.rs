@@ -46,6 +46,7 @@ fn compile(name: &str, text: &str, extra: &[&str]) -> PathBuf {
         .arg("-O0")
         .arg("-Wno-deprecated-declarations")
         .args(extra)
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&out)
         .output()

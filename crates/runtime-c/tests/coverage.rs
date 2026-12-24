@@ -52,11 +52,9 @@ int main(int argc, char** argv) {
             "-O0",
         ])
         .arg(&source)
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&exe);
-    if !cfg!(windows) {
-        clang.arg("-pthread");
-    }
     let build = clang
         .output()
         .expect("coverage runtime requires installed clang");

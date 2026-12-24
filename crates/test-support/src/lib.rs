@@ -10,3 +10,13 @@ pub mod directives;
 pub mod dns_stub;
 pub mod par;
 pub mod scratch;
+
+/// Host libraries needed when a test links the C runtime directly with Clang.
+/// Append after the sources and objects so --as-needed retains the libraries.
+pub fn runtime_link_args() -> &'static [&'static str] {
+    if cfg!(target_os = "linux") {
+        &["-pthread", "-lm", "-ldl"]
+    } else {
+        &[]
+    }
+}

@@ -40,6 +40,7 @@ fn compile(name: &str, driver: &str) -> Result<PathBuf, String> {
         .arg(&c_path)
         .arg("-O0")
         .arg("-Wno-deprecated-declarations")
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&exe)
         .output()

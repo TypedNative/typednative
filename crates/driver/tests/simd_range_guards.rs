@@ -189,6 +189,7 @@ int main(int argc, char **argv) {
                     .arg(opt)
                     .arg("-Wno-override-module")
                     .args([&ll, &caller, &runtime])
+                    .args(test_support::runtime_link_args())
                     .arg("-o")
                     .arg(&exe)
                     .output()

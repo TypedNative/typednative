@@ -118,6 +118,9 @@ static void* observed_realloc(void* base, size_t total) {
             let mut cmd = Command::new("clang");
             cmd.arg(&source)
                 .args([opt, "-std=c11", "-Wno-deprecated-declarations"]);
+            if cfg!(target_os = "linux") {
+                cmd.arg("-D_GNU_SOURCE");
+            }
             if no_gc {
                 cmd.arg("-DTN_NO_GC");
             }

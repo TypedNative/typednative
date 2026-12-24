@@ -181,6 +181,7 @@ fn c_caller_links_and_gets_the_value_of_each_linker_symbol() {
         .arg(&caller)
         .arg(&runtime)
         .arg(&obj)
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&exe)
         .output()

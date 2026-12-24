@@ -1,12 +1,13 @@
 # Phase 70 · I1 source qualification
 
 The [plan](../plans/phase-70-release-qualification.md) covers the v0.0.2
-research preview. I1 has a local pass and a hosted pass. The hosted pass
-is pending. Keep the signing keys and release environment out of both.
+research preview. I1 requires a local pass and a hosted pass.
+Use the [qualification runs](https://github.com/TypedNative/typednative/actions/workflows/phase70-qualification.yml?query=branch%3Aci%2Fphase70)
+to verify the exact revision. Only a green final job qualifies its SHA. Keep the signing keys and release environment out of both.
 
 ## Hosted check
 
-After approval to send the candidate, select the trusted revision in
+Push the approved candidate to `ci/phase70` or select a trusted revision in
 [Phase 70 source qualification](../../.github/workflows/phase70-qualification.yml).
 Record the run URL and SHA. The workflow has read-only repository permissions
 and runs on pushes to `ci/phase70` or by manual dispatch. Its final job requires seven successful results.
@@ -62,6 +63,22 @@ commit, rule, file and line ranges to the immutable [Phase 65 snapshot](phase-65
 Every change requires private review, including a repeated finding at the
 same location in a different commit. There are no directory exclusions.
 Review other refs separately before publishing them. Keep raw reports private.
+
+## Hosted regressions
+
+The initial hosted checks exposed these differences from the local run.
+
+- Pin Minisign 2.0.1 and verify its digest before generating disposable
+  Ed25519 keys. Keep the platform-specific abort code and PDB helpers off Unix.
+- Supply the C runtime's host libraries when linking tests directly. Use
+  native Unix headers for the POSIX probe and select the stub explicitly.
+  The Linux C prelude requests the declarations used in strict C11 mode.
+- Give Linux shared objects a basename SONAME so the C host uses its
+  origin-relative search path. Check zero for successful POSIX unloads.
+  Keep the retained test binary separate from the standalone source directory.
+- Allocate primitive string bytes independently of region storage in GC
+  builds. A copied handle can outlive nested regions. The existing language
+  test checks the output and the new runtime regression checks the storage.
 
 ## Local evidence
 
@@ -146,5 +163,5 @@ commands_run:
   - cmd: "actionlint"
     result: pass
 metrics_exceeded: []
-open_risks: [hosted run pending, final package qualification pending]
+open_risks: [recheck the hosted result for each SHA, final package qualification pending]
 ```

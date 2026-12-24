@@ -1286,6 +1286,15 @@ pub fn build_llvm_prepared(
         } else {
             t.triple.contains("windows")
         };
+        if shared
+            && ((t.triple.is_empty() && cfg!(target_os = "linux")) || t.triple.contains("linux"))
+        {
+            // Without DT_SONAME a C host records the link-time path (including
+            // directories), bypassing its $ORIGIN search path after staging.
+            if let Some(name) = out.file_name() {
+                cmd.args(["-Xlinker", "-soname", "-Xlinker"]).arg(name);
+            }
+        }
         if shared && windows {
             cmd.arg(format!("-Wl,-implib:{}", implib.display()));
         }

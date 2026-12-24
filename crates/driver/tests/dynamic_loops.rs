@@ -330,6 +330,7 @@ fn header_overlap_reaches_original_scalar_path() {
                     .arg(&ll)
                     .arg(&runtime)
                     .arg(&object)
+                    .args(test_support::runtime_link_args())
                     .arg("-o")
                     .arg(&exe)
                     .output()

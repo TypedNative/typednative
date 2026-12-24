@@ -56,6 +56,7 @@ fn compile_and_run(
         .arg(&c_path)
         .arg(opt)
         .arg("-Wno-deprecated-declarations")
+        .args(test_support::runtime_link_args())
         .arg("-o")
         .arg(&exe)
         .output()

@@ -206,14 +206,14 @@ pub fn runtime_source_variant(no_gc: bool, counters: bool) -> String {
     source.push_str(
         "\n\
          void tn_string_clone(tn_string* out, const char* p, int64_t n) {\n\
-            char* d = (char*)tn_alloc(n, 1);\n\
+            char* d = tn_string_bytes(n);\n\
             memcpy(d, p, (size_t)n);\n\
             out->ptr = d;\n\
             out->len = n;\n\
         }\n\
         void tn_concat_str(tn_string* out, const char* a, int64_t al, const char* b, int64_t bl) {\n\
              int64_t n = al + bl;\n\
-             char* p = (char*)tn_alloc_checked_desc((size_t)(n > 0 ? n : 1), 8, &tn_desc_bytes);\n\
+             char* p = tn_string_bytes(n);\n\
              if (al > 0) memcpy(p, a, (size_t)al);\n\
              if (bl > 0) memcpy(p + al, b, (size_t)bl);\n\
              out->ptr = p; out->len = n;\n\

@@ -820,7 +820,10 @@ impl Generator<'_> {
 
     pub(crate) fn emit_prelude(&mut self) {
         self.out.push_str(
-            "#include <stdint.h>\n\
+            "#if defined(__linux__) && !defined(_GNU_SOURCE)\n\
+             #define _GNU_SOURCE 1\n\
+             #endif\n\
+             #include <stdint.h>\n\
              #include <stdio.h>\n\
              #include <stdlib.h>\n\
              #include <string.h>\n\n\
@@ -867,10 +870,10 @@ impl Generator<'_> {
         );
         self.out.push_str(
             "\n\
-             static tn_string tn_string_clone(tn_string s) { char* p = (char*)tn_alloc(s.len, 1); memcpy(p, s.ptr, (size_t)s.len); return (tn_string){ p, s.len }; }\n\
+             static tn_string tn_string_clone(tn_string s) { char* p = tn_string_bytes(s.len); memcpy(p, s.ptr, (size_t)s.len); return (tn_string){ p, s.len }; }\n\
                  static tn_string tn_concat_str(const char* a, int64_t al, const char* b, int64_t bl) {\n\
                      int64_t n = al + bl;\n\
-                     char* p = (char*)tn_alloc_checked_desc((size_t)(n > 0 ? n : 1), 8, &tn_desc_bytes);\n\
+                     char* p = tn_string_bytes(n);\n\
                      if (al > 0) memcpy(p, a, (size_t)al);\n\
                      if (bl > 0) memcpy(p + al, b, (size_t)bl);\n\
                      tn_string r; r.ptr = p; r.len = n; return r;\n\
