@@ -1,6 +1,8 @@
 name: Phase 70 source qualification
 on:
   workflow_dispatch:
+  push:
+    branches: [ci/phase70]
 
 permissions:
   contents: read

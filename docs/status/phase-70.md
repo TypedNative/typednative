@@ -9,7 +9,7 @@ is pending. Keep the signing keys and release environment out of both.
 After approval to send the candidate, select the trusted revision in
 [Phase 70 source qualification](../../.github/workflows/phase70-qualification.yml).
 Record the run URL and SHA. The workflow has read-only repository permissions
-and runs on manual dispatch. Its final job requires seven successful results.
+and runs on pushes to `ci/phase70` or by manual dispatch. Its final job requires seven successful results.
 
 - Scan full history before running the other jobs.
 - Reuse Phase 65 for privacy, notices, dependency advisories, the installed
