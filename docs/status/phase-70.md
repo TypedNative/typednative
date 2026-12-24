@@ -5,6 +5,14 @@ research preview. I1 requires a local pass and a hosted pass.
 Use the [qualification runs](https://github.com/TypedNative/typednative/actions/workflows/phase70-qualification.yml?query=branch%3Aci%2Fphase70)
 to verify the exact revision. Only a green final job qualifies its SHA. Keep the signing keys and release environment out of both.
 
+## Hosted result
+
+[All 24 jobs](https://github.com/TypedNative/typednative/actions/runs/51592075130)
+passed on `f8eb313b1d3a8c25cec02e08700e20a832da992f`. The Windows and Linux
+compiler workspaces passed 3,179 and 3,171 tests with 10 and 7 ignored.
+Both platforms passed 2,719 corpus cases, 116 extension tests and VSIX startup.
+The [I2 report](phase-70-i2.md) records the local package builds.
+
 ## Hosted check
 
 Push the approved candidate to `ci/phase70` or select a trusted revision in
