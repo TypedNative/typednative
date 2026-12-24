@@ -20,7 +20,9 @@ and runs on pushes to `ci/phase70` or by manual dispatch. Its final job requires
 - Check packaging, signing with disposable test keys, the manual and its
   offline verifier.
 - Run the compiler, tools, corpus, SDK manager and editor on Windows x64
-  and Linux x86-64 glibc. Build a VSIX for each host in the runner.
+  and Linux x86-64 glibc. Run compiler and tools jobs in
+  parallel so a compiler failure cannot hide editor results. Build a VSIX for
+  each host in the runner. Both halves must pass on both operating systems.
 
 A skipped or cancelled dependency blocks the result. Repeat qualification
 after changes to the candidate. Keep the approval for publishing separate.
@@ -73,12 +75,17 @@ The initial hosted checks exposed these differences from the local run.
 - Supply the C runtime's host libraries when linking tests directly. Use
   native Unix headers for the POSIX probe and select the stub explicitly.
   The Linux C prelude requests the declarations used in strict C11 mode.
-- Give Linux shared objects a basename SONAME so the C host uses its
-  origin-relative search path. Check zero for successful POSIX unloads.
+- Link the staged Linux C host by exact library basename so it uses its
+  origin-relative search path. Preserve explicit import paths for other hosts. Check zero for successful POSIX unloads.
   Keep the retained test binary separate from the standalone source directory.
 - Allocate primitive string bytes independently of region storage in GC
   builds. A copied handle can outlive nested regions. The existing language
   test checks the output and the new runtime regression checks the storage.
+- Test generated LSP files with native absolute paths. Require the HTTP/2
+  test client to receive the server's successful GOAWAY before closing TLS.
+  Pass explicit test file patterns to Node 24 on both platforms.
+  The DNS timeout fixture now allows 1.5 seconds for worker startup and
+  checks both c-ares submissions as well as packets received by the stub.
 
 ## Local evidence
 

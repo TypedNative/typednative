@@ -590,7 +590,24 @@ pub fn host_link_action(host: &TypednativeHost<'_>, triple: &str) -> DeclaredAct
         ActionArg::Literal(host.host.display().to_string()),
     ];
     args.extend(objects.iter().map(|input| ActionArg::Input(input.clone())));
-    args.push(ActionArg::Input(ActionInput::File(host.import.clone())));
+    if host.import.extension().is_some_and(|ext| ext == "so")
+        && (triple.contains("linux") || (triple.is_empty() && cfg!(target_os = "linux")))
+    {
+        // Search by exact basename so DT_NEEDED uses $ORIGIN after staging.
+        // A global SONAME would also change explicit --link /path/to/lib.so.
+        let parent = host
+            .import
+            .parent()
+            .expect("generated shared library directory");
+        let name = host
+            .import
+            .file_name()
+            .expect("generated shared library name");
+        args.push(ActionArg::Literal(format!("-L{}", parent.display())));
+        args.push(ActionArg::Literal(format!("-l:{}", name.to_string_lossy())));
+    } else {
+        args.push(ActionArg::Input(ActionInput::File(host.import.clone())));
+    }
     if !is_windows_target(triple) {
         // Phase 44 §20.5 item 4: the host finds the shared library beside
         // itself, so the link records a relative search path (`$ORIGIN` on ELF,
@@ -820,6 +837,27 @@ mod tests {
             "the archive is a declared input: {:?}",
             action.inputs
         );
+    }
+
+    #[test]
+    fn linux_host_stages_a_relocatable_library_without_changing_explicit_imports() {
+        let triple = "x86_64-unknown-linux-gnu";
+        let library = host_library("host", "c/host.c");
+        let shared = typednative_shared_path("lib", triple);
+        let host = TypednativeHost {
+            library: &library,
+            links: vec![],
+            target: "lib".into(),
+            root: PathBuf::from("src/lib.tn"),
+            shared: shared.clone(),
+            import: shared.clone(),
+            host: executable_path(&library, triple),
+        };
+        let action = host_link_action(&host, triple);
+        assert!(action.inputs.contains(&ActionInput::File(shared)));
+        for arg in ["-l:lib.so", "-Wl,-rpath,$ORIGIN"] {
+            assert!(action.args.contains(&ActionArg::Literal(arg.into())));
+        }
     }
 
     #[test]

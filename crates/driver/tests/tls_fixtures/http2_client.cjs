@@ -29,9 +29,11 @@ function response(req, status) {
 }
 client.once('connect', async () => {
     assert.equal(client.alpnProtocol, 'h2');
+    // Reading the last DATA is not proof that the server flushed GOAWAY.
+    // Keep TLS open through the final control frame on all successful paths.
+    const drained = new Promise(resolve => client.once('goaway', resolve));
     if (mode === '20') {
         // Replace a finished stream immediately, without retrying REFUSED_STREAM.
-        const drained = new Promise(resolve => client.once('goaway', resolve));
         let left = 2048;
         await Promise.all(Array.from({length: 64}, async () => {
             while (left-- > 0) {
@@ -41,7 +43,7 @@ client.once('connect', async () => {
                 assert.equal((await reply).toString(), 'ok');
             }
         }));
-        await drained;
+        assert.equal(await drained, http2.constants.NGHTTP2_NO_ERROR);
         clearTimeout(timer);
         client.close();
         return;
@@ -58,12 +60,11 @@ client.once('connect', async () => {
                 }));
             }
         }
-        const drained = new Promise(resolve => client.once('goaway', resolve));
         await run(16);
         const start = process.hrtime.bigint();
         await run(128);
         console.log(Number(process.hrtime.bigint() - start) / 1e6);
-        await drained;
+        assert.equal(await drained, http2.constants.NGHTTP2_NO_ERROR);
         clearTimeout(timer);
         client.close();
         return;
@@ -95,6 +96,7 @@ client.once('connect', async () => {
             const result = response(last, 201);
             last.end();
             assert.equal((await result).toString(), 'ok');
+            assert.equal(await drained, http2.constants.NGHTTP2_NO_ERROR);
             clearTimeout(timer);
             client.close();
             return;
@@ -131,6 +133,7 @@ client.once('connect', async () => {
                 next.end(value);
                 assert.equal((await result).toString(), value);
             }
+            assert.equal(await drained, http2.constants.NGHTTP2_NO_ERROR);
             clearTimeout(timer);
             client.close();
             return;
@@ -155,6 +158,7 @@ client.once('connect', async () => {
         const ended = response(final, 200);
         final.end('last');
         assert.equal((await ended).toString(), 'last');
+        assert.equal(await drained, http2.constants.NGHTTP2_NO_ERROR);
         clearTimeout(timer);
         client.close();
         return;
@@ -183,6 +187,7 @@ client.once('connect', async () => {
     const denied = response(blocked, 403);
     blocked.end();
     assert.equal((await denied).toString(), 'blocked');
+    assert.equal(await drained, http2.constants.NGHTTP2_NO_ERROR);
     clearTimeout(timer);
     client.close();
 });

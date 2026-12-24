@@ -448,7 +448,7 @@
   "scripts": {
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
-    "test": "npm run compile && node --test out/test",
+    "test": "npm run compile && node --test \"out/test/**/*.test.js\"",
     "test:host": "npm run compile && node scripts/test-host.mjs",
     "package": "npm run compile && node scripts/package-server.mjs && node scripts/package-vsix.mjs && node scripts/verify-package.mjs"
   },

@@ -76,6 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2025, ubuntu-24.04]
+        suite: [compiler, tools]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
     env:
@@ -95,6 +96,8 @@ jobs:
         with:
           node-version: '24'
       - name: Install and audit locked editor dependencies
+        if: matrix.suite == 'tools'
+        shell: bash
         working-directory: editors/vscode
         run: |
           npm ci --ignore-scripts --no-audit
@@ -133,7 +136,7 @@ jobs:
           fi
           test -f llvm/bin/opt || test -f llvm/bin/opt.exe
           rm llvm.tar.xz
-      - name: Run compiler, tools, language and editor suites
+      - name: Run the selected source suite
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -143,10 +146,12 @@ jobs:
             ./scripts/build-env.ps1
           }
           $env:PATH = "$env:RUNNER_TEMP/llvm/bin" + [IO.Path]::PathSeparator + $env:PATH
-          python -B scripts/phase70/suite.py
+          python -B scripts/phase70/suite.py --suite "${{ matrix.suite }}"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Location editors/vscode
-          npm run package
+          if ("${{ matrix.suite }}" -eq 'tools') {
+            Set-Location editors/vscode
+            npm run package
+          }
 
   result:
     if: always()

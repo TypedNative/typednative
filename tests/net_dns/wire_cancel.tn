@@ -121,7 +121,10 @@ function main(ctx: std.context.ProcessContext): void {
             println("wrong-tcp-address");
         }
     }
-    match (ctx.net.resolve_dns_until("holdtimeout0.test", 1, std.time.Deadline.after(std.time.Duration(250000000)))) {
+    // The deadline includes worker scheduling and channel setup. Allow both
+    // packets to reach the stub even on a loaded host. It never answers them.
+    let submissions = tn_dns_cares_test_stats(3);
+    match (ctx.net.resolve_dns_until("holdtimeout0.test", 1, std.time.Deadline.after(std.time.Duration(1500000000)))) {
         Err(.TimedOut) => {
             println("timeout");
         },
@@ -129,13 +132,16 @@ function main(ctx: std.context.ProcessContext): void {
             println("wrong-timeout");
         },
     }
-    match (await ctx.net.resolve_dns_async_until("holdtimeout1.test", 1, std.time.Deadline.after(std.time.Duration(250000000)))) {
+    match (await ctx.net.resolve_dns_async_until("holdtimeout1.test", 1, std.time.Deadline.after(std.time.Duration(1500000000)))) {
         Err(.TimedOut) => {
             println("timeout");
         },
         _ => {
             println("wrong-timeout");
         },
+    }
+    if (tn_dns_cares_test_stats(3) != submissions + 2) {
+        println("expired-before-dns-submission");
     }
     match (await ctx.net.resolve_dns_async("nxdomain.test", 1)) {
         Err(.AddressNotAvailable) => {

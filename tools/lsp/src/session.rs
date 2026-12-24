@@ -2102,9 +2102,12 @@ mod tests {
     #[test]
     fn a_generated_file_is_not_a_user_source() {
         let mut sources = analysis::SourceMap::new();
-        let generated = sources.add("C:\\project\\.tn-generated\\out.tn", "");
+        let scratch = test_support::scratch::Scratch::new("lsp-generated-path");
+        let generated = scratch.path().join(".tn-generated/out.tn");
+        let source = scratch.path().join("src/main.tn");
+        let generated = sources.add(generated.to_string_lossy(), "");
         assert!(real_path(sources.file(generated)).is_none());
-        let source = sources.add("C:\\project\\src\\main.tn", "");
+        let source = sources.add(source.to_string_lossy(), "");
         assert!(real_path(sources.file(source)).is_some());
     }
 }
