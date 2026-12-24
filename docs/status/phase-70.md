@@ -184,5 +184,5 @@ commands_run:
   - cmd: "actionlint"
     result: pass
 metrics_exceeded: []
-open_risks: [recheck the hosted result for each SHA, fresh Windows guest pending]
+open_risks: [recheck the hosted result for each SHA]
 ```

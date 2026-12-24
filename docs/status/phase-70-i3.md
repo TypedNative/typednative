@@ -64,6 +64,72 @@ upload or online update was performed.
 The [acc2c14 replay](phase-70-i4.md) passed with the rebuilt pair and
 no VSIX overrides. Never sign the original or diagnostic pair.
 
+## Signed Windows guest replay
+
+The [I5 signed candidate](phase-70-i5.md) from `acc2c14` passed on a new
+Windows Server 2025 Standard Evaluation Core x64 disk in QEMU with WHPX,
+four vCPUs, 6 GiB RAM and no network adapter. The harness checked that
+Visual Studio, the Windows SDK and LLVM were absent from the standard
+installation directories and no developer commands were on PATH.
+The private embedded Python runner was on read-only media, outside PATH.
+The harness copied the installer into the user profile and verified
+byte equality before running it. The SDK archives stayed on the CD.
+
+| Stage | GC -O0 | Owned -O0 | GC -O2 | Owned -O2 |
+| --- | --- | --- | --- | --- |
+| Fresh 0.0.2 | Pass | Pass | Pass | Pass |
+| Migrated 0.0.1 to 0.0.2 | Pass | Pass | Pass | Pass |
+| Rolled back to 0.0.1 | Pass | Pass | Pass | Pass |
+
+Two consecutive runs each passed all 12 cases in separate directories.
+The first installation and removal finished before extraction of the
+legacy prerequisites. Only the legacy tool check, v0.0.1 install, version queries and rollback builds had
+access to those tools through their environment. Both 0.0.2 matrices
+used the bundled toolchain and found four distinct precompiled runtime
+objects each. The manager rejected a mismatched Minisign signature
+before installation and a mismatched SSH tag before migration. The
+original receipt and compiler survived the failed update. Reactivation,
+explicit version selection, downgrade protection, active-version removal
+protection and final uninstall passed. This CLI run complements the
+earlier desktop test. Server Core did not run VS Code.
+
+The first trial ran directly from optical media under a short temporary
+path. It encountered an access error and a subsequent attempt did not
+establish all runtime hits. The final test uses a new user-profile
+directory, checks each installation and removes long cache paths with
+bounded retries. The v0.0.1 compiler required the VC runtime and an
+explicit LLD selection in its private Clang configuration. No release
+binary, machine-wide toolchain or antivirus configuration changed.
+
+### Repeat the guest test
+
+Use a trusted checkout with both local signed tags and the [I5 verification
+tools](phase-70-i5.md#repeat-verification). The host also needs pycdlib.
+Supply the signed directory, the verified v0.0.1 offline directory, an
+extracted x64 Python 3.13 embedded distribution and a local archive of
+the legacy toolchain. Keep the archive and generated ISO private.
+The test used the following paths inside `legacy.zip`.
+
+| Archive paths | Local inputs |
+| --- | --- |
+| `bin/clang.exe`, `bin/lld-link.exe` (or `bin/link.exe`) | LLVM 22 Clang and LLD in link mode |
+| `lib/clang/22/include` | Clang resource headers |
+| `bin/*.dll` | MSVC 14.44 x64 runtime DLLs including `vcruntime140.dll` |
+| `vc`, `lib/vc` | MSVC 14.44 headers and x64 libraries |
+| `ucrt`, `shared`, `um`, `lib/ucrt`, `lib/um` | Windows SDK 10.0.26100.0 headers and x64 libraries |
+
+```powershell
+py -3 -B scripts/phase70/guest_windows.py media $signed $legacy $pythonDir $legacyZip $iso
+```
+
+Attach the resulting ISO read-only to a fresh offline guest. Run
+`GATE.CMD` once from that drive and capture its output, including the
+exit marker. Validate the complete log on the host.
+
+```powershell
+py -3 -B scripts/phase70/guest_windows.py check $log
+```
+
 ## Repeat locally
 
 Follow the [I2 prerequisites](phase-70-i2.md#rebuild) with the offline
@@ -126,6 +192,9 @@ commands_run:
   - cmd: "scripts/phase70/distribution.py"
     result: pass
     note: "51 tests and 23,929 site references across 105 pages."
+  - cmd: "scripts/phase70/guest_windows.py media, GATE.CMD and guest_windows.py check"
+    result: pass
+    note: "Signed acc2c14 on clean Server Core. All 12 mode checks, reactivation and uninstall passed."
 metrics_exceeded: []
-open_risks: [clean Windows guest, fresh hosted and package gates after editor fix, release approval]
+open_risks: [public verification pending I6 approval]
 ```

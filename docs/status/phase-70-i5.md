@@ -38,8 +38,8 @@ I2 inventory and I3 test keys do not qualify the signed files.
 
 The SSH tag is local. The remote tag was absent after the readback.
 The GitHub draft has `draft=true`, `prerelease=true` and no publication
-timestamp. Before publication, resolve the [remaining Windows guest
-check](phase-70-i4.md#release-boundary) and obtain I6 approval. Preserve
+timestamp. The [Windows guest replay](phase-70-i3.md#signed-windows-guest-replay)
+passed after signing. Obtain I6 approval before publication. Preserve
 the annotated tag object when sending it to the remote. Verify its object
 ID and signature before publishing the draft. Do not let GitHub generate
 a lightweight tag. Public installation, Pages and attestations remain I6 work.
@@ -70,5 +70,5 @@ commands_run:
     result: pass
     note: "All 17 server digests and streamed download hashes matched the local files."
 metrics_exceeded: []
-open_risks: [clean Windows guest, independent security review, public verification pending I6 approval]
+open_risks: [independent security review, public verification pending I6 approval]
 ```

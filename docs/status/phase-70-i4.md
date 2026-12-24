@@ -46,11 +46,10 @@ The Linux recording CLI covered negative cases separately.
 
 ## Release boundary
 
-The remaining clean Windows guest check is distinct from a fresh installation
-on the developer host. Keep the candidate unpublished. I5 requires approval
-for official signing and draft preparation. I6 requires separate publication
-approval and public download checks. A different candidate SHA or changed
-package needs fresh qualification.
+The [signed draft](phase-70-i5.md) and the [clean Windows guest replay](phase-70-i3.md#signed-windows-guest-replay)
+subsequently passed their checks. Keep the candidate unpublished until
+I6 approval. I6 includes public download checks. A different candidate
+SHA or changed package needs fresh qualification.
 
 ## Engineering record
 
@@ -79,5 +78,5 @@ commands_run:
     result: pass
     note: "Two open probes and no regressions. Manually verified two stale records and checked both again in strict mode."
 metrics_exceeded: []
-open_risks: [fresh Windows guest, independent security review, official signing and publication approval]
+open_risks: [independent security review, publication approval]
 ```

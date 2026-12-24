@@ -7,8 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
-from rehearsal import trial_report, check_files, verify_legacy
-from rebuild import HERE, run
+HERE = Path(__file__).resolve().parent
 
 
 def require(ok, message):
@@ -32,12 +31,20 @@ def environment(work):
 
 
 def lifecycle(trial, legacy, work, dap):
+    from rehearsal import trial_report, check_files, verify_legacy
+
     current = trial / "test-only"
     check_files(current, trial_report(current))
     verify_legacy(legacy)
+    exercise(current, legacy, work, trial / "test-manager.exe", current, dap,
+             original=current / "tn-sdk-0.0.2-windows-x64.exe")
+
+
+def exercise(current, legacy, work, manager, untrusted, dap=None, *, original=None,
+             prepare_legacy=None):
+    """Share the same assertions between the local rehearsal and the offline VM."""
     prefix = work / "managed sdk"
-    manager = trial / "test-manager.exe"
-    original = current / "tn-sdk-0.0.2-windows-x64.exe"
+    original = original or manager
     tn = prefix / "sdk/bin/tn.exe"
     clean = environment(work)
     developer = dict(os.environ, TN_DAEMON="0", TN_INCR_DIR=str(work / "legacy-incr"),
@@ -51,7 +58,8 @@ def lifecycle(trial, legacy, work, dap):
         return result.stdout.strip()
 
     def version(value, installed):
-        require(cmd(tn, "--version") == "tn " + value, "wrong compiler")
+        env = developer if value == "0.0.1" else clean
+        require(cmd(tn, "--version", env=env) == "tn " + value, "wrong compiler")
         state = json.loads(cmd(tn, "sdk", "list", "--json"))
         require(state["active"] == state["selected"] == value and
                 sorted(state["installed"]) == installed, state)
@@ -77,24 +85,31 @@ def lifecycle(trial, legacy, work, dap):
                                        cwd=cwd, env=settings, capture_output=True, timeout=300)
                 require(build.returncode == 0, build.stderr[-2048:])
                 expected = "ok" if rollback else "Hello, TypedNative"
-                require(cmd(binary) == expected, "unexpected program output")
+                require(cmd(binary, env=env) == expected, "unexpected program output")
                 if not rollback:
-                    hits.update(line for line in build.stderr.splitlines()
-                                if line.startswith(b"native-pack hit object-"))
+                    runtime = {line for line in build.stderr.splitlines()
+                               if line.startswith(b"native-pack hit object-")}
+                    if not runtime:
+                        print("runtime trace", build.stderr[-1024:], flush=True)
+                    hits.update(runtime)
                     require(cmd(tn, "run", opt, *flags, env=settings, cwd=cwd) == expected,
                             "unexpected tn run output")
                 print("I3", phase, opt, mode, flush=True)
         if not rollback:
-            require(len(hits) == 4, "missing distinct precompiled runtime hits")
+            require(len(hits) == 4, f"missing distinct precompiled runtime hits: {hits}")
 
     new = ["--version", "0.0.2", "--offline", current, "--prefix", prefix]
-    cmd(original, "install", *new, "--no-path", error="invalid Minisign signature")
+    cmd(original, "install", "--version", "0.0.2", "--offline", untrusted,
+        "--prefix", prefix, "--no-path", error="invalid Minisign signature")
     require(not prefix.exists(), "untrusted install left a prefix")
     cmd(manager, "install", *new, "--no-path")
     version("0.0.2", ["0.0.2"])
     matrix("clean")
     cmd(manager, "uninstall", "--prefix", prefix)
     require(not prefix.exists(), "clean uninstall failed")
+
+    if prepare_legacy:
+        prepare_legacy(developer)
 
     # Recreate only the old receipt format. Keep the authenticated v0.0.1 tree.
     cmd(original, "install", "--version", "0.0.1", "--offline", legacy, "--prefix", prefix,
@@ -116,7 +131,7 @@ def lifecycle(trial, legacy, work, dap):
     shutil.copyfile(legacy / "v0.0.1.tag", bad / "v0.0.2.tag")
     cmd(manager, "update", "--prefix", prefix, "--version", "0.0.2", "--offline", bad,
         error="invalid SSH signature")
-    require(json.loads(record.read_bytes()) == receipt and cmd(tn, "--version") == "tn 0.0.1",
+    require(json.loads(record.read_bytes()) == receipt and cmd(tn, "--version", env=developer) == "tn 0.0.1",
             "interrupted upgrade modified original install")
     cmd(manager, "update", *new)
     both = ["0.0.1", "0.0.2"]
@@ -134,6 +149,8 @@ def lifecycle(trial, legacy, work, dap):
     cmd(tn, "sdk", "uninstall", "0.0.1")
     version("0.0.2", ["0.0.2"])
     if dap:
+        from rebuild import run
+
         run("pwsh", "-NoProfile", "-File", HERE.parent / "phase69/test_editor.ps1",
             "-Compiler", tn, "-Offline", current, "-DebuggerPath", dap, timeout=360)
     cmd(manager, "uninstall", "--prefix", prefix)

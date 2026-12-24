@@ -183,7 +183,7 @@ current phase banners and does not promote draft features to frozen phases.
 | `phase-67-native-toolchain.md` | Self-contained native toolchain | 66 | Done (with recorded deferrals) | [I1 Zig cc and LLVM-MinGW, I2 native driver selection, I3 Windows GNU ABI, I4 Windows GNU package validated on Server Core, I5 Linux glibc and musl, I6 precompiled native companions, I7 SDK integration, I8 native component deduplication, I9 native SDK manager, I10 clean SDK gates](phase-67-native-toolchain.md), [measurements](../status/phase-67.md). |
 | `phase-68-distribution.md` | Standalone SDK and first run | 65,66,67 | Done (local gates only) | Local GitHub Releases candidates for Windows and Linux x86-64. |
 | `phase-69-first-use.md` | First use | 68 | Done (local gates only) | Windows setup with retry, offline signature verification and optional VSIX installation through `tn sdk vscode`. |
-| `phase-70-release-qualification.md` | v0.0.2 release qualification | 68,69 | Partial (I1–I2 and I4–I5 complete, I3 Windows guest and I6 pending) | Source qualification through public verification. |
+| `phase-70-release-qualification.md` | v0.0.2 release qualification | 68,69 | Partial (I1–I5 complete, I6 pending) | Source qualification through public verification. |
 
 ---
 
