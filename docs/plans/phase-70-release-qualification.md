@@ -1,6 +1,6 @@
 # Phase 70 — v0.0.2 release qualification
 
-> **Revision:** 1 · **Implementation status:** Partial (I1–I2 and I4 complete, I3 Windows guest and I5–I6 pending)
+> **Revision:** 1 · **Implementation status:** Partial (I1–I2 and I4–I5 complete, I3 Windows guest and I6 pending)
 >
 > Draft. The research preview targets Windows x64 and Linux x86-64 with glibc.
 > GitHub Releases is the only distribution channel. Keep the VSIX alongside
@@ -28,4 +28,5 @@
 
 Any change to the candidate requires renewed validation before signing.
 See the [I1 source qualification](../status/phase-70.md), [I2 reproduction record](../status/phase-70-i2.md),
-[I3 installation rehearsal](../status/phase-70-i3.md) and [I4 release documentation](../status/phase-70-i4.md).
+[I3 installation rehearsal](../status/phase-70-i3.md), [I4 release documentation](../status/phase-70-i4.md)
+and [I5 signed draft](../status/phase-70-i5.md).
